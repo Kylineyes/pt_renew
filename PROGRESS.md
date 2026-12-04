@@ -2,7 +2,7 @@
 
 新 agent 接手只读 [HANDOFF.md](HANDOFF.md)：当前基线、已交付研究、剩余问题、下一步、授权和本机证据均在其中。本页只提供能力速览；软件模型与实现见[文档导航](docs/README.md)，未知问题见[探索待办](docs/exploration-backlog.md)。
 
-已准备[v0.12.0-alpha轻量编辑候选](docs/releases/v0.12.0-alpha.md)，从main选取产品差异形成独立release分支；Release构建／24组CTest及版本检查通过，[当前C候选48项真实窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)亦经父审通过；main合并和标签待完成。当前发布包仍为v0.11.0-alpha，不能把候选准备当作已发布。
+[v0.12.0-alpha 轻量编辑版](docs/releases/v0.12.0-alpha.md)已通过 Release 构建、24 组 CTest 及[48 项本机真实窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)，并由 [PR #17](https://github.com/Kylineyes/pt_renew/pull/17) 合入 `main`。标签和附件尚未发布，公开下载仍为 v0.11.0-alpha。原 AUTOTRAX 单线保存及产品输出往返因隔离前置不足未实测；接续方案见 [HANDOFF.md](HANDOFF.md)。
 
 | 范围 | 已有能力 | 当前边界 |
 | --- | --- | --- |
