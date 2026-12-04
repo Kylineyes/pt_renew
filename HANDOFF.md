@@ -1,5 +1,15 @@
 # PT Renew 唯一交接：当前进度与下一步
 
+## 接手先看：等用户准备独立 Windows 测试虚拟机
+
+用户会自行安排新 agent；本轮没有代派、恢复旧 provider 会话、连接虚拟机或传输数据。接手先核实时 Git、远端发布及工作区。交接基线为推送前 `dev=745e104`；[PR #17](https://github.com/Kylineyes/pt_renew/pull/17) 已合到 `main=61bddbd`，完整文件树与 release `79310db` 一致。公开发行仍为 `v0.11.0-alpha`，`v0.12.0-alpha` 标签和发行附件未发布；正式发布与本轮兼容现场分开，不视为此次桌面授权。
+
+1. **先确定 VM 路线，不假定已经提供环境。** 用户正在准备，尚未指定本机／远程、提供窗口标题、配对入口或传输授权。首选本机 Hyper-V：用户启动可回滚的 Windows 11 x64 专用测试 VM，以 VMConnect **基本会话**登录；当前宿主代理无 Hyper-V 管理权限，不尝试提权。推荐一次性只读 ISO：先用获准材料准备最小测试包和 SHA-256，用户挂载，复制到客体独立磁盘并卸载后才启动目标；无需安装客体 Orca 或共享宿主盘。远程可选内网／VPN 的既有 RDP 会话，或在客体交互式 Windows 运行 Orca、用 `orca pair --grant-desktop-control` 配对，带权限的链接由用户在 Orca 设置添加，不在聊天上传密码或配对凭据。当前 CLI 已核支持远程桌控、终端和克隆 Git，未见通用二进制／目录同步命令；远端文件可经单独授权的 SFTP 定点导入／取回，不暴露公网、不假定通道已经开通。
+2. **预检隔离和材料。** 核专用账号、可回滚基线、没有宿主盘／共享目录／剪贴板重定向，使用无敏感信息的专设哨兵验证隔离；再核截图、目标窗口归属、输入和正常退出链。只导入固定 DOSBox-X、获准在该 VM 使用的 AUTOTRAX 副本、合成样本和摘要清单，不复制个人配置、用户板图、库或整个 `.local-analysis`。不得提交或公开分发原件。原始对照文件只读在 `../verify-pcb-legacy-native/.local-analysis/pcb-legacy-native/samples/SYN0.PCB`、`SYN1.PCB`；固定 DOSBox-X 2026.10.01 SHA 为 `a82adcfa7af2784566cfeff74c077cefed08505396db2948b7e6aa7d4cee0832`，详细输入摘要见下述本机回执。测试包和 ISO 仍未制作。
+3. **隔离和窗口预检通过才开始。** 已有用户授权仅覆盖一个指定的隔离 DOSBox-X 窗口和两项合成验收，换接手 agent 不要求就相同业务范围重复索权；不自动覆盖 VM 管理、安装、开放端口或新增文件传输范围。截图操作者仍须用 Pi 的 `gpt-6.1-sol / high`，目前已核可用路由为 `magpie/cyxbmw-gpt/gpt-6.1-sol`，按新会话实际记录复核；未确认身份或隔离不下达新现场 GO。唯一操作者最多 60 分钟，最后至少 5 分钟收尾。先做 EX-007 空板→一段线→全新文件→原软件重开并核字段、换行和布局，再做 EX-009 合成源／输出的计数和几何对照。N/A、无法确认或未实测分别保留。没有输出证据前不开放正式新增走线、不扩 NETDEF；EX-003／005 的完整研究不必作为安全 VM 内这两项有界测试的前提。
+
+上一个现场 Task 已 `worker_done failed`（隔离前置不足，不是 AUTOTRAX 兼容试验失败）；不恢复当时的 provider 会话、现场 GO 或占有旧预算。配合新环境按实时状态办理新的安全关口，保留原派发及回执。最终证据在 `../verify-native-ft-alpha12/.local-analysis/native-ft-alpha12/preflight-20261118-205119/` 的 `preparation-receipt.md`、`final-receipt.json` 和前后清单：未建候选、未开 DOSBox／服务、零桌面请求，原安装 99 项、两样本和 11 项来源前后一致。
+
 ## 当前现场准备受阻：原 AUTOTRAX 单线保存和产品输出重开
 
 用户本轮明确授权“你控制电脑，把上面列出的都进行推进”。覆盖 [EX-007](docs/exploration-backlog.md#ex-007) 原 AUTOTRAX 在隔离空板新建一段、另存全新 8.3 文件并重开，以及 [EX-009](docs/exploration-backlog.md#ex-009) 的合成移动／删除对照。仅允许单一操作者、一个新的 DOSBox-X 窗口；不操作用户板图、库、原安装或既有产品窗口，不改系统或用户配置。拟定现场最多 60 分钟，最后至少 5 分钟仅收尾；协调先核本轮模型、挂载隔离、窗口归属、实际读图和原创建者退出准备再下达现场 GO。无图、归属或状态不明、控制门拒绝则停止业务输入。对同一范围无需再次向用户索权，不恢复旧 provider 会话或旧 GO。
@@ -22,7 +32,7 @@
 
 **发布下一步：** 选择性release最终HEAD为`79310db604609931f19b3973c80ce6d0b083aa51`，在98fa1a0已验产品之上只增加报告／计划／发布说明及README/PROGRESS说明，产品源码/CMake/C++测试/InspectPcb与已验内容精确相同。已普通推送dev和release；一次SSH recv10054/Broken pipe后只读ls-remote确认两分支已到最终HEAD，再普通push返回Everything up-to-date，原错误保持。完整dev文档检查170份／1411链／41事项零错；release选取5份新改文档12本地链接核验通过，未引入研究工具。README/PROGRESS合并因分支用途不同冲突，保留dev完整能力导航，release维持产品范围说明，未改已验代码。
 
-[PR #17](https://github.com/Kylineyes/pt_renew/pull/17)已更新最终范围并实际gh ready，回执核OPEN／isDraft=false、head=release/v0.12.0-alpha／79310db、base=main，共40文件。main仍为`cfb6a8893aaf8d8b5778a24c00fc97813c5f083d`，未合／提交／推main，未创建／推v0.12.0-alpha标签，未上传发行附件。下一步按项目约定由用户合main，新tag只能绑定最终main，再核最终附件／摘要与已验C产品对应；本轮真实GUI验收已完成，无需再派现场或重复无变化测试。若之后改产品源码，必须重新评估受影响验证，不能自动沿用本报告。下方全部“待验／未执行”为历史阶段，不覆盖本节。
+[PR #17](https://github.com/Kylineyes/pt_renew/pull/17) 曾以 release `79310db` 转为可审阅，后来已合并；当前发布基线及未发布状态见本页顶部。待明确发行后，标签绑定最终 `main=61bddbd` 并复核附件及摘要对应已验 C 产品；产品无变化不重复本机真实 GUI 验收，改动后先评估受影响范围。下方关于此版 GUI 验收的“待验／未执行”为历史阶段，不覆盖最终矩阵。
 
 ## 当前授权与验收：v0.12.0-alpha独占真实窗口，G22／G25修复待统一复验
 
