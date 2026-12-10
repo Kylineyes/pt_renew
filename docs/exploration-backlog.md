@@ -364,10 +364,10 @@
 
 ### EX-029 正式新增默认策略、统一入口与真实交互验收
 
-- 状态：研究中；负责人：协调／同一现场Pi；分支：现场`review-tools-20261210`、协调`test/ex029-input-followup`；会话／证据：沿Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`，前Task `task_2ce0bd68efa6`已父核，本轮接续派发编号尚未建立，证据预定`.local-analysis/isolated-acceptance/ex029-input-followup/`。只补键盘送达/画布焦点、可见预览、换板取消及可实测IME，不重复已通过主流程；F3拒绝不绕过。固定父6f2c候选冻结不改；既有父25/25/增量8/8及菜单主闭环保持。作者及SSH阻塞已解除，领取状态按Git流程同步dev。
+- 状态：受阻；负责人：协调／同一现场Pi；分支：现场`review-tools-20261210`、协调`test/ex029-input-followup`；会话／证据：Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`，Task `task_b776c84e6fa3`／Dispatch `ctx_67cc540caa08`已交付并父核，子`.local-analysis/isolated-acceptance/ex029-input-followup/`及父`ex029-input-followup-parent-check.json`。固定6f2c候选的小写p→t、参数字段真实IME、可见预览取消及成功换板通过；F3工具受阻、完整中文禁用原因/LIB全入口及加载中重入仍缺，保持开放。旧大写P根因未证，不据小写正例改写历史。
 - 类型：产品接入。依赖：[原生单线结论](native-ft-created-roundtrip.md#native-single-track-result)、[EX-009](#ex-009)。
 - 原文细节：[track-placement-ui.md：细节1](track-placement-ui.md#explore-ex-029)；[track-placement-live-verification.md：细节2](track-placement-live-verification.md#explore-ex-029)；[topics/editing.md：细节3](topics/editing.md#explore-ex-029)；[track-placement-live-verification.md：细节4](track-placement-live-verification.md#explore-ex-029-2)；[parallel-track-native-output.md：细节5](parallel-track-native-output.md#explore-ex-029)。
-- 已知：受限策略已接入唯一QAction及普通主窗另存，规范纯FT/CRLF/七字段extra1板可新增12mil顶/底层。固定6f2c候选[正式菜单、Windows另存及双重重开](track-placement-live-verification.md#restricted-product-live-result)父核通过；底层默认writer仍拒绝Created。F3/P→T/真实IME等不能由offscreen或菜单正例替代，跨条件缺省与其它格式不外推。
+- 已知：受限策略已接入唯一QAction及普通主窗另存，规范纯FT/CRLF/七字段extra1板可新增12mil顶/底层。固定6f2c候选[正式菜单、Windows另存及双重重开](track-placement-live-verification.md#restricted-product-live-result)父核通过；底层默认writer仍拒绝Created。后续[输入与预览补验](track-placement-live-verification.md#input-followup-result)已覆盖小写p→t、参数字段真实IME及可见预览/成功换板；F3与剩余上下文不能由offscreen或菜单正例替代，跨条件缺省与其它格式不外推。
 - 要回答：有证据的默认策略如何接到现有路径；菜单／F3／P→T、文本焦点／IME、隐藏层、取消、历史和原生文件框是否共同成立？
 - 完成条件：复用已有模块，明确支持范围后再接唯一能力门；取得正式产品入口和输出重开的真实证据，F3 工具拒绝不当作产品通过。
 
