@@ -19,6 +19,18 @@
 方案交付位于review-tools树`.local-analysis/isolated-acceptance/ex030-reentry-plan/delivery.md`及两份只读清单；Pi实际模型为`cyxbmw/gpt-6.2-sol/high`。EX-030继续开放，以下旧候选实证及其未重演范围保持原义。
 
 
+<a id="ex030-cli-live-result"></a>
+
+## c0d584 正式 CLI 正对照与未命中的启动作废尝试
+
+固定父EXE `c0d584921e52ed758b8fcb4b72132d67d3a36d82ab5de9b5dcc30e62d21901ae`在真实Windows上通过小号`--netlist A.NET CONTROL.PCB`正对照：207字节板、38字节NET，界面显示五图元/三走线、clean、GND一网和U1-1/U1-2两唯一匹配，缺失/歧义/冲突均0。本次没有保存输出。
+
+8MiB A+NET竞争实例只启动一次，运行器在首次身份检查之前未把`capture.SLOT`绑定到当前证据槽，复用模块默认旧槽中已有exit回执，守卫随即中止；没有加载状态样本、关板命令或打开B。随后实际看到A完成、A.NET及两映射，只能证明正常终态，不能证明启动作废或旧回调隔离。原失败脚本与`race/decision.json`保留。
+
+另一个独立限制是普通折叠菜单主窗快照没有open/save子项；状态栏Name约一秒可读并经view.grid提示校准，但不能把菜单子项缺失推为disabled。展开文件菜单所见可用状态只属于那个较晚时点，不可拼成加载时同次样本。后续先修首次槽绑定并用模拟故障测试保证零输入，再核已有只读接口能否提供所需状态；未满足前不重启相同竞争尝试。
+
+协调只读核143文件保护摘要、6张原图SHA及4张指定Pi模型实读载荷，并实际查看这4图。正对照PID16984和竞争PID5892及各直接持有者的原wait均0，前者完全退出后才启动后者；最外层原父wait仍缺。原四次502及19:55:14 UTC恢复消息分别保留，执行使用原35分钟预算。子证据`ex030-cli-live/`，父回执`.local-analysis/acceptance-wave/ex030-cli-parent-check.json`；保留约9MiB输入和证据，删除/归档/净释放均0。EX-030继续开放。
+
 本工作在 `verify/parallel-save-hardening` 独立分支，只修改本报告和自有 `.local-analysis/parallel-save-hardening-live/`，未修改根 CMake、`src/`、`tests/` 或其他工作树。父代理完成产品集成与正式全量测试，本报告不把父测试当作本代理新跑。
 
 ## 固定候选与模型证据
