@@ -1,5 +1,19 @@
 # 走线放置真实窗口验收记录
 
+<a id="context-followup-result"></a>
+
+## 上下文补验：禁用成立，但键盘路径原因不可见
+
+Task `task_8708f0e11264`／Dispatch `ctx_4cc50cb5d5f3`使用未改动的6f2c候选，协调只读父核通过。无板、LF、extra42、NETDEF四种状态的新增项均禁用；正常打开放置菜单并按Down，没有显示具体中文拒绝原因。工具不支持纯悬停，因此结论只限该键盘路径，不能声称人工悬停也必然失败。源码将理由放在disabled QAction的tooltip/statusTip中，UIA灰显及源码赋值不等于用户能读到原因。
+
+LIB补验先在MIXED删除一线并选中保留线，主板有真实可撤销历史（两线、修订6、dirty）。库窗口内选中合成OWN.LIB黄线，依次p、t、Delete、Ctrl+Z、Ctrl+Y均未改变库或后台板图；库前后截图相同，关闭库返回板图后与进入前的选中状态图逐字节相同。仅覆盖这五键及undo可用状态，没有构造redo可用历史。返回主板后新增再激活因到业务截止未执行；其它F3上下文、LIB全命令、加载中重入不外推。
+
+父核14项候选/相关文件、5分析源码、5普通输入、99原件、两旧挂载及三份旧证据目录保持；61图摘要、15指定模型实读载荷通过，协调实看六关键图。目标7820／FILETIME134413947072952728及直接持有者18248原wait0，最外层owner6260原父wait仍缺。目标在硬截止前退出，但读图索引、保护审计和报告交付超时，原事实保留；没有截止后桌面业务动作。删除/归档/净释放0。
+
+当前决定：保持能力门及策略，在信息面板增加不依赖菜单悬停的固定可见状态，复用`trackPlacementEntryRejection(false)`的同一字符串随动作状态更新，不反复重建完整板图信息或重新解析。先取得缺失控件的失败回归，再实现、离线验证和新候选GUI验收；本节不是修复已完成证明。剩余[EX-029](exploration-backlog.md#ex-029)继续开放。
+
+证据子树`.local-analysis/isolated-acceptance/ex029-context-followup/`，父回执`.local-analysis/acceptance-wave/ex029-context-followup-parent-check.json`；不改写下方历史验收。
+
 <a id="manual-f3-result"></a>
 
 ## 人工补验：画布 F3 与参数字段焦点隔离

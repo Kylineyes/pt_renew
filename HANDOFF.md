@@ -1,6 +1,12 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前推进：人工现场已关闭，继续禁用提示与 LIB 隔离补验
+## 当前推进：上下文补验已父核，进入可见拒绝提示修复
+
+Task `task_8708f0e11264`／Dispatch `ctx_4cc50cb5d5f3`已交付。父核61图摘要、15指定模型实际读图、六关键图及保护/原wait；四负例禁用成立但菜单键盘路径没有可见中文理由，LIB五键仅在undo可用状态隔离通过，返回主板再激活及redo可用状态未验。详见[上下文补验](docs/track-placement-live-verification.md#context-followup-result)。目标/直接持有者原wait0；退出按时，索引及报告超硬截止如实保留。
+
+协调决定复用拒绝字符串，在原输入信息面板顶部增加独立可见状态，不放宽门、不重新解析、不在每次焦点变化重建完整信息文本。先补失败回归，再实现；仅MainWindow.cpp/.h及ProductTrackCreationTests.cpp。保持父6f2c与所有旧证据只读，另用独立构建输出验证修复候选。沿同Pi cyxbmw/gpt-6.2-sol/high及唯一操作者，现阶段只有离线实现，不授权热改父EXE或同时开启GUI。用户已授权自主推进，无需再请求人工重复F3。当前协调分支test/ex029-context-followup，后续修复接续编号尚未建立。
+
+## 历史：人工现场收尾与上下文补验领取
 
 用户明确不再测试，授权代理关闭并自主推进。协调通过原生取消和关闭按钮退出PID17956，原hold.py的exit.json确认相同FILETIME及original_wait=0；输入MIXED摘要保持，进程枚举无目标17956/持有者7380。只取得目标原wait，持有者自身没有原父wait，不补造。关闭原始回执在父`.local-analysis/acceptance-wave/manual-f3-*.json`，子原exit.json保留。控制权已交还代理，不再等待用户操作。
 
