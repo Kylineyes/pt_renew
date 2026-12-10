@@ -9,7 +9,7 @@
 | 发布的 v0.11.0-alpha | 只读，不含下述开发编辑功能 |
 | dev 普通用户路径 | 已载入自由 FT 整线移动／删除、Undo/Redo、保存点及另存全新 PCB |
 | 内部显式新增路径 | 身份、预览、提交、编码、插入、画布及 MainWindow 显式另存闭环已实现 |
-| 当前受限正式新增 | 规范纯FT/CRLF/七字段extra1板的12mil顶/底层；菜单主路径和普通另存双重重开已验，小写p→t及参数字段IME补验通过，F3与其它上下文仍未闭环 |
+| 当前受限正式新增 | 规范纯FT/CRLF/七字段extra1板的12mil顶/底层；菜单主路径和普通另存双重重开已验，小写p→t及参数字段IME补验通过，画布F3/铜层焦点已人工确认，其它上下文仍未闭环 |
 
 <a id="explore-ex-007"></a>
 
@@ -45,7 +45,7 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 
 <a id="explore-ex-029"></a>
 
-[受限策略](../track-placement-ui.md#restricted-product-candidate)及[正式菜单主闭环](../track-placement-live-verification.md#restricted-product-live-result)已通过；后续[输入与预览补验](../track-placement-live-verification.md#input-followup-result)覆盖小写p→t、参数字段IME、可见预览及成功换板。继续只补F3、完整禁用原因、LIB全入口及加载中重入，不重跑已冻UISING/UIBOTH主流程。
+[受限策略](../track-placement-ui.md#restricted-product-candidate)及[正式菜单主闭环](../track-placement-live-verification.md#restricted-product-live-result)已通过；后续[输入与预览补验](../track-placement-live-verification.md#input-followup-result)覆盖小写p→t、参数字段IME、可见预览及成功换板。[人工F3](../track-placement-live-verification.md#manual-f3-result)已覆盖画布与铜层字段。继续只补其它F3上下文、完整禁用原因、LIB全入口及加载中重入，不重跑已冻UISING/UIBOTH主流程。
 
 [探索 EX-029](../exploration-backlog.md#ex-029)。
 
