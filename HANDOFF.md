@@ -1,6 +1,12 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## Git 结算：作者已配置、本地提交与合并完成，推送受阻
+## Git 结算：作者已配置，成果已通过 SSH 推送 dev
+
+用户确认已将本机公钥添加到GitHub。实际SSH失败源于本机缺少`known_hosts`，不是必须进行GCM登录；GCM仅属于此前HTTPS尝试。通过官方HTTPS接口`https://api.github.com/meta`核对扫描到的GitHub Ed25519主机公钥及指纹`SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`完全一致后，追加本机主机记录，保持严格主机校验，未读取或修改私钥。SSH实际返回`Hi Kylineyes! You've successfully authenticated`。
+
+随后普通`git push origin dev:dev`成功，远端由`7ba93d7`推进至`e146c5e00b919a903d98ded358963aa12c36b7aa`；`git ls-remote`与本地dev核对完全一致。原四个待推提交已同步，本节更新另在独立文档分支提交并按规范合入dev，最终提交号以实时Git为准。保留SSH origin，未改全局代理、未关闭校验、未强推、未操作main或发行。下方认证/推送失败为历史记录，不再是当前阻塞。
+
+### 历史：本地提交完成、远端认证尚未恢复
 
 用户明确要求使用`Kylineyes <zero-67@hotmail.com>`并提交；本仓库本地`user.name`/`user.email`已设置，提交作者及提交者读回一致，未改全局配置。成果提交`ad64cb2`（43文件），在独立`chore/project-review-20261210`产生；本地dev通过no-ff合并为`f17d6d4`。本节是随后文档结算，最终本地dev提交号以实时Git为准。没有操作main、标签或发行。
 
