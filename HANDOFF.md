@@ -1,6 +1,12 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前接续：EX-030 正式EXE加载作废定向现场已派发
+## 当前阻塞：EX-030 现场尚未开始，模型服务连续502
+
+Task `task_fd1bc12599dd`／Dispatch `ctx_92a01db8f567`仍开放，实时状态ready/input_accepted、live/idle，不是已结算失败或已退出。协调只读核原Pi任务消息`778624b9`之后记录：2026-12-10 19:50:21至19:54:16 UTC连续四次cyxbmw 502，零工具调用。本轮`ex030-cli-live/`证据目录未创建，定点进程枚举未见PT Renew或匹配的持有者；这是快照，不补造原wait。
+
+由于执行器已经连续尝试，协调停止追加自动恢复消息，未新开操作者、未更换`cyxbmw/gpt-6.2-sol/high`，也未关闭/放弃原派发。不存在本轮GUI结果。下次须先核服务恢复或用户新的恢复指示、原派发和现场状态，再决定接续；保留原35分钟预算起点及失败，不在超时后静默沿用旧期限。父只读记录`.local-analysis/acceptance-wave/ex030-cli-provider-block.json`。EX-030保持受阻，上一方案结论和冻结候选仍有效。
+
+## 历史：EX-030 正式EXE加载作废定向现场已派发
 
 方案Task `task_14d7f0353d4b/ctx_e1ac3fb5054e`已交付。协调完整审源码与相关测试，独立重算13父文件和9旧材料摘要零不符、原模型/推理事件匹配；方案结论见[真实重入触发与证据边界](docs/parallel-save-hardening-live.md#ex030-reentry-plan)。本阶段无构建或GUI结果，不能称重入验证通过。
 
