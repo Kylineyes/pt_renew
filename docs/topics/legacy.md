@@ -4,7 +4,7 @@
 
 ## 先看结论
 
-原 AUTOTRAX 的菜单、覆盖模块、文字解释路径和部分运行行为已有证据。原软件自建单段 FT 保存重开及其默认字段仍未核定；[一次菜单时序与真实后验](../native-menu-click-audit.md#live-menu-conclusion)已在新槽取得，旧终端前景事故的触发者仍不可追溯。正式新增继续等待原软件保存重开等证据。
+原 AUTOTRAX 的菜单、覆盖模块、文字解释路径和部分运行行为已有证据。[原生单段FT保存重开](../native-ft-created-roundtrip.md#native-single-track-result)现已核定顶层12mil场景的七字段、extra=1及CRLF；其他条件和产品新增输出兼容仍待验。[一次菜单时序与真实后验](../native-menu-click-audit.md#live-menu-conclusion)已在新槽取得，旧终端前景事故的触发者仍不可追溯。正式新增能力门保持关闭。
 
 ## 第一层分析：围绕具体软件行为提问
 

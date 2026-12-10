@@ -79,7 +79,13 @@ void NetlistBrowser::requestFile(const QString& path) {
     auto* watcher=new QFutureWatcher<NetlistReadResult>(this);
     connect(watcher,&QFutureWatcher<NetlistReadResult>::finished,this,[this,watcher,generation] {
         const auto result=watcher->result();watcher->deleteLater();m_loading=false;m_open->setEnabled(true);
-        if (generation==m_generation) apply(result); else rebuild();
+        if (generation == m_generation) {
+            apply(result);
+        } else {
+            // 当前来源和映射已由作废操作更新；旧读取完成只恢复控件状态。
+            m_clear->setEnabled(m_external != nullptr);
+            m_copper->setEnabled(m_board != nullptr && m_active != nullptr && !m_analyzing);
+        }
     });
     watcher->setFuture(QtConcurrent::run([path] { return LegacyNetlistReader::readFile(path); }));
 }

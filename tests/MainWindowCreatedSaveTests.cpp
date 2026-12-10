@@ -113,7 +113,7 @@ private slots:
             QCOMPARE(after.extra, i + 1 == reloaded.tracks.size() ? options(seven).extra : before.extra);
         }
         QCOMPARE(reloaded.filePath, output); QCOMPARE(reloaded.sourceBytes, expected);
-        QVERIFY(!pt::trackPlacementUserEntryAvailable()); QVERIFY(!action(window, "place.track")->isEnabled());
+        QVERIFY(pt::trackPlacementUserEntryAvailable()); QVERIFY(!action(window, "place.track")->isEnabled());
     }
 
     void mixedExistingEditsAndCreatedSaveThroughWindow() {

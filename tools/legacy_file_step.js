@@ -105,12 +105,15 @@ function createLegacyFileStep(io) {
             const execution = await tools.powershell({command, timeout: 20});
             const wait = JSON.parse(execution.output.replace(/^\uFEFF/, '').trim());
             if (!['ready', 'pending', 'refused', 'error'].includes(wait.status)) throw new Error('等待结果状态无效');
+            const expectedExit = {ready: 0, pending: 0, refused: 3, error: 2}[wait.status];
+            if (execution.exit_code !== expectedExit || execution.truncated) throw new Error('等待工具退出异常或输出截断');
             if (wait.status !== 'ready') return {...wait, packetWritten, shellExitCode: execution.exit_code};
-            if (execution.exit_code !== 0 || execution.truncated) throw new Error('等待工具退出异常或输出截断');
             stage = '精确新图';
             const current = await optional(root + 'current-state.json');
-            if (!equal(current, wait.state) || current.step !== prefix + '-post' || current.nonce === state.nonce) {
-                throw new Error('等待后状态再次变化或不是预期新动作');
+            if (!current || !equal(current, wait.state) || !Object.keys(binding).every(key => current[key] === binding[key]) ||
+                current.step !== prefix + '-post' || typeof current.nonce !== 'string' ||
+                !/^[a-f0-9]{32}$/.test(current.nonce) || current.nonce === state.nonce) {
+                throw new Error('等待后状态再次变化、身份不符或不是预期新动作');
             }
             const receipt = await optional(base + '.result');
             if (!receipt || receipt.submitted !== true || receipt.packet !== 'packet-' + request.name + '.json') {

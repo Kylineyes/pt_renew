@@ -1,4 +1,41 @@
-# 原 AUTOTRAX 新建单线保存重开取证：未完成
+# 原 AUTOTRAX 新建单线保存重开取证
+
+<a id="native-single-track-result"></a>
+
+## 当前结论：原生单线保存及独立重开通过
+
+2026-12-10，固定AUTOTRAX1.57在普通隔离空板中放置一条顶层、宽12mil的竖线，端点为(1000,1000)→(1000,1025)。原软件通过File→Save实际写出全新`N.PCB`，退出后由独立新实例重开。Status明确显示`Work File Name N.PCB`、`Tracks 1`，其余七类图元计数0；Edit→Track显示Top Layer、Width 12。精确端点由放置坐标图及原生文件交叉确认，不冒称属性框显示了端点。
+
+原生文件52字节，SHA-256为`2ee6741f131ac22042c32b9806d3c74d464c0091cd115591ba9c624f76b1bb85`。每行以CRLF结束，末行也有CRLF，无DOS EOF，FT标签偏移12、ENDPCB偏移44：
+
+```text
+PCB FILE 4
+FT
+1000 1000 1000 1025 12 1 1
+ENDPCB
+```
+
+本样例核定七字段布局、附加值1、CRLF及单记录位于ENDPCB前。对应显式编码器的样例参数为`SevenFields`、`CrLf`、`extra=1`；这是本场景的可复现基准，不自动成为所有层、对象、配置的产品默认策略。第七字段完整电气含义仍见[EX-008](exploration-backlog.md#ex-008)，含NETDEF新增布局见[EX-010](exploration-backlog.md#ex-010)；产品新增输出的原软件兼容仍见[EX-009](exploration-backlog.md#ex-009)，正式入口与默认策略见[EX-029](exploration-backlog.md#ex-029)。正式新增能力门保持关闭。本结论满足原EX-007的有限单线取证条件，该事项从开放队列移除，旧失败历史保留。
+
+### 可复用输入及保存步骤
+
+固定DOSBox-X2026.12.01（源码commit `9a9f97e98453ffc8fa5f270ad6a30b57c6f0a4fc`，EXE SHA `6520e5ce96e5e8a553b66d3ecad1ec47092f1b55d14def3a19dc1e9f5759679d`）使用它自身导出的完整默认mapper，保留Up/Down等导航，只将Left的SDL扫描码80独占重绑到`key_n`，Right的79独占重绑到`key_enter`。Left已在DOS和AUTOTRAX验证，Right先在无挂载DOS提示符验证空命令换行；两者均有`-keydbg`按下/释放记录。不要使用缺失导航绑定的极简mapper，不把这套映射套用于任意版本。
+
+在已核隔离空板中选择Place→Track，指定起终点后退出连续放置。进入File→Save，确认当轮`N`及`N.PCB`都不存在，Left一次使整个默认名变为`N`，Right一次提交。原软件正常补`.PCB`并显示`CONFIRM SAVE PCB FILE`；看清Yes高亮后确认。若出现覆盖提示则取消。该扩展名行为同时有原软件OVR路径分析及本轮实际文件名证据，不是对[不存在的命令行板名](pt-dft-load-static.md#cli-existing-file-required)方案的复用。
+
+保存日志记录探测N.PCB、创建N.$$$、随后打开N.PCB，目录差仅新增N.PCB，没有遗留临时文件或BAK。保存实例退出后以`pt N.PCB`重开，再核Status、画布及属性。重复实验须换独立槽或合法新名，不覆盖此冻结样例。
+
+### 证据与验收边界
+
+操作者Pi会话`01a25dd9-a6bb-730f-bd0f-97912d8b8790`，实际`cyxbmw/gpt-6.2-sol/high`，Task `task_c6e2d1cb44c6`。本机证据位于review-tools工作树`.local-analysis/isolated-acceptance/native-left-roundtrip/`：`mounted/N.PCB`、`delivery.md`、`strict-proof.json`、`image-read-index.json`、原始日志和退出回执；原软件及截图不提交。协调独立重算全文件字节/摘要，核29张实读索引的图片摘要，实际查看留线、保存前名称、独立重开Status和属性四张关键图。现有严格读取工具退出0，重开后文件摘要不变；不重复累加子父验证数量。
+
+原安装99项、旧挂载7项和本轮7项输入前后集合/大小/摘要一致。三个目标及直接持有者共六份原wait为0，最外层宿主自身原父wait缺口保持。子任务清理18空目录及20084字节可重建反汇编缓存，原生输出、输入和必要失败证据保留；该删除量未扣新增证据，非全任务净释放。协调回执`.local-analysis/acceptance-wave/native-left-parent-check.json`。
+
+## 历史阶段：保存文件名输入未生效
+
+2026-12-10早期：新隔离环境已实际放置顶层12mil单线并进入Save，但自动输入未改默认EMPTY.PCB，未确认覆盖、未生成NEWFT。目标与直接持有者正常退出，保存/原生字段/重开当时仍缺；见[单线保存输入受阻与证据](engineering-review.md#native-save-input-block)。以下保留历史黑线现场的失败和原退出边界，不用新图改写旧结论。
+
+## 历史阶段：黑线现场未完成
 
 本 Task 结果为 **failed：没有取得原软件新建、保存并重开的单线样例**。本轮 `live03` 的两张稳定窗口截图及一次目标物理屏幕截图均显示黑底白横线，没有可辨启动页或工作文件名；宿主 Capture → Take screenshot 请求后没有生成客体 PNG。目标正常关闭，原创建者真实 `wait=0`、`forced=false`；原安装、运行副本和冻结输入的完整集合／大小／SHA-256 前后一致。**六／七字段、附加值、换行、排序及新增走线默认值均未核定。**
 
@@ -77,6 +114,6 @@ stderr明确记录加载本轮绝对 `SYN1.conf` 和本轮 `runtime/pt` cwd；st
 
 未新增用户线段，没有可记录的用户所选层、宽、端点或经原软件确认的默认值；六／七字段、附加整数、换行及记录布局不能从未生成文件推断。新增写出与原AUTOTRAX兼容阻塞仍在，由协调者统一决定后续最小试验和产品开放范围。
 
-[探索 EX-007](exploration-backlog.md#ex-007)。
+后续已取得[原生单线保存重开结论](#native-single-track-result)，上述历史失败及当时字段未知保持。
 
 本次只提交文档，不改产品；不重复Qt构建／CTest，既有Debug／Release各19/19不算本次新验证。最终检查为新审计脚本成功、图像回执及文件摘要核对、`git diff --check`；文档提交后将按真实failed向协调者结算，不再启动现场或子代理。

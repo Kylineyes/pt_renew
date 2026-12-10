@@ -1,5 +1,6 @@
 ﻿param(
-    [string]$QtPrefix = (Join-Path $HOME 'Qt\6.12.0\msvc2022_64')
+    [string]$QtPrefix = (Join-Path $HOME 'Qt\6.12.0\msvc2022_64'),
+    [scriptblock]$BuildAction
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,3 +45,19 @@ if ($env:CMAKE_PREFIX_PATH) {
 }
 Write-Host "已启用 Qt 开发环境：$env:QTDIR"
 Write-Host "已启用 MSVC x64 工具集：$env:VCToolsVersion"
+
+if ($BuildAction) {
+    # 请在独立的构建终端调用。控制台代码页由同一控制台内的进程共享。
+    # CMake 探测与实际 cl /showIncludes 都使用 UTF-8；只改输出代码页不足。
+    $savedInputEncoding = [Console]::InputEncoding
+    $savedOutputEncoding = [Console]::OutputEncoding
+    try {
+        $utf8 = [Text.UTF8Encoding]::new($false)
+        [Console]::InputEncoding = $utf8
+        [Console]::OutputEncoding = $utf8
+        & $BuildAction
+    } finally {
+        [Console]::OutputEncoding = $savedOutputEncoding
+        [Console]::InputEncoding = $savedInputEncoding
+    }
+}

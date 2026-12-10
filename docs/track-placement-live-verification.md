@@ -1,5 +1,41 @@
 # 走线放置真实窗口验收记录
 
+<a id="restricted-product-live-result"></a>
+
+## 正式受限新增：菜单主路径与产品／原软件双重重开通过
+
+2026-12-10，固定父候选`6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`（696320字节）以真实Qt Windows平台完成以下限定验收。它不是内部诊断harness、旧d744、失败f979或历史发布C；[受限策略](track-placement-ui.md#restricted-product-candidate)仅开放规范CRLF、纯FT、七字段extra1、12mil顶/底层。完整Release/offscreen25/25和真实增量8/8已另证，不与本轮窗口证据混算。
+
+| 场景 | 实际结果 |
+| --- | --- |
+| 正式鼠标菜单与参数 | “放置自由走线（12 mil，受限）”可用；宽12只读，层初始空，空/2及隐藏底层被中文拒绝；取消参数不新增。 |
+| 顶层与保存点 | 整数面板取(1000,1000)→(1000,1025)，预览状态仍0图元clean，提交1线dirty；菜单撤销/重做及保存后撤销dirty/重做clean通过。该空板视野未直接显示预览轮廓，不能以计数证明预览像素；独立重开后线和完整属性可见。 |
+| 原生另存 | Windows `#32770` 文件框经复核的Escape取消保留修订/一线dirty；原输入路径、已有保护副本均拒绝且SHA不变。普通菜单发布全新UISING.PCB、UIBOTH.PCB，不重绑原来源。 |
+| 底层与历史 | 原顶层红线保持；新增底层(1200,1000)→(1250,1000)，宽12；隐藏目标层取消预览，新增后删除/撤销/重做计数2→1→2→1→2，最终两线。新线移动未在本轮矩阵中单独证到，不外推。 |
+| 产品独立重开 | 两个新PID分别打开UISING/UIBOTH，1/2线、clean；可读顶/底层、宽12、精确端点、extra1。GUI不证明内部Created/Loaded身份。 |
+| AUTOTRAX独立重开 | 四个产品目标全部退出后，两个串行DOSBox-X2026.12.01／AUTOTRAX1.57实例打开本次正式新输出：Status为UISING.PCB/Tracks1、UIBOTH.PCB/Tracks2，其余七计数0；原红竖和新蓝横相符，Top/Bottom Layer、Width12属性通过。精确端点由文件交叉确认，不冒称原软件属性框显示端点。 |
+| 负例与上下文 | 无板、LF、extra42、NETDEF新增菜单灰显；LF旧线删除后仍能另存18字节LFEDIT.PCB。失败载入BAD后保留旧MIXED三线并取消取点；关板再开不残留工具。LIB只读界面已见，但全命令隔离未验。 |
+| 文本焦点 | 参数层及整数坐标内实际P/T显示为文本而不打开菜单；原生文件名也有PT输入证据。真实系统IME及F3文本行为未验。 |
+
+### 正式输出与父核
+
+- `UISING.PCB` 52字节，SHA `2ee6741f131ac22042c32b9806d3c74d464c0091cd115591ba9c624f76b1bb85`，与[原生N.PCB](native-ft-created-roundtrip.md#native-single-track-result)全文件相同。
+- `UIBOTH.PCB` 84字节，SHA `02a94fcdbb37802734fa54e1b639590fa808219482770048e90a42a2d5f8cabc`。原N的44字节前缀和8字节ENDPCB后缀不变，只在结束标记前新增32字节 `FT\r\n1200 1000 1250 1000 12 6 1\r\n`。
+
+两次严格检查原wait0，协调独立构造字节期望并核相等；核受验候选/14项来源摘要、399张原图摘要、77张指定模型实际图片回执及六槽目标身份/串行时序，实际查看防覆盖、真正取消后dirty、保存后clean、产品重开属性、两个DOS Status及下层属性共九张关键图。六目标与六直接持有者均原wait0；最外层owner自身原父wait仍缺。原安装99项、七本轮输入、两个上下文输入及旧/新挂载摘要保持；清理12空scratch目录，删除/归档/净释放均0字节。
+
+### 必须保留的失败及未验边界
+
+- 早期另存取消/焦点误操作实际产生独立`PT.pcb`（52字节，与N同SHA）；保留原动作与文件，不算正式输出、不挂给DOS、不称当时取消成功。后续重新建立修改态并通过Escape取得明确取消证据；两个事实分别成立。
+- F3被Orca以`invalid_argument / Unsupported key: F3`拒绝，未送达产品；不作产品失败或通过判定，不绕过工具门。
+- P输入RPC返回成功，但未出现旧式菜单，亦未观察到IME预编辑；按键是否进入Qt快捷键处理未知。不能用随后鼠标菜单代替P→T验收。
+- 实际系统IME预编辑/提交、加载中重入、活动预览直接成功换板、各不适用输入的完整中文禁用原因、LIB全入口隔离及预览轮廓仍未全面证到。HKL值不等于IME验收，offscreen不替代这些现场。
+- 不扩张到任意线宽/格式、NETDEF新增、覆盖保存、全48发布矩阵或完整DRC/布线/生产。剩余条件继续保留在[EX-029](exploration-backlog.md#ex-029)及已有[EX-030](exploration-backlog.md#ex-030)，不另造重复事项。
+
+Task `task_2ce0bd68efa6`／Dispatch `ctx_274c5342c580`已结算；Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`实际`cyxbmw/gpt-6.2-sol/high`。子证据为review-tools树`.local-analysis/isolated-acceptance/ex029-live/`，最终读图索引`image-read-index-final.json`（旧68张快照保留），父回执`.local-analysis/acceptance-wave/ex029-live-parent-check.json`。原程序、原图和本机文件不提交。下方为历史内部诊断阶段，不能用当前结果改写当时失败。
+
+## 历史：内部诊断与禁用产品阶段
+
 2026-11-02 对父集成源码 `bd885c148b48e40edbfee6d30582a59d86732ff6` 完成了有限范围的真实 Windows 窗口验收。整数面板预览、取消不修改、诊断提交及菜单撤销/重做、普通产品新增菜单禁用、已有走线删除/撤销均取得原图证据；第三槽诊断及普通产品均取得创建者真实正常退出回执。完整 Task **未完成，结算为 failed**：现场 F3、完整文本焦点路径、隐藏目标层和菜单 Esc 取消尚未验证，不能报告全部 GUI 验收通过。
 
 产品 `place.track`／F3 能力门继续为 `false`。诊断程序通过显式 `beginTrackPlacement(17, 6)` 进入内部放置，窗口标题和工具栏均标注“仅诊断入口；产品新增未开放”；其成功提交不证明普通产品新增命令、默认 FT 编码或新增保存已经开放。本轮没有进行新增文件写出，也没有验证原软件兼容性。

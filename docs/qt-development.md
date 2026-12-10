@@ -1,8 +1,95 @@
 # Qt 6 开发环境
 
-验证日期：2026-10-21。
+<a id="ex029-incremental-dependency"></a>
 
-## 已安装环境
+## 当前结论：双 UTF-8 控制台修复增量依赖，父候选离线通过
+
+修复已完成并由协调复核：实际输入/输出Win32控制台代码页均为65001时，CMake自动探测的中文前缀、cl原UTF-8字节及Ninja生成规则一致。仅设置输出代码页仍会乱码，不能只改PowerShell输出编码。新`scripts/Enter-QtEnv.ps1`增加可选`-BuildAction { ... }`，在回调内设置Console输入/输出UTF-8并finally恢复；必须在独立构建终端使用，控制台代码页是同一控制台进程共享状态，不用于用户活动终端。不传参数保留旧环境导入行为，但本机后续CMake配置/构建须放回调内，不能据旧调用方式认定依赖可靠。无需VSLANG、下载或修改安装。
+
+父同一build仅失效旧6732字节编译器检测缓存并由CMake重探，clean后83个对象完整重编。16/16引用对象恢复MainWindow.h依赖；原失败7/7、全量25/25（83.73秒），只触头文件mtime且SHA不变后16个TU实际增量重编、回归8/8。协调核原JUnit、命令exit、16条实际编译行及当前九文件摘要；环境脚本补丁已精确集成，SHA `5fc12a7dd4a086aef7fd9956e3a8c8faf2cf3f671e7e5865bb54de23f2d036a5`。原18/25、缺英文资源、探针路径分隔符误判均保留为历史，不覆盖。
+
+当前父候选696320字节，SHA `6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`，不是失败f979、旧d744或子树候选。此处只认离线/增量通过，正式GUI另验。证据在`.local-analysis/acceptance-wave/ex029-build-repair-utf8-*`，子`utf8-delivery.md`保存两种编码对照；clean删除后重建的字节不算净释放。
+
+独立PowerShell构建终端中的调用形式（原生退出码由调用方检查）：
+
+```powershell
+& ./scripts/Enter-QtEnv.ps1 -QtPrefix "$HOME/scoop/apps/qt6-msvc/current" -BuildAction {
+    cmake -S . -B build/acceptance-fixed -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+    if ($LASTEXITCODE -ne 0) { throw '配置失败' }
+    cmake --build build/acceptance-fixed --parallel 4
+    if ($LASTEXITCODE -ne 0) { throw '构建失败' }
+}
+```
+
+### 首次增量失败及定位（历史）
+
+EX-029九文件源码集成后，复用`build/acceptance-fixed`首次配置/构建退出0（0.97/12.72秒），但全量offscreen CTest退出8，18/25通过：六组SegFault，一组TrackCreatedWorkflow的inline状态读出异常整数。子树全新Release构建25/25通过不替代这个父结果；当前父候选暂停真实GUI与发布。
+
+已直接核：`CMakeFiles/rules.ninja` 的 `msvc_deps_prefix` 与 `CMakeFiles/4.5.1/CMakeCXXCompiler.cmake` 的缓存均为乱码“娉ㄦ剰: 鍖呭惈鏂囦欢:  ”，实际cl输出“注意: 包含文件:  ”。`ninja -t deps CMakeFiles/pt-writing-tests.dir/tests/WritingTests.cpp.obj` 为`#deps 0 (VALID)`；日志显示新MainWindow实现、moc及已改测试TU重编译，但main.cpp和多个未改旧测试TU只重链。MainWindow.h本次增加成员，因此旧对象布局与新库ABI不一致是有直接构建证据支持的原因候选，仍须完整重编译及增量依赖实验确认。
+
+修复续段已证：本机cl在VSLANG1033与2052下均输出逐字节相同的UTF-8中文，只有2052诊断资源；因此单设1033并无效，不能作为修复纳入。协调只读核本机CMake4.5.1的`CMAKE_DETERMINE_MSVC_SHOWINCLUDES_PREFIX`实际使用`execute_process(ENCODING AUTO)`，原UTF-8按GBK解码恰得到缓存乱码。当前改验专属进程中真实控制台代码页与UTF-8输出一致，使CMake自身重新检测中文前缀；不安装语言包、不改全局代码页或手改rules.ninja。小探针通过后仍须完整clean rebuild、失败组/全量及头文件mtime真实增量验证。截至此处这些步骤均未完成，父失败候选仍不可验收。
+
+父首次原证据为`.local-analysis/acceptance-wave/ex029-integrated-*`。构建前旧d744候选及22份QtTest/LastTest日志合计24项已存`ex029-before.zip`并读回SHA核对；首次读回因Windows反斜杠条目名失败，后用规范化路径通过，归档未重建冒充第一次成功。补丁首次git apply对3个新增文件换行转换，随后恢复子树原LF，九文件逐字节一致。所有失败保留，不用本次重编译改写历史截图或原始测试。
+
+历史验证日期：2026-10-21。下面先列 2026-12-10 的环境恢复结果，历史构建/GUI证据不算作本机新验证。
+
+<a id="scoop-restoration"></a>
+
+## 2026-12-10：Scoop 恢复与实际构建验证
+
+用户已明确允许用 Scoop 补齐开发依赖。使用现有 PowerShell 7 和 Scoop，保留下载哈希与 TLS 校验；不修改执行策略或代答管理员提示。
+
+| 组件 | 本次安装/核验结果 |
+| --- | --- |
+| Python | `main/python` 3.15.3，实际 `python.exe --version` 相符 |
+| CMake / CTest | `main/cmake` 4.5.1，两命令版本相符 |
+| Ninja | `main/ninja` 1.13.2，版本相符 |
+| VS 查询工具 | `main/vswhere` 3.1.7；用户完成安装后已查到完整可用、无需重启的 Build Tools 实例 |
+| Qt SDK | 本地 Scoop 包 `qt6-msvc` 6.12.0，路径 `$HOME/scoop/apps/qt6-msvc/current`；qmake/qtpaths 返回6.12.0，Core/Test/SVG的CMake配置、moc/windeployqt存在 |
+| MSVC / Windows SDK | **已完成并通过构建验证**：Build Tools 2022 17.14.46，MSVC 19.44.35230，x64工具集14.44.35207，Windows SDK 10.0.26100.0。初次17.14.45安装器RunAs被取消的记录保留，不改写成当时成功。 |
+
+Qt 使用可复用的[固定 Scoop 清单](../scripts/scoop/qt6-msvc.json)：官方套件 `6.12.0-0-202609280346` 中6个归档的官方SHA-1均核验，另记录归档SHA-256；安装约434 MiB、归档约74 MiB。包含Base/SVG/Tools/翻译和两个图形运行库，不安装Creator/QML/WebEngine/Vulkan；各组件遵循各自许可证。Scoop增加用户级PATH及QTDIR，项目环境脚本本身仍只影响当前进程。没有修改系统级PATH。
+
+初次用Windows PowerShell5.1运行Scoop时未加载出Get-FileHash，`dark`依赖在校验阶段失败；只清理该次失败记录后改用已有PowerShell7，标准哈希校验成功。Qt首次相对清单路径被Scoop当桶名拒绝，改绝对路径成功；原失败日志保留，没有跳过校验。
+
+如从新环境复用，在PowerShell7的项目根目录执行：
+
+```powershell
+scoop install main/python main/cmake main/ninja main/vswhere
+scoop install (Resolve-Path ./scripts/scoop/qt6-msvc.json).Path
+```
+
+用户已完成MSVC安装，本机无须重复安装。Scoop只管理安装器，系统组件的维护/卸载交由Visual Studio Installer。本次vswhere报告安装完整、可启动且无需重启。以下命令供新机器复用；已安装机器从启用环境步骤继续：
+
+```powershell
+scoop install third/vs-buildtools2022
+# 确认完成安装后，在同一PowerShell终端启用项目环境。
+& ./scripts/Enter-QtEnv.ps1 -QtPrefix "$HOME/scoop/apps/qt6-msvc/current"
+cmake --preset release
+cmake --build --preset release
+$env:QT_QPA_PLATFORM = 'offscreen'
+ctest --preset release
+```
+
+已实测EX-005纯合成链151/151、文档检查器测试4/4、JS合成IO17/17通过；没有裸跑涉及真实进程/Windows API的全部Python测试。初次Enter-QtEnv缺系统VS查询器退出1和空实例列表属于安装前历史，不覆盖后续成功。
+
+<a id="msvc-build-verified"></a>
+
+### 用户完成安装后的实机验证
+
+在同一PowerShell7进程用Scoop版Qt启用项目环境，实际找到 `C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools` 下的x64编译器及Windows SDK。配置显式指定Scoop Python，构建限制4并行，测试串行且 `QT_QPA_PLATFORM=offscreen`，TEMP/TMP只指向本项目忽略目录。
+
+- `cmake --preset release -DPython3_EXECUTABLE=.../scoop/apps/python/current/python.exe`：退出0，4.30秒。
+- `cmake --build --preset release --parallel 4`：退出0，42.95秒；产物位于 `build/release/`。
+- `ctest --preset release --parallel 1 --output-on-failure`：**24/24组通过，51.77秒**，包括22组C++和2组纯合成Python；Qt组日志无失败或跳过。
+- `build/release/pt-renew.exe --version`：退出0，`pt-renew 0.12.0-alpha`。
+- 配置中的可选 `WrapVulkanHeaders` 缺失不影响二维Widgets构建，没有据此加装Vulkan。
+
+这证明当前MSVC2022/Qt6.12组合可以构建项目及运行既有自动测试，不等于下文历史MSVC2026环境被逐字节恢复、真实GUI验收、原软件往返或四项静态风险已闭环。没有打开可见GUI、AUTOTRAX或DOSBox，没有改产品C++源码。
+
+本机证据在 `.local-analysis/environment-restore/`：`msvc-ready-result.json`、配置/构建/CTest/版本日志和JUnit文件；旧安装失败回执仍保留。`build/release/`约52 MiB，保留供后续复现与增量构建复用。
+
+## 历史已安装环境
 
 | 组件 | 版本/配置 |
 | --- | --- |

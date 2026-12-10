@@ -1,6 +1,6 @@
 # PT Renew
 
-**v0.12.0-alpha 轻量编辑发布候选已准备**，见[候选范围与验证](docs/releases/v0.12.0-alpha.md)：独立Release构建、24/24组自动测试及[48项当前候选GUI验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)通过，正式新增仍禁用；main合并与新标签尚待完成。下方v0.11.0-alpha下载仍指向原只读发行包。
+**v0.12.0-alpha 轻量编辑源码已合入 main，标签和公开发行附件尚未发布**，见[候选范围与验证](docs/releases/v0.12.0-alpha.md)：历史固定 C 候选通过独立 Release 构建、24/24 组自动测试及[48 项 GUI 验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)，正式新增仍禁用。2026-12-10 HTTPS 只读查询确认远端基线与上述状态；下方下载仍为 v0.11.0-alpha 只读发行包。本轮环境缺口、两项 JS 修复和待复现风险见[全工程审查](docs/engineering-review.md)。
 
 使用 **C++ + Qt 6** 重建 DOS 版 Protel AUTOTRAX 的 Windows 桌面工程。当前支持旧 PCB / LIB / NET 资料查看、选择定位、测量及受限铜层分析；dev 另有自由走线编辑和保留原件的另存为。
 
@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 已发布 v0.11.0-alpha | PCB / LIB / NET 只读查看，选择、定位、测量及端点捕捉，受限铜分析 | 不含编辑、保存或新增；见[发布说明](docs/releases/v0.11.0-alpha.md) |
 | dev | 已载入自由 FT 的整数整线移动、删除、撤销重做、保存点及另存全新 PCB | 不覆盖原件或已有目标，Ctrl+S 未开放 |
-| 内部显式新增 | 参数明确时的预览、提交、编码和新文件另存闭环 | 正式菜单／F3／P→T 仍禁用，默认字段待原软件核定 |
+| 当前工作区受限新增 | 规范纯FT/CRLF/七字段extra1板的12mil顶/底层；正式鼠标菜单、Windows另存及产品/原软件双重重开已验 | 未提交发行；F3/P→T/真实IME等仍待验，NETDEF/其它格式新增仍拒绝；见[验收范围](docs/track-placement-live-verification.md#restricted-product-live-result) |
 
 文字与部分轮廓为近似显示，旧格式覆盖受限。网络引脚映射与铜几何接触各有独立边界；当前不提供完整 DRC、断短路确认、交互布线、元件放置或生产输出。
 
@@ -23,14 +23,14 @@
 从源码构建，在项目根目录的 PowerShell 中运行：
 
 ~~~powershell
-& ./scripts/Enter-QtEnv.ps1
+& ./scripts/Enter-QtEnv.ps1 -QtPrefix "$HOME/scoop/apps/qt6-msvc/current"
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
 & ./build/debug/pt-renew.exe
 ~~~
 
-已有环境为 Qt 6.12.0 MSVC x64、Visual Studio 2026、CMake 和 Ninja。安装路径及平台验证范围见[开发环境](docs/qt-development.md)，打包见[发布构建](docs/releases/v0.11.0-alpha-build.md)。
+当前环境已通过实际构建验证：Qt 6.12.0 MSVC x64、Build Tools 2022 17.14.46／MSVC 19.44、Windows SDK 10.0.26100.0，以及 Scoop 的 Python、CMake、Ninja。Release 构建成功，offscreen CTest **24/24组通过**。组件与命令见[环境恢复及验证](docs/qt-development.md#msvc-build-verified)，打包见[发布构建](docs/releases/v0.11.0-alpha-build.md)。
 
 ## 逐步了解软件
 

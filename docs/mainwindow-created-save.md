@@ -1,5 +1,7 @@
 # 主窗显式新增另存闭环
 
+后续更新：当前工作区普通`saveAsFile`已按[受限产品策略](track-placement-ui.md#restricted-product-candidate)为适用Created调用同一显式writer，规范简单板12mil顶/底层的[正式菜单另存与双重重开](track-placement-live-verification.md#restricted-product-live-result)通过。底层默认writer仍拒绝Created，显式API仍非通用缺省保证。下文“普通主窗拒绝／门false”为原内部阶段记录，不覆盖当前有限接入，也不把原阶段改写成当时已开放。
+
 `MainWindow::saveAsFileWithCreated(path, options, error)` 已把主窗中真实提交的 Created 走线接到显式 writer 发布流程。成功后工作副本进入保存点，撤销变 dirty、重做回到保存点变 clean；写出失败保留文档、身份、历史、dirty 和最近成功输出元信息。普通 `saveAsFile`／文件菜单继续使用默认 writer，仍拒绝 Created，`trackPlacementUserEntryAvailable()` 仍为 `false`。
 
 这是**内部显式验收 API**，没有增加用户菜单、命令行开关或 FT 默认值，不代表原 AUTOTRAX 兼容，也不代表普通产品新增功能已开放。

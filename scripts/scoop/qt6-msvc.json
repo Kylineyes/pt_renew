@@ -1,0 +1,40 @@
+{
+  "version": "6.12.0",
+  "description": "PT Renew 最小 Qt 6.12.0 MSVC x64 SDK，固定官方预编译归档。",
+  "homepage": "https://www.qt.io/",
+  "license": {
+    "identifier": "LGPL-3.0-only|GPL-3.0-only|LicenseRef-Qt-Commercial",
+    "url": "https://www.qt.io/licensing/"
+  },
+  "architecture": {
+    "64bit": {
+      "url": [
+        "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6120/qt6_6120_msvc2022_64/qt.qt6.6120.win64_msvc2022_64/6.12.0-0-202609280346qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+        "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6120/qt6_6120_msvc2022_64/qt.qt6.6120.win64_msvc2022_64/6.12.0-0-202609280346qtsvg-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+        "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6120/qt6_6120_msvc2022_64/qt.qt6.6120.win64_msvc2022_64/6.12.0-0-202609280346qttools-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+        "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6120/qt6_6120_msvc2022_64/qt.qt6.6120.win64_msvc2022_64/6.12.0-0-202609280346qttranslations-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+        "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6120/qt6_6120_msvc2022_64/qt.qt6.6120.win64_msvc2022_64/6.12.0-0-202609280346d3dcompiler_47-x64.7z",
+        "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6120/qt6_6120_msvc2022_64/qt.qt6.6120.win64_msvc2022_64/6.12.0-0-202609280346opengl32sw-64-mesa_11_2_2-signed_sha256.7z"
+      ],
+      "hash": [
+        "sha1:bf35f8916164c6f313af8347dd0e91efe18178f0",
+        "sha1:e1c5b24e2448539684ac59dfc1a1be4de01de1d1",
+        "sha1:879b647b61a1da35d50132e3a51ec5895b03fb95",
+        "sha1:65b03166eff4d8cdbc431a9089255e95c7a91e3d",
+        "sha1:b273851c7b07204558a90432641c63b9bceb8aee",
+        "sha1:8b42f0e97800d87bb449f5a2acdb7faaf7379d5d"
+      ],
+      "extract_to": ["", "", "", "", "bin", "bin"]
+    }
+  },
+  "post_install": [
+    "Set-Content -LiteralPath \"$dir\\bin\\qt.conf\" -Value \"[Paths]`nPrefix=..`n\" -Encoding ascii"
+  ],
+  "env_add_path": "bin",
+  "env_set": {"QTDIR": "$dir"},
+  "notes": [
+    "仅安装 Base/SVG/Tools/翻译及官方图形运行库，不含 Creator/QML/WebEngine/Vulkan。",
+    "需另备 MSVC x64 与 Windows SDK；此清单不安装编译器、不自动升级 Qt。",
+    "各模块及图形运行库遵循各自许可证，不能用本清单的简写代替逐模块许可核对。"
+  ]
+}

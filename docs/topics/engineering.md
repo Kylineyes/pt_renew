@@ -27,13 +27,13 @@
 在项目根目录的同一 PowerShell 中运行：
 
 ~~~powershell
-& ./scripts/Enter-QtEnv.ps1
+& ./scripts/Enter-QtEnv.ps1 -QtPrefix "$HOME/scoop/apps/qt6-msvc/current"
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
 ~~~
 
-Release 使用同名 release 预设。Qt 6.12.0 MSVC x64、Visual Studio 2026、CMake / Ninja 已有；先检查[环境说明](../qt-development.md)和现有 build，不为文档调整安装依赖或重复构建。跨工作树构建写入独立。
+Release 使用同名 release 预设。当前已核定Qt6.12.0／Build Tools2022／MSVC19.44／Windows SDK10.0.26100.0，以及Scoop的Python/CMake/Ninja；Release构建和offscreen CTest24/24通过。见[实际环境验证](../qt-development.md#msvc-build-verified)，不要将历史Visual Studio2026或GUI结果当作本机相同配置。跨工作树构建写入独立，已有 `build/release` 可供本树增量复用。
 
 桌面程序无需 Python；Python 用于研究和诊断。发布包使用方法见[发布说明](../releases/v0.11.0-alpha.md)，打包步骤见[构建与打包](../releases/v0.11.0-alpha-build.md)。dev 编辑功能不自动进入已有 alpha 压缩包。
 
@@ -55,6 +55,7 @@ Release 使用同名 release 预设。Qt 6.12.0 MSVC x64、Visual Studio 2026、
 
 ## 按需深入
 
+- [全工程审查与离线验收](../engineering-review.md)：历史卡点去重、两项 JS 修复、四项待复现 C++ 风险及环境缺口。
 - [Qt 开发环境](../qt-development.md)：组件、路径、构建及平台限制。
 - [综合候选验证](../native-sample-wave.md)、[核心边界审查](../track-core-boundary-review.md)：固定候选和检查范围。
 - [主窗真实 Qt 验收](../parallel-save-hardening-live.md)：交互、文件输出及原创建者退出证据。

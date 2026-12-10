@@ -18,6 +18,8 @@ add_library(pt_core STATIC
     src/application/TrackPlacementSession.cpp
     src/application/TrackPlacementController.h
     src/application/TrackPlacementController.cpp
+    src/application/TrackCreationPolicy.h
+    src/application/TrackCreationPolicy.cpp
     src/application/CommandCatalog.cpp
     src/application/CommandCatalog.h
     src/application/ComponentTableModel.h
@@ -154,7 +156,7 @@ if(BUILD_TESTING)
         add_test(NAME pt-${test_name}-tests COMMAND pt-${test_name}-tests -o -,txt -o ${test_name}-test-results.txt,txt)
         set_tests_properties(pt-${test_name}-tests PROPERTIES TIMEOUT 30)
     endforeach()
-    foreach(test_name IN ITEMS track-created-writing track-placement-ui track-created-workflow mainwindow-created-save)
+    foreach(test_name IN ITEMS track-created-writing track-placement-ui track-created-workflow mainwindow-created-save product-track-creation)
         if(test_name STREQUAL "track-created-writing")
             set(test_source tests/TrackCreatedWritingTests.cpp)
             set(test_library pt_core)
@@ -163,6 +165,9 @@ if(BUILD_TESTING)
             set(test_library pt_ui)
         elseif(test_name STREQUAL "mainwindow-created-save")
             set(test_source tests/MainWindowCreatedSaveTests.cpp)
+            set(test_library pt_ui)
+        elseif(test_name STREQUAL "product-track-creation")
+            set(test_source tests/ProductTrackCreationTests.cpp)
             set(test_library pt_ui)
         else()
             set(test_source tests/TrackCreatedWorkflowTests.cpp)
