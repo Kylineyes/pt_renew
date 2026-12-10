@@ -1,6 +1,12 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前人工现场：F3 两项已由用户确认，窗口控制权仍属用户
+## 当前推进：人工现场已关闭，继续禁用提示与 LIB 隔离补验
+
+用户明确不再测试，授权代理关闭并自主推进。协调通过原生取消和关闭按钮退出PID17956，原hold.py的exit.json确认相同FILETIME及original_wait=0；输入MIXED摘要保持，进程枚举无目标17956/持有者7380。只取得目标原wait，持有者自身没有原父wait，不补造。关闭原始回执在父`.local-analysis/acceptance-wave/manual-f3-*.json`，子原exit.json保留。控制权已交还代理，不再等待用户操作。
+
+在`test/ex029-context-followup`续领EX-029，沿同一Pi cyxbmw/gpt-6.2-sol/high、唯一操作者，先验证无板/LF/extra42/NETDEF的中文禁用原因是否真实可见及LIB焦点隔离；派发编号尚未建立。证据预定子树`.local-analysis/isolated-acceptance/ex029-context-followup/`。固定6f2c候选不重编、不热改；先取得缺陷实证，再另行实现。F3核心人工结果不重复，无需用户再次协助；其它F3上下文如工具仍拒绝则保留边界。EX-030真实加载中重入下一阶段另定有界方案，本次不冒领或外推。
+
+## 历史：人工反馈时窗口仍属用户
 
 用户要求启动F3环境，协调核固定6f2c候选并用既有hold.py启动普通隔离MIXED副本；用户确认画布F3打开宽12/铜层空参数框、铜层文本焦点再次F3不重复弹框。按[人工F3结论](docs/track-placement-live-verification.md#manual-f3-result)记用户实测通过，不冒称自动桌控或截图父核。
 

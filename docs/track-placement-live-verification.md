@@ -11,7 +11,7 @@
 
 这两项记为**用户人工实测通过**，不是Orca自动发送F3成功，也不是代理截图父核；本轮未收集按键前后截图或Qt事件轨迹。无板/不适用板图、其它文本框、LIB焦点下F3仍不外推。工具原`Unsupported key: F3`失败保持，不因人工正例删除。
 
-创建记录：PID17956、FILETIME134413930336785902、主窗HWND198410，目标直接持有者PID7380；候选SHA仍为`6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`。本机证据在review-tools树`.local-analysis/isolated-acceptance/ex029-manual-f3/`，人工反馈另存`user-confirmation.json`。记录反馈时`exit.json`尚不存在，窗口控制权仍属用户；不关闭、不重启、不声称已正常退出或完成最终输入保护结算。后续收尾需读取原持有者退出回执并核副本摘要。剩余[EX-029](exploration-backlog.md#ex-029)不因两项人工结果整体关闭。
+创建记录：PID17956、FILETIME134413930336785902、主窗HWND198410，目标直接持有者PID7380；候选SHA仍为`6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`。本机证据在review-tools树`.local-analysis/isolated-acceptance/ex029-manual-f3/`，人工反馈另存`user-confirmation.json`。记录反馈时`exit.json`尚不存在，窗口控制权仍属用户；不关闭、不重启、不声称已正常退出或完成最终输入保护结算。后续用户授权关闭，协调取消参数框后正常关闭：同PID/FILETIME的目标原wait0、副本SHA保持，枚举无目标和持有者；持有者自身原父wait仍缺。此收尾不补造按键截图。剩余[EX-029](exploration-backlog.md#ex-029)不因两项人工结果整体关闭。
 
 <a id="input-followup-result"></a>
 
