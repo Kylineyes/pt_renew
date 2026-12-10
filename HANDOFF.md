@@ -1,6 +1,12 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前结算：EX-030 CLI正对照通过，竞争未命中，运行器定向修正
+## 当前阻塞：EX-030运行器离线修正尚未执行，服务连续502
+
+Task `task_cf1d14d6ee1d`／Dispatch `ctx_d17241f43a47`仍开放ready/input_accepted、live/idle。协调核原Pi任务消息`5cf7234b`（20:25:16 UTC）之后连续四次502，最后一次20:30:45 UTC，零工具调用，`ex030-runner-fix/`目录未创建。没有本轮代码改动、测试或GUI结果。原CLI正对照父核及取样缺陷结论保持。
+
+执行器已连续尝试，协调不追加自动恢复、不换模型、不另开任务或操作者；派发未结算，不冒称代理进程退出。父记录`.local-analysis/acceptance-wave/ex030-runner-fix-provider-block.json`。后续须先核服务恢复或用户新恢复指示、原任务状态及原25分钟预算；超时后明确新时段，不静默沿用。旧候选/输入/原失败保持冻结，EX-030受阻。
+
+## 历史结算：EX-030 CLI正对照通过，竞争未命中，运行器定向修正
 
 Task `task_fd1bc12599dd`／Dispatch `ctx_92a01db8f567`已succeeded/settled交付；这表示完成尝试与报告，不等于竞争通过。原Pi记录19:55:14 UTC用户消息`61c3e56b`“继续”后沿原模型/预算恢复；此前协调停止自动重试的快照保留为历史。c0d584正式EXE小号CLI+NET真实显示GND、两唯一焊盘映射、五图元三线及clean。竞争实例在首次capture.windows之前漏绑SLOT，误读旧退出槽并中止；没有关板/B动作，随后仅A稳定终态，启动作废及旧回调仍未验。
 
