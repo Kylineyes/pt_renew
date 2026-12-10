@@ -6,7 +6,7 @@ Task `task_fd1bc12599dd`／Dispatch `ctx_92a01db8f567`已succeeded/settled交付
 
 协调已实际读四关键图，独立核143项来源/候选/原件与挂载、6图摘要及4指定模型实读载荷，两目标和直接持有者原wait0且串行；最外层原父wait仍缺。父只读脚本/回执`.local-analysis/acceptance-wave/audit_ex030_cli.py`、`ex030-cli-parent-check.json`，子交付`ex030-cli-live/delivery.md`。新结论见[CLI定向尝试](docs/parallel-save-hardening-live.md#ex030-cli-live-result)。未改产品/候选/旧失败，未写PCB输出。
 
-下一步仅离线修验收运行器：首次身份检查前显式绑定当前槽，模拟测试复现旧错并核错误身份/未知状态零输入；检查折叠菜单下open/save是否能通过现成只读接口观察，缺失必须unknown。当前主窗取样没有菜单子项，不能仅修绑定就盲开第二轮。保持同Pi `cyxbmw/gpt-6.2-sol/high`、review-tools历史改动、冻结候选和唯一操作者；本阶段不启动GUI。协调分支`test/ex030-cli-live-followup`，父任务正文`spec-ex030-runner-fix.md`、子证据`ex030-runner-fix/`，派发编号尚未建立。若无隐藏状态能力，下一阶段再审公开API诊断宿主，证据等级分开，不冒称正式EXE重入通过。
+下一步仅离线修验收运行器：首次身份检查前显式绑定当前槽，模拟测试复现旧错并核错误身份/未知状态零输入；检查折叠菜单下open/save是否能通过现成只读接口观察，缺失必须unknown。当前主窗取样没有菜单子项，不能仅修绑定就盲开第二轮。保持同Pi `cyxbmw/gpt-6.2-sol/high`、review-tools历史改动、冻结候选和唯一操作者；本阶段不启动GUI。协调分支`test/ex030-cli-live-followup`，父任务正文`spec-ex030-runner-fix.md`、子证据`ex030-runner-fix/`；Task `task_cf1d14d6ee1d`／Dispatch `ctx_d17241f43a47`已续派ready，尚无交付。若无隐藏状态能力，下一阶段再审公开API诊断宿主，证据等级分开，不冒称正式EXE重入通过。
 
 ## 历史阻塞：EX-030 现场尚未开始，模型服务连续502
 
