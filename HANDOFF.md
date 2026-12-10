@@ -1,10 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前推进：EX-029 输入与可见交互补验
+## 当前结算：EX-029 输入与可见交互补验已父核
 
-用户要求继续推进。已核共享dev为`7e91430`且工作区干净；协调在独立`test/ex029-input-followup`续领EX-029，同一现场沿`review-tools-20261210`和Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`，模型覆盖仍为`cyxbmw/gpt-6.2-sol/high`，唯一桌面操作者。接续派发尚未建立，不能称现场已开始；本轮证据预定子树`.local-analysis/isolated-acceptance/ex029-input-followup/`，协调任务正文在`.local-analysis/acceptance-wave/spec-ex029-input-followup.md`。
+Task `task_b776c84e6fa3`／Dispatch `ctx_67cc540caa08`已交付并完成协调只读核验。沿同一Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`、`cyxbmw/gpt-6.2-sol/high`和唯一操作者；502记录保留，恢复后没有更换模型或重复启动。当前没有新派现场。
 
-范围是画布焦点与P→T输入方式、可见预览/取消、活动预览成功换板、可实测IME及禁用原因。不重复UISING/UIBOTH已验保存或AUTOTRAX重开；F3工具拒绝不绕过。父`build/acceptance-fixed/pt-renew.exe`再次核定696320字节、SHA`6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`，现场期间不重编、不改候选。先取得可观察失败及最小复现，若需修改产品再单独定界并重冻。现有授权沿用，禁止更改全局IME/剪贴板、读取私钥、破坏冻结原证据。Git作者与推送已恢复，旧认证受阻不再重做。
+固定6f2c候选在真实Windows窗口通过小写`p→t`打开正式参数框、铜层字段IME预编辑`ni`→Space提交“你”、完整可见预览与取消、活动预览经文件菜单成功换到N且不残留。旧大写P也走press-key，不是type-text；其修饰/焦点根因仍未知，不将本轮小写正例改写为旧失败通过。限定结论见[输入与预览补验](docs/track-placement-live-verification.md#input-followup-result)。F3工具受阻、完整中文禁用原因、LIB全入口、加载中重入和最外层原父wait仍缺，EX-029开放，EX-030不据此关闭。
+
+父核14项候选/相关文件、99原件、10+8旧挂载、2207前轮证据和两普通输入副本摘要一致；59图摘要与20指定模型实读载荷通过，协调实际看八关键图。目标与直接持有者原wait0。父回执`.local-analysis/acceptance-wave/ex029-input-followup-parent-check.json`，子证据`.local-analysis/isolated-acceptance/ex029-input-followup/`。没有改产品、重编、新板输出或DOSBox重跑；父EXE仍696320字节、SHA`6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`。三个源文件的Git CRLF工作树变化已在子报告单列，父按本轮实际字节核定，未改换行。删除/归档/净释放均0。
+
+此次仅在`test/ex029-input-followup`更新文档并按规范合入dev；实际提交/推送以实时Git为准。下一步定向补完整禁用原因和LIB入口；F3等待支持的真实输入方式，不绕过工具门；加载中重入须另定可观察触发方案，不以最终静态界面代替。原用户授权、模型覆盖、原件保护和单操作者约束继续有效。
 
 ## Git 结算：作者已配置，成果已通过 SSH 推送 dev
 

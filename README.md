@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 已发布 v0.11.0-alpha | PCB / LIB / NET 只读查看，选择、定位、测量及端点捕捉，受限铜分析 | 不含编辑、保存或新增；见[发布说明](docs/releases/v0.11.0-alpha.md) |
 | dev | 已载入自由 FT 的整数整线移动、删除、撤销重做、保存点及另存全新 PCB | 不覆盖原件或已有目标，Ctrl+S 未开放 |
-| 当前工作区受限新增 | 规范纯FT/CRLF/七字段extra1板的12mil顶/底层；正式鼠标菜单、Windows另存及产品/原软件双重重开已验 | 未提交发行；F3/P→T/真实IME等仍待验，NETDEF/其它格式新增仍拒绝；见[验收范围](docs/track-placement-live-verification.md#restricted-product-live-result) |
+| 当前工作区受限新增 | 规范纯FT/CRLF/七字段extra1板的12mil顶/底层；正式鼠标菜单、Windows另存及产品/原软件双重重开已验 | 已合入dev，未发行；小写p→t、参数字段IME及预览换板补验通过，F3与其它上下文仍待验，NETDEF/其它格式新增仍拒绝；见[验收范围](docs/track-placement-live-verification.md#restricted-product-live-result) |
 
 文字与部分轮廓为近似显示，旧格式覆盖受限。网络引脚映射与铜几何接触各有独立边界；当前不提供完整 DRC、断短路确认、交互布线、元件放置或生产输出。
 

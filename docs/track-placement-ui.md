@@ -4,13 +4,13 @@
 
 ## EX-029 受限正式入口候选（菜单主路径及双重重开通过）
 
-在[简单新增输出的原软件重开](pcb-legacy-native-verification.md#created-output-result)通过后，已实现并合入当前工作区九文件候选：唯一 `trackPlacementUserEntryAvailable()` 开启，但每个板图另经 `TrackCreationPolicy` 检查；菜单、画布F3及旧式P→T共用同一QAction。下面的“门false／默认主窗拒绝全部Created”描述此前内部阶段，不再代表该候选代码；候选已通过父离线及增量构建复验，后续[真实菜单主路径与双重重开](track-placement-live-verification.md#restricted-product-live-result)也已父核；F3/P→T/真实IME等仍未闭环。
+在[简单新增输出的原软件重开](pcb-legacy-native-verification.md#created-output-result)通过后，已实现并合入当前工作区九文件候选：唯一 `trackPlacementUserEntryAvailable()` 开启，但每个板图另经 `TrackCreationPolicy` 检查；菜单、画布F3及旧式P→T共用同一QAction。下面的“门false／默认主窗拒绝全部Created”描述此前内部阶段，不再代表该候选代码；候选已通过父离线及增量构建复验，后续[真实菜单主路径与双重重开](track-placement-live-verification.md#restricted-product-live-result)也已父核；后续[输入与预览补验](track-placement-live-verification.md#input-followup-result)也已父核；F3及剩余上下文仍未闭环。
 
 **范围：** 标准 `PCB FILE 4` 头，仅自由FT与ENDPCB，全CRLF且末尾CRLF、无DOS EOF/空白变体；输入为空板或七字段width12、layer1/6、extra1的规范FT序列。正式新增宽度固定12mil，用户必须选择可见顶/底层；坐标沿现有整数、±1000000与非零长度约束，不把模型范围等同原软件全坐标实测。不适用板图禁用新增并给中文原因；旧移动/删除另存保持。NETDEF、元件/其它图元、其它宽度、六字段/LF/混合换行不在本次正式新增范围，显式研究API不受产品策略冒充。
 
 源策略使用严格读取器的顶层边界和逐记录规范字节比对，不复制行索引或猜ENDPCB；按原件共享身份缓存，只在成功换板或清板时更新，焦点、工作修订与撤销不重复解析。参数框返回重新核原件/工作文档/修订/读取代次及图层。普通另存含Created时重新核源策略与所有Created，再复用显式writer写七字段CRLF/extra1；内存extra仍空。无Created仍走原默认writer，底层默认writer本身仍拒绝Created，同输入/已有目标/容量/身份和陈旧文件框保护保持。
 
-子树Release/offscreen定向6/6、全量25/25通过，新增专项27项（含初始化/清理），覆盖三种入口、19种格式负例、普通另存、保存点、缓存失效、模态代次及合成Qt IME。父审补丁并逐文件SHA核一致后，在原增量构建中出现18/25、六组崩溃及一组异常状态值：Ninja的MSVC头文件前缀缓存乱码、旧引用对象依赖为0，新增MainWindow字段后旧TU仅重链。详见[增量依赖阻塞](qt-development.md#ex029-incremental-dependency)。该失败未隐藏；后续双UTF-8控制台修复已由CMake自动探测及真实依赖证明，父全量25/25、头文件触碰后实际增量8/8通过。当前父候选SHA为6f2c3351…，正式鼠标菜单、Windows另存防覆盖和新输出产品／原软件重开已另轮通过，原生IME/键盘入口及部分上下文仍未验。[EX-029](exploration-backlog.md#ex-029)继续保留。
+子树Release/offscreen定向6/6、全量25/25通过，新增专项27项（含初始化/清理），覆盖三种入口、19种格式负例、普通另存、保存点、缓存失效、模态代次及合成Qt IME。父审补丁并逐文件SHA核一致后，在原增量构建中出现18/25、六组崩溃及一组异常状态值：Ninja的MSVC头文件前缀缓存乱码、旧引用对象依赖为0，新增MainWindow字段后旧TU仅重链。详见[增量依赖阻塞](qt-development.md#ex029-incremental-dependency)。该失败未隐藏；后续双UTF-8控制台修复已由CMake自动探测及真实依赖证明，父全量25/25、头文件触碰后实际增量8/8通过。当前父候选SHA为6f2c3351…，正式鼠标菜单、Windows另存防覆盖和新输出产品／原软件重开已另轮通过，小写p→t、参数字段真实IME、可见预览与成功换板随后补验通过；F3及其它上下文仍未验。[EX-029](exploration-backlog.md#ex-029)继续保留。
 
 ## 历史内部接入阶段
 

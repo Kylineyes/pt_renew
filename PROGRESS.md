@@ -1,6 +1,6 @@
 # 当前能力概览
 
-**当前开发候选提示：** [EX-029受限新增入口](docs/track-placement-ui.md#restricted-product-candidate)已集成到工作区。父首次增量18/25的MSVC依赖乱码已修复，完整重编后25/25、真实增量回归8/8通过；当前父候选SHA为6f2c3351…，已通过[正式菜单、Windows另存、产品及AUTOTRAX双重重开](docs/track-placement-live-verification.md#restricted-product-live-result)的限定主路径；F3/P→T/真实IME等仍未验，不称EX-029闭环或发布通过。此前候选和原失败保持独立。
+**当前开发候选提示：** [EX-029受限新增入口](docs/track-placement-ui.md#restricted-product-candidate)已集成到工作区。父首次增量18/25的MSVC依赖乱码已修复，完整重编后25/25、真实增量回归8/8通过；当前父候选SHA为6f2c3351…，已通过[正式菜单、Windows另存、产品及AUTOTRAX双重重开](docs/track-placement-live-verification.md#restricted-product-live-result)的限定主路径；后续[小写p→t、参数字段真实IME、可见预览及成功换板](docs/track-placement-live-verification.md#input-followup-result)已父核通过；F3及剩余上下文仍未验，不称EX-029闭环或发布通过。此前候选和原失败保持独立。
 
 新 agent 接手只读 [HANDOFF.md](HANDOFF.md)：当前基线、已交付研究、剩余问题、下一步、授权和本机证据均在其中。本页只提供能力速览；软件模型与实现见[文档导航](docs/README.md)，未知问题见[探索待办](docs/exploration-backlog.md)。
 
@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 已发布 v0.11.0-alpha | PCB／LIB／NET 只读查看、选择定位、测量／端点捕捉、受限铜分析 | 不包含 dev 编辑功能；部分字形／轮廓近似 |
 | dev 编辑与另存 | 已载入自由 FT 的整数整线移动／删除、历史、保存点、全新目标另存 | 不覆盖原件或已有目标，不改宽／层／extra；其他图元／元件仍只读 |
-| 受限正式新增与内部 Created | 规范简单板12mil顶/底层的正式菜单、普通另存及双重重开已验；内部显式链保留 | 默认底层writer仍拒绝Created，由主窗策略调用显式writer；NETDEF/其它格式新增拒绝，F3/P→T/真实IME未闭环 |
+| 受限正式新增与内部 Created | 规范简单板12mil顶/底层的正式菜单、普通另存及双重重开已验；内部显式链保留 | 默认底层writer仍拒绝Created，由主窗策略调用显式writer；NETDEF/其它格式新增拒绝，小写p→t及参数字段IME已验，F3与剩余上下文未闭环 |
 | 原软件兼容 | 一次菜单时序／真实后验、连续两轮新客体捕获；固定场景Information／Status文件名及八计数；配置与AUTOEXEC有界静态链 | 完整配置继承归因、IME／队列条件、跨条件默认策略与完整输出兼容仍未过；单线原生保存重开已过 |
 | LIB／网络 | 严格库浏览、引脚映射及保守铜几何 | 未实现元件放置／替换、库写入、完整 DRC、布线及生产输出 |
 
