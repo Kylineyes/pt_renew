@@ -1,5 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
+## 当前接续：EX-030 有界重入方案核查
+
+新协调`3bc245e1-9d3f-4c01-984e-796758cf8c16`已核实时Git，接手基线本地/远端dev均为`c3db26c`且工作区干净；旧协调会话与用户给定快照只读，不恢复或修改。原最近Dispatch `ctx_5cbb2fdaa979`为succeeded/settled/exited；已通过run-use接管既有`run_91cd335867db`，其旧objective只是历史名称。
+
+已在独立`test/ex030-reentry-plan`领取[EX-030](docs/exploration-backlog.md#ex-030)，先同步共享领取后续派原Pi操作者做最多20分钟方案核查，最后5分钟交付。继续用户既有自主推进授权及`cyxbmw/gpt-6.2-sol/high`具体模型覆盖，现场仍唯一操作者；无需重复人工F3。本阶段不启动GUI、不改产品，先明确普通EXE与公开API诊断宿主分别可证明的加载/模态时序、直接观察判据和有界收尾，审方案后再安排现场。
+
+父`build/acceptance-reason/pt-renew.exe`已实时重算为696832字节、SHA`c0d584921e52ed758b8fcb4b72132d67d3a36d82ab5de9b5dcc30e62d21901ae`。父新旧候选和冻结证据均只读；review-tools树18项历史修改/未跟踪保留，不清理或覆盖。任务正文`.local-analysis/acceptance-wave/spec-ex030-reentry-plan.md`，新子证据`.local-analysis/isolated-acceptance/ex030-reentry-plan/`；派发编号尚未建立，无新GUI结果。EX-029其它F3/LIB及EX-030尚未闭环，旧最外层原父wait缺口不补造。
+
+
 ## 当前结算：固定可见理由修复及新候选真实GUI已父核
 
 Task `task_b257ebba75dd`／Dispatch `ctx_5cbb2fdaa979`已交付，协调独立核79图摘要、25指定模型图片载荷及九关键图，候选/输入/原件/旧证据保护通过。c0d584父候选的四负例完整可见理由、信息正文滚动后提示固定、适用切换/失败保留/清板、LIB前景Ctrl+Y不消费后台redo及返回后redo/undo/正式入口恢复通过，见[新候选验收](docs/track-placement-live-verification.md#visible-reason-live-result)。目标1960与直接持有者15736原wait0，最外层原父wait仍缺。沿同Pi cyxbmw/gpt-6.2-sol/high、原预算恢复502，现场已退出，当前无新派任务。
