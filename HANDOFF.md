@@ -1,8 +1,10 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## Git 身份已确认：本轮成果进入提交与 dev 集成
+## Git 结算：作者已配置、本地提交与合并完成，推送受阻
 
-用户明确要求使用`Kylineyes <zero-67@hotmail.com>`并提交；已设置本仓库本地`user.name`/`user.email`，`git var GIT_AUTHOR_IDENT`读回一致，未改全局配置。原作者缺失停点已解除，下方未配置/未提交文字为历史结算。本轮在独立`chore/project-review-20261210`提交已核源码、测试、构建脚本和文档，再按工程规范no-ff合入并普通推送dev；不操作main、标签或发行。实际提交/推送是否完成以实时Git和本轮回执为准，不能把此安排当推送证明。
+用户明确要求使用`Kylineyes <zero-67@hotmail.com>`并提交；本仓库本地`user.name`/`user.email`已设置，提交作者及提交者读回一致，未改全局配置。成果提交`ad64cb2`（43文件），在独立`chore/project-review-20261210`产生；本地dev通过no-ff合并为`f17d6d4`。本节是随后文档结算，最终本地dev提交号以实时Git为准。没有操作main、标签或发行。
+
+普通`git push origin dev`因SSH `Host key verification failed`退出128；未绕过主机校验或改remote。随后同仓HTTPS普通推送60秒超时，再一次禁止交互凭据的推送30秒超时；两次后均核无残留git/ssh/credential进程、HTTPS远端dev仍为`7ba93d733a178ff55b4f7b415a0714a3989ca27e`，不能称远端已同步。停止重试，待用户恢复远端写入认证/连接；不请求用户在聊天发送密钥或令牌。下方“作者未配置／未提交”均为此前历史。
 
 提交前再次运行JS合成17/17、文档171篇/1507链接/40开放事项零错误和diff检查；产品代码及候选未变，沿用父25/25、真实增量8/8及6f2c限定GUI证据，不重复无变化现场。原软件、安装介质、构建、截图、`.local-analysis`与会话证据均不纳提交。EX-009/029仍有已记录剩余范围，提交不等同事项关闭或发布通过。
 
