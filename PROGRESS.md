@@ -1,10 +1,10 @@
 # 当前能力概览
 
-**当前开发候选提示：** [EX-029受限新增入口](docs/track-placement-ui.md#restricted-product-candidate)已集成到工作区。父首次增量18/25的MSVC依赖乱码已修复，完整重编后25/25、真实增量回归8/8通过；当前父候选SHA为6f2c3351…，已通过[正式菜单、Windows另存、产品及AUTOTRAX双重重开](docs/track-placement-live-verification.md#restricted-product-live-result)的限定主路径；后续[小写p→t、参数字段真实IME、可见预览及成功换板](docs/track-placement-live-verification.md#input-followup-result)已父核通过；F3及剩余上下文仍未验，不称EX-029闭环或发布通过。此前候选和原失败保持独立。
+**当前开发候选提示：** [EX-029受限新增入口](docs/track-placement-ui.md#restricted-product-candidate)已集成到工作区。父首次增量18/25的MSVC依赖乱码已修复，完整重编后25/25、真实增量回归8/8通过；当前父候选SHA为6f2c3351…，已通过[正式菜单、Windows另存、产品及AUTOTRAX双重重开](docs/track-placement-live-verification.md#restricted-product-live-result)的限定主路径；后续[小写p→t、参数字段真实IME、可见预览及成功换板](docs/track-placement-live-verification.md#input-followup-result)已父核通过；[画布F3及铜层字段焦点隔离](docs/track-placement-live-verification.md#manual-f3-result)后由用户人工确认通过；其它上下文仍待验，不称EX-029闭环或发布通过。此前候选和原失败保持独立。
 
 新 agent 接手只读 [HANDOFF.md](HANDOFF.md)：当前基线、已交付研究、剩余问题、下一步、授权和本机证据均在其中。本页只提供能力速览；软件模型与实现见[文档导航](docs/README.md)，未知问题见[探索待办](docs/exploration-backlog.md)。
 
-[v0.12.0-alpha 轻量编辑版](docs/releases/v0.12.0-alpha.md)已通过 Release 构建、24 组 CTest 及[48 项本机真实窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)，并由 [PR #17](https://github.com/Kylineyes/pt_renew/pull/17) 合入 `main`。标签和附件尚未发布，公开下载仍为 v0.11.0-alpha。原AUTOTRAX已完成合成移动/删除源输出的文件名、6/5计数和几何对照，并完成[原生单线保存与独立重开](docs/native-ft-created-roundtrip.md#native-single-track-result)：顶层12mil，七字段extra=1、CRLF。后续[简单新增输出](docs/pcb-legacy-native-verification.md#created-output-result)在固定原软件重开通过（SINGLE/N/MIXED为1/1/3线，12mil顶/底层）；正式鼠标菜单生成的UISING/UIBOTH后续也已双重重开通过，键盘入口与其它格式仍未验。限定结论见[原软件对照](docs/engineering-review.md#native-move-delete-acceptance)，实时接续见[HANDOFF.md](HANDOFF.md)。
+[v0.12.0-alpha 轻量编辑版](docs/releases/v0.12.0-alpha.md)已通过 Release 构建、24 组 CTest 及[48 项本机真实窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)，并由 [PR #17](https://github.com/Kylineyes/pt_renew/pull/17) 合入 `main`。标签和附件尚未发布，公开下载仍为 v0.11.0-alpha。原AUTOTRAX已完成合成移动/删除源输出的文件名、6/5计数和几何对照，并完成[原生单线保存与独立重开](docs/native-ft-created-roundtrip.md#native-single-track-result)：顶层12mil，七字段extra=1、CRLF。后续[简单新增输出](docs/pcb-legacy-native-verification.md#created-output-result)在固定原软件重开通过（SINGLE/N/MIXED为1/1/3线，12mil顶/底层）；正式鼠标菜单生成的UISING/UIBOTH后续也已双重重开通过，小写p→t已补验、画布F3已人工确认，其它格式仍未验。限定结论见[原软件对照](docs/engineering-review.md#native-move-delete-acceptance)，实时接续见[HANDOFF.md](HANDOFF.md)。
 
 [全工程复核](docs/engineering-review.md)区分了历史已验能力与本轮结果：单动作 JS 等待的退出协议、新状态身份/nonce 两项拒绝缺陷已修复，17 项合成测试通过。首轮缺少工具链；经用户授权[用Scoop恢复环境](docs/qt-development.md#scoop-restoration)后，EX-005合成链151项及文档检查器4项通过、全仓文档检查零错。用户随后完成MSVC安装，协调实际核定Build Tools2022／MSVC19.44／Windows SDK10.0.26100.0，Release构建及offscreen CTest **24/24组通过**。四项问题随后均取得原版失败证据并完成最小修复，八文件改动已由协调精确集成，独立候选Release/offscreen CTest **24/24组通过**，详见[四项修复与父集成](docs/engineering-review.md#cpp-fix-integration)。修正版已完成[CLI正反例、NET/LIB失败保留及8MiB空行板编辑另存重开](docs/engineering-review.md#fixed-live-acceptance)的真实窗口验收；真实竞争时序、64MiB最大交互仍未覆盖，不把普通流程等同竞争验证。当前工作区已接入受限新增策略：规范纯FT/CRLF/七字段extra1板的12mil顶底层；正式鼠标菜单主路径及新文件双重重开通过，键盘/IME等剩余范围不外推。
 
@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 已发布 v0.11.0-alpha | PCB／LIB／NET 只读查看、选择定位、测量／端点捕捉、受限铜分析 | 不包含 dev 编辑功能；部分字形／轮廓近似 |
 | dev 编辑与另存 | 已载入自由 FT 的整数整线移动／删除、历史、保存点、全新目标另存 | 不覆盖原件或已有目标，不改宽／层／extra；其他图元／元件仍只读 |
-| 受限正式新增与内部 Created | 规范简单板12mil顶/底层的正式菜单、普通另存及双重重开已验；内部显式链保留 | 默认底层writer仍拒绝Created，由主窗策略调用显式writer；NETDEF/其它格式新增拒绝，小写p→t及参数字段IME已验，F3与剩余上下文未闭环 |
+| 受限正式新增与内部 Created | 规范简单板12mil顶/底层的正式菜单、普通另存及双重重开已验；内部显式链保留 | 默认底层writer仍拒绝Created，由主窗策略调用显式writer；NETDEF/其它格式新增拒绝，小写p→t及参数字段IME已验，画布F3/铜层字段由用户实测通过，其它上下文未闭环 |
 | 原软件兼容 | 一次菜单时序／真实后验、连续两轮新客体捕获；固定场景Information／Status文件名及八计数；配置与AUTOEXEC有界静态链 | 完整配置继承归因、IME／队列条件、跨条件默认策略与完整输出兼容仍未过；单线原生保存重开已过 |
 | LIB／网络 | 严格库浏览、引脚映射及保守铜几何 | 未实现元件放置／替换、库写入、完整 DRC、布线及生产输出 |
 
