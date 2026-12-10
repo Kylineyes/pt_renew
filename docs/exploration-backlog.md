@@ -364,7 +364,7 @@
 
 ### EX-029 正式新增默认策略、统一入口与真实交互验收
 
-- 状态：受阻；负责人：协调／同一现场Pi；分支：实现`review-tools-20261210`、集成`chore/project-review-20261210`；会话／证据：Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`，Task `task_2ce0bd68efa6`已交付并父核，`.local-analysis/isolated-acceptance/ex029-live/`及父`ex029-live-parent-check.json`。父全量25/25/增量8/8及正式菜单主闭环通过；F3工具拒绝、P→T未出现菜单、真实IME/部分禁用原因/预览轮廓和上下文未验，不能删项。Git作者缺失使本地结论未同步共享dev。
+- 状态：研究中；负责人：协调／同一现场Pi；分支：现场`review-tools-20261210`、协调`test/ex029-input-followup`；会话／证据：沿Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`，前Task `task_2ce0bd68efa6`已父核，本轮接续派发编号尚未建立，证据预定`.local-analysis/isolated-acceptance/ex029-input-followup/`。只补键盘送达/画布焦点、可见预览、换板取消及可实测IME，不重复已通过主流程；F3拒绝不绕过。固定父6f2c候选冻结不改；既有父25/25/增量8/8及菜单主闭环保持。作者及SSH阻塞已解除，领取状态按Git流程同步dev。
 - 类型：产品接入。依赖：[原生单线结论](native-ft-created-roundtrip.md#native-single-track-result)、[EX-009](#ex-009)。
 - 原文细节：[track-placement-ui.md：细节1](track-placement-ui.md#explore-ex-029)；[track-placement-live-verification.md：细节2](track-placement-live-verification.md#explore-ex-029)；[topics/editing.md：细节3](topics/editing.md#explore-ex-029)；[track-placement-live-verification.md：细节4](track-placement-live-verification.md#explore-ex-029-2)；[parallel-track-native-output.md：细节5](parallel-track-native-output.md#explore-ex-029)。
 - 已知：受限策略已接入唯一QAction及普通主窗另存，规范纯FT/CRLF/七字段extra1板可新增12mil顶/底层。固定6f2c候选[正式菜单、Windows另存及双重重开](track-placement-live-verification.md#restricted-product-live-result)父核通过；底层默认writer仍拒绝Created。F3/P→T/真实IME等不能由offscreen或菜单正例替代，跨条件缺省与其它格式不外推。

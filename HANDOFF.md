@@ -1,5 +1,11 @@
 # PT Renew 唯一交接：当前进度与下一步
 
+## 当前推进：EX-029 输入与可见交互补验
+
+用户要求继续推进。已核共享dev为`7e91430`且工作区干净；协调在独立`test/ex029-input-followup`续领EX-029，同一现场沿`review-tools-20261210`和Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`，模型覆盖仍为`cyxbmw/gpt-6.2-sol/high`，唯一桌面操作者。接续派发尚未建立，不能称现场已开始；本轮证据预定子树`.local-analysis/isolated-acceptance/ex029-input-followup/`，协调任务正文在`.local-analysis/acceptance-wave/spec-ex029-input-followup.md`。
+
+范围是画布焦点与P→T输入方式、可见预览/取消、活动预览成功换板、可实测IME及禁用原因。不重复UISING/UIBOTH已验保存或AUTOTRAX重开；F3工具拒绝不绕过。父`build/acceptance-fixed/pt-renew.exe`再次核定696320字节、SHA`6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`，现场期间不重编、不改候选。先取得可观察失败及最小复现，若需修改产品再单独定界并重冻。现有授权沿用，禁止更改全局IME/剪贴板、读取私钥、破坏冻结原证据。Git作者与推送已恢复，旧认证受阻不再重做。
+
 ## Git 结算：作者已配置，成果已通过 SSH 推送 dev
 
 用户确认已将本机公钥添加到GitHub。实际SSH失败源于本机缺少`known_hosts`，不是必须进行GCM登录；GCM仅属于此前HTTPS尝试。通过官方HTTPS接口`https://api.github.com/meta`核对扫描到的GitHub Ed25519主机公钥及指纹`SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`完全一致后，追加本机主机记录，保持严格主机校验，未读取或修改私钥。SSH实际返回`Hi Kylineyes! You've successfully authenticated`。
