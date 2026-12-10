@@ -6,6 +6,19 @@
 
 [探索 EX-030](exploration-backlog.md#ex-030)。
 
+<a id="ex030-reentry-plan"></a>
+
+## 后续候选：真实重入触发与证据边界
+
+2026-12-10 对父c0d584候选（`c3db26c`产品源码，后续仅文档变更）补做方案核查。协调复核`MainWindow::requestBoardRead`、`applyReadResult`、`confirmDiscard`、`saveAsDialog`及`EditingTests`的启动NET五种归属、同步探测替换、确认框五种重入：这些有离线回归，不能据此补认真实Windows交错已通过。13项父源码/候选/库及9项旧材料摘要一致；本次方案研究没有启动产品或构建。
+
+正式EXE可以通过普通入口尝试加载中关板/编辑和启动A+NET作废后再开B，但状态采样与按键之间存在时间间隔。必须区分：动作后仍明确busy且旧板编辑变化的直接证据、busy采样→关板→B的有限序列，以及加载已完成的未命中。B最终无NET或等待数秒不证明旧watcher已运行。下一轮先以同候选小板CLI+NET作正对照，再以已有8MiB合成输入作有界取消尝试；不靠扩大至64MiB或改变系统调度获得窗口。
+
+同步`inspectFile`在普通菜单没有入口；有效加载完成回调在进入放弃确认前已清除loading，确认框出现本身也不证明后台仍在读取。精确同步接管、确认框内修订/代次改变及另存框内文档替换须单独使用公开API诊断宿主，不能写成正式EXE自然交互。旧宿主在文档所记本机归档位置未找到，目前可复用的是现有测试闸门和创建者等待工具；若重建宿主，只读链接父同批库、核头文件ABI并使用独立构建。Windows原生文件框的计时器/回调派发还需核验，不从Qt非原生文件框测试外推。
+
+方案交付位于review-tools树`.local-analysis/isolated-acceptance/ex030-reentry-plan/delivery.md`及两份只读清单；Pi实际模型为`cyxbmw/gpt-6.2-sol/high`。EX-030继续开放，以下旧候选实证及其未重演范围保持原义。
+
+
 本工作在 `verify/parallel-save-hardening` 独立分支，只修改本报告和自有 `.local-analysis/parallel-save-hardening-live/`，未修改根 CMake、`src/`、`tests/` 或其他工作树。父代理完成产品集成与正式全量测试，本报告不把父测试当作本代理新跑。
 
 ## 固定候选与模型证据
