@@ -6,7 +6,7 @@
 
 已在独立`test/ex030-reentry-plan`领取[EX-030](docs/exploration-backlog.md#ex-030)，先同步共享领取后续派原Pi操作者做最多20分钟方案核查，最后5分钟交付。继续用户既有自主推进授权及`cyxbmw/gpt-6.2-sol/high`具体模型覆盖，现场仍唯一操作者；无需重复人工F3。本阶段不启动GUI、不改产品，先明确普通EXE与公开API诊断宿主分别可证明的加载/模态时序、直接观察判据和有界收尾，审方案后再安排现场。
 
-父`build/acceptance-reason/pt-renew.exe`已实时重算为696832字节、SHA`c0d584921e52ed758b8fcb4b72132d67d3a36d82ab5de9b5dcc30e62d21901ae`。父新旧候选和冻结证据均只读；review-tools树18项历史修改/未跟踪保留，不清理或覆盖。任务正文`.local-analysis/acceptance-wave/spec-ex030-reentry-plan.md`，新子证据`.local-analysis/isolated-acceptance/ex030-reentry-plan/`；派发编号尚未建立，无新GUI结果。EX-029其它F3/LIB及EX-030尚未闭环，旧最外层原父wait缺口不补造。
+父`build/acceptance-reason/pt-renew.exe`已实时重算为696832字节、SHA`c0d584921e52ed758b8fcb4b72132d67d3a36d82ab5de9b5dcc30e62d21901ae`。父新旧候选和冻结证据均只读；review-tools树18项历史修改/未跟踪保留，不清理或覆盖。任务正文`.local-analysis/acceptance-wave/spec-ex030-reentry-plan.md`，新子证据`.local-analysis/isolated-acceptance/ex030-reentry-plan/`；Task `task_14d7f0353d4b`／Dispatch `ctx_e1ac3fb5054e`已沿原操作者reopened，回执ready；尚无新方案交付或GUI结果。EX-029其它F3/LIB及EX-030尚未闭环，旧最外层原父wait缺口不补造。
 
 
 ## 当前结算：固定可见理由修复及新候选真实GUI已父核
