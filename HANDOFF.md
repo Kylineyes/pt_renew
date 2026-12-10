@@ -1,6 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前接续：EX-030 有界重入方案核查
+## 当前接续：EX-030 正式EXE加载作废定向现场已派发
+
+方案Task `task_14d7f0353d4b/ctx_e1ac3fb5054e`已交付。协调完整审源码与相关测试，独立重算13父文件和9旧材料摘要零不符、原模型/推理事件匹配；方案结论见[真实重入触发与证据边界](docs/parallel-save-hardening-live.md#ex030-reentry-plan)。本阶段无构建或GUI结果，不能称重入验证通过。
+
+已沿同Pi及`cyxbmw/gpt-6.2-sol/high`续派Task `task_fd1bc12599dd`／Dispatch `ctx_92a01db8f567`，回执ready：只用冻结c0d584正式EXE，先小板CLI+NET正对照，再8MiB合成A+NET加载中关板并打开B。总35分钟含末12分钟读图/退出/报告，最多两次有据尝试；若加载已结束则记未命中，busy取样和按键之间的竞争不可排除则只记有限序列，不用B无NET代替旧watcher完成证据。不扩64MiB，不重跑F3/保存/原软件，不构建诊断宿主或修改产品。
+
+任务正文`.local-analysis/acceptance-wave/spec-ex030-cli-live.md`，子证据`.local-analysis/isolated-acceptance/ex030-cli-live/`。所有候选及旧证据冻结，父不操作桌面；用户既有自主推进授权持续有效。精确同步替换/确认框/原生另存交错留后续宿主范围，Windows原生框内QTimer派发需另核，不能从Qt非原生框外推。尚无本轮现场结果。
+
+## 历史：EX-030 有界重入方案核查
 
 新协调`3bc245e1-9d3f-4c01-984e-796758cf8c16`已核实时Git，接手基线本地/远端dev均为`c3db26c`且工作区干净；旧协调会话与用户给定快照只读，不恢复或修改。原最近Dispatch `ctx_5cbb2fdaa979`为succeeded/settled/exited；已通过run-use接管既有`run_91cd335867db`，其旧objective只是历史名称。
 
