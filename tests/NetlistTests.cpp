@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -19,8 +20,12 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThreadPool>
+#include <QRunnable>
 #include <QtTest/QTest>
 
 namespace {
@@ -157,6 +162,61 @@ private slots:
         browser.requestFile(file.fileName());QTRY_COMPARE(loaded.size(),1);QVERIFY(browser.netlist());
         browser.setBoard(pt::LegacyPcbReader::parse(pcb()).document);
         QVERIFY(!browser.netlist());
+    }
+
+    void discardedReadDoesNotResetCurrentNetwork_data() {
+        QTest::addColumn<bool>("replaceBoard");
+        QTest::newRow("换板") << true;
+        QTest::newRow("移除外部网表") << false;
+    }
+    void discardedReadDoesNotResetCurrentNetwork() {
+        QFETCH(bool, replaceBoard);
+        const auto current = pt::LegacyPcbReader::parse(pcb("NETDEF\nFIRST\n(\nU1-1\n)\nNETDEF\nSECOND\n(\nU1-2\n)\n"));
+        QVERIFY2(current.succeeded(), qPrintable(current.error));
+        const auto initial = pt::LegacyPcbReader::parse(pcb());
+        QVERIFY(initial.succeeded());
+        QTemporaryDir dir;
+        QFile file(dir.filePath(QStringLiteral("old.net")));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(net()), net().size()); file.close();
+        pt::NetlistBrowser browser;
+        browser.setBoard(replaceBoard ? initial.document : current.document);
+        QVERIFY(browser.loadFile(file.fileName()));
+        auto* pool = QThreadPool::globalInstance();
+        QVERIFY(pool->waitForDone(5000));
+        const auto threads = pool->maxThreadCount();
+        pool->setMaxThreadCount(1);
+        QSemaphore entered, release;
+        const auto restore = qScopeGuard([&] { release.release(); pool->waitForDone(); pool->setMaxThreadCount(threads); });
+        pool->start(QRunnable::create([&] { entered.release(); release.acquire(); }));
+        QVERIFY(entered.tryAcquire(1, 5000));
+        QSignalSpy loaded(&browser, &pt::NetlistBrowser::netlistLoaded);
+        browser.requestFile(file.fileName());
+        auto* watcher = browser.findChild<QFutureWatcherBase*>(); QVERIFY(watcher);
+        QSignalSpy destroyed(watcher, &QObject::destroyed);
+        auto* open = browser.findChild<QPushButton*>(QStringLiteral("netlistOpen"));
+        auto* clear = browser.findChild<QPushButton*>(QStringLiteral("netlistClear"));
+        auto* copper = browser.findChild<QPushButton*>(QStringLiteral("copperAnalyze"));
+        QVERIFY(!open->isEnabled()); QVERIFY(clear->isEnabled()); QVERIFY(!copper->isEnabled());
+        if (replaceBoard) browser.setBoard(current.document); else browser.clearExternal();
+        auto* search = browser.findChild<QLineEdit*>(QStringLiteral("netlistSearch"));
+        auto* networks = browser.findChild<QListWidget*>(QStringLiteral("netlistNets"));
+        auto* nodes = browser.findChild<QListWidget*>(QStringLiteral("netlistNodes"));
+        auto* details = browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        auto* status = browser.findChild<QLabel*>(QStringLiteral("netlistStatus"));
+        QSignalSpy highlighted(&browser, &pt::NetlistBrowser::padsHighlighted);
+        search->setText(QStringLiteral("SECOND"));
+        QCOMPARE(networks->currentRow(), 1); QCOMPARE(nodes->count(), 1);
+        nodes->setCurrentRow(0);
+        QVERIFY(!highlighted.isEmpty()); QCOMPARE(highlighted.last().first().value<QList<qsizetype>>(), QList<qsizetype>{1});
+        highlighted.clear();
+        const auto currentDetails = details->toPlainText();
+        const auto currentStatus = status->text();
+        release.release(); QTRY_COMPARE(destroyed.size(), 1);
+        QCOMPARE(loaded.size(), 0); QCOMPARE(browser.netlist(), current.document->embeddedNetlist.get());
+        QCOMPARE(search->text(), QStringLiteral("SECOND")); QCOMPARE(networks->currentRow(), 1);
+        QCOMPARE(nodes->currentRow(), 0); QCOMPARE(highlighted.size(), 0);
+        QCOMPARE(details->toPlainText(), currentDetails); QCOMPARE(status->text(), currentStatus);
+        QVERIFY(open->isEnabled()); QVERIFY(!clear->isEnabled()); QVERIFY(copper->isEnabled());
     }
 
     void failedReplacementPreservesSourceSelectionAndCopper_data() {

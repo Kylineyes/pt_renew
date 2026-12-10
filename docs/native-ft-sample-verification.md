@@ -84,4 +84,4 @@ stderr 明确记录本轮绝对路径 `SYN1.conf` 被加载，以及工作目录
 
 本轮已获得启动页、可辨几何和主菜单、实际配置加载／日志／标准流及正常退出证据；空板、新建 FT、用户选择参数、新文件保存、原软件重开及默认编码仍未完成。后续必须在新的明确任务和现场范围内解决可预测菜单交互，再取新建／保存样例；本轮不开放新增写出、GUI 入口或 NETDEF 插入兼容能力，不修改旧 failed／runtime 未验证结论，也不创建发布、标签或合并推送 dev／main。
 
-[探索 EX-007](exploration-backlog.md#ex-007)。
+后续已完成[原生单线保存及重开](native-ft-created-roundtrip.md#native-single-track-result)，以上历史现场未完成事实不改写。

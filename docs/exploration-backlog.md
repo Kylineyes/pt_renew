@@ -16,7 +16,6 @@
 | [EX-003](#ex-003) | 宿主按键、DOS 鼠标与菜单选择的实际映射 | 输入语义 |
 | [EX-005](#ex-005) | 启动配置继承、DFT 和实际工作文件状态 | 配置语义 |
 | [EX-006](#ex-006) | KEY 宏、Repeat 与 Un-Delete 的上下文调度 | 命令语义 |
-| [EX-007](#ex-007) | 原 AUTOTRAX 自建单线保存重开与默认 FT 编码 | 兼容证据 |
 
 ### 板图、编码与文字
 
@@ -76,7 +75,7 @@
 
 ## 如何选择下一项
 
-[一次菜单动作的实机时序与后验](native-menu-click-audit.md#live-menu-conclusion)及[两轮新客体 PNG](native-capture-checkpoint.md#continuous-capture-conclusion)已取得；原软件取证主线继续 [EX-005](#ex-005) → [EX-007](#ex-007) → [EX-029](#ex-029)。输入语义 [EX-003](#ex-003) 等可独立收敛，其他事项不按编号代表优先级。
+[一次菜单动作的实机时序与后验](native-menu-click-audit.md#live-menu-conclusion)及[两轮新客体 PNG](native-capture-checkpoint.md#continuous-capture-conclusion)已取得；原软件取证主线继续 [EX-005](#ex-005) → [原生单线结论](native-ft-created-roundtrip.md#native-single-track-result) → [EX-029](#ex-029)。输入语义 [EX-003](#ex-003) 等可独立收敛，其他事项不按编号代表优先级。
 
 依赖表示完成该事项所需的已有结论；前置未结时仍可领取并开展不依赖它的阅读、静态分析或方案工作，不能越过证据边界宣布闭环。依赖项完成删除后，应将依赖链接改成其结论文档。
 
@@ -130,17 +129,6 @@
 - 要回答：宏启停、录制、递归限制和上下文如何影响命令？Repeat／Un-Delete 实际重放哪些状态，能否对应新版命令与历史？
 - 完成条件：以具体宏或菜单路径交叉验证运行响应及状态条件，沉淀命令调度规则；不重做已确认的 Information／Status 编号。
 
-<a id="ex-007"></a>
-
-### EX-007 原 AUTOTRAX 自建单线保存重开与默认 FT 编码
-
-- 状态：受阻；负责人：协调／唯一现场 Pi（Task `task_b44b3b10bedf`／Dispatch `ctx_68992348d8c2`）；分支：`Kylineyes/verify-native-ft-alpha12`；会话／证据：Pi `01a1f06d-a36d-719b-9315-11fdd82ea5b1`，独占树 `.local-analysis/native-ft-alpha12/preflight-20261118-205119/preparation-receipt.md`。尚无宿主用户配置写入隔离证据，未下达现场 GO，原软件未启动。
-- 类型：兼容证据。依赖：[EX-003](#ex-003)、[两轮客体捕获结论](native-capture-checkpoint.md#continuous-capture-conclusion)、[EX-005](#ex-005)。
-- 原文细节：[topics/editing.md：细节1](topics/editing.md#explore-ex-007)；[free-track-creation-design.md：细节2](free-track-creation-design.md#explore-ex-007)；[native-ft-created-roundtrip.md：细节3](native-ft-created-roundtrip.md#explore-ex-007)；[track-explicit-output.md：细节4](track-explicit-output.md#explore-ex-007)；[native-ft-sample-verification.md：细节5](native-ft-sample-verification.md#explore-ex-007)；[free-track-history-core.md：细节6](free-track-history-core.md#explore-ex-007)。
-- 已知：内部显式六／七字段编码与新增另存闭环已完成；NEWFT 尚未生成，不能由合成样例推默认值。
-- 要回答：原软件在已确认空板、层、宽和端点下新建一条线，实际写出六／七字段、附加值、换行、记录排序和结束布局是什么？
-- 完成条件：取得全新 8.3 文件、保存前后图像／参数／日志／摘要及原 AUTOTRAX 重开；按观测范围给出默认策略，不外推到全层或 NETDEF。
-
 <a id="ex-008"></a>
 
 ### EX-008 既有 FT 第七附加字段的电气与保存语义
@@ -148,7 +136,7 @@
 - 状态：受阻；负责人：task_d913518e29a3 / ctx_abb7c92f8325；分支：research/ex008-ft-extra；会话／证据：Pi 01a1cb42-06ef-7017-9f48-3ada4f0d4276，deng/gpt-6.1-sol high（本轮用户授权），本工作树 `.local-analysis/ex-008/`；原因：读写及局部路由语义已恢复，尚缺完整电气消费者证据，见[剩余问题](ft-extra-static-semantics.md#remaining)。
 - 类型：格式语义。依赖：无，可先独立研究。
 - 原文细节：[topics/board.md：细节1](topics/board.md#explore-ex-008)；[copper-analysis.md：细节2](copper-analysis.md#explore-ex-008)。
-- 已知：六／七字段均可读取并保留原值；[独立静态阶段收获](ft-extra-static-semantics.md#load-save)确认固定原程序缺失→0、仅整数1→对象标志真、保存→显式0／1，并恢复[预布走线平滑消费者](ft-extra-static-semantics.md#consumers)。660A的170条自由FT均extra=1，PLACED的8条均缺失；完整电气消费者及非规范文本边界仍未知，铜分析继续保守拒绝含extra的铜走线完整覆盖。
+- 已知：六／七字段均可读取并保留原值；[独立静态阶段收获](ft-extra-static-semantics.md#load-save)确认固定原程序缺失→0、仅整数1→对象标志真、保存→显式0／1，并恢复[预布走线平滑消费者](ft-extra-static-semantics.md#consumers)。660A的170条自由FT均extra=1，PLACED的8条均缺失；新增[原生单线样例](native-ft-created-roundtrip.md#native-single-track-result)在顶层12mil场景写出extra=1，但不解释全部电气消费者。完整电气消费者及非规范文本边界仍未知，铜分析继续保守拒绝含extra的铜走线完整覆盖。
 - 要回答：extra 的值域、缺省和存在性分别代表什么？对网络、平面、接触与编辑有什么影响，和原程序新建默认值有何关系？
 - 完成条件：用原字节、读写调用或最小原软件对照解释已观察值及缺省，明确未覆盖值的拒绝策略；不能只验证新增缺省就宣布全部语义恢复。
 
@@ -156,19 +144,19 @@
 
 ### EX-009 产品移动／删除及新增输出的原软件兼容
 
-- 状态：受阻；负责人：协调／唯一现场 Pi（Task `task_b44b3b10bedf`／Dispatch `ctx_68992348d8c2`，仅领合成移动／删除子范围）；分支：`Kylineyes/verify-native-ft-alpha12`；会话／证据：Pi `01a1f06d-a36d-719b-9315-11fdd82ea5b1`，独占树 `.local-analysis/native-ft-alpha12/preflight-20261118-205119/preparation-receipt.md`。合成两板严格解析通过；因同一隔离关口未过，未在原软件执行新对照。
+- 状态：受阻；负责人：协调／唯一现场Pi；分支：`review-tools-20261210`；会话／证据：Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`，实际`cyxbmw/gpt-6.2-sol/high`，Task `task_4d50c79c878b`已交付并父核，`.local-analysis/isolated-acceptance/ex009-created/`。简单CRLF/七字段extra=1/12mil顶底层新增子范围已通过，剩余真实板和其它格式未验，保留整体事项；本地结论未因Git作者缺失而同步共享dev。
 - 类型：兼容证据。依赖：[两轮客体捕获结论](native-capture-checkpoint.md#continuous-capture-conclusion)、[EX-005](#ex-005)。
-- 原文细节：[pcb-legacy-native-verification.md：细节1](pcb-legacy-native-verification.md#explore-ex-009)；[pcb-mouse-keyboard-verification.md：细节2](pcb-mouse-keyboard-verification.md#explore-ex-009)；[pcb-compat-continuation.md：细节3](pcb-compat-continuation.md#explore-ex-009)。
-- 已知：Qt 自重开、原字节保护和原生文件框往返已有证据；原软件打开合成输出及真实输出的完整兼容闭环未过。
+- 原文细节：[pcb-legacy-native-verification.md：细节1](pcb-legacy-native-verification.md#explore-ex-009)；[pcb-mouse-keyboard-verification.md：细节2](pcb-mouse-keyboard-verification.md#explore-ex-009)；[pcb-compat-continuation.md：细节3](pcb-compat-continuation.md#explore-ex-009)；[新合成源输出客体对照](engineering-review.md#native-move-delete-acceptance)。
+- 已知：当前DOSBox-X2026.12.01／AUTOTRAX1.57实开SRC/RESULT，Status文件名与6/5走线计数、移动删除几何及退出已核；后续[显式新增结论](pcb-legacy-native-verification.md#created-output-result)实开SINGLE/N/MIXED，1/1/3计数、新顶底层12mil属性及原线保持，父独立字节与原wait核验通过。仅覆盖各自合成样例，不外推真实用户板、其它格式或原生底层新建缺省。
 - 要回答：AUTOTRAX 是否实际接受产品输出，并保留工作文件、走线数量、移动／删除／新增几何和全部未改对象？
-- 完成条件：在隔离副本对照源／输出的文件名、计数、指定几何、未改对象及正常退出。新增部分依赖 EX-007；Qt 自重开不能替代目标验证。
+- 完成条件：在隔离副本对照源／输出的文件名、计数、指定几何、未改对象及正常退出。简单新增已采用[原生单线基准](native-ft-created-roundtrip.md#native-single-track-result)并取得产品输出原软件重开证据；其余宣称支持的格式/真实样例须另证或给出有证拒绝边界，Qt 自重开不能替代目标验证。
 
 <a id="ex-010"></a>
 
 ### EX-010 含 NETDEF 时新增图元的合法布局与网络关系
 
 - 状态：待领取；负责人：无；分支：无；会话／证据：无。
-- 类型：格式语义。依赖：[EX-007](#ex-007)、[EX-021](#ex-021)。
+- 类型：格式语义。依赖：[原生单线结论](native-ft-created-roundtrip.md#native-single-track-result)、[EX-021](#ex-021)。
 - 原文细节：[track-insertion-plan.md：细节1](track-insertion-plan.md#explore-ex-010)；[pcb-layout-analysis.md：细节2](pcb-layout-analysis.md#explore-ex-010)。
 - 已知：解析器能识别尾部及交错 NETDEF；有新增时两种布局都拒绝，候选偏移不是原软件兼容证明。
 - 要回答：尾部 NETDEF 前插入 FT 是否被原软件接受？交错布局、记录顺序、节点／附加元数据和新增几何的网络归属有哪些约束？
@@ -356,8 +344,8 @@
 
 - 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：规模验证。依赖：无，可先独立研究。
-- 原文细节：[measurement-snap.md：细节1](measurement-snap.md#explore-ex-027)；[netlist-compatibility.md：细节2](netlist-compatibility.md#explore-ex-027)；[basic-editing.md：细节3](basic-editing.md#explore-ex-027)；[topics/interaction.md：细节4](topics/interaction.md#explore-ex-027)。
-- 已知：已有 12000 候选查询与 200000 走线内存用例，但最大板图真实交互和 UI 线程映射响应性没有基准。
+- 原文细节：[measurement-snap.md：细节1](measurement-snap.md#explore-ex-027)；[netlist-compatibility.md：细节2](netlist-compatibility.md#explore-ex-027)；[basic-editing.md：细节3](basic-editing.md#explore-ex-027)；[topics/interaction.md：细节4](topics/interaction.md#explore-ex-027)；[另存物理空行索引预算](engineering-review.md#blank-line-budget)。
+- 已知：已有 12000 候选查询与 200000 走线内存用例，但最大板图真实交互和 UI 线程映射响应性没有基准。2026-12-10 静态审查发现另存对每个物理行存两个 qsizetype 区间，64 MiB 空行输入的区间内容可接近 1 GiB；后续已取得资源红灯并复用严格解析布局修复，同一8MiB样本峰值提交增量约193MiB→8MiB，修复64MiB样本字节相同；详见[父集成](engineering-review.md#cpp-fix-integration)。最大板图实际交互、其他负载和时延仍未闭环。
 - 要回答：密集同 X 候选、最大记录、Qt 写时复制、重建索引、NET 映射和铜比较上限下，耗时／峰值内存／界面延迟是多少？
 - 完成条件：固定输入和机器条件测量代表性／极端分布，分清算法预算与用户响应，按瓶颈给出是否优化及限额依据。
 
@@ -376,10 +364,10 @@
 
 ### EX-029 正式新增默认策略、统一入口与真实交互验收
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
-- 类型：产品接入。依赖：[EX-007](#ex-007)、[EX-009](#ex-009)。
+- 状态：受阻；负责人：协调／同一现场Pi；分支：实现`review-tools-20261210`、集成`chore/project-review-20261210`；会话／证据：Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`，Task `task_2ce0bd68efa6`已交付并父核，`.local-analysis/isolated-acceptance/ex029-live/`及父`ex029-live-parent-check.json`。父全量25/25/增量8/8及正式菜单主闭环通过；F3工具拒绝、P→T未出现菜单、真实IME/部分禁用原因/预览轮廓和上下文未验，不能删项。Git作者缺失使本地结论未同步共享dev。
+- 类型：产品接入。依赖：[原生单线结论](native-ft-created-roundtrip.md#native-single-track-result)、[EX-009](#ex-009)。
 - 原文细节：[track-placement-ui.md：细节1](track-placement-ui.md#explore-ex-029)；[track-placement-live-verification.md：细节2](track-placement-live-verification.md#explore-ex-029)；[topics/editing.md：细节3](topics/editing.md#explore-ex-029)；[track-placement-live-verification.md：细节4](track-placement-live-verification.md#explore-ex-029-2)；[parallel-track-native-output.md：细节5](parallel-track-native-output.md#explore-ex-029)。
-- 已知：内部身份、预览、提交及显式 MainWindow 另存已实现；唯一正式入口门 false，默认 writer 拒绝 Created。
+- 已知：受限策略已接入唯一QAction及普通主窗另存，规范纯FT/CRLF/七字段extra1板可新增12mil顶/底层。固定6f2c候选[正式菜单、Windows另存及双重重开](track-placement-live-verification.md#restricted-product-live-result)父核通过；底层默认writer仍拒绝Created。F3/P→T/真实IME等不能由offscreen或菜单正例替代，跨条件缺省与其它格式不外推。
 - 要回答：有证据的默认策略如何接到现有路径；菜单／F3／P→T、文本焦点／IME、隐藏层、取消、历史和原生文件框是否共同成立？
 - 完成条件：复用已有模块，明确支持范围后再接唯一能力门；取得正式产品入口和输出重开的真实证据，F3 工具拒绝不当作产品通过。
 
@@ -389,8 +377,8 @@
 
 - 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：验证缺口。依赖：无，可先独立研究。
-- 原文细节：[parallel-save-hardening-live.md：细节1](parallel-save-hardening-live.md#explore-ex-030)；[pcb-save-as.md：细节2](pcb-save-as.md#explore-ex-030)。
-- 已知：代次、失败保留和双闸门旧回调已有修复及真实现场；本轮没有重演全部模态重入、同步成功替换与默认拒绝。
+- 原文细节：[parallel-save-hardening-live.md：细节1](parallel-save-hardening-live.md#explore-ex-030)；[pcb-save-as.md：细节2](pcb-save-as.md#explore-ex-030)；[启动 NET 请求归属](engineering-review.md#startup-net-request)；[载入中的编辑提示](engineering-review.md#loading-status-edits)。
+- 已知：代次、失败保留和双闸门旧回调已有修复及真实现场；没有重演全部模态重入、同步成功替换与默认拒绝。2026-12-10 静态审查另发现启动 NET 的 SingleShotConnection 未绑定启动 PCB 请求、加载时编辑提示覆盖持续消息两条路径，两条均已取得旧版失败回归并完成离线修复，[组合候选24组通过](engineering-review.md#cpp-fix-integration)，修正版实际窗口/CLI仍待验；不撤销历史G46有限通过，也不以离线结果关闭全部重入路径。
 - 要回答：嵌套原生框／放弃确认期间同步替换、旧载入返回或修订变化时，当前实际窗口是否始终保留正确文档、历史、busy 和保存点？
 - 完成条件：只补未覆盖的具体触发顺序，核对状态和实际窗口证据；已过路径及其它候选的 Created 通过不重复或交叉冒认。
 
@@ -422,8 +410,8 @@
 
 - 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：并发验证。依赖：[EX-035](#ex-035)。
-- 原文细节：[async-races-adaptive.md：细节1](async-races-adaptive.md#explore-ex-033)；[async-result-boundaries.md：细节2](async-result-boundaries.md#explore-ex-033)。
-- 已知：独立实验正向对照已过；自适应竞争虽实际删除但截图拒绝后 cancel，discard 仅证明中止路径。固定候选仍未完整通过。
+- 原文细节：[async-races-adaptive.md：细节1](async-races-adaptive.md#explore-ex-033)；[async-result-boundaries.md：细节2](async-result-boundaries.md#explore-ex-033)；[作废 NET 回调重建当前界面](engineering-review.md#stale-net-ui)。
+- 已知：独立实验正向对照已过；自适应竞争虽实际删除但截图拒绝后 cancel，discard 仅证明中止路径。固定候选仍未完整通过。2026-12-10 静态发现旧 NET 回调虽不 apply，仍 rebuild 当前筛选/选择及铜状态；已用真实线程池闸门复现筛选丢失并最小修复，组合候选通过，见[父集成](engineering-review.md#cpp-fix-integration)；本项要求的真实有效竞争时间线仍待验，此问题不等于已修G25的当前代读取失败，也不证明旧NET覆盖内容。
 - 要回答：有效门闩下编辑先发布，随后唯一 release，NET B 旧结果是否按身份／代次丢弃并保留 A；此证据适用于哪个候选？
 - 完成条件：取得同应用 worker-entered→gate-ready→document-published→gate-released→worker-returned→callback-discarded 严格时间线及门内／终态真实图；cancel 或事后图不补成通过。
 

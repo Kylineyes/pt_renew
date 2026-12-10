@@ -1,5 +1,32 @@
 # 受限另存为的原软件与原生流程后续核验
 
+<a id="created-output-result"></a>
+
+## 产品显式新增输出：限定样例原软件重开通过
+
+后续当前6f2c候选通过普通产品菜单和Windows另存生成UISING（52字节）/UIBOTH（84字节），两者分别在产品及固定AUTOTRAX独立重开，1/2计数和顶/底层12mil属性通过，见[正式入口双重重开](track-placement-live-verification.md#restricted-product-live-result)。这补足正式用户路径，不改变下方显式harness原证据身份，也不扩张其它格式。
+
+2026-12-10，当前修复版静态库经真实 `MainWindow` 放置与 `saveAsFileWithCreated` 生成两份全新输出，再由固定 DOSBox-X 2026.12.01／AUTOTRAX 1.57 串行独立重开。该链使用内部显式 API，不是正式产品菜单；正式策略及入口继续由[EX-029](exploration-backlog.md#ex-029)接入。
+
+| 样例 | 生成和字节结果 | 原软件实际观察 |
+| --- | --- | --- |
+| `SINGLE.PCB` | 标准空板经 Created 提交生成；52字节，与[原生 N.PCB](native-ft-created-roundtrip.md#native-single-track-result)逐字节相同，SHA-256 `2ee6741f131ac22042c32b9806d3c74d464c0091cd115591ba9c624f76b1bb85` | 独立实例 Status 为 SINGLE.PCB、Tracks 1，其余七计数0；Top Layer、Width 12。另一个实例重开原生 N.PCB，状态及几何对照相符。 |
+| `MIXED.PCB` | 原 N.PCB 的44字节前缀及 ENDPCB 后缀保持，只在末标记前新增顶层 `(1100,1000)→(1100,1025)`、底层 `(1200,1000)→(1250,1000)`，均12mil、七字段extra=1、CRLF；116字节，SHA-256 `a8752c9ae844904d05dd2fdcd909365b59d76daba2686a2bf287e8314f315840` | Status 为 MIXED.PCB、Tracks 3，其余七计数0；原红线保持、新红竖线及蓝横线存在。串行补证实例选中新顶层与底层，属性分别为 Top/Bottom Layer、Width 12。 |
+
+端点与extra来自独立原字节核验，不冒称属性框显示它们。底层首次像素选择未成功；补证通过默认方向键将光标移至 `(1225,1000)`，并把当前层切为Bottom Layer后才取得属性，原失败保留。未更改属性或保存重写输入。原软件只验证下层输出的读取，不证明下层原生新建的缺省值。
+
+生成器只读链接父 `build/acceptance-fixed` 的当前库（受验产品EXE仍为 `d74401f7…`，本轮未启动或覆盖）。主窗实际链断言 Created 内存extra仍空、普通默认另存拒绝、显式发布后clean／撤销dirty／重做clean、重复目标拒绝、独立主窗重开为Loaded且extra=1；原输入字节不变。三文件的项目严格检查均退出0。协调完整读harness并独立构造输出期望核相等，检查16项源码/构建摘要、125张留存图摘要及25个指定模型实际image回执，实际读取三张Status、混合画布、两条新增线属性共六张关键图。
+
+四目标及直接持有者共八份原 `Popen.wait()` 均为0，核串行时序及创建身份；最外层自身原父wait缺口保持，不以事后进程查询补齐。原安装99项、旧原生挂载8项、新冻结挂载10项的集合／大小／摘要均一致。清理177265字节可重建对象和26空目录，归档0；诊断EXE仅同盘移动保留，不计释放，删除量未扣新增证据。
+
+**适用边界：** 已证标准 `PCB FILE 4`、纯自由FT、CRLF、12mil、顶/底层、七字段extra=1、ENDPCB前插入的限定场景，支持据此设计明确拒绝其它输入的首版产品策略。不是任意线宽、混合换行、元件/其它图元、NETDEF、所有坐标、用户真实板、其它原软件版本或完整电气语义的通用验证；这些未验范围不因本次通过消失。[EX-009](exploration-backlog.md#ex-009)保留较广格式/真实板缺口；已有合成移动/删除的限定结论也不扩张。
+
+本轮 Task `task_4d50c79c878b`／Dispatch `ctx_52a4e2c28a6a` 已结算，实际Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`／`cyxbmw/gpt-6.2-sol/high`。本机原证据在review-tools树 `.local-analysis/isolated-acceptance/ex009-created/`，父回执 `.local-analysis/acceptance-wave/ex009-created-parent-check.json`。源程序、截图和本机材料不提交。
+
+## 历史阶段与后续移动删除结论
+
+2026-12-10后续：新环境的本轮合成SRC.PCB/RESULT.PCB已完成AUTOTRAX画布几何、Status工作名与6/5计数、原字节独立对照和目标正常退出，见[合成移动/删除限定结论](engineering-review.md#native-move-delete-acceptance)。这组新摘要不冒充下方旧SYN0/SYN1，也不覆盖新增、真实板或旧失败/退出缺口；EX-009整体保持未闭环。
+
 2026-10-31，本轮结论为 **failed：兼容性验收未完成**。当前产品核心成功生成合成及真实样例的新移动／删除输出，独立字节比较通过；原 AUTOTRAX 已显示合成源板及主菜单，但在进入 Information 前公共控制门返回 `user`，依约停止。未取得 Work File Name、Status 计数、新输出重开或独立产品原生另存流程，不能宣称输出兼容通过，也没有证据判定写出格式不兼容。
 
 执行身份为 Task `task_19b0255b324e`、Dispatch `ctx_bc31cce1afcb`，独立分支 `verify/pcb-legacy-native-worker`，起点 `82ef90e028bb56e0466761f7a40be85c120e98e4`。环境及原 JSONL 的会话、模型变更、推理等级和实际 assistant 记录均核对为 Pi `deng/gpt-6.1-sol high`，session `01a19107-f43e-75fd-9e8c-0925f8c21dac`。本轮只提交本文；未修改产品源码、旧报告、旧冻结、原安装或发布物，不合并、不推送、不创建 tag。

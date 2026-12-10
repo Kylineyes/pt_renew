@@ -2,9 +2,7 @@
 
 <a id="explore-ex-007"></a>
 
-`LegacyPcbWriter` 增加可消费现有插入预检与编码器的输出入口。调用方必须明确提供编码参数；本功能通过本项目严格解析与语义检查，**不是原 AUTOTRAX 接受这些新增记录的兼容证明**。原软件默认六／七字段、附加整数和换行尚未核定，现有默认写出入口仍拒绝新建走线。
-
-[探索 EX-007](exploration-backlog.md#ex-007)。
+`LegacyPcbWriter` 增加可消费现有插入预检与编码器的输出入口。调用方必须明确提供编码参数；本功能通过本项目严格解析与语义检查，**不是原 AUTOTRAX 接受这些新增记录的兼容证明**。后续[原生单线基准](native-ft-created-roundtrip.md#native-single-track-result)已核定本场景七字段、extra=1及CRLF，后续[产品简单新增输出](pcb-legacy-native-verification.md#created-output-result)已通过固定原软件独立重开，范围为纯FT/CRLF/七字段extra=1/12mil顶底层，不扩大本页全部显式参数组合；现有默认写出入口继续拒绝新建走线，正式产品策略另由EX-029接入。
 
 ## 接口与调用责任
 

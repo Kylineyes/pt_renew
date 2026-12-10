@@ -135,4 +135,4 @@ Task `task_57c256b62a70`／Dispatch `ctx_9bb156265144`，独立分支 `research/
 
 收尾独立审计：原安装 **99 项**、旧含双槽包 **399 项**、前次 EX-001 全组证据 **584 项**、本次 runtime **99 项**及 inputs **1 项**的完整集合／大小／SHA 前后一致；`NEWFT.PCB` 未产生。captures 恰两张新 PNG。证据集中于本树 `.local-analysis/ex-004/` 的 `live-audit.json`、`readonly-before.json`、冻结包、逐步审核／trace、模型身份、原创建及退出记录，均不提交。已退出槽不作为下一阶段活现场，旧坐标、PID 或 GO 不复用。
 
-这份有限通过允许后续消费[有效配置与工作状态 EX-005](exploration-backlog.md#ex-005)，再进入[单线保存重开 EX-007](exploration-backlog.md#ex-007)；后续须新 Task／分支／方案／GO，并保持逐图实际 read 和正常原 wait。本次没有核定默认 FT、NETDEF 新增、铜覆盖或正式新增门，产品保守规则不变。最终文档检查 **153 份 Markdown／1017 个本地链接／41 个开放事项／103 个来源细节／137 份索引报告，零错误**，`git diff --check` 通过。只清理可重建假 fixture 和本轮模块缓存 **175075 字节**，归档占用 **0**，净减少 **175075 字节**；收尾证据目录约 **19.07 MB**，输入／原图／冻结包／失败原件保留。
+这份有限通过允许后续消费[有效配置与工作状态 EX-005](exploration-backlog.md#ex-005)，再进入[后续单线保存重开结论](native-ft-created-roundtrip.md#native-single-track-result)；后续须新 Task／分支／方案／GO，并保持逐图实际 read 和正常原 wait。本次没有核定默认 FT、NETDEF 新增、铜覆盖或正式新增门，产品保守规则不变。最终文档检查 **153 份 Markdown／1017 个本地链接／41 个开放事项／103 个来源细节／137 份索引报告，零错误**，`git diff --check` 通过。只清理可重建假 fixture 和本轮模块缓存 **175075 字节**，归档占用 **0**，净减少 **175075 字节**；收尾证据目录约 **19.07 MB**，输入／原图／冻结包／失败原件保留。

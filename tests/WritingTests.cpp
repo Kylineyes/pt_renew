@@ -80,6 +80,57 @@ private slots:
         QVERIFY(session.undo()); QVERIFY(session.undo());
         QCOMPARE(pt::LegacyPcbWriter::prepare(*original,*session.document()).bytes, fixture());
     }
+    void physicalBlankLinesPreserveBytesAndLoadedIdentity() {
+        const QByteArray header = "PCB FILE 4\r\n";
+        const QByteArray blanks(100000, '\n');
+        const QByteArray firstFree = " FT \r\n10 20 30 40 5 1\r\n";
+        const QByteArray component = "COMP\nU1\nDIP\nFT\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
+            "CT\n0 0 100 0 10 1\nENDCOMP\n";
+        const QByteArray secondFree = "FT\n70 80 90 100 6 6\n";
+        const QByteArray thirdTag = "\tFT  \r\n";
+        const QByteArray thirdValues = "\t00100  200\t300 400  10 6  +0042 \r\n";
+        const QByteArray movedValues = "\t105  193\t305 393  10 6  +0042 \r\n";
+        const QByteArray fourthFree = "FT\n500 600 700 800 9 1\n";
+        const QByteArray netdef = "NETDEF\r\nGND\r\n[\r\nmetadata untouched\r\n]\r\n(\r\nU1-1\r\n)\r\n";
+        const QByteArray beforeComponent = header + blanks;
+        const QByteArray betweenRecords = "\r\n \t\r\n" + blanks;
+        // DOS EOF 前后的空白都必须随原记录逐字保留。
+        const QByteArray trailer = netdef + "\r\nENDPCB\r\n" + blanks + "\x1a \t\r\n\n";
+        const QByteArray raw = beforeComponent + firstFree + betweenRecords + component + secondFree
+            + betweenRecords + thirdTag + thirdValues + fourthFree + trailer;
+        const auto loaded = pt::LegacyPcbReader::parse(raw);
+        QVERIFY2(loaded.succeeded(), qPrintable(loaded.error));
+        const auto& original = *loaded.document;
+        QCOMPARE(original.tracks.size(), 5);
+        const auto unchanged = pt::LegacyPcbWriter::prepare(original, original);
+        QVERIFY2(unchanged.succeeded(), qPrintable(unchanged.error));
+        QCOMPARE(unchanged.bytes, raw);
+
+        pt::BoardEditSession session;
+        session.reset(loaded.document);
+        QVERIFY(session.moveTrack({pt::PrimitiveKind::Track, 3}, session.revision(), {5, -7}));
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 2}, session.revision()));
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        const auto result = pt::LegacyPcbWriter::prepare(original, *session.document());
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        QCOMPARE(result.bytes, beforeComponent + betweenRecords + component + betweenRecords
+            + thirdTag + movedValues + fourthFree + trailer);
+        const auto reopened = pt::LegacyPcbReader::parse(result.bytes);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        QCOMPARE(reopened.document->tracks.size(), 3);
+        QCOMPARE(reopened.document->tracks[0].source.component, 0);
+        QCOMPARE(reopened.document->tracks[1].start, QPointF(105, 193));
+        QCOMPARE(reopened.document->tracks[1].extra, std::optional<int>(42));
+        const qsizetype lines[] = {original.tracks[1].source.line - 2,
+            original.tracks[3].source.line - 4, original.tracks[4].source.line - 4};
+        for (qsizetype i = 0; i < reopened.document->tracks.size(); ++i) {
+            QCOMPARE(reopened.document->tracks[i].source.line, lines[i]);
+            QCOMPARE(reopened.document->tracks[i].identity, pt::TrackIdentity::loaded(lines[i]));
+        }
+        QCOMPARE(reopened.document->embeddedNetlist->nets.first().metadata,
+            original.embeddedNetlist->nets.first().metadata);
+        QCOMPARE(original.sourceBytes, raw);
+    }
     void rejectsUnsupportedOrForgedEdits_data() {
         QTest::addColumn<QString>("mode");
         for (const auto* mode : {"shape", "width", "layer", "extra", "component-move", "component-delete", "source", "reorder", "duplicate", "new-track",

@@ -272,6 +272,8 @@ owner提交线程01:30:25.393135记录joined、五秒内完成、error null；ob
 
 ## 单动作文件等待适配：25项与真实codemode无GUI烟测
 
+后续 2026-12-10 [工程复核](engineering-review.md#js-file-wait)补上 JS 对所有等待状态的退出码/截断校验，以及读图前新状态身份/nonce 的独立复核；两条回归在旧实现失败，新实现与协调树 17 项合成 IO 测试通过。本次未运行 Python/真实 PowerShell，不把历史 25 项或本节旧源码 SHA 当新版验证；未改旧冻结材料，新现场必须重新冻结并核验当前适配器。下文保留当时完整证据。
+
 原协调Pi沿原Task／Dispatch授权此最小离线实现，随后用户要求主Pi新对话交接；原worker会话、指定 `deng/gpt-6.1-sol / high` 和8小时总截止保持，**新协调审阅前没有新候选／GO／现场**。本节只验证当前图审核、单包队列、短时文件等待和新图读回能否在同一次codemode完成；不是Up／Status实际验收。
 
 QuickJS自身没有定时器，不能假设 `setTimeout` 或无工具Promise会等待。实际本机 `C:/Users/rikideng/scoop/apps/pi-coding-agent/1.5.2/pi.exe` 为129055232字节，SHA `40a062bedd75767e2c3c889265de7c83d64a0ba55c74b60243c2453d97cffd85`，与父证据相同。本树又从原二进制精确偏移读取2802／456字节，逐SHA及UTF-8全文核父提取片段：`createLocalShellOperations`在126367285，显式 `detached:false / stdio:pipe / windowsHide:true`，持原child并 `await waitForChildProcess(child)`；`createLocalPowerShellOperations`在126487036，直接委托该执行层。**这是该安装实现和本次纯文件烟测的证据，不保证全机绝无其它前景干扰**。没有修改／安装Pi、换模型、另开worker或控制连接。

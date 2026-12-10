@@ -1,5 +1,265 @@
 # PT Renew 唯一交接：当前进度与下一步
 
+## Git 身份已确认：本轮成果进入提交与 dev 集成
+
+用户明确要求使用`Kylineyes <zero-67@hotmail.com>`并提交；已设置本仓库本地`user.name`/`user.email`，`git var GIT_AUTHOR_IDENT`读回一致，未改全局配置。原作者缺失停点已解除，下方未配置/未提交文字为历史结算。本轮在独立`chore/project-review-20261210`提交已核源码、测试、构建脚本和文档，再按工程规范no-ff合入并普通推送dev；不操作main、标签或发行。实际提交/推送是否完成以实时Git和本轮回执为准，不能把此安排当推送证明。
+
+提交前再次运行JS合成17/17、文档171篇/1507链接/40开放事项零错误和diff检查；产品代码及候选未变，沿用父25/25、真实增量8/8及6f2c限定GUI证据，不重复无变化现场。原软件、安装介质、构建、截图、`.local-analysis`与会话证据均不纳提交。EX-009/029仍有已记录剩余范围，提交不等同事项关闭或发布通过。
+
+## 当前结算：EX-029 菜单主流程与双重重开已父核，剩余键盘/IME等未闭环
+
+Task `task_2ce0bd68efa6`／Dispatch `ctx_274c5342c580`已worker_done，当前没有新派现场。受验父EXE仍为696320字节／`6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`，真实Windows菜单12mil顶/底层、参数拒绝与取消、整数取点、撤销重做、普通原生另存/防覆盖、保存点及产品新实例重开通过。随后固定AUTOTRAX独立重开本次正式输出UISING/UIBOTH，文件名、1/2计数、原线保持与新底层、Top/Bottom Layer/Width12通过；精确端点由文件证据，不冒称原软件属性框显示。
+
+父独立核UISING52字节与原生N逐字节相同（2ee6741f…），UIBOTH84字节仅ENDPCB前增加预期32字节底层FT（02a94fcd…）。核14项来源/候选摘要、399原图摘要、77指定模型实读回执、六目标及六直接持有者原wait0、精确身份和串行时序，实际看九张关键图。原件99项、7输入/2上下文输入/旧新挂载摘要不变；最外层原父wait仍缺。父回执`.local-analysis/acceptance-wave/ex029-live-parent-check.json`，子`.local-analysis/isolated-acceptance/ex029-live/delivery.md`，正文结论见[正式主流程](docs/track-placement-live-verification.md#restricted-product-live-result)。
+
+**保留失败和未验：** F3被Orca拒绝Unsupported key，未送达；P输入RPC成功但没有旧式菜单，是否进入Qt快捷键未知，不能把鼠标入口当P→T。真实系统IME、加载中重入、活动预览直接成功换板、部分中文禁用原因/LIB全入口、预览轮廓仍未全面证到。早期原生另存取消/焦点误操作生成本轮独立PT.pcb，保留原文件/动作，不当正式输出；后续明确Escape取消后的dirty证据独立通过。没有重跑无效键或绕过门。EX-029保留受阻，EX-009较广格式/真实板缺口也不删；不宣称全48发布通过。
+
+实现与UTF-8构建环境小补丁已在协调独立分支，父全量25/25、头文件真实增量8/8保持；旧18/25及无英文资源失败保留。此轮只删12空scratch目录，文件删除/归档/净释放均0；约24MB必要现场证据保留。不重复运行已验UISING/UIBOTH。下一步仅定向解决键盘输入送达/IME与可见提示等剩余矩阵，先提出可观测方案，不为缺口开启无限诊断或重做整轮保存；后续继续同Pi cyxbmw/gpt-6.2-sol/high和唯一操作者，已有用户授权有效。Git作者仍未配置，未提交、合并、推送或发布，main不动。
+
+## 历史现场派发：EX-029 父构建已恢复，6f2c 候选正式GUI已派发
+
+UTF-8修复Task `task_517144c977c0`已worker_done succeeded。协调审环境小补丁并精确集成父`scripts/Enter-QtEnv.ps1`（SHA5fc12a7d…），核原JUnit为7/7、25/25、8/8零失败/跳过，16对象真实增量编译行及九产品文件当前SHA一致。双Win32控制台代码页65001使CMake自动识别实际中文prefix，16/16依赖含MainWindow.h；头文件仅mtime变化、字节未变。上一英文资源failed、18/25父崩溃和探针分隔符误判均保持历史。复用构建须在独立终端通过Enter-QtEnv的BuildAction包住configure/build，不回退旧仅输出UTF-8方式；详见[环境修复](docs/qt-development.md#ex029-incremental-dependency)。
+
+最终父`build/acceptance-fixed/pt-renew.exe`为696320字节，SHA `6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`，已由协调实时重算。**现场期间不重编、不覆盖此EXE/库。** 原失败f979、旧d744及子98f0均不作当前候选。环境脚本集成不改变产品源码或候选字节，不为此重跑无变化构建。
+
+已沿同一Pi／`cyxbmw/gpt-6.2-sol/high`／review-tools唯一操作者派正式GUI Task `task_2ce0bd68efa6`／Dispatch `ctx_274c5342c580`，回执ready，尚无现场结果。75分钟含最后10分钟收尾：A菜单顶层12mil真实提交、取消/防覆盖/Windows另存UISING、保存点及产品独立重开；B底层与原线保持、F3/P→T实际送达边界、UIBOTH另存后产品重开，再固定AUTOTRAX独立重开本次正式产品两新输出，核1/2计数和层宽；C不适用LF/extra42/NETDEF/无板/库及取消；D文本焦点和可实际观测的IME。工具拒绝与未命中分别留未验，不以QtTest或harness替代。原件/旧证据只读，唯一操作者、普通副本、原wait/清理要求不变，不重复索同范围授权。
+
+正文/回执`.local-analysis/acceptance-wave/spec-ex029-live.md`、`ex029-live-dispatch.json`；子证据`.local-analysis/isolated-acceptance/ex029-live/`。当前没有正式GUI通过结论，EX-029保留；EX-009较广格式/真实板缺口保持。Git作者未配置、未提交/合并/推送。构建清理51MB随后重建不算净释放；小探针清理与24599字节归档详见子utf8-closeout，旧失败材料不删。
+
+## 历史续段：英文诊断不可用，改验 UTF-8 中文依赖前缀
+
+构建修复Task `task_59020758b484`已按failed结算：真实cl在VSLANG1033/2052下均输出完全相同的UTF-8中文，安装诊断目录仅2052；单设1033的小补丁不能称解决，未纳父源码。原失败36项已冻结校验，父缓存/对象/EXE未改，失败候选为696320字节／`f979783492b9259b98d49f1cb78fa046288d48725d2cdfc290f8280f489bbb03`。报告在review-tools树`.local-analysis/isolated-acceptance/ex029-build-repair/delivery.md`，外部英文包安装并非当前必要前置。
+
+协调明确撤销自己此前“必须ASCII”的技术约束，不向用户重复索本地修复权。已只读核本机CMakeDetermineCompilerId.cmake第1418–1443行实际以`ENCODING AUTO`解码showIncludes；原UTF-8按GBK解码恰与缓存乱码相同。沿同Pi/唯一实现者派发新Task `task_517144c977c0`／Dispatch `ctx_484bad5f18af`，回执ready：先在专属进程小工程核UTF-8原字节、真实console code page与CMake/Ninja一致，再修同一父build检测缓存、clean rebuild、原失败7组/全量25组及MainWindow.h仅mtime的真实增量复验。最多两种有据变体，禁止改全局代码页、安装器、CMake模块或仅手改rules.ninja。父build继续由该worker独占，协调不得同时构建。
+
+正文/回执`.local-analysis/acceptance-wave/spec-ex029-build-utf8.md`、`ex029-build-utf8-dispatch.json`。上一失败和未执行项保持；本轮尚无前缀恢复/父测试/GUI通过结论，仍禁止发失败候选进入GUI。产品九文件、Git作者缺失和未提交状态不变。
+
+## 历史阻塞：EX-029 已集成，父增量构建依赖失效待修复
+
+EX-029离线Task `task_743bc27ef6b7`已worker_done；协调完整审新增策略、MainWindow diff和专项，核九文件父基线及delta SHA `98db1f0e4aed01ef06d631fe1cfbbcefcfdd69f83527735ab97fece532fa0047`，集成后九文件逐字节与子树一致。代码已开启全局入口，但按纯FT/规范CRLF/七字段extra1/12mil顶底层受限，不代表真实GUI验收完成。子构建定向6/6、全量25/25，父首次增量配置/构建0，CTest仅18/25、exit8（六SegFault、一异常状态值）；绝不将子树结果当父通过，不启动当前父EXE作GUI。
+
+已核父Ninja/CMake的showIncludes prefix为乱码，而cl输出中文前缀；WritingTests对象deps0。MainWindow.h成员布局变化后main.cpp和多个旧测试TU未编译，只重链，ABI不一致是有证原因候选。当前派发同一Pi／`cyxbmw/gpt-6.2-sol/high`构建修复Task `task_59020758b484`／Dispatch `ctx_2ecdf52d9709`，回执ready。**该worker本轮独占父build/acceptance-fixed及ex029-build-repair*证据，协调不得同时构建。** 跟踪环境脚本只许在子树改，父审再集成；固定当前进程VSLANG=1033、重新检测旧编译器缓存、完整重编、复验原失败组/全量，并以MainWindow.h内容不变的mtime触碰验证真实增量依赖。无需下载/更换编译器或修改产品测试避错。
+
+父当前构建已不是d744冻结候选；旧EXE和22份QtTest/LastTest共24项已压缩到`.local-analysis/acceptance-wave/ex029-before.zip`且读回摘要核对，第一次路径反斜杠读回失败保留。首次git apply造成3新增文件换行变化，已恢复子原LF并核九文件完全一致。没有运行可见GUI/原软件；原安装/冻结现场不改。原构建首失败日志为`ex029-integrated-*`，任务正文/回执为`spec-ex029-build-repair.md`、`ex029-build-repair-dispatch.json`，子报告在`.local-analysis/isolated-acceptance/ex029-product/delivery.md`。
+
+下一步收到修复后核父25组与增量依赖实证、集成环境脚本，冻结新EXE SHA，再沿同一唯一操作者派正式产品GUI及其新输出原软件重开；已有用户授权继续有效，不重复索权。EX-009整体未删、EX-029未结，Git作者缺失/未提交推送保持。技术结论见[受限候选](docs/track-placement-ui.md#restricted-product-candidate)、[构建依赖阻塞](docs/qt-development.md#ex029-incremental-dependency)。
+
+## 历史派发：EX-009 简单新增已父核，EX-029 离线实现已派发
+
+Task `task_4d50c79c878b`已worker_done，父独立核验通过：[简单新增输出结论](docs/pcb-legacy-native-verification.md#created-output-result)。MainWindow显式链的SINGLE与原生N.PCB逐字节相同（52字节／2ee6741f…）；MIXED为116字节／a8752c9a…，原线字节保持并新增顶/底层各12mil。原软件独立实例Status为SINGLE/N/MIXED的1/1/3线，其余七计数0，两新增线属性为Top/Bottom Layer、Width12。父完整读harness，核16源码/构建摘要、125图摘要及25指定模型实读图回执，实际看六张关键图，四目标和四直接持有者原wait0与串行身份匹配；原件99项/旧挂载8项/新挂载10项保持。外层原父wait缺口不补造，首次底层选择停点保留。
+
+EX-009只结上述新增子范围及既有合成移动删除；真实板/其它格式仍保留在原事项，未删除EX-009或宣称通用兼容。子清理177265字节对象与26空目录，归档0，同盘移动EXE不算释放，未扣新增证据。父回执`.local-analysis/acceptance-wave/ex009-created-parent-check.json`，子交付在review-tools树`.local-analysis/isolated-acceptance/ex009-created/delivery.md`。
+
+已沿同一Pi／`cyxbmw/gpt-6.2-sol/high`／review-tools独立分支派发EX-029实现Task `task_743bc27ef6b7`／Dispatch `ctx_2c64f272b09e`，回执ready。先同步协调八文件修复基线，再在子树实施受限策略与统一正式入口：只支持规范PCB FILE 4/纯FT/全CRLF末尾CRLF/七字段extra1、12mil顶底层，拒绝NETDEF、其它图元/宽度、六字段、LF/混合换行/EOF/空白变体的正式新增。没有Created的旧另存不受影响；底层默认writer仍拒绝Created，由主窗适用性检查后调用显式writer。保留所有身份、路径/覆盖、文件框代次保护；源策略按原文档身份缓存，避免每次焦点更新解析大文件。
+
+本阶段只离线/offscreen，不启动真实窗口；父审差异、集成与构建后，再交唯一操作者做正式产品GUI及新输出原软件重开，不把内部harness替代正式入口。父`build/acceptance-fixed`仍冻结，子构建独占`build/ex029-product`。正文/回执`.local-analysis/acceptance-wave/spec-ex029-product.md`、`ex029-product-dispatch.json`，子证据`.local-analysis/isolated-acceptance/ex029-product/`。当前没有EX-029实现/测试/GUI已通过结论，Git身份/未提交推送状态不变。
+
+## 历史派发：EX-009 新增输出已派发，EX-029 按证据接入
+
+用户本轮明确“推进ex-009和ex-029”。协调已正常HTTPS fetch核远端dev仍为7ba93d7，检查其两项领取为旧受阻/未领取，延续本地已有主线。Git作者缺失保持，未配置身份、提交、合并或推送；本地领取尚未同步共享dev，不能声称已远端登记。
+
+新协调`4a0f4aec-f56f-47fb-8cec-d620c351b7db`通过run-use接续`run_91cd335867db`（其旧objective仅为历史名）。原生单线操作者上轮Dispatch已settled/exited，本轮沿原Pi/独立review-tools树follow-up重开为Task `task_4d50c79c878b`／Dispatch `ctx_52a4e2c28a6a`，回执ready。继续显式指定`cyxbmw/gpt-6.2-sol/high`，实际会话事件由操作者在本轮先核；不新建并行桌面操作者。
+
+EX-009计划：只读复用父`build/acceptance-fixed`当前库与头文件，由轻量内部harness调用真实MainWindow放置/显式另存API，生成七字段extra=1/CRLF的SINGLE（与原生N.PCB逐字节对照）和MIXED（保留原线，增加顶/底层各一段12mil）合成输出；严格解析和独立字节验证通过后，由固定AUTOTRAX1.57独立串行重开，核文件名、计数、几何、属性、原件保护与原wait。该harness不是正式用户入口。60分钟含最后5分钟收尾，旧原图/输入/失败保持，普通副本隔离，禁止手写输出冒充writer。
+
+EX-029由协调接续：已核唯一CommandCatalog能力门及MainWindow::saveAsFile/显式保存/陈旧文件框保护；先等EX-009可支持范围，随后复用既有控制器、writer、统一动作接入默认策略并做正式产品GUI矩阵，不把诊断API或Qt自重开当正式新增验收。当前未改产品代码或能力门，NETDEF、覆盖保存和DRC边界不变。
+
+任务正文/派发回执在`.local-analysis/acceptance-wave/spec-ex009-created.md`及`ex009-created-dispatch.json`，子证据在review-tools树`.local-analysis/isolated-acceptance/ex009-created/`。本轮结果尚未交付，收到worker报告后协调独立审证再推进EX-029，不提前宣布两项完成。
+
+## 当前接手：修正版真实验收接续与 REA skill 已加载
+
+用户要求接手“继续推进修正版真实验收”会话并确认REA skill。新协调Orca会话`4a0f4aec-f56f-47fb-8cec-d620c351b7db`已核实时Git：仍在独立分支`chore/project-review-20261210`，HEAD为`7ba93d7`，既有源码、测试及文档修改均保留未提交；Git作者仍未配置。原协调`b7af1feb-8a3f-4fa9-9a99-0cf987fc4a9d`实时列表为done，已只读核其最近会话记录（接口limited=true，不称完整历史已读），不恢复旧现场GO或旧时限。
+
+本会话已完整读取`reverse-engineer-anything/SKILL.md`版本63，且工具发现实际返回`mcp__rea__binary_session`及调用schema，故“需重载以发现技能/工具”的上一会话停点已解除；尚未执行REA引擎分析，不将工具可发现写成真实反编译或动态插桩通过。未重新安装或修改REA配置。
+
+接手独立重算`build/acceptance-fixed/pt-renew.exe`的SHA与下方固定候选d74401f7一致；review-tools树原生`native-left-roundtrip/mounted/N.PCB`仍为52字节、SHA 2ee6741f，与冻结结论一致。已读工程审查、原生单线结论、EX-009/029及父核回执，未重跑真实GUI或修改冻结证据。下一步优先补EX-009产品新增输出的原软件重开，再按证据决定EX-029默认策略与正式入口；修正版真实竞争时序仍是独立未闭环范围，不能宣称全48项复验通过。
+
+沿用用户已明确的本机隔离验收及控制授权；后续子任务仍为Pi／`cyxbmw/gpt-6.2-sol`／`high`，实际模型须核验，单一现场操作者优先复用已有会话/工作树。不重复索取相同授权，不按项目旧默认替换模型；正式新增、覆盖保存、NETDEF和DRC能力门保持不变。本次仅接手核验，无新派发或桌面输入。
+
+## 最新环境变更：REA 7.1.0 已安装并接入 Pi
+
+用户要求安装`https://github.com/morluto/rea`。已从官方npm包全局安装`rea-agents@7.1.0`，命令`rea --version`返回7.1.0；安装目录`C:/Users/rikideng/scoop/persist/nodejs-lts/bin/node_modules/rea-agents`。官方`setup --client pi --yes`注册用户级`C:/Users/rikideng/.pi/agent/mcp.json`，并安装`C:/Users/rikideng/.agents/skills/reverse-engineer-anything`；未配置其它客户端。用户Pi原settings中的`-builtin:mcp`已移除以启用连接，原设置备份为同目录`settings.json.before-rea-mcp.bak`。
+
+复用已有Ghidra12.2，补装其要求的Adoptium Temurin JDK25.0.5.1（Scoop java/temurin25-jdk，官方GitHub包，SHA-256校验通过），REA注册显式记录JAVA_HOME和GHIDRA_INSTALL_DIR，避免当前Orca继承旧环境。`pi mcp list`实连成功、285工具，`rea doctor --client pi --provider ghidra --skill --json`退出0、healthy=true；environment_healthy=false来自范围外未配置/不支持的可选引擎及其它客户端，不代表选定范围失败。未运行真实反编译样本；Frida可选安装脚本被npm默认跳过，未声称动态插桩就绪。
+
+当前聊天需重载或重启以发现新MCP工具及技能；独立CLI验证不等于本轮模型工具表已刷新。安装与依赖进程已结束。首次npm命令时限中断及PowerShell5脚本失败记录保留，随后npm完整安装和PowerShell7安装JDK成功；保留标准包缓存供复用，没有复制源码仓库或污染产品源码。证据在`.local-analysis/acceptance-wave/rea-*`，主要为`rea-setup-java.json`、`rea-doctor-final.json`、`rea-pi-mcp-check.txt`。下方原生验收结算仍有效，安装不改变产品能力门或原件保护。
+
+## 当前结算：原生单线保存重开通过，原 EX-007 完成
+
+Task `task_c6e2d1cb44c6`／Dispatch `ctx_695d2909cf78`已worker_done，当前没有活动现场或等待中的任务。固定AUTOTRAX1.57在隔离空板放置顶层12mil单线(1000,1000)→(1000,1025)，通过完整mapper的Left→n、Right→Enter输入基名N并正常确认，原软件实际写出N.PCB。保存实例退出后由独立实例重开，Status为N.PCB/Tracks1，其余七计数0，属性为Top Layer/Width12。
+
+原生文件52字节，SHA `2ee6741f131ac22042c32b9806d3c74d464c0091cd115591ba9c624f76b1bb85`，内容为PCB FILE 4、FT、`1000 1000 1000 1025 12 1 1`、ENDPCB四行，全部CRLF、末尾CRLF、无DOS EOF。协调独立逐字节/摘要核验，核保存与重开后相等、仅新增N.PCB、七输入不变、原件99项/旧挂载7项一致、29张实读索引图SHA，实际读四张关键图及六份目标/持有者原wait0；最外层宿主自身原父wait缺口保持。父回执`.local-analysis/acceptance-wave/native-left-parent-check.json`，原文件在review-tools树`.local-analysis/isolated-acceptance/native-left-roundtrip/mounted/N.PCB`。
+
+已将全部有效结论沉淀到[原生单线保存重开](docs/native-ft-created-roundtrip.md#native-single-track-result)，原EX-007满足有限取证完成条件，来源入链转为结论后从开放队列移除。第七字段完整含义/其他条件仍属EX-008，NETDEF属EX-010，产品新增输出兼容属EX-009，正式默认策略及入口属EX-029；不改变产品能力门，不把原软件自存自读等同产品新增输出兼容。下一步可用已得基准推进EX-009/029，不需重跑输入诊断。
+
+本轮子任务清理18空目录和20084字节缓存，原生输出、输入、失败及必要原图保留；删除量未扣新增证据，不称全任务净释放。Git作者仍未配置，全部修改保留独立协调分支，未提交/合并/推送。具体授权仍为用户要求继续及开放本机控制，子代理沿Pi／cyxbmw/gpt-6.2-sol／high；旧协调会话保持只读。
+
+## 历史安排：AUTOTRAX 字符消费通过后派发原生单线保存重开
+
+单字符Task `task_ad73ced21412`已worker_done：完整默认mapper保留导航，仅将Left扫描码80独占重绑key_n；保存框EMPTY.PCB经一次Left变为N，同次-keydbg一对0x50事件。协调实际读保存框前后原图，确认字符变化。极简mapper缺key_down导致导航停点的失败保留，正式后续复用完整映射。该轮未保存；三目标及持有者报告原wait0，18空目录清理、删除文件0字节，原件和挂载摘要不变。
+
+沿用户已有继续/控制授权，派发原生保存重开Task `task_c6e2d1cb44c6`／Dispatch `ctx_695d2909cf78`，回执ready，同一Pi `cyxbmw/gpt-6.2-sol/high`唯一操作者。先核短基名N的正常扩展名规则；不支持或无据则校准完整N.PCB逐键输入。随后同一任务内完成自建单线、全新文件保存、独立字段检查及原软件重开/Status，45分钟含末5分钟收尾。禁止覆盖输入或改造文件凑结果；原生输出尚未取得，不能提前关闭EX-007。任务正文/回执`.local-analysis/acceptance-wave/spec-native-left-roundtrip.md`、`native-left-roundtrip-dispatch.json`；子证据`.local-analysis/isolated-acceptance/native-left-roundtrip/`。继续原wait、输入摘要和按阶段清理要求。
+
+## 历史安排：已证 Left→n 后进入 AUTOTRAX 文件名单字符对照
+
+链路定位Task `task_6d696e0efc40`已worker_done：独立Win32窗收到Unicode n的VK_PACKET/WM_CHAR及零扫描码Insert；固定DOSBox-keydbg对Left直接记录SDL扫描码0x50按下/释放，重绑key_n后DOS实显n。协调实际读107–108行原日志和后图，确认有效；Insert零扫描码的SDL映射解释有源码依据，但DOSBox Win32层未直接采样，Unicode文本事件停点仍未知。三目标及持有者报告原wait0，外层自身wait缺口保持；本轮清理794558字节缓存及16空目录，不扣新增证据，不称净释放。
+
+沿原Pi/唯一操作者派发Task `task_ad73ced21412`／Dispatch `ctx_991680ec02a3`，回执ready：仅用已证Left→n路径在AUTOTRAX保存框做单字符对照，前后图和同次SDL事件核对，不放置新线、不确认保存。20分钟含末5分钟收尾，保持普通隔离副本与原件保护。协调正文/回执`.local-analysis/acceptance-wave/spec-native-left-character.md`、`native-left-dispatch.json`；子证据`.local-analysis/isolated-acceptance/native-left-character/`。成功后再设计完整新8.3名输入和原生保存重开，不能提前算通过。
+
+## 历史安排：宿主自动输入到 SDL 的链路定位
+
+用户在Mapper对照后明确“你继续”，沿本机会话控制授权，仍由同一Pi／`cyxbmw/gpt-6.2-sol/high`唯一操作者执行。Task `task_6d696e0efc40`／Dispatch `ctx_fbd1b62330d6`已follow_up/ready，尚无执行结论。先用独立Win32文本框及本窗消息日志核同一Orca输入接口，再视结果检查SDL接收链；允许小型本窗输入探针，禁止全局键盘记录、改Orca/固定DOSBox、注入或更改全局输入法。若有SDL独立探针，必须区分它与DOSBox内部的直接证据。本轮40分钟含末5分钟收尾，不进入AUTOTRAX保存，最多两个有依据的可逆变量。任务证据在review-tools树`.local-analysis/isolated-acceptance/input-path-diagnostic/`；协调正文/回执`.local-analysis/acceptance-wave/spec-input-path-diagnostic.md`、`input-path-dispatch.json`。继续原创建者wait、证据固定和清理量要求，Git作者缺失及未提交状态不变。
+
+## 上轮结算：Mapper 单键对照完成，宿主自动输入未产生 DOS 字符
+
+用户授权的重绑对照Task `task_a9918cc6f488`／Dispatch `ctx_709031edd011`已worker_done，无活动现场。固定DOSBox-X2026.12.01使用独立mapper，选择Orca支持的Insert（当前键名表不支持F1–F12）映射为客体n；基线普通n及重绑Insert均未产生可见DOS字符，故未启动AUTOTRAX。协调已读delivery、延后原图，核实际map内容、两启动日志明确加载正确mapper及目标/持有者四份original_wait=0。工具接收不是SDL收到，未直接观测SDL，不能归因到某一层；问题至少在无需AUTOTRAX的DOS场景即可出现。上轮AUTOTYPE内部输入成功仍保持其原范围。
+
+本轮清理12空目录及210086字节可重建缓存，未扣新增证据，不能称全任务净释放。原件99项和旧挂载7项前后摘要一致，未挂板库、未保存文件。两外层宿主原父wait缺口保持；退场曾遇目标PID被WMI重用，按映像/创建时间核实，未操作重用者。完整报告位于review-tools树`.local-analysis/isolated-acceptance/mapper-comparison/delivery.md`。EX-007恢复受阻；下一步若继续应定位宿主输入到SDL的传递或先建立独立阳性对照，不重复跑完整保存流程。
+
+## 历史安排：用户授权 Mapper 单键重绑实测对照
+
+用户明确“你做一个对照，我电脑都给你放开控制”，授权本机实际桌面输入；无需重复索取相同控制权，工具焦点/权限拒绝仍遵守。沿唯一Pi操作者 `cyxbmw/gpt-6.2-sol/high` 新派 Task `task_a9918cc6f488`／Dispatch `ctx_709031edd011`，回执ready，尚无本轮实测结果。复用review-tools-20261210独立分支、原运行器和普通隔离副本。先验证一个无冲突功能键重绑为客体字母在DOS提示符生效，再在AUTOTRAX文件名框单键对照；不确认保存、不重做单线、不修改原件或全局输入法/剪贴板。30分钟含末5分钟收尾，前后原图、配置差异、原wait和清理量必须交付。正文/回执在协调`.local-analysis/acceptance-wave/spec-mapper-comparison.md`、`mapper-dispatch.json`，子证据`.local-analysis/isolated-acceptance/mapper-comparison/`。成功后先由协调审证，再决定原生保存重开。
+
+## 上轮结算：DOS 内部输入通过，AUTOTRAX 按需触发仍受阻
+
+本轮两个Task均已worker_done结算，无继续执行的现场或只读任务。用户授权的AUTOTYPE校准与固定版本入口核查已完成，原生保存重开未完成；不能将本轮报告交付算业务通过。协调已读trigger-audit及两槽原exit/holder-exit，四份original_wait均为0，并确认trigger-cache不存在。
+
+固定9a9f97e版本的mapper文件支持宿主输入到客体单键重绑，没有序列handler；monitor命令表无键盘入口，当前Visual Studio构建静态证据也不支持监听实现已编入；BIOS Paste读取当前宿主剪贴板，没有调用方文本参数。未找到本轮约束下可在已核保存框之后按需发送文本的现成入口，不等于所有自动化方式均不可能。不继续长宏或重跑既有无效宿主按键。后续须先提出新的、可观测的输入路径再做不确认保存的单字符对照。
+
+只读补查另清理17个可重建缓存文件共2613175字节、归档0；加第一阶段4572字节共2617747字节缓存/草稿清理量，未扣新增报告和证据，不称全任务净释放。已将结论沉淀至[内部输入及触发限制](docs/engineering-review.md#autotype-calibration)，EX-007恢复受阻，保留原生保存完成条件。Git作者缺失仍阻止提交/合并/推送，本轮不改身份或main。
+
+## 历史阶段：AUTOTYPE 的 DOS 校准通过后，只读核查按需触发入口
+
+第一阶段Task `task_bdb70f04b9b0`／Dispatch `ctx_ecfe6bb58f9f`已worker_done：固定DOSBox-X2026.12.01帮助确认AUTOTYPE，原DOS提示符实测空→ab→a→acd；协调已实际读ab/acd两原图及source-audit/退出汇总。未启动AUTOTRAX，不能推断保存框消费。已核的运行中菜单不提供触发，定时序列不绑定保存框状态。两目标及直接持有者原wait0，外层宿主原父wait缺口保持；本轮清理12空目录和4572字节派生草稿，未扣新增证据，不称全任务净释放。
+
+当前沿同一Pi派发只读补查Task `task_ee43f706b01f`／Dispatch `ctx_dbda36b4dd48`，回执ready：最多15分钟核固定版本mapper序列/动作、monitor socket和无宿主剪贴板的粘贴参数入口，不重复已排除菜单，不启动目标、不改配置、不注入或扩建控制框架。交付 `autotype-calibration/trigger-audit.md`；任务正文/回执在协调 `.local-analysis/acceptance-wave/spec-autotype-trigger-audit.md`、`autotype-trigger-dispatch.json`。原生保存仍未验，不因DOS校准成功继续盲发长宏。
+
+## 本轮第一阶段安排：DOSBox-X AUTOTYPE 无写入校准
+
+用户在本接续会话明确“你按计划推进”，授权先校准DOSBox-X内置输入，再视结果推进原生保存重开。当前只派发第一阶段，不自动确认保存：DOS提示符短字符校准后，验证AUTOTRAX文件名框实际消费；定时宏不是状态触发，不能盲排保存动作，焦点/权限拒绝仍停止。本轮不启用MCP、hostrun或宿主剪贴板，不升级模拟器，不改原件或旧冻结材料。
+
+新协调会话 `b7af1feb-8a3f-4fa9-9a99-0cf987fc4a9d`，原协调会话保持只读。复用独立工作树/分支 `review-tools-20261210`，新Pi唯一现场操作者；按仍有效的具体覆盖显式选择 `cyxbmw/gpt-6.2-sol`／`high`，派发回执确认该选择，实际执行模型仍由操作者核验。Run `run_91cd335867db`，Task `task_bdb70f04b9b0`，Dispatch `ctx_ecfe6bb58f9f`，启动回执ready，不代表校准通过。30分钟有界实验，最后5分钟收尾；成功交付后由协调复核再决定保存重开。
+
+任务正文与回执：`.local-analysis/acceptance-wave/spec-autotype-calibration.md`、`autotype-dispatch.json`；子证据 `.local-analysis/isolated-acceptance/autotype-calibration/`。每轮正常退出、固定证据后清理可重建材料，保留原图/失败/摘要/原创建者wait，报告实际清理量。Git作者仍未配置；HTTPS只读核远端dev仍为7ba93d733a178ff55b4f7b415a0714a3989ca27e，未同步共享领取、未提交推送。延续EX-007既有负责人范围，协调登记当前阶段，不新增重复领取。
+
+## 上轮最终结算：产品限定验收通过，原生单线保存仍受阻
+
+本轮所有派发均已worker_done结算，没有等待回复或正在执行的现场Task；任务完成表示交付审查/报告，不意味着所有业务通过。已验的产品/原软件目标各有对应原wait0，最近原生保存阶段的直接持有者也有原wait0；部分较早控制器及最外层owner原父wait缺口保持。最终只读定点进程查询未见pt-renew/dosbox-x或相关编译/测试进程，不把该查询替代原退出证明。
+
+**已交付：** 四项C++问题与两项JS拒绝问题已先复现再修复，八文件C++改动和两文件JS改动在协调独立分支；集成Release/offscreen CTest24/24，EX-005合成151项、文档检查器4项、JS17项通过。修复版固定SHA `d74401f70a403f1cd403dd7e0bf2528df54d2b0e524eac33ff60b4d472db0075` 的CLI正反例、NET/LIB失败保留、8MiB空行板移删历史/另存重开真实验收通过。旧产品生成SRC/RESULT在AUTOTRAX的文件名、6/5计数和移动删除几何限定对照通过；不扩成新版全48矩阵、所有格式或真实竞争时序。
+
+**未通过：** EX-007已到原软件保存框但自动文件名输入无客体变化，未创建NEWFT，原生字段及保存重开未验；EX-009新增子范围仍依赖它。最后命令行替代核查Task `task_1591f6a68562/ctx_c264debab970`只读结算：候选通过DOS AH=3Dh打开探测后才设工作名，不存在的新名不能作为Save默认。协调独立核11字节锚、4重定位和3跳转目标，见[命令行现有文件前提](docs/pt-dft-load-static.md#cli-existing-file-required)。本项零目标/截图/桌面动作，不再启动这条已排除路径。后续若继续须先解决可验证的客体输入消费，不能重复无效键入、预造/删改输入或伪造输出。
+
+**收尾清理：** 两修复子树和旧父构建缓存、已校验归档的两大空行板展开副本，合计删除174130294字节；归档16797字节，清理脚本及原回执1063707字节，另扣最终清单，净逻辑内容减少173048356字节（约165MiB）。最后离线核查另删临时输出9668字节，单列不冒充额外净释放。原QtTest/CTest/失败/截图/运行副本和原生输入保留，父`build/acceptance-fixed`为唯一继续使用的增量构建；旧`build/release`只保留原候选EXE、检查工具及证据。清单 `.local-analysis/acceptance-wave/cleanup-final-accounting.json`，大空行文件恢复映射在worker fixed/padding-board-archive.json。
+
+完整结论见[工程审查与验收](docs/engineering-review.md)，专题/EX-007及EX-009已同步。最终文档检查171篇/1476链接/41开放事项零错（若继续改文档再按实次校验）；Git作者仍未配置，未提交、合并或推送，未改main/标签/发布资产。全部修改保留 `chore/project-review-20261210`。下方各阶段安排为历史，不恢复旧预算/GO/输入或把过时进行中字段当当前任务。
+
+## 历史阶段：保存输入复验退出后核查命令行新板入口
+
+保存补验Task `task_95b663076e34/ctx_9df739df002e` 已worker_done succeeded：完成有界诊断/报告，不表示保存通过。默认EMPTY.PCB始终未改，NEWFT未生成；键盘Capture已恢复原值，IME尝试已取消，因存在无法原样恢复的注册剪贴板格式未使用粘贴。目标8772与直接holder11660原Popen wait0，最外层owner8400原父wait缺口保持。协调核49图SHA、43实际read索引、原件99项/挂载7项不变，并实际看保存框诊断前后图；父回执 `.local-analysis/acceptance-wave/native-final-parent-check.json`。本阶段只删5空目录、文件释放0，约2.19MB原证据保留。
+
+已验结论沉淀至[修正版关键GUI流程](docs/engineering-review.md#fixed-live-acceptance)、[原软件合成6/5对照](docs/engineering-review.md#native-move-delete-acceptance)和[原生保存输入受阻](docs/engineering-review.md#native-save-input-block)；EX-007/009领取/阶段状态已同步，两个事项仍保留，旧失败正文仅补后续链接不改写。
+
+用户要求代理自行完成后，协调发现一个不同的正常业务候选：直接以从未存在的新8.3名字启动原软件，若它正常建立新板并用该名作Save默认，可避免在客体键入名字。现已有静态命令名消费依据，但缺失文件行为未知，故只授权先只读核查，若合理再一个最多20分钟新实例验证。新Task `task_1591f6a68562` / Dispatch `ctx_c264debab970` 已follow_up/ready，沿同一Pi/唯一操作者；正文及回执 `.local-analysis/acceptance-wave/spec-native-named-start.md`、`native-named-dispatch.json`。禁止预造同名种子、删除/重命名输入来伪造新文件、写PCB或内存注入替代原软件；若正常入口不支持则明确停止，不重复已失败键入和设置尝试。新证据槽native-named-start，旧native-final七文件不改；目前没有新板入口或原生保存成功结论。
+
+## 前一输入接续：用户要求代理自行修改文件名
+
+用户针对保存框的人工输入请求提出“你不能自己操作修改吗”，协调按继续自主操作处理，不再等待用户填写NEWFT.PCB。原保存阶段已到业务截止、尚无新输出；原扫描码N/Backspace及Orca字符输入被Windows接受但客体图未变的失败保留。协调已读当前DOSBox-X本机参考文档，区分BIOS/按键粘贴、IME和仅支持有限系统键的mapper入口，未操作桌面或更改设置。
+
+沿唯一操作者/现有Task `task_95b663076e34/ctx_9df739df002e` 发 `msg_8c9030b666b9`，另给收到起20分钟有界诊断/保存重开续段、最后5分钟收尾，不改写原30分钟截止。先重新核前景、原PID/创建时间/HWND及新截图，最多两种有依据的新输入路径逐字符校准；实际文件名正确且新目标不存在才可确认保存。只允许当前实例可逆输入设置及必要的本机会话任务文本粘贴，旧冻结conf/全局系统/RDP共享/DOS clipboard API不动；原剪贴板不可恢复则不用该方法，不读取或记录其内容。任何权限或焦点拒绝仍停止，不走替代通道绕过。
+
+当前目标不允许确认默认EMPTY.PCB、直接写文件伪造原软件输出、内存注入或无限重试；若不能解决则正常收尾保留精确失败。新指导正文 `.local-analysis/acceptance-wave/self-input-continuation.md`，尚无恢复输入成功或保存完成结论。其余已验结果和清理证据保持。
+
+## 最新验收：修正版关键流程和客体6/5计数已父核，原生保存补验等待前景
+
+修正版Task `task_53ef82266d25/ctx_274686d1cfaf` 已worker_done succeeded。父实际read新候选NET非法后筛选/节点保留、LIB非法后OWN/预览/属性保留、8MiB输出重开底线(600,150)→(900,150)/宽12/层6/extra42、无效CLI后新板无网表、两张AUTOTRAX Status及原生单线留存共7关键图。原软件状态页明确SRC.PCB/Tracks6、RESULT.PCB/Tracks5，其余七计数0，补足合成移动/删除子范围；不等于新增输出/全部格式或修正版完整48矩阵通过。
+
+协调核111张截图SHA、82条实际read索引摘要与指定模型/强度、6个目标原创建/原wait0精确身份及串行时序、原安装99项和挂载9项前后一致。独立构造空行板移删期望与FIXED.PCB逐字节相等（8388814→8388790字节，输出SHA `84d5abef0d26ce071109f4231dc58d8efd4fd71da3201394051b5752913d4a79`）。父证 `.local-analysis/acceptance-wave/fixed-live-parent-check.json`；子报告在review-tools树 `fixed/delivery.md`。实际启动取消/忙时/同路径竞争、旧NET返回时序和加载中编辑/关闭仍仅有offscreen通过；客体精确属性、原生单线保存/重开未完成。控制器原父wait缺口保持，不能用目标wait0替代。
+
+已沿同一操作者派发最后30分钟原生保存重开Task `task_95b663076e34/ctx_9df739df002e`，新普通副本槽 `native-final/`，不重跑已验产品。目标DOSBox PID8772／FILETIME134413267966658195／HWND1639830已到AUTOTRAX启动页；首次点击被window_not_focused拒绝、零指针输入，原回执明确禁止重试--restore-window。协调只读核RDP会话2仍Active但前景属其他进程，曾回复 `msg_a7551cd1fb55` 暂停、不换通道绕过。用户随后明确“已置前”；协调重新核前景HWND1639830/PID8772/FILETIME134413267966658195匹配，并实际read AUTOTRAX1.57启动页，以 `msg_762892fda4a7` 交回唯一操作权、要求操作者自己新观测后继续。原拒绝零输入证据保持，原30分钟截止不自动延长，尚无保存/重开完成结论。恢复回执 `.local-analysis/acceptance-wave/native-resumed-window.json`，任务正文/回执在 `.local-analysis/acceptance-wave/spec-native-save-final.md`、`native-save-final-dispatch.json`。
+
+**本轮新增清理：** 已核旧父build/release无占用/未知相关进程和重解析点，删除391个可重建文件共51634130字节，保留受验EXE/pt-pcb-check及原QtTest/CTest日志975021字节；回执 `old-parent-build-cleanup.json`。修正版已结束的两份大空行板，完整文件集合/长度/SHA及ZIP读回逐字节通过后，压缩为fixed/padding-board-evidence.zip（16797字节，SHA `2bcf976f92a4abc51076ede7776dbe3a75a251f3956566d9c4478603e3899bd5`），删除两份展开文件16777604字节，扣除ZIP及映射回执净内容减少16759615字节。旧索引不改写，原路径→归档条目/摘要映射在fixed/padding-board-archive.json。原图/动作/失败/原wait保留，新native-final槽不动；父acceptance-fixed是后续唯一增量构建，未清理。
+
+## 前阶段验收与清理：首轮已结算，修正版沿唯一操作者复验
+
+用户明确要求继续完成验收，并在每轮验收后清理中间产物。旧候选现场Task `task_184b4f9e4af6/ctx_a493a7b713d9` 已worker_done succeeded，仅表示完成有界执行与报告：旧SHA5434产品编辑/保护/另存流程通过；原软件几何对照部分通过，EX-007原生新增保存、EX-009客体Status文件名/计数和精确属性仍缺。首轮LIB/NET与加载时序未覆盖，F3被Orca拒绝不计通过。
+
+协调已实际看移动、重开、拒绝已有目标/原件、DOSBox源/输出和菜单关键图，核五个现场目标原Popen wait0及精确身份；独立对212/180字节文件构造移动/删除期望并逐字节相等。父证 `.local-analysis/acceptance-wave/initial-live-parent-check.json`，详细子报告在review-tools树 `.local-analysis/isolated-acceptance/delivery.md`。持有者自身原父wait未采集，不能用目标wait或后查询替代；旧失败/63张实读图索引保留，不据首轮图判修复版通过。
+
+已沿同一Pi/工作树派发新Task `task_53ef82266d25` / Dispatch `ctx_274686d1cfaf`，回执follow_up/ready。唯一操作者使用固定修复版EXE SHA `d74401f70a403f1cd403dd7e0bf2528df54d2b0e524eac33ff60b4d472db0075`，优先新CLI、LIB/NET保留、带空行写出重开及可观察加载场景，再有限补原软件Status/放置保存；不能盲发输入、不能绕过权限拒绝。新任务60分钟并留至少5分钟收尾，每阶段退出/冻结证据后清理可重建临时材料，原图/失败/合成输入输出保留供父审。任务正文及回执为 `.local-analysis/acceptance-wave/spec-fixed-live.md`、`fixed-live-dispatch.json`。
+
+**已完成清理：** 两代码任务已结束且相关进程占用查询无busy/unknown，逐路径拒绝重解析点、核CMake项目归属，删除review-core和review-history各build/release内可重建文件合计786个、105718560字节（约100.8MiB）；原QtTest文本/CTest日志及缓存标识361593字节保留原路径，补丁/原失败/内存对照探针未动。清理脚本/预览和执行回执新增737663字节，净逻辑内容减少104980897字节，不冒充磁盘簇释放量；没有压缩归档或挪盘。清单 `.local-analysis/acceptance-wave/completed-build-cleanup.json`，两子树下次需要重新configure/build；父唯一集成构建与原受验候选仍保留待新版结算。首轮现场另只清四个空目录，文件删除0字节。
+
+## 已完成集成：四项代码修复离线通过
+
+两项修复Task已worker_done succeeded：writer `task_04d2dfc68c7a/ctx_0a12e50bc7ae`，异步 `task_e9a1633c7c69/ctx_c8ded7674c45`。协调完整审八文件实现/测试和原失败回执、核补丁SHA，精确集成到当前工作区；逐文件字节与子树一致。没有设置Git作者、提交或推送。
+
+writer已复现原物理行索引内存放大，同一8MiB样本原版峰值提交增量202825728字节→修复8372224字节，内容/摘要一致；64MiB修复样本保持字节及摘要，prepare仍约11秒，不声称最大板图交互已解决。NET旧回调重置筛选、启动NET误由后继PCB消费、移线覆盖加载提示三项均有旧版失败与新版通过，细节见[四项修复与父集成](docs/engineering-review.md#cpp-fix-integration)。
+
+父在独立 `build/acceptance-fixed` 配置/构建退出0，组合offscreen CTest **24/24组通过（54.54秒）**。新EXE SHA `d74401f70a403f1cd403dd7e0bf2528df54d2b0e524eac33ff60b4d472db0075`；桌面当前使用的 `build/release/pt-renew.exe` 仍为 `54341506d62f8aec71253ff06c6d3d59446f611a35a7dc93cba1c59efdd0bf0a`，构建前后一致，未覆盖。父证 `.local-analysis/acceptance-wave/integrated-result.json`、CTest日志/JUnit及 `integrated-file-hashes.json`。
+
+唯一现场Task `task_184b4f9e4af6/ctx_a493a7b713d9` 尚在执行。协调以 `msg_1f4ad7c1e850` 告知新候选就绪但当前不切包、不延长原预算：继续既定产品/原软件流程并正常收尾，交原创建者wait、图/动作及输入输出证据；完成后再沿同会话派新版GUI/CLI/写出复验。此阶段不结EX-007/009/027/030/033，不把offscreen通过冒充真实窗口通过。
+
+## 当前推进：用户确认隔离环境，授权真实验收与有证修复
+
+用户最新明确“你继续，现在环境是隔离的，你可以进行验收”。本轮按当前本机隔离环境执行，覆盖此前等待桌面确认/VM准备的停点；不为相同产品及原软件合成验收重复索权，不恢复旧GO/过期时段。子任务仍统一Pi／`cyxbmw/gpt-6.2-sol`／`high`。当前Orca Windows桌控能力报告支持按PID/窗口截图与输入；实际读图和动作结果仍须本轮核验，能力清单不是现场通过。
+
+计划复用三个已有独立工作树/会话：`review-core-20261210`处理EX-027另存物理行索引预算，`review-history-20261210`处理NET作废回调/启动NET请求绑定/加载中编辑提示的三条路径，二者仅offscreen；`review-tools-20261210`是唯一可见桌面操作者，先新环境产品关键流程，再原软件EX-007/009有界合成验收。协调不同时操作桌面，不在运行中重编译/覆盖受验二进制；修正版待原实例正常退出后串行复验。
+
+当前可用产品为本次Release构建EXE SHA `54341506d62f8aec71253ff06c6d3d59446f611a35a7dc93cba1c59efdd0bf0a`。安装的DOSBox-X为2026.12.01，并非旧固定2026.10.01；须记录新版本/摘要及其实际行为，不能套用旧二进制静态结论。原软件只用`pt/`获准必要运行文件的独立副本；不复制/操作用户PCB或LIB，不启动原件路径，不改唯一原安装或外部资料。测试只写本树忽略目录及副本，以正常菜单/窗口退出和原创建进程wait收尾。权限/归属/图像不明时停下报告，不绕过工具门或盲发输入。
+
+任务正文、派发回执与协调证据存 `.local-analysis/acceptance-wave/`，各worker继续各自证据目录；正式新增/覆盖保存/DRC门保持原状。先取得失败回归再修最小代码，真实GUI结论和offscreen结论分开。原生输出未获得则保持未知，不因开始验收而关闭事项。
+
+本轮沿原Run `run_97f3e5bb64d1` 的三个旧Dispatch发送后续任务，回执均为 `follow_up/ready`，不新增工作树；实际执行结果待交付：
+
+| 范围 | 新Task / Dispatch | 工作树与操作权限 |
+| --- | --- | --- |
+| 另存行索引内存预算 | `task_04d2dfc68c7a` / `ctx_0a12e50bc7ae` | `review-core-20261210`；仅离线、独占writer/对应测试 |
+| 三条异步状态路径 | `task_e9a1633c7c69` / `ctx_c8ded7674c45` | `review-history-20261210`；仅offscreen、独占相关UI/启动源码与测试 |
+| 产品及原软件验收 | `task_184b4f9e4af6` / `ctx_a493a7b713d9` | `review-tools-20261210`；唯一可见桌面操作者 |
+
+本地检查点提交尝试因Git作者未配置返回 `Author identity unknown`，没有生成提交；没有设置或伪造作者信息。仅撤回本次暂存，所有工作区改动保留。各worker以基线7ba93d7、补丁/文件摘要交付，不改作者、不push；这不影响复现与验收，不合main、不发布。
+
+## 当前环境已验证：MSVC 安装完成，Release 与 24 组测试通过
+
+用户确认已完成安装后，协调实查Build Tools2022 17.14.46：完整、可启动、无需重启；实际MSVC19.44.35230、x64工具集14.44.35207、Windows SDK10.0.26100.0。项目环境脚本使用Scoop版Qt6.12.0路径成功，工具链阻塞已解除，不再请求安装或提权。
+
+本分支 `build/release` 首次配置4.30秒、4并行构建42.95秒，均退出0；串行offscreen CTest **24/24组通过（51.77秒）**，22组C++加2组合成Python，Qt结果无失败/跳过。版本另用原子进程等待捕获为 `pt-renew 0.12.0-alpha`，退出0、stderr空；初次PowerShell版版本日志为空，保留且不据它冒称输出已捕获。可选Vulkan头提示未影响构建，无须加装。新EXE SHA为 `54341506d62f8aec71253ff06c6d3d59446f611a35a7dc93cba1c59efdd0bf0a`，不是历史C发行包，也不替代其GUI证据。
+
+环境及操作入口见[实机构建验证](docs/qt-development.md#msvc-build-verified)。父证在 `.local-analysis/environment-restore/` 的 `msvc-ready-result.json`、配置/构建/CTest日志、JUnit及 `msvc-ready-version-check.json`；约52MiB构建保留供增量复用。未修改C++产品源码，未启动可见GUI或原软件，未提交、合并或推送。四项静态风险仍须各自补失败回归后修复，既有测试全过不自动关闭风险。下方安装取消/工具缺失为历史阶段，不覆盖本次通过结果。
+
+## 环境恢复过程（历史）：Scoop 基础依赖与 Qt 就绪，曾等待 MSVC 确认
+
+用户在首轮审查后明确允许“用scoop安装对应包”，覆盖上一阶段不安装依赖的限制，不扩大到原软件/VM/桌控。已用现有PowerShell7经Scoop安装Python3.15.3、CMake/CTest4.5.1、Ninja1.13.2、vswhere3.1.7，以及官方6.12.0最小MSVC Qt SDK。Qt路径为 `C:/Users/rikideng/scoop/apps/qt6-msvc/current`，qmake/qtpaths版本和开发文件已核；[可复用Scoop清单](scripts/scoop/qt6-msvc.json)与[完整环境结果](docs/qt-development.md#scoop-restoration)已入工作区。6个Qt归档逐官方SHA-1通过并记录SHA-256，没有关闭校验或安装无关模块。
+
+**剩余阻塞：** `third/vs-buildtools2022` 17.14.45下载哈希与微软签名有效，但管理员RunAs启动返回“操作已被用户取消”。未代答、未重试提权、未自动重启；失败Scoop安装记录已清理，下载缓存保留。Scoop版vswhere查询无VS实例，当前没有MSVC/Windows SDK编译环境。用户准备好确认提示后再续装同一包；Scoop只管理安装器，系统组件由VS Installer维护。使用新QtPrefix的Enter-QtEnv已通过Qt检查，仍因系统VS查询器缺失退出1，不能宣称C++构建就绪。
+
+**本轮实测：** 新Python运行EX-005纯合成链151/151、文档检查器测试4/4通过，JS17/17再次通过。全仓文档门现已能运行，首次171篇/1444链接零错误；没有运行涉及真实进程/Windows API的完整Python discovery，没有C++/GUI/原软件新验收。原两个JS缺陷的本轮修复保留；四C++风险仍待编译器恢复后复现。
+
+安装与验证日志保存在 `.local-analysis/environment-restore/`；Scoop正常增加用户PATH/QTDIR，没有修改系统PATH或执行策略。初次PS5.1缺Get-FileHash、Qt清单相对路径被误识别、MSVC取消回执均保留。协调分支仍 `chore/project-review-20261210`，本轮未提交、合并、推送或发布，下方首轮环境缺失是当时快照，不覆盖此更新。
+
+## 本轮工程复核：2026-12-10 首轮结算，整体复验受环境阻塞
+
+用户要求审视整个工程、梳理历史卡点并开展验收和开发，明确可派生 `gpt-6.2-sol high`。三个子任务均已 `worker_done succeeded`；这里表示各自完成有界审查交付，不表示所有功能通过。协调核派发及三个本轮会话的实际模型/强度事件，均为 Pi／`cyxbmw/gpt-6.2-sol`／`high`，覆盖此前默认分工。不恢复旧 Run、provider 会话或现场 GO。
+
+协调分支 `chore/project-review-20261210` 位于 `C:/Users/rikideng/Documents/pt_renew`，基线 `7ba93d733a178ff55b4f7b415a0714a3989ca27e`。初始本地 main 为干净 `3e13f69`。本次 SSH fetch 的 `Host key verification failed` 保留；随后经正常 TLS 的 HTTPS `ls-remote` 实时核定 dev=`7ba93d7`、main=`61bddbd`、release=`79310db`，无 0.12 标签，公开 releases 接口仅返回 0.11。没有改 SSH/TLS 校验或 remote；未改 main/dev、推送、打标签或发布。Orca 历史检索未启用，以版本控制证据及本轮实测为依据。
+
+**集成结果：** [全工程审查](docs/engineering-review.md)已沉淀历史卡点、验证矩阵、四项待复现 C++ 风险及最短接续路径。已把工具子任务的 `tools/legacy_file_step.js`、`tests/test_legacy_file_step.js` 两文件精确集成：非 ready 等待状态也核退出码/截断，读图前重核新状态身份/nonce。两个回归在旧实现各自失败，修复后子树与协调树均 **17/17**；父核 PowerShell 协议、失败日志、实现/测试，语法和 diff 检查通过。未执行真实 PowerShell/桌面，不把历史 25 项或截图当新版通过。README/PROGRESS/主题/索引已同步，四风险归入原 EX-027/030/033，未关闭任何探索事项。
+
+**环境与提交门：** 当前未找到 Python、Qt6 SDK、MSVC、CMake/CTest，Python 与 C++ 实跑均为零。协调 `uv run --no-project --offline --no-python-downloads python -B tools/check_exploration_docs.py` 在解释器解析阶段退出2，未进入文档检查。修改保留未提交，不能跳过文档门合并/推送。旧 main-2 构建、C包/截图和原软件合成材料的指定路径缺件，仅指点查位置不可达；不可按历史路径假定存在。产品源码与历史已验C对应路径相同，本轮未修改C++，未作GUI或原软件复验。
+
+共享 Run `run_97f3e5bb64d1` 的三项结算如下；子树从固定 `7ba93d7` 创建，位于 `C:/Users/rikideng/orca/workspaces/pt_renew/`：
+
+| 子任务 | Task / Dispatch | 独立子工作树与结果 |
+| --- | --- | --- |
+| 产品核心审查与回归修复 | `task_ea680cd7e9cc` / `ctx_6da0afbecf84` | `review-core-20261210`：全层静态审查，4风险待复现；无代码改动，构建受阻。 |
+| 离线工具链验收与修复 | `task_431c5f937dc8` / `ctx_747a5aa6d4cc` | `review-tools-20261210`：两JS修复、17项通过；Python未启动，补丁未提交并已纳协调树。 |
+| 历史卡点与验收证据审计 | `task_d73b01d77cc2` / `ctx_cbd6f42aed32` | `review-history-20261210`：历史/41事项盘点、定向链接核验；无跟踪改动，不等于功能复验。 |
+
+规范、回执和父验收日志在协调树 `.local-analysis/project-review/`，子报告在各树 `.local-analysis/project-*-audit/delivery.md`。所有新增材料均为合成/文字证据，旧冻结材料只读保留；子树不清理、不覆盖，以便核验补丁和原失败。
+
+**下一步：** 先由用户提供可复用工具链路径，或明确恢复依赖的安排，再执行文档门、逐例安全筛选的Python白名单和C++ offscreen回归，按报告复现四风险后最小修复。原软件 EX-007/009 另需用户交付可回滚隔离Windows及获准材料/传输入口；没有证明VM已准备，不下新现场GO，不开放正式新增。当前没有启动AUTOTRAX/DOSBox、可见GUI、控制服务或桌控，没有改用户板库/配置、VM或系统设置，没有安装下载依赖。下方均为此前阶段历史，保留失败与结论边界，不作为新现场授权；历史“当前机器”也须实时复核。
+
 ## 接手先看：等用户准备独立 Windows 测试虚拟机
 
 用户会自行安排新 agent；本轮没有代派、恢复旧 provider 会话、连接虚拟机或传输数据。接手先核实时 Git、远端发布及工作区。交接基线为推送前 `dev=745e104`；[PR #17](https://github.com/Kylineyes/pt_renew/pull/17) 已合到 `main=61bddbd`，完整文件树与 release `79310db` 一致。公开发行仍为 `v0.11.0-alpha`，`v0.12.0-alpha` 标签和发行附件未发布；正式发布与本轮兼容现场分开，不视为此次桌面授权。
@@ -12,7 +272,7 @@
 
 ## 当前现场准备受阻：原 AUTOTRAX 单线保存和产品输出重开
 
-用户本轮明确授权“你控制电脑，把上面列出的都进行推进”。覆盖 [EX-007](docs/exploration-backlog.md#ex-007) 原 AUTOTRAX 在隔离空板新建一段、另存全新 8.3 文件并重开，以及 [EX-009](docs/exploration-backlog.md#ex-009) 的合成移动／删除对照。仅允许单一操作者、一个新的 DOSBox-X 窗口；不操作用户板图、库、原安装或既有产品窗口，不改系统或用户配置。拟定现场最多 60 分钟，最后至少 5 分钟仅收尾；协调先核本轮模型、挂载隔离、窗口归属、实际读图和原创建者退出准备再下达现场 GO。无图、归属或状态不明、控制门拒绝则停止业务输入。对同一范围无需再次向用户索权，不恢复旧 provider 会话或旧 GO。
+用户本轮明确授权“你控制电脑，把上面列出的都进行推进”。覆盖 [原单线取证，后续结论](docs/native-ft-created-roundtrip.md#native-single-track-result) 原 AUTOTRAX 在隔离空板新建一段、另存全新 8.3 文件并重开，以及 [EX-009](docs/exploration-backlog.md#ex-009) 的合成移动／删除对照。仅允许单一操作者、一个新的 DOSBox-X 窗口；不操作用户板图、库、原安装或既有产品窗口，不改系统或用户配置。拟定现场最多 60 分钟，最后至少 5 分钟仅收尾；协调先核本轮模型、挂载隔离、窗口归属、实际读图和原创建者退出准备再下达现场 GO。无图、归属或状态不明、控制门拒绝则停止业务输入。对同一范围无需再次向用户索权，不恢复旧 provider 会话或旧 GO。
 
 新 Run `run_bfc81ec87978`／Task `task_b44b3b10bedf`。首派发 `ctx_31a7688e4ec3` 在 `dispatch_input` 因旧 `deng/gpt-6.1-sol` 路由 `Model not found`，未执行，原终端已确认释放。Pi 清单提供支持图像的同名项目指定模型 `magpie/cyxbmw-gpt/gpt-6.1-sol`，以 `high` 沿同 Task 重派 `ctx_68992348d8c2`，独占分支 `Kylineyes/verify-native-ft-alpha12`。已审 Pi `01a1f06d-a36d-719b-9315-11fdd82ea5b1` 原模型／high 与成功工具 `d10c2f8b` 的核验回执。独占树 `.local-analysis/native-ft-alpha12/preflight-20261118-205119/preparation-receipt.md` 保存固定 DOSBox-X、原安装 99 项、合成输入和隔离方案的只读校验。**协调明确不发现场 GO；没有启动目标、控制服务或发送桌面输入，两项现场均未执行。**
 

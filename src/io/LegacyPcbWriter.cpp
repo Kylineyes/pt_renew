@@ -75,16 +75,6 @@ bool sameNetlist(const std::shared_ptr<const Netlist>& a, const std::shared_ptr<
     }
     return true;
 }
-struct Line { qsizetype begin, end; };
-QList<Line> lineSpans(const QByteArray& bytes) {
-    QList<Line> result;
-    for (qsizetype begin = 0; begin < bytes.size();) {
-        const auto newline = bytes.indexOf('\n', begin);
-        const auto end = newline < 0 ? bytes.size() : newline + 1;
-        result.append({begin, end}); begin = end;
-    }
-    return result;
-}
 struct Replacement { qsizetype begin, end; QByteArray bytes; };
 bool coordinate(qreal value) { return std::isfinite(value) && std::trunc(value) == value && std::abs(value) <= 1000000; }
 // expectedTracks 的行来源与 Loaded 身份由替换范围或插入位置独立推导，不能从重解析结果反填。
@@ -124,7 +114,7 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
     const auto digest = QString::fromLatin1(QCryptographicHash::hash(raw, QCryptographicHash::Sha256).toHex());
     if (raw.isEmpty() || raw.size() != original.byteSize || digest != original.sha256)
         return fail(QStringLiteral("缺少完整原始板图字节或原始摘要不符，不能写出。"));
-    const auto baseline = LegacyPcbReader::parse(raw, original.filePath);
+    const auto baseline = LegacyPcbReader::parseWithLayout(raw, original.filePath);
     if (!baseline.succeeded() || !sameList(baseline.document->tracks, original.tracks, true)
         || !sameOtherGeometry(*baseline.document, original, true) || !sameNetlist(baseline.document->embeddedNetlist, original.embeddedNetlist, true)
         || baseline.document->recordCounts != original.recordCounts)
@@ -134,11 +124,10 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
         || !sameOtherGeometry(original, current, true) || !sameNetlist(original.embeddedNetlist, current.embeddedNetlist, true))
         return fail(QStringLiteral("当前另存为仅支持自由走线移动或删除，检测到其他文档修改。"));
     // 载入身份必须与原来源行一致，新建身份不能借用旧行绕过新增限制。
-    const auto spans = lineSpans(raw);
     QMap<qsizetype, qsizetype> indices;
     for (qsizetype i = 0; i < original.tracks.size(); ++i) {
         const auto line = original.tracks[i].source.line;
-        if (line <= 0 || line >= spans.size() || indices.contains(line)) return fail(QStringLiteral("原走线来源记录不唯一或越界。"));
+        if (line <= 0 || indices.contains(line)) return fail(QStringLiteral("原走线来源记录不唯一或越界。"));
         indices.insert(line, i);
     }
     QMap<qsizetype, Track> surviving;
@@ -151,28 +140,52 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
         previous = found.value(); surviving.insert(track.source.line, track);
     }
     QList<Replacement> replacements;
+    QList<Track> expectedTracks;
+    qsizetype removedLines = 0;
+    // 只从严格解析得到的顶层记录查找实际编辑的 FT 区间；空行及元件内 CT 不建立额外索引。
+    const auto& records = baseline.layout.topLevelRecords;
+    auto record = records.cbegin();
     for (const auto& before : original.tracks) {
         const auto line = before.source.line;
-        const auto tag = spans[line - 1], values = spans[line];
         const auto after = surviving.constFind(line);
-        if (after == surviving.cend()) {
-            if (before.source.component >= 0) return fail(QStringLiteral("不支持删除元件内部走线。"));
-            replacements.append({tag.begin, values.end, {}}); continue;
+        if (after != surviving.cend()) {
+            auto expected = after.value();
+            // 移动不改变换行；此前删除的原始区间决定重载行号及 Loaded 身份。
+            expected.source.line -= removedLines;
+            expected.identity = TrackIdentity::loaded(expected.source.line);
+            expectedTracks.append(expected);
+            if (same(before, after.value(), true)) continue;
         }
-        if (same(before, after.value(), true)) continue;
-        if (before.source.component >= 0 || before.width != after->width || before.layer != after->layer
-            || before.extra != after->extra || !sameSource(before.source, after->source, true))
-            return fail(QStringLiteral("不支持修改元件内部走线或走线宽度、图层和附加字段。"));
+        const bool deleting = after == surviving.cend();
+        if (before.source.component >= 0) return fail(deleting
+            ? QStringLiteral("不支持删除元件内部走线。")
+            : QStringLiteral("不支持修改元件内部走线。"));
+        while (record != records.cend() && record->line < line) ++record;
+        if (record == records.cend() || record->line != line || record->tag != "FT")
+            return fail(QStringLiteral("严格解析未提供此自由走线的字节区间。"));
+        const auto beginOffset = record->beginOffset;
+        const auto endOffset = record->endOffset;
+        if (deleting) {
+            replacements.append({beginOffset, endOffset, {}});
+            removedLines += std::count(raw.constData() + beginOffset, raw.constData() + endOffset, '\n');
+            continue;
+        }
+        if (before.width != after->width || before.layer != after->layer || before.extra != after->extra
+            || !sameSource(before.source, after->source, true))
+            return fail(QStringLiteral("不支持修改走线来源、宽度、图层和附加字段。"));
         const auto delta = after->start - before.start;
         if (!samePoint(after->end - before.end, delta)) return fail(QStringLiteral("当前仅支持走线整体平移，不支持改变走线形状。"));
         const qreal coordinates[] = {after->start.x(), after->start.y(), after->end.x(), after->end.y()};
         for (auto value : coordinates) if (!coordinate(value)) return fail(QStringLiteral("走线坐标必须是 ±1000000 mil 内的整数。"));
-        // 仅替换前四个数值词；保留分隔符、换行及未解释的第七字段原字节。
-        qsizetype cursor = values.begin;
+        // 仅替换数值行的前四个词；保留分隔符、换行及未解释的第七字段原字节。
+        const auto tagEnd = raw.indexOf('\n', beginOffset);
+        if (tagEnd < beginOffset || tagEnd + 1 >= endOffset)
+            return fail(QStringLiteral("原走线数值记录不完整。"));
+        qsizetype cursor = tagEnd + 1;
         for (auto value : coordinates) {
-            while (cursor < values.end && (raw[cursor] == ' ' || raw[cursor] == '\t' || raw[cursor] == '\r' || raw[cursor] == '\v' || raw[cursor] == '\f')) ++cursor;
+            while (cursor < endOffset && (raw[cursor] == ' ' || raw[cursor] == '\t' || raw[cursor] == '\r' || raw[cursor] == '\v' || raw[cursor] == '\f')) ++cursor;
             const auto begin = cursor;
-            while (cursor < values.end && raw[cursor] != ' ' && raw[cursor] != '\t' && raw[cursor] != '\r' && raw[cursor] != '\n' && raw[cursor] != '\v' && raw[cursor] != '\f') ++cursor;
+            while (cursor < endOffset && raw[cursor] != ' ' && raw[cursor] != '\t' && raw[cursor] != '\r' && raw[cursor] != '\n' && raw[cursor] != '\v' && raw[cursor] != '\f') ++cursor;
             if (cursor == begin) return fail(QStringLiteral("原走线数值记录不完整。"));
             replacements.append({begin, cursor, QByteArray::number(qint64(value))});
         }
@@ -185,20 +198,6 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
     for (const auto& replacement : replacements) outputSize += replacement.bytes.size() - (replacement.end - replacement.begin);
     if (outputSize > maximumBytes) return fail(QStringLiteral("写出内容超过 64 MiB 安全限制。"));
     output.reserve(qsizetype(outputSize));
-    // 根据旧记录前实际删去的换行计算重载行身份；坐标替换不会引入换行。
-    QList<Track> expectedTracks;
-    qsizetype replacementIndex = 0, lineDelta = 0;
-    for (auto track : current.tracks) {
-        const auto tagOffset = spans[track.source.line - 1].begin;
-        while (replacementIndex < replacements.size() && replacements[replacementIndex].end <= tagOffset) {
-            const auto& replacement = replacements[replacementIndex++];
-            lineDelta += replacement.bytes.count('\n')
-                - std::count(raw.constData() + replacement.begin, raw.constData() + replacement.end, '\n');
-        }
-        track.source.line += lineDelta;
-        track.identity = TrackIdentity::loaded(track.source.line);
-        expectedTracks.append(track);
-    }
     for (const auto& replacement : replacements) {
         if (replacement.begin < cursor) return fail(QStringLiteral("走线替换范围重叠，已停止写出。"));
         output.append(raw.constData() + cursor, replacement.begin - cursor); output.append(replacement.bytes); cursor = replacement.end;

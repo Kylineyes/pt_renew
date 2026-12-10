@@ -26,6 +26,7 @@ function fixture() {
     let waitStatus = 'ready';
     let readyState = current;
     let exitCode = 0;
+    let truncated = false;
     const tools = {
         async read({path}) {
             if (path.endsWith('.png')) return {type:'image',mimeType:'image/png',data:'合成块，不作为真实图输出'};
@@ -44,14 +45,15 @@ function fixture() {
                     {hwnd:9,title:'合成目标',rect:[0,0,10,10],process:{pid:7}},
                     {hwnd:8,title:'其它目标',rect:[0,0,10,10],process:{pid:8}}]});
             }
-            return {output:JSON.stringify({status:waitStatus,state:readyState,elapsed_ms:500}),exit_code:exitCode,truncated:false};
+            return {output:JSON.stringify({status:waitStatus,state:readyState,elapsed_ms:500}),exit_code:exitCode,truncated};
         }
     };
     const run=create({tools,image:block=>images.push(block),text:item=>texts.push(item)});
     const options={slot,waitScript:'C:/repo/tools/Wait-LegacyFileStep.ps1',state,request,
         observations:{host:'模型已看合成host',guest:'模型已看合成guest'},targetPid:7};
     return {slot,state,current,request,files,writes,images,texts,waits,run,options,
-        status:value=>{waitStatus=value;},ready:value=>{readyState=value;},exit:value=>{exitCode=value;}};
+        status:value=>{waitStatus=value;},ready:value=>{readyState=value;},exit:value=>{exitCode=value;},
+        truncate:()=>{truncated=true;}};
 }
 const tests=[];
 function test(name,body){tests.push({name,body});}
@@ -96,6 +98,21 @@ test('等待声称ready但旧nonce不输出图片',async()=>{
 test('等待工具异常退出不读新图',async()=>{
     const f=fixture();f.exit(2);
     assert.equal((await f.run(f.options)).status,'error');assert.equal(f.images.length,0);
+});
+test('非ready状态仍核对等待脚本退出码及截断标记',async()=>{
+    for (const [status,code,truncated] of [['pending',2,false],['pending',0,true],['refused',0,false],['refused',3,true]]) {
+        const f=fixture();f.status(status);f.exit(code);if(truncated)f.truncate();
+        const r=await f.run(f.options);
+        assert.equal(r.status,'error',`${status}/${code}/${truncated}`);assert.equal(f.images.length,0);
+        assert.equal(r.packetWritten,true);assert.equal(f.waits.length,1);
+    }
+});
+test('等待与重读一致的新状态仍须符合原身份及nonce格式',async()=>{
+    for (const bad of [{task:'task_other'},{dispatch:'ctx_other'},{session:'other-session'},{nonce:'bad'}, {nonce:undefined}]) {
+        const f=fixture();f.ready({...f.current,...bad});
+        const r=await f.run(f.options);
+        assert.equal(r.status,'error',JSON.stringify(bad));assert.equal(f.images.length,0);assert.equal(f.texts.length,0);
+    }
 });
 test('等待超过上限零写入',async()=>{
     const f=fixture();f.options.timeoutMs=15001;

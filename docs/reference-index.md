@@ -118,7 +118,7 @@
 - [原软件捕获驱动审查与隔离工具包](native-capture-driver-review.md)
 - [原软件单线重试：Return 启动转换及软件输出对照](native-created-retry.md)
 - [并行推进与父验收：原软件短观察和新增核心](native-evidence-wave.md)
-- [原 AUTOTRAX 新建单线保存重开取证：未完成](native-ft-created-roundtrip.md)
+- [原 AUTOTRAX 新建单线保存重开取证](native-ft-created-roundtrip.md)
 - [原软件单线样例：下一次桌面控制范围](native-ft-sample-control-plan.md)
 - [原 AUTOTRAX 单线样例现场核验](native-ft-sample-verification.md)
 - [原软件单线样例尝试：客体捕获与投递修复](native-guest-save-sample.md)
@@ -133,8 +133,9 @@
 
 ## 构建与发布
 
-先读[主题概览或接手入口](topics/engineering.md)。本组 4 篇，以下保留原报告标题。
+先读[主题概览或接手入口](topics/engineering.md)。本组 5 篇，以下保留原报告标题。
 
+- [全工程审查与离线验收记录](engineering-review.md)
 - [Qt 6 开发环境](qt-development.md)
 - [v0.11.0-alpha 构建与打包](releases/v0.11.0-alpha-build.md)
 - [v0.11.0-alpha Windows 发布包冒烟核验](releases/v0.11.0-alpha-verification.md)

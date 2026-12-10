@@ -5,6 +5,7 @@
 #include "io/LegacyFreeTrackCodec.h"
 #include <QHash>
 #include <QMainWindow>
+#include <optional>
 
 class QAction;
 class QDockWidget;
@@ -26,16 +27,17 @@ public:
     ~MainWindow() override;
     bool inspectFile(const QString& path);
     void requestOpenFile(const QString& path);
+    void requestOpenFileWithNetlist(const QString& path, const QString& netlistPath);
     void openLibrary(const QString& path);
     void openNetlist(const QString& path);
     const BoardEditSession& editSession() const { return m_editSession; }
     bool moveSelectedTrack(QPointF delta, QString* error = nullptr);
     bool deleteSelectedTrack();
     bool saveAsFile(const QString& path, QString* error = nullptr);
-    // 显式内部验收另存；编码选项必须由调用方指定，不代表原软件兼容或产品入口开放。
+    // 显式内部验收另存；调用方指定编码，不代表正式新增策略或原软件通用默认值。
     bool saveAsFileWithCreated(const QString& path, const LegacyFreeTrackCodec::Options& options,
         QString* error = nullptr);
-    // 显式内部验收入口；产品命令另受 CommandCatalog 中唯一能力门约束。
+    // 显式内部验收入口；正式命令另受 CommandCatalog 能力门与受限新增策略约束。
     bool beginTrackPlacement(int width, int layer, QString* error = nullptr);
     bool setTrackPlacementStart(QPointF point, QString* error = nullptr);
     bool previewTrackPlacementEnd(QPointF point, QString* error = nullptr);
@@ -53,12 +55,14 @@ signals:
     void boardLoadFinished(bool succeeded);
 
 private:
+    void requestBoardRead(const QString& path, std::optional<QString> netlistPath);
     bool applyReadResult(const BoardReadResult& result, const QString& path, quint64 generation);
     void invalidatePendingLoad();
     void createMenus();
     bool confirmDiscard();
     bool selectedTrackEditable() const;
     void moveTrackDialog();
+    QString trackPlacementEntryRejection(bool requireNonModal = true) const;
     void trackPlacementDialog();
     void syncTrackPlacement();
     bool checkTrackPlacementContext(QString* error);
@@ -75,6 +79,9 @@ private:
     void updateSelectionInfo();
     void updateMeasurementInfo();
     BoardEditSession m_editSession;
+    // 仅在成功换板或清板时更新，不随工作修订或焦点变化重复解析。
+    std::weak_ptr<const BoardDocument> m_trackPolicyOriginal;
+    QString m_trackPolicyRejection;
     TrackPlacementController m_trackPlacement{m_editSession};
     QDockWidget* m_trackDock = nullptr;
     QLabel* m_trackStatus = nullptr;

@@ -9,13 +9,11 @@
 | 发布的 v0.11.0-alpha | 只读，不含下述开发编辑功能 |
 | dev 普通用户路径 | 已载入自由 FT 整线移动／删除、Undo/Redo、保存点及另存全新 PCB |
 | 内部显式新增路径 | 身份、预览、提交、编码、插入、画布及 MainWindow 显式另存闭环已实现 |
-| 正式新增入口 | 能力门 false；菜单、F3、P→T 禁用；默认保存路径拒绝 Created |
+| 当前受限正式新增 | 规范纯FT/CRLF/七字段extra1板的12mil顶/底层；菜单主路径和普通另存双重重开已验，F3/P→T/IME仍未闭环 |
 
 <a id="explore-ex-007"></a>
 
-原 AUTOTRAX 自建单线保存重开未完成，新增默认字段未知。内部接口与合成样例不能替代该证据；存在 NETDEF 时继续拒绝新增。
-
-[探索 EX-007](../exploration-backlog.md#ex-007)。
+原 AUTOTRAX 已取得[原生单线保存及独立重开](../native-ft-created-roundtrip.md#native-single-track-result)证据：本场景顶层12mil的FT为七字段、extra=1、CRLF。后续[正式菜单输出双重重开](../track-placement-live-verification.md#restricted-product-live-result)已在简单顶/底层12mil场景通过；其它条件不外推，存在NETDEF时继续拒绝新增。
 
 ## 第一层分析：一次修改需要哪些身份
 
@@ -47,7 +45,7 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 
 <a id="explore-ex-029"></a>
 
-先完成[原软件取证](legacy.md)的可靠连续观察、文件状态及单线保存重开，核定输出字段；再复用已有显式路径连接默认策略与唯一能力门。之后验收菜单／F3／P→T、文本焦点、取点、取消、图层、历史、原生另存和产品输出的原软件重开。
+[受限策略](../track-placement-ui.md#restricted-product-candidate)及[正式菜单主闭环](../track-placement-live-verification.md#restricted-product-live-result)已通过；继续只补F3/P→T真实送达、系统IME、可见预览、完整禁用原因及剩余上下文，不重跑已冻UISING/UIBOTH主流程。
 
 [探索 EX-029](../exploration-backlog.md#ex-029)。
 

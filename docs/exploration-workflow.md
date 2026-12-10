@@ -69,7 +69,7 @@ python tools/check_exploration_docs.py
 | NETDEF 无读取、铜圆弧完全未知 | [NETDEF](netlist-compatibility.md)、[圆弧包络](copper-arcs.md)已实现有限范围；剩余见 [EX-021](exploration-backlog.md#ex-021)、[EX-023](exploration-backlog.md#ex-023)。 |
 | 字形表、复制或边界函数尚无证据 | [静态路径](legacy-text.md)、[机器码](legacy-text-machine-verification.md)、[复制](legacy-text-copy-verification.md)、[边界](legacy-text-boundary-verification.md)已有；完整运行与消费者仍见 [EX-013](exploration-backlog.md#ex-013)～[EX-016](exploration-backlog.md#ex-016)。 |
 | C21 文件名／属性未见，A240 显隐恢复未做 | [C21 属性](legacy-text-object-verification.md)和[A240 后续](legacy-text-screen-next.md)已有局部事实；不能外推到新槽状态或完整变体。 |
-| 端点吸附、另存或 Created 核心未实现 | [端点捕捉](measurement-snap.md)、[受限另存](pcb-save-as.md)、[显式主窗另存](mainwindow-created-save.md)已有；默认策略和正式开放仍见 [EX-007](exploration-backlog.md#ex-007)、[EX-029](exploration-backlog.md#ex-029)。 |
+| 端点吸附、另存或 Created 核心未实现 | [端点捕捉](measurement-snap.md)、[受限另存](pcb-save-as.md)、[显式主窗另存](mainwindow-created-save.md)已有；默认策略和正式开放仍见 [原生单线基准](native-ft-created-roundtrip.md#native-single-track-result)、[EX-029](exploration-backlog.md#ex-029)。 |
 | 需要从头建冷探针、文件框或创建者运行器 | [阶段截止与运行器](async-product-deadlines.md)、[探针](async-product-probe-runtime.md)、[文件框](async-product-file-dialog.md)已有；[EX-035](exploration-backlog.md#ex-035)研究真实全流程兼容与预算。 |
 | 单 UIA 对象及全部关闭路径都未过 | [严格对象生命周期](uia-object-lifecycle-worker.md)、[完整关闭组](control-close-journal-live.md)有限通过，不能扩大为 Qt、长期稳定或竞争通过。 |
 | 旧退出缺口可重新查 PID 补齐 | 原创建证据不可事后补造，旧缺口保留。[EX-039](exploration-backlog.md#ex-039)研究未来见证范围和可复现故障。 |
