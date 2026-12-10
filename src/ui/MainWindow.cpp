@@ -36,6 +36,7 @@
 #include <QSessionManager>
 #include <QScopedValueRollback>
 #include <QKeyEvent>
+#include <QVBoxLayout>
 #include <algorithm>
 
 namespace pt {
@@ -48,11 +49,21 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setCentralWidget(m_canvas);
     m_infoDock = new QDockWidget(QStringLiteral("原输入与工作副本"), this);
     m_infoDock->setObjectName(QStringLiteral("fileInfoDock"));
-    m_infoText = new QPlainTextEdit(m_infoDock);
+    auto* infoPanel = new QWidget(m_infoDock);
+    auto* infoLayout = new QVBoxLayout(infoPanel);
+    infoLayout->setContentsMargins(0, 0, 0, 0);
+    m_trackAvailability = new QLabel(infoPanel);
+    m_trackAvailability->setObjectName(QStringLiteral("trackPlacementAvailability"));
+    m_trackAvailability->setAccessibleName(QStringLiteral("新增自由走线状态"));
+    m_trackAvailability->setTextFormat(Qt::PlainText);
+    m_trackAvailability->setWordWrap(true);
+    infoLayout->addWidget(m_trackAvailability);
+    m_infoText = new QPlainTextEdit(infoPanel);
     m_infoText->setObjectName(QStringLiteral("fileInfoText"));
     m_infoText->setReadOnly(true);
     m_infoText->setMinimumWidth(280);
-    m_infoDock->setWidget(m_infoText);
+    infoLayout->addWidget(m_infoText, 1);
+    m_infoDock->setWidget(infoPanel);
     addDockWidget(Qt::RightDockWidgetArea, m_infoDock);
     m_selectionDock=new QDockWidget(QStringLiteral("图元属性（只读）"),this);
     m_selectionDock->setObjectName(QStringLiteral("selectionDock"));
@@ -665,6 +676,11 @@ void MainWindow::updateEditingActions() {
     place->setToolTip(rejection.isEmpty()
         ? QStringLiteral("放置 12 mil 自由走线；须明确选择可见顶层或底层，编辑后另存新文件。") : rejection);
     place->setStatusTip(place->toolTip());
+    const auto availability = rejection.isEmpty()
+        ? QStringLiteral("新增自由走线：可用（12 mil；须明确选择可见顶层或底层）")
+        : QStringLiteral("新增自由走线：不可用 — ") + rejection;
+    if (m_trackAvailability->text() != availability)
+        m_trackAvailability->setText(availability);
     m_actions.value(QStringLiteral("selection.clear"))->setEnabled(placing || m_canvas->measurementMode()
         || m_canvas->selection().has_value() || m_canvas->focusedComponent().has_value());
     const bool editable = selectedTrackEditable();

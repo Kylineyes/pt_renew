@@ -45,7 +45,7 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 
 <a id="explore-ex-029"></a>
 
-[受限策略](../track-placement-ui.md#restricted-product-candidate)及[正式菜单主闭环](../track-placement-live-verification.md#restricted-product-live-result)已通过；后续[输入与预览补验](../track-placement-live-verification.md#input-followup-result)覆盖小写p→t、参数字段IME、可见预览及成功换板。[人工F3](../track-placement-live-verification.md#manual-f3-result)已覆盖画布与铜层字段。继续只补其它F3上下文、完整禁用原因、LIB全入口及加载中重入，不重跑已冻UISING/UIBOTH主流程。
+[受限策略](../track-placement-ui.md#restricted-product-candidate)及[正式菜单主闭环](../track-placement-live-verification.md#restricted-product-live-result)已通过；后续[输入与预览补验](../track-placement-live-verification.md#input-followup-result)覆盖小写p→t、参数字段IME、可见预览及成功换板。[人工F3](../track-placement-live-verification.md#manual-f3-result)已覆盖画布与铜层字段。[固定可见理由及LIB redo/返回入口](../track-placement-live-verification.md#visible-reason-live-result)现已由新c0d584候选补验通过；继续只补其它F3上下文、LIB未测命令及加载中重入，不重跑已冻UISING/UIBOTH主流程。
 
 [探索 EX-029](../exploration-backlog.md#ex-029)。
 
