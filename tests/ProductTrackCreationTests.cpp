@@ -16,7 +16,9 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -34,6 +36,17 @@ const QByteArray bottomTrack = "FT\r\n1200 1000 1250 1000 12 6 1\r\n";
 QAction* action(pt::MainWindow& w, const char* id) { return w.findChild<QAction*>(QString::fromLatin1(id)); }
 pt::BoardCanvas* canvas(pt::MainWindow& w) { return w.findChild<pt::BoardCanvas*>(); }
 QMenu* placeMenu(pt::MainWindow& w) { return w.findChild<QMenu*>(QStringLiteral("menu.P")); }
+QLabel* availability(pt::MainWindow& w) { return w.findChild<QLabel*>(QStringLiteral("trackPlacementAvailability")); }
+
+void checkUnavailable(pt::MainWindow& w, const QString& reasonFragment) {
+    auto* label = availability(w);
+    QVERIFY(label);
+    auto* place = action(w,"place.track");
+    QVERIFY(!place->isEnabled());
+    QVERIFY(place->toolTip().contains(reasonFragment));
+    QCOMPARE(place->statusTip(),place->toolTip());
+    QCOMPARE(label->text(),QStringLiteral("新增自由走线：不可用 — ") + place->toolTip());
+}
 
 bool writeFile(const QString& path, const QByteArray& bytes) {
     QFile file(path);
@@ -208,6 +221,76 @@ private slots:
         QVERIFY(!w.editSession().dirty()); QVERIFY(!w.editSession().canUndo());
     }
 
+    void visibleAvailabilityAndBoardLoad() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto compatible = dir.filePath(QStringLiteral("N.PCB"));
+        const auto missing = dir.filePath(QStringLiteral("MISSING.PCB"));
+        QVERIFY(writeFile(compatible,header+nativeTrack+endTag));
+        pt::MainWindow w; expose(w);
+        auto* label = availability(w);
+        QVERIFY(label);
+        QVERIFY(label->isVisible());
+        QCOMPARE(label->accessibleName(),QStringLiteral("新增自由走线状态"));
+        QCOMPARE(label->textFormat(),Qt::PlainText);
+        QVERIFY(label->wordWrap());
+        QCOMPARE(label->focusPolicy(),Qt::NoFocus);
+        auto* info = w.findChild<QPlainTextEdit*>(QStringLiteral("fileInfoText"));
+        QVERIFY(info && info->isReadOnly());
+        QCOMPARE(label->parentWidget(),info->parentWidget());
+        QVERIFY(label->geometry().bottom() < info->geometry().top());
+        QVERIFY(info->toPlainText().contains(QStringLiteral("尚未打开文件")));
+        checkUnavailable(w,QStringLiteral("先载入"));
+        QVERIFY(!w.inspectFile(missing));
+        QVERIFY(info->toPlainText().contains(QStringLiteral("探测失败")));
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("读取失败")));
+        checkUnavailable(w,QStringLiteral("先载入"));
+
+        QSignalSpy loaded(&w,&pt::MainWindow::boardLoadFinished);
+        w.requestOpenFile(compatible);
+        checkUnavailable(w,QStringLiteral("正在读取"));
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("正在后台读取板图")));
+        QTRY_COMPARE(loaded.size(),1);
+        QVERIFY(loaded.last().first().toBool());
+        QVERIFY(action(w,"place.track")->isEnabled());
+        const auto available = label->text();
+        QCOMPARE(available,QStringLiteral("新增自由走线：可用（12 mil；须明确选择可见顶层或底层）"));
+        const auto original = w.editSession().original();
+        const auto summary = info->toPlainText();
+        QVERIFY(summary.contains(QStringLiteral("当前工作副本")));
+        QVERIFY(summary.contains(original->sha256));
+        QVERIFY(summary.contains(QStringLiteral("N.PCB")));
+
+        // 焦点更新及读取失败都应保留原信息的内容、选区和滚动位置。
+        auto cursor = info->textCursor();
+        cursor.setPosition(2);
+        cursor.setPosition(6,QTextCursor::KeepAnchor);
+        info->setTextCursor(cursor);
+        auto* scroll = info->verticalScrollBar();
+        scroll->setValue(scroll->maximum());
+        const int scrollValue = scroll->value();
+        QSignalSpy changed(info,&QPlainTextEdit::textChanged);
+        info->setFocus(); canvas(w)->setFocus();
+        w.requestOpenFile(missing);
+        checkUnavailable(w,QStringLiteral("正在读取"));
+        QTRY_COMPARE(loaded.size(),2);
+        QVERIFY(!loaded.last().first().toBool());
+        QCOMPARE(w.editSession().original(),original);
+        QCOMPARE(label->text(),available);
+        QVERIFY(action(w,"place.track")->isEnabled());
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("读取失败")));
+        QCOMPARE(changed.size(),0);
+        QCOMPARE(info->toPlainText(),summary);
+        QCOMPARE(info->textCursor().position(),cursor.position());
+        QCOMPARE(info->textCursor().anchor(),cursor.anchor());
+        QCOMPARE(scroll->value(),scrollValue);
+        QVERIFY(label->isVisible());
+
+        action(w,"file.close")->trigger();
+        QVERIFY(!w.editSession().original());
+        QVERIFY(info->toPlainText().contains(QStringLiteral("尚未打开文件")));
+        checkUnavailable(w,QStringLiteral("先载入"));
+    }
+
     void cachedSourceAndStaleParameters() {
         QTemporaryDir dir; const auto source = dir.filePath(QStringLiteral("EMPTY.PCB"));
         const auto compatible = dir.filePath(QStringLiteral("N.PCB"));
@@ -298,6 +381,8 @@ private slots:
         QVERIFY(writeFile(input,bytes)); pt::MainWindow w; QVERIFY(w.inspectFile(input));
         QVERIFY(!action(w,"place.track")->isEnabled());
         QVERIFY(action(w,"place.track")->toolTip().contains(QStringLiteral("规范 CRLF")));
+        QVERIFY(availability(w));
+        checkUnavailable(w,QStringLiteral("规范 CRLF"));
         QVERIFY(QMetaObject::invokeMethod(action(w,"place.track"),"triggered",Qt::DirectConnection,Q_ARG(bool,false)));
         QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("规范 CRLF")));
         const auto output = dir.filePath(QStringLiteral("OUTPUT.PCB")); QString error;
@@ -321,9 +406,14 @@ private slots:
         const auto output = dir.filePath(QStringLiteral("REFUSED.PCB"));
         QVERIFY(writeFile(input,header+nativeTrack+endTag)); pt::MainWindow w; QVERIFY(w.inspectFile(input)); expose(w);
         auto* place = action(w,"place.track"); auto* lib = w.findChild<pt::LibraryBrowser*>();
+        auto* label = availability(w); QVERIFY(label);
+        const auto available = label->text();
         lib->showBrowser(); lib->activateWindow(); QTRY_VERIFY(lib->isActiveWindow());
         QVERIFY(!place->isEnabled()); QVERIFY(place->toolTip().contains(QStringLiteral("库预览")));
+        checkUnavailable(w,QStringLiteral("库预览"));
         lib->hide(); w.activateWindow(); canvas(w)->setFocus(); QTRY_VERIFY(place->isEnabled());
+        QCOMPARE(label->text(),available);
+        QVERIFY(label->text().startsWith(QStringLiteral("新增自由走线：可用")));
         auto libSource = *w.editSession().original(); libSource.sourceContext = QStringLiteral("LIB 预览");
         QVERIFY(pt::TrackCreationPolicy::sourceRejection(libSource).contains(QStringLiteral("库预览")));
         QVERIFY(w.beginTrackPlacement(15,6)); QVERIFY(w.setTrackPlacementStart({10,20}));

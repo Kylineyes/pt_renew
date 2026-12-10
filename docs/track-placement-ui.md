@@ -4,6 +4,8 @@
 
 ## EX-029 受限正式入口候选（菜单主路径及双重重开通过）
 
+后续三文件提示修复已通过[新父c0d584候选定向GUI](track-placement-live-verification.md#visible-reason-live-result)：信息栏顶部独立标签直接显示新增可用性/拒绝原因，复用同一状态、不重解析、不抢焦点；四负例可见理由、失败保留、LIB redo隔离与返回正式入口已核。底层策略、保存及快捷键不变，新旧候选的验收范围分列。
+
 在[简单新增输出的原软件重开](pcb-legacy-native-verification.md#created-output-result)通过后，已实现并合入当前工作区九文件候选：唯一 `trackPlacementUserEntryAvailable()` 开启，但每个板图另经 `TrackCreationPolicy` 检查；菜单、画布F3及旧式P→T共用同一QAction。下面的“门false／默认主窗拒绝全部Created”描述此前内部阶段，不再代表该候选代码；候选已通过父离线及增量构建复验，后续[真实菜单主路径与双重重开](track-placement-live-verification.md#restricted-product-live-result)也已父核；后续[输入与预览补验](track-placement-live-verification.md#input-followup-result)也已父核；[画布F3与铜层字段焦点隔离](track-placement-live-verification.md#manual-f3-result)后由用户人工确认通过，其它上下文仍未闭环。
 
 **范围：** 标准 `PCB FILE 4` 头，仅自由FT与ENDPCB，全CRLF且末尾CRLF、无DOS EOF/空白变体；输入为空板或七字段width12、layer1/6、extra1的规范FT序列。正式新增宽度固定12mil，用户必须选择可见顶/底层；坐标沿现有整数、±1000000与非零长度约束，不把模型范围等同原软件全坐标实测。不适用板图禁用新增并给中文原因；旧移动/删除另存保持。NETDEF、元件/其它图元、其它宽度、六字段/LF/混合换行不在本次正式新增范围，显式研究API不受产品策略冒充。

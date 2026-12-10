@@ -1,5 +1,20 @@
 # 走线放置真实窗口验收记录
 
+<a id="visible-reason-live-result"></a>
+
+## 固定可见理由修复：新父候选真实 Windows 验收通过
+
+Task `task_b257ebba75dd`／Dispatch `ctx_5cbb2fdaa979`已完成，协调独立父核通过。唯一受验版本为`build/acceptance-reason/pt-renew.exe`，696832字节、SHA `c0d584921e52ed758b8fcb4b72132d67d3a36d82ab5de9b5dcc30e62d21901ae`。三文件修复在信息面板顶部增加独立纯文本折行标签，直接显示新增可用状态及同一拒绝理由；原只读正文保留、标签不抢焦点，仅变化时更新，不改变能力门、解析、快捷键或writer。
+
+- 无板、LF、extra42、NETDEF四种状态的完整中文拒绝原因在默认1456×889窗口固定可见，无需悬停或调整面板；菜单仍灰显。LF正文滚动后标签原位保留。UIA观察到“新增自由走线状态”的名称，完整正文由实际读图确认，不冒称UIA单列返回了正文值。
+- 切MIXED显示可用；打开BAD失败后，三线/修订5/未修改及可用状态保持，原读取错误仍出现在状态栏。关板后恢复无板理由。
+- 先删除一线再撤销，建立真实redo可用历史（三线、修订9、clean）；LIB前景Ctrl+Y后，库图不变，主板只读观察仍三线/修订9/clean，并显示库预览拒绝理由。观察主板未激活主板，输入及观察前景仍是LIB。
+- 关闭LIB返回主板，图像与进库前逐字节相同；主板实际重做到两线/修订10/dirty，再撤销到三线/修订11/clean，随后菜单打开正式参数框，取消不修改。补足上一轮返回再激活及redo可用隔离缺口。
+
+父已独立构建全量CTest25/25、QtTest28通过，17个依赖MainWindow.h的对象实际重编；旧版21项红测、父首次依赖统计误纳autogen的失败回执保持。现场父核79图摘要、25指定模型实际图片载荷，实际看九张关键图；两父EXE、三源码、七普通输入、原件与旧证据前后及当前摘要一致。目标1960／FILETIME134414021608536893与直接持有者15736原wait0；最外层owner8228无原父wait，不补造。初始502恢复沿原Pi和预算，目标19:02:50 UTC退出，未改产品/构建。删除、归档、净释放均0。
+
+证据在review-tools树`.local-analysis/isolated-acceptance/ex029-reason-live/`，父回执`.local-analysis/acceptance-wave/ex029-reason-live-parent-check.json`。其余F3上下文、LIB其它未测命令和[加载中重入](exploration-backlog.md#ex-030)未外推；旧6f2c的保存/原软件重开和人工F3保持其原版本身份。[EX-029](exploration-backlog.md#ex-029)保留剩余范围，不宣称完整发布通过。下方为旧阶段及失败记录。
+
 <a id="context-followup-result"></a>
 
 ## 上下文补验：禁用成立，但键盘路径原因不可见
@@ -10,7 +25,7 @@ LIB补验先在MIXED删除一线并选中保留线，主板有真实可撤销历
 
 父核14项候选/相关文件、5分析源码、5普通输入、99原件、两旧挂载及三份旧证据目录保持；61图摘要、15指定模型实读载荷通过，协调实看六关键图。目标7820／FILETIME134413947072952728及直接持有者18248原wait0，最外层owner6260原父wait仍缺。目标在硬截止前退出，但读图索引、保护审计和报告交付超时，原事实保留；没有截止后桌面业务动作。删除/归档/净释放0。
 
-当前决定：保持能力门及策略，在信息面板增加不依赖菜单悬停的固定可见状态，复用`trackPlacementEntryRejection(false)`的同一字符串随动作状态更新，不反复重建完整板图信息或重新解析。先取得缺失控件的失败回归，再实现、离线验证和新候选GUI验收；本节不是修复已完成证明。剩余[EX-029](exploration-backlog.md#ex-029)继续开放。
+当前决定：保持能力门及策略，在信息面板增加不依赖菜单悬停的固定可见状态，复用`trackPlacementEntryRejection(false)`的同一字符串随动作状态更新，不反复重建完整板图信息或重新解析。先取得缺失控件的失败回归，再实现、离线验证和新候选GUI验收；三文件修复随后已集成父工作分支：信息栏顶部独立纯文本标签、复用现有理由且仅变化时更新，子旧版21项失败/新版28项通过，父全量25/25及17对象依赖重编核验通过。新父候选为`build/acceptance-reason/pt-renew.exe`，696832字节、SHA`c0d584921e52ed758b8fcb4b72132d67d3a36d82ab5de9b5dcc30e62d21901ae`。首次父依赖计数误纳autogen条目导致脚本wait1，保留原回执并以只读.obj统计核实；编译/CTest本身退出0。尚待新候选真实GUI，本节不是修复现场通过证明。剩余[EX-029](exploration-backlog.md#ex-029)继续开放。
 
 证据子树`.local-analysis/isolated-acceptance/ex029-context-followup/`，父回执`.local-analysis/acceptance-wave/ex029-context-followup-parent-check.json`；不改写下方历史验收。
 

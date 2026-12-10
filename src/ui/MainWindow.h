@@ -87,6 +87,7 @@ private:
     QLabel* m_trackStatus = nullptr;
     BoardCanvas* m_canvas = nullptr;
     QDockWidget* m_infoDock = nullptr;
+    QLabel* m_trackAvailability = nullptr;
     QPlainTextEdit* m_infoText = nullptr;
     QDockWidget* m_selectionDock = nullptr;
     QPlainTextEdit* m_selectionText = nullptr;

@@ -1,6 +1,22 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前推进：上下文补验已父核，进入可见拒绝提示修复
+## 当前结算：固定可见理由修复及新候选真实GUI已父核
+
+Task `task_b257ebba75dd`／Dispatch `ctx_5cbb2fdaa979`已交付，协调独立核79图摘要、25指定模型图片载荷及九关键图，候选/输入/原件/旧证据保护通过。c0d584父候选的四负例完整可见理由、信息正文滚动后提示固定、适用切换/失败保留/清板、LIB前景Ctrl+Y不消费后台redo及返回后redo/undo/正式入口恢复通过，见[新候选验收](docs/track-placement-live-verification.md#visible-reason-live-result)。目标1960与直接持有者15736原wait0，最外层原父wait仍缺。沿同Pi cyxbmw/gpt-6.2-sol/high、原预算恢复502，现场已退出，当前无新派任务。
+
+父候选`build/acceptance-reason/pt-renew.exe`，696832字节，SHA`c0d584921e52ed758b8fcb4b72132d67d3a36d82ab5de9b5dcc30e62d21901ae`；旧6f2c目录和已验材料保留。父25/25及QtTest28、17依赖对象实际重编已核。父回执`.local-analysis/acceptance-wave/ex029-reason-live-parent-check.json`。实现与结论在独立`feat/ex029-visible-reason`提交后合入推送dev，最终提交号以实时Git为准；不操作main或发行。
+
+用户继续授权自主推进，无需重做人工F3。下一重点是EX-030加载中重入的有界可观察触发方案；其它F3上下文/LIB未测命令及最外层wait缺口保留，不将旧版本人工结果冒认新版本全矩阵。EX-029尚不删项，原不适用提示及redo/返回缺口已由本轮补齐。
+
+## 历史：父集成离线通过，等待新候选GUI
+
+修复Task `task_5be817c5c359`／Dispatch `ctx_417ae4fdadb4`已交三文件增量，父审并应用到独立`feat/ex029-visible-reason`，未提交/合并实现。补丁SHA`0c4c7cca86ff090d14ea6d77b6da77a09939a9e0b2eb221af516afacf9bf545e`；产品两文件原始字节一致，测试按行尾归一一致。标签独立、纯文本、折行、无焦点，复用现有拒绝理由，仅文本变化更新，不放宽门或重建完整摘要。
+
+子先红21项缺标签失败，修后28项QtTest、定向6/6、全量25/25通过。父独立新目录`build/acceptance-reason`完整构建、全量25/25、QtTest28通过，17个MainWindow.h依赖对象逐项实际重编；首个父统计误将autogen源/timestamp也计为对象，原脚本wait1保留，后续只读按.obj口径核验通过，未重跑构建掩盖。父回执`.local-analysis/acceptance-wave/ex029-reason-parent-verified.json`。
+
+新父候选696832字节，SHA`c0d584921e52ed758b8fcb4b72132d67d3a36d82ab5de9b5dcc30e62d21901ae`，与子7df8候选分开；旧`build/acceptance-fixed`的6f2c候选原样保留。本轮真实GUI将只使用父c0d584候选，期间两个父构建均冻结。继续同Pi cyxbmw/gpt-6.2-sol/high及唯一操作者，定向核四负例实际可见原因、适用切换、LIB返回入口和redo可用隔离；尚无新候选现场通过结论。不重跑旧保存或要求用户再验F3。
+
+## 历史：上下文补验父核与最小修复决定
 
 Task `task_8708f0e11264`／Dispatch `ctx_4cc50cb5d5f3`已交付。父核61图摘要、15指定模型实际读图、六关键图及保护/原wait；四负例禁用成立但菜单键盘路径没有可见中文理由，LIB五键仅在undo可用状态隔离通过，返回主板再激活及redo可用状态未验。详见[上下文补验](docs/track-placement-live-verification.md#context-followup-result)。目标/直接持有者原wait0；退出按时，索引及报告超硬截止如实保留。
 
