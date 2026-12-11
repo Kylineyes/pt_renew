@@ -1,6 +1,12 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前结算：可见宿主部分成立，H2超时且启动准备越门
+## 当前阻塞：H2单场景续验尚未启动，cyxbmw连续502
+
+Task `task_ac09f86f9a5e`／Dispatch `ctx_0f333b8b06e7`仍ready/input_accepted、live/idle，未结算退出。原Pi会话在用户H2任务消息`1750feda`（15:18:46 UTC）之后连续4次cyxbmw 502至15:20:29，零工具调用；`live/modal-followup/`目录未创建。进程名快照未见ex030-host或pt-renew目标，只见检查命令本身；这是快照，不等于原wait。故本轮无准备/业务/桌面动作、无新GUI结果，不改写上一轮H2 move-timeout或准备越门记录。
+
+已停止追加自动重试，不换模型/操作者、不新派任务、不关闭未证退出派发。父记录`.local-analysis/acceptance-wave/ex030-h2-provider-block.json`。若之后恢复，须用户明确恢复或确认服务恢复后先核原派发、现场、时限；前5分钟准备硬门和25分钟总预算从恢复新派发起重新计，超时后不自动沿用。EX-030开放，宿主H1有限日志结论保持。
+
+## 历史结算：可见宿主部分成立，H2超时且启动准备越门
 
 Task `task_5dd78c1d99db/ctx_fbeb1e01f65c`已结算。父实际读8张关键图，核图片摘要/读回载荷、RPC、事件链、三目标原wait及63项冻结清单。control正对照成立：A.PCB五图元/三走线，GND一网，U1-1/U1-2唯一匹配，board/net信号各1，目标wait0。race门内同一busy状态下B同步发布先于release，A watcher随后完成/销毁、排空后B clean无NET且零板/NET成功信号，目标wait0；**无B主窗后验图**，仅有控制窗状态和业务日志，故限于诊断API顺序证据，不写成看见B主窗后验或正式CLI自然竞争通过。H2最终选中自由FT (600,100)→(900,100)、宽12/附加字段42，但180秒内未提交移动；`move-timeout`发生时A仍clean、无undo，无B请求/discard/续行/C重入，目标原wait1，是验收中止而非产品失败。三位直接持有者各自原wait有记录，**相对外层bash/PowerShell启动者的原wait缺失**，不补造。
 
