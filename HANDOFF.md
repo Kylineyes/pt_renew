@@ -6,7 +6,7 @@ Task `task_257cd2dccc52/ctx_4bd98346e41d`已交付。旧同timer无人应答与�
 
 新冻结宿主`review-tools-20261210/build/ex030-reentry-host/green-build/ex030-host.exe`，760832字节，SHA`251b09655960538240cb057e639aa545afcf34ca3d5c11e8458550fd2faba6ba`；当前host.cpp SHA`07f8fd0472545a11eb36c33a5f8fb471f9dab15201f4c9761d6d0acb2ead6a1e`。旧1f13宿主原EXE/ZIP/失败均保留。480秒只是健康事件循环和已知宿主框的期限规则，未知模态/卡死/未排空池不能冒称保证正常退出。
 
-用户持续授权下，沿同Pi `cyxbmw/gpt-6.2-sol/high`和唯一操作者派限定Windows现场：正对照→H1同步B接管→H2模态代次失效，45分钟含末15分钟收尾，逐场景原wait完成才继续。父spec`.local-analysis/acceptance-wave/spec-ex030-host-live.md`，子证据`ex030-reentry-host/live/`；派发编号尚未建立。只新建必要严格定址可见运行器，候选与旧证据不重编不覆盖；时间不足就保留未验。仍不覆盖正式CLI作废、F3、原生另存或整个EX-030。
+用户持续授权下，沿同Pi `cyxbmw/gpt-6.2-sol/high`和唯一操作者派限定Windows现场：正对照→H1同步B接管→H2模态代次失效，45分钟含末15分钟收尾，逐场景原wait完成才继续。父spec`.local-analysis/acceptance-wave/spec-ex030-host-live.md`，子证据`ex030-reentry-host/live/`；Task `task_5dd78c1d99db`／Dispatch `ctx_fbeb1e01f65c`已续派ready，尚无GUI结果。只新建必要严格定址可见运行器，候选与旧证据不重编不覆盖；时间不足就保留未验。仍不覆盖正式CLI作废、F3、原生另存或整个EX-030。
 
 ## 历史父审：宿主十项离线已核，退场定时器风险待红绿
 

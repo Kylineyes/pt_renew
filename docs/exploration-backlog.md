@@ -375,7 +375,7 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：研究中；负责人：协调／同一现场Pi；分支：协调`test/ex030-host-live`、现场`review-tools-20261210`；会话／证据：协调`3bc245e1-9d3f-4c01-984e-796758cf8c16`，沿Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`、`cyxbmw/gpt-6.2-sol/high`。宿主十项及退场续段Task `task_257cd2dccc52/ctx_4bd98346e41d`已父核：旧两风险红wait1、新预期超时wait1正常退出、正常放弃及旧十项wait0。新宿主251b0965…冻结；父回执`ex030-host-shutdown-parent-check.json`。放行45分钟限定Windows宿主正对照/H1/H2，父spec`spec-ex030-host-live.md`、子`ex030-reentry-host/live/`；派发编号尚未建立，尚无GUI结果。正式EXE自然竞争及原生另存等范围不外推。
+- 状态：研究中；负责人：协调／同一现场Pi；分支：协调`test/ex030-host-live`、现场`review-tools-20261210`；会话／证据：协调`3bc245e1-9d3f-4c01-984e-796758cf8c16`，沿Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`、`cyxbmw/gpt-6.2-sol/high`。宿主十项及退场续段Task `task_257cd2dccc52/ctx_4bd98346e41d`已父核：旧两风险红wait1、新预期超时wait1正常退出、正常放弃及旧十项wait0。新宿主251b0965…冻结；父回执`ex030-host-shutdown-parent-check.json`。放行45分钟限定Windows宿主正对照/H1/H2，父spec`spec-ex030-host-live.md`、子`ex030-reentry-host/live/`；Task `task_5dd78c1d99db`／Dispatch `ctx_fbeb1e01f65c`已续派ready，尚无GUI结果。正式EXE自然竞争及原生另存等范围不外推。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[parallel-save-hardening-live.md：细节1](parallel-save-hardening-live.md#explore-ex-030)；[pcb-save-as.md：细节2](pcb-save-as.md#explore-ex-030)；[启动 NET 请求归属](engineering-review.md#startup-net-request)；[载入中的编辑提示](engineering-review.md#loading-status-edits)。
 - 已知：代次、失败保留和双闸门旧回调已有修复及真实现场；没有重演全部模态重入、同步成功替换与默认拒绝。2026-12-10 静态审查另发现启动 NET 的 SingleShotConnection 未绑定启动 PCB 请求、加载时编辑提示覆盖持续消息两条路径，两条均已取得旧版失败回归并完成离线修复，[组合候选24组通过](engineering-review.md#cpp-fix-integration)，后续[修正版有限GUI/CLI](engineering-review.md#fixed-live-acceptance)与[c0d584 CLI正对照](parallel-save-hardening-live.md#ex030-cli-live-result)通过，但启动作废竞争未命中；运行器修正不代表真实重入通过。不撤销历史G46有限通过，也不以离线结果关闭全部重入路径。
