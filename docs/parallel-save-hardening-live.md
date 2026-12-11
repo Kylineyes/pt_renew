@@ -84,6 +84,14 @@ H2不对模态背后的主窗强发键。计划用宿主专属的排他续行文
 
 **后续而非首轮：** Windows原生另存框内同步替换，须先独立校准该`#32770`模态期间Qt事件/定时器是否真正派发；未证明不得实施主方案、替换成Qt非原生框却称原生通过。加载中编辑提示、真实CLI作废、更多F3/LIB及最外层wait仍各保原范围，不随H1/H2计划自动关闭。
 
+## 宿主第一阶段交付：十项offscreen已核，GUI仍待退场风险验证
+
+宿主Task `task_40ed92ef6226/ctx_03f5b462d3ad`已交付，EXE为757760字节、SHA `1f13218297b60e3bb0e597fe9c1bf76f91554230aa191146d3402e8a83899d5d`。只读链接父同批库、只编宿主TU，H1-control/H1-race/H2、续行拒绝/重放及门/框超时共十个独立offscreen进程原wait均0。父完整审源码/构建/执行/审计脚本，核67项保护文件、最终构建源SHA与十场景事件链一致；qoffscreen实际加载，qwindows未运行。原第一版警告和早期H2收尾计数混入业务框的失败保留，不冒认可见现场通过。
+
+父审另发现未被这些测试覆盖的静态风险：`tick()`退场分支直接`window.close()`进入脏板模态框，同一timer内的`closeUntil`检查可能无法在该调用栈尚未返回时运行；取消后`closeBlocked`提前return也没有独立截止。旧offscreen驱动自动点放弃，不能证明无人应答/取消后有界退出。必须先用独立救援计时器做红测确认，必要时分离关闭调度与watchdog，并复验原十项，才能放行GUI；这是宿主取证设施风险，不是产品主窗缺陷结论。
+
+父回执`.local-analysis/acceptance-wave/ex030-host-offline-parent-check.json`，续段`ex030-reentry-host/shutdown-followup/`。第一版宿主和旧日志先冻结，子接续Task `task_257cd2dccc52/ctx_4bd98346e41d`仅离线，尚无修正交付。
+
 ## 历史候选374b1d7：原现场记录
 
 本工作在 `verify/parallel-save-hardening` 独立分支，只修改本报告和自有 `.local-analysis/parallel-save-hardening-live/`，未修改根 CMake、`src/`、`tests/` 或其他工作树。父代理完成产品集成与正式全量测试，本报告不把父测试当作本代理新跑。
