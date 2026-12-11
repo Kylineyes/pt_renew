@@ -6,7 +6,7 @@ Task `task_5dd78c1d99db/ctx_fbeb1e01f65c`已结算。父实际读8张关键图�
 
 必须保留的流程偏差：可见阶段启动准备超过10分钟上限约3分48秒后仍启动三个场景；严格逐动作PID/FILETIME/前景守卫及回执未完整落盘。虽图像/RPC的目标HWND可配对，不能抵销派发准备门。父报告与只读复核在`.local-analysis/acceptance-wave/ex030-host-live-parent-checkout.md`及`ex030-host-live-parent-check.json`；未修改/重编候选、正式EXE或产品，未运行原生另存。
 
-是否继续：不重跑control/race。已拟定单次H2续验，专补真实Move→dirty→B放弃框→一次C inspect(C)代次失效；五分钟硬准备门、单业务场景、预算25分钟并含七分钟收尾，旧场景/父产品冻结。父spec`.local-analysis/acceptance-wave/spec-ex030-host-h2-followup.md`，新槽预定`live/modal-followup/`；此刻尚未派发/启动。若准备门不满足则只交准备失败不打开宿主。用户自主推进授权有效，EX-030仍开放。
+是否继续：不重跑control/race。已拟定单次H2续验，专补真实Move→dirty→B放弃框→一次C inspect(C)代次失效；五分钟硬准备门、单业务场景、预算25分钟并含七分钟收尾，旧场景/父产品冻结。父spec`.local-analysis/acceptance-wave/spec-ex030-host-h2-followup.md`，新槽预定`live/modal-followup/`；Task `task_ac09f86f9a5e`／Dispatch `ctx_0f333b8b06e7`已沿原操作者reopened，回执ready。若准备门不满足则只交准备失败不打开宿主。用户自主推进授权有效，EX-030仍开放。
 
 ## 历史推进：退场红绿父核通过，放行限定Windows宿主验收
 
