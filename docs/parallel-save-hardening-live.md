@@ -92,6 +92,14 @@ H2不对模态背后的主窗强发键。计划用宿主专属的排他续行文
 
 父回执`.local-analysis/acceptance-wave/ex030-host-offline-parent-check.json`，续段`ex030-reentry-host/shutdown-followup/`。第一版宿主和旧日志先冻结，子接续Task `task_257cd2dccc52/ctx_4bd98346e41d`仅离线，尚无修正交付。
 
+## 退场续段：风险已复现并修正，限定可见验收获准
+
+Task `task_257cd2dccc52/ctx_4bd98346e41d`在旧宿主派生探针中缩短截止并加独立救援，保留旧关闭逻辑，实际复现无人回答时同timer未触发期限、取消后closeBlocked持续等待。两个红测均由救援正常关闭、原wait1；不是产品崩溃。新宿主将close异步调度，使用独立单次watchdog，到期锁定失败码并只对本宿主拥有的合成脏板确认执行诊断失败收尾。新无人应答/取消后期限两项均wait1，正常放弃wait0，原十个offscreen场景重新通过。原1f13 EXE仍在原路径，源码/原final/build-4集合另以original.zip逐成员核验保留。
+
+新宿主760832字节、SHA `251b09655960538240cb057e639aa545afcf34ca3d5c11e8458550fd2faba6ba`，路径`build/ex030-reentry-host/green-build/ex030-host.exe`。父独立核243项历史/父/输入、归档成员、构建来源及原等待，回执`.local-analysis/acceptance-wave/ex030-host-shutdown-parent-check.json`。超时的wait1不记业务通过；480秒规则依赖健康事件循环和预期模态，对未知框/后台不排空不保证硬退出。父产品未变，尚无可见Windows结果。
+
+据此批准同一操作者在冻结新宿主上串行验证正对照、H1同步接管和H2模态失效；沿既定45分钟预算和原wait/实读图片约束。仅新建必要可见启动适配，不直接改offscreen启动器的平台；实机qwindows与HWND/owner仍须本轮核。新证据`ex030-reentry-host/live/`，不外推正式CLI自然竞争或原生另存。
+
 ## 历史候选374b1d7：原现场记录
 
 本工作在 `verify/parallel-save-hardening` 独立分支，只修改本报告和自有 `.local-analysis/parallel-save-hardening-live/`，未修改根 CMake、`src/`、`tests/` 或其他工作树。父代理完成产品集成与正式全量测试，本报告不把父测试当作本代理新跑。

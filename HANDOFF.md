@@ -1,6 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前父审：宿主十项离线已核，退场定时器风险待红绿
+## 当前推进：退场红绿父核通过，放行限定Windows宿主验收
+
+Task `task_257cd2dccc52/ctx_4bd98346e41d`已交付。旧同timer无人应答与取消后截止两风险均实测复现，救援原wait1；新独立watchdog两超时正常关闭且wait1，正常放弃和旧十场景wait0。父审最小patch、红测探针与原日志，核243项历史/父/输入及ZIP全部成员、模型/源码/新EXE一致；父回执`ex030-host-shutdown-parent-check.json`。只offscreen，不当GUI通过。
+
+新冻结宿主`review-tools-20261210/build/ex030-reentry-host/green-build/ex030-host.exe`，760832字节，SHA`251b09655960538240cb057e639aa545afcf34ca3d5c11e8458550fd2faba6ba`；当前host.cpp SHA`07f8fd0472545a11eb36c33a5f8fb471f9dab15201f4c9761d6d0acb2ead6a1e`。旧1f13宿主原EXE/ZIP/失败均保留。480秒只是健康事件循环和已知宿主框的期限规则，未知模态/卡死/未排空池不能冒称保证正常退出。
+
+用户持续授权下，沿同Pi `cyxbmw/gpt-6.2-sol/high`和唯一操作者派限定Windows现场：正对照→H1同步B接管→H2模态代次失效，45分钟含末15分钟收尾，逐场景原wait完成才继续。父spec`.local-analysis/acceptance-wave/spec-ex030-host-live.md`，子证据`ex030-reentry-host/live/`；派发编号尚未建立。只新建必要严格定址可见运行器，候选与旧证据不重编不覆盖；时间不足就保留未验。仍不覆盖正式CLI作废、F3、原生另存或整个EX-030。
+
+## 历史父审：宿主十项离线已核，退场定时器风险待红绿
 
 Task `task_40ed92ef6226/ctx_03f5b462d3ad`已交付宿主1f132182…（757760字节）。协调完整审四个源/构建/审计脚本，独立核67项保护文件、构建源码摘要、实际模型及十场景原事件/等待，结果一致；父回执`.local-analysis/acceptance-wave/ex030-host-offline-parent-check.json`。只有offscreen，未授权可见Windows。
 
