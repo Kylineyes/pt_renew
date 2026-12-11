@@ -4,7 +4,7 @@
 
 用户明确“你推进，起子agent验收”。协调实时核dev为`5db380c`且干净，原Dispatch `ctx_d17241f43a47`已settled/exited/released，宿主源/构建目录未存在，父c0d584候选大小与SHA一致。独立协调分支`test/ex030-host-acceptance`续领EX-030，先同步共享状态，再沿原Pi `cyxbmw/gpt-6.2-sol/high`、review-tools树派第一阶段实现及offscreen测试。
 
-任务正文`.local-analysis/acceptance-wave/spec-ex030-host-offline.md`，预定子`.local-analysis/isolated-acceptance/ex030-reentry-host/`与`build/ex030-reentry-host/`。本阶段35分钟含末10分钟收尾，只写忽略目录，只读链接父同批库；H1正对照/同步接管、H2模态代次失效及错误续行/超时退出须先离线验。派发编号尚未建立，无宿主构建/测试通过结论。
+任务正文`.local-analysis/acceptance-wave/spec-ex030-host-offline.md`，预定子`.local-analysis/isolated-acceptance/ex030-reentry-host/`与`build/ex030-reentry-host/`。本阶段35分钟含末10分钟收尾，只写忽略目录，只读链接父同批库；H1正对照/同步接管、H2模态代次失效及错误续行/超时退出须先离线验。Task `task_40ed92ef6226`／Dispatch `ctx_03f5b462d3ad`已沿原操作者reopened，回执ready；无宿主构建/测试通过结论。
 
 父完整审源码、库/头对应、原wait和事件链之后，才能另派45分钟真实Windows验收；用户本次已授权接续，无需重复索权。禁止自行跳关启动可见现场、重编父产品、扩8MiB试跑或降低正式EXE门槛。继承原唯一操作者、失败保护与模型覆盖；文档中的原方案“尚未派发”属于方案定稿时点，实际接续以本节和实时派发为准。
 
