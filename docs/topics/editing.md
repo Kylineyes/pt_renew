@@ -49,6 +49,8 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 
 [探索 EX-029](../exploration-backlog.md#ex-029)。
 
+加载重入的[运行器离线结算](../parallel-save-hardening-live.md#ex030-runner-closeout)已核：16项模拟回归通过，正式EXE折叠菜单状态仍未知，不重跑同一大板尝试。[独立宿主方案](../parallel-save-hardening-live.md#ex030-host-plan)先验证小夹具的同步接管和放弃框内代次失效；尚未实现/运行，不等同[EX-030](../exploration-backlog.md#ex-030)闭环。
+
 ## 按需深入
 
 - [普通编辑与另存](../pcb-save-as.md)、[精确写出边界](../pcb-writer-boundaries.md)。
