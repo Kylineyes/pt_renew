@@ -1,6 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前推进：退场红绿父核通过，放行限定Windows宿主验收
+## 当前结算：可见宿主部分成立，H2超时且启动准备越门
+
+Task `task_5dd78c1d99db/ctx_fbeb1e01f65c`已结算。父实际读8张关键图，核图片摘要/读回载荷、RPC、事件链、三目标原wait及63项冻结清单。control正对照成立：A.PCB五图元/三走线，GND一网，U1-1/U1-2唯一匹配，board/net信号各1，目标wait0。race门内同一busy状态下B同步发布先于release，A watcher随后完成/销毁、排空后B clean无NET且零板/NET成功信号，目标wait0；**无B主窗后验图**，仅有控制窗状态和业务日志，故限于诊断API顺序证据，不写成看见B主窗后验或正式CLI自然竞争通过。H2最终选中自由FT (600,100)→(900,100)、宽12/附加字段42，但180秒内未提交移动；`move-timeout`发生时A仍clean、无undo，无B请求/discard/续行/C重入，目标原wait1，是验收中止而非产品失败。三位直接持有者各自原wait有记录，**相对外层bash/PowerShell启动者的原wait缺失**，不补造。
+
+必须保留的流程偏差：可见阶段启动准备超过10分钟上限约3分48秒后仍启动三个场景；严格逐动作PID/FILETIME/前景守卫及回执未完整落盘。虽图像/RPC的目标HWND可配对，不能抵销派发准备门。父报告与只读复核在`.local-analysis/acceptance-wave/ex030-host-live-parent-checkout.md`及`ex030-host-live-parent-check.json`；未修改/重编候选、正式EXE或产品，未运行原生另存。
+
+是否继续：不重跑control/race。已拟定单次H2续验，专补真实Move→dirty→B放弃框→一次C inspect(C)代次失效；五分钟硬准备门、单业务场景、预算25分钟并含七分钟收尾，旧场景/父产品冻结。父spec`.local-analysis/acceptance-wave/spec-ex030-host-h2-followup.md`，新槽预定`live/modal-followup/`；此刻尚未派发/启动。若准备门不满足则只交准备失败不打开宿主。用户自主推进授权有效，EX-030仍开放。
+
+## 历史推进：退场红绿父核通过，放行限定Windows宿主验收
 
 Task `task_257cd2dccc52/ctx_4bd98346e41d`已交付。旧同timer无人应答与取消后截止两风险均实测复现，救援原wait1；新独立watchdog两超时正常关闭且wait1，正常放弃和旧十场景wait0。父审最小patch、红测探针与原日志，核243项历史/父/输入及ZIP全部成员、模型/源码/新EXE一致；父回执`ex030-host-shutdown-parent-check.json`。只offscreen，不当GUI通过。
 

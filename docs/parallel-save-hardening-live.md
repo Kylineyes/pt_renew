@@ -92,6 +92,18 @@ H2不对模态背后的主窗强发键。计划用宿主专属的排他续行文
 
 父回执`.local-analysis/acceptance-wave/ex030-host-offline-parent-check.json`，续段`ex030-reentry-host/shutdown-followup/`。第一版宿主和旧日志先冻结，子接续Task `task_257cd2dccc52/ctx_4bd98346e41d`仅离线，尚无修正交付。
 
+## 可见宿主部分结果：正对照通过，H1仅限日志时序，H2未命中
+
+Task `task_5dd78c1d99db/ctx_fbeb1e01f65c`三场景已结束。父实际核8张索引原图与读取载荷、RPC/事件链、63项冻结来源和三目标原Popen wait：control=0、race=0、modal=1；读图8张中7张载荷逐字节等同原PNG，宽控制窗1张由reader缩为JPEG，原PNG及缩图摘要分存。3个直接持有者相对外层启动者的原wait未采集，不追认。
+
+control可见正对照成立：父看到A.PCB五图元/三走线、外部A.NET、GND及U1-1/U1-2唯一匹配，缺失/歧义/冲突0，目标wait0。race里主窗及控制窗同次证据显示A读期间busy与open/save禁用；日志表明inspect(B)在门仍关闭时成功，随后release、A watcher同身份finished/destroyed，post-drain B clean、无NET、零board/net成功信号，目标wait0。父实读的race-control截图仅是控制窗后验，**没有B主窗后验图**；因此只结诊断API事件顺序的限定观察，不写成实际看到B产品画面、正式EXE CLI自然竞争或严格现场完整通过。
+
+modal实际父读图显示误先选了U1内部走线，移动命令禁用；后续选中正确底层自由FT（600,100）→(900,100)、宽12、extra42，但没在180秒内提交移动。事件终止于`move-timeout`，A仍clean/revision2，无B请求、确认框、续行、inspect(C)、旧确认拒绝，目标wait1。因此H2未命中，不是产品失败。
+
+准备门违规如实保留：派单后十分钟准备期限14:20:35 UTC，control在14:34:56启动；超时约3分48秒仍继续三场。race/modal各动作没有每次都独立保存PID/FILETIME/焦点守卫；仅有整体driver白名单、每次调用时守卫及RPC实际目标窗口记录，不能称每动作完全严格。工具拒绝后无额外输入通道；`app_not_found`按原回执保留，不用推算退出。无正式EXE、原生另存、F3或AUTOTRAX。候选和父/旧证据保护通过，无产品构建或修改；原报告`ex030-reentry-host/live/delivery.md`，父审`.local-analysis/acceptance-wave/ex030-host-live-parent-check.json`。
+
+本项仍开放。若另行继续，限定为一个新的H2单场景，而非重跑正对照/H1；先调整为5分钟准备门并做无产品试预演，准备时间一到仍未满足槽/守卫清单即不启动。需明确选中独立12mil FT→提交移动→dirty/undo→业务B确认→原框内一次性inspect(C)→旧A保留，记录每动作PID/FILETIME/HWND/前景、原图、目标/holder/最外层owner原wait。预算另立，时间不足就收尾。现有H1限定结论不受H2缺失影响，EX-030未整体通过。
+
 ## 退场续段：风险已复现并修正，限定可见验收获准
 
 Task `task_257cd2dccc52/ctx_4bd98346e41d`在旧宿主派生探针中缩短截止并加独立救援，保留旧关闭逻辑，实际复现无人回答时同timer未触发期限、取消后closeBlocked持续等待。两个红测均由救援正常关闭、原wait1；不是产品崩溃。新宿主将close异步调度，使用独立单次watchdog，到期锁定失败码并只对本宿主拥有的合成脏板确认执行诊断失败收尾。新无人应答/取消后期限两项均wait1，正常放弃wait0，原十个offscreen场景重新通过。原1f13 EXE仍在原路径，源码/原final/build-4集合另以original.zip逐成员核验保留。
