@@ -1,6 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前结算：运行器离线交付已父核，独立诊断宿主方案已确定
+## 当前推进：用户要求子代理实施宿主并分阶段验收
+
+用户明确“你推进，起子agent验收”。协调实时核dev为`5db380c`且干净，原Dispatch `ctx_d17241f43a47`已settled/exited/released，宿主源/构建目录未存在，父c0d584候选大小与SHA一致。独立协调分支`test/ex030-host-acceptance`续领EX-030，先同步共享状态，再沿原Pi `cyxbmw/gpt-6.2-sol/high`、review-tools树派第一阶段实现及offscreen测试。
+
+任务正文`.local-analysis/acceptance-wave/spec-ex030-host-offline.md`，预定子`.local-analysis/isolated-acceptance/ex030-reentry-host/`与`build/ex030-reentry-host/`。本阶段35分钟含末10分钟收尾，只写忽略目录，只读链接父同批库；H1正对照/同步接管、H2模态代次失效及错误续行/超时退出须先离线验。派发编号尚未建立，无宿主构建/测试通过结论。
+
+父完整审源码、库/头对应、原wait和事件链之后，才能另派45分钟真实Windows验收；用户本次已授权接续，无需重复索权。禁止自行跳关启动可见现场、重编父产品、扩8MiB试跑或降低正式EXE门槛。继承原唯一操作者、失败保护与模型覆盖；文档中的原方案“尚未派发”属于方案定稿时点，实际接续以本节和实时派发为准。
+
+## 历史结算：运行器离线交付已父核，独立诊断宿主方案已确定
 
 用户要求完成结算入文档并确定独立诊断宿主方案。本轮仅文档/只读审证，工作分支`docs/ex030-runner-closeout-host-plan`；产品与两份冻结候选不变，未构建或启动GUI，尚无新实现派发。原Task `task_cf1d14d6ee1d`／Dispatch `ctx_d17241f43a47`已succeeded/settled/exited、资源released，不再是服务阻塞中的活动任务。
 
