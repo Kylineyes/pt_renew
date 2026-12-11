@@ -375,10 +375,10 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：受阻；负责人：协调／同一现场Pi；分支：协调`test/ex030-cli-live-followup`、现场`review-tools-20261210`；会话／证据：协调`3bc245e1-9d3f-4c01-984e-796758cf8c16`，沿Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`、`cyxbmw/gpt-6.2-sol/high`；CLI父核`.local-analysis/acceptance-wave/ex030-cli-parent-check.json`，运行器任务`.local-analysis/acceptance-wave/spec-ex030-runner-fix.md`及子证据预定`.local-analysis/isolated-acceptance/ex030-runner-fix/`。方案及CLI现场已交付，CLI正对照通过、竞争未命中。后续运行器修正Task `task_cf1d14d6ee1d`／Dispatch `ctx_d17241f43a47`仍live/idle，但任务后连续四次502、零工具执行，证据目录未创建；协调停止自动重试，未换模型。阻塞快照见父`ex030-runner-fix-provider-block.json`，EX-030保持开放。
+- 状态：受阻；负责人：协调／同一现场Pi；分支：协调`docs/ex030-runner-closeout-host-plan`、现场`review-tools-20261210`；会话／证据：协调`3bc245e1-9d3f-4c01-984e-796758cf8c16`，沿Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`、`cyxbmw/gpt-6.2-sol/high`。运行器Task `task_cf1d14d6ee1d/ctx_d17241f43a47`已结算退出，[离线交付父核](parallel-save-hardening-live.md#ex030-runner-closeout)：旧顺序红测wait1、修后16项wait0，124项保护摘要一致；最终取证/报告超时保留。当前受阻原因是正式EXE折叠菜单状态不可由已审快照证实，不再是模型服务阻塞。[宿主方案](parallel-save-hardening-live.md#ex030-host-plan)已确定H1同步接管与H2确认框代次失效，尚未实现/启动或派发；父回执`.local-analysis/acceptance-wave/ex030-runner-fix-parent-check.json`，原子交付`ex030-runner-fix/`，下一证据预定`ex030-reentry-host/`。EX-030保持开放。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[parallel-save-hardening-live.md：细节1](parallel-save-hardening-live.md#explore-ex-030)；[pcb-save-as.md：细节2](pcb-save-as.md#explore-ex-030)；[启动 NET 请求归属](engineering-review.md#startup-net-request)；[载入中的编辑提示](engineering-review.md#loading-status-edits)。
-- 已知：代次、失败保留和双闸门旧回调已有修复及真实现场；没有重演全部模态重入、同步成功替换与默认拒绝。2026-12-10 静态审查另发现启动 NET 的 SingleShotConnection 未绑定启动 PCB 请求、加载时编辑提示覆盖持续消息两条路径，两条均已取得旧版失败回归并完成离线修复，[组合候选24组通过](engineering-review.md#cpp-fix-integration)，修正版实际窗口/CLI仍待验；不撤销历史G46有限通过，也不以离线结果关闭全部重入路径。
+- 已知：代次、失败保留和双闸门旧回调已有修复及真实现场；没有重演全部模态重入、同步成功替换与默认拒绝。2026-12-10 静态审查另发现启动 NET 的 SingleShotConnection 未绑定启动 PCB 请求、加载时编辑提示覆盖持续消息两条路径，两条均已取得旧版失败回归并完成离线修复，[组合候选24组通过](engineering-review.md#cpp-fix-integration)，后续[修正版有限GUI/CLI](engineering-review.md#fixed-live-acceptance)与[c0d584 CLI正对照](parallel-save-hardening-live.md#ex030-cli-live-result)通过，但启动作废竞争未命中；运行器修正不代表真实重入通过。不撤销历史G46有限通过，也不以离线结果关闭全部重入路径。
 - 要回答：嵌套原生框／放弃确认期间同步替换、旧载入返回或修订变化时，当前实际窗口是否始终保留正确文档、历史、busy 和保存点？
 - 完成条件：只补未覆盖的具体触发顺序，核对状态和实际窗口证据；已过路径及其它候选的 Created 通过不重复或交叉冒认。
 

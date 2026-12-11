@@ -27,9 +27,64 @@
 
 8MiB A+NET竞争实例只启动一次，运行器在首次身份检查之前未把`capture.SLOT`绑定到当前证据槽，复用模块默认旧槽中已有exit回执，守卫随即中止；没有加载状态样本、关板命令或打开B。随后实际看到A完成、A.NET及两映射，只能证明正常终态，不能证明启动作废或旧回调隔离。原失败脚本与`race/decision.json`保留。
 
-另一个独立限制是普通折叠菜单主窗快照没有open/save子项；状态栏Name约一秒可读并经view.grid提示校准，但不能把菜单子项缺失推为disabled。展开文件菜单所见可用状态只属于那个较晚时点，不可拼成加载时同次样本。后续先修首次槽绑定并用模拟故障测试保证零输入，再核已有只读接口能否提供所需状态；未满足前不重启相同竞争尝试。
+另一个独立限制是普通折叠菜单主窗快照没有open/save子项；状态栏Name约一秒可读并经view.grid提示校准，但不能把菜单子项缺失推为disabled。展开文件菜单所见可用状态只属于那个较晚时点，不可拼成加载时同次样本。后续已完成[运行器离线修正](#ex030-runner-closeout)，但隐藏动作状态仍未知，未重启相同竞争尝试。
 
 协调只读核143文件保护摘要、6张原图SHA及4张指定Pi模型实读载荷，并实际查看这4图。正对照PID16984和竞争PID5892及各直接持有者的原wait均0，前者完全退出后才启动后者；最外层原父wait仍缺。原四次502及19:55:14 UTC恢复消息分别保留，执行使用原35分钟预算。子证据`ex030-cli-live/`，父回执`.local-analysis/acceptance-wave/ex030-cli-parent-check.json`；保留约9MiB输入和证据，删除/归档/净释放均0。EX-030继续开放。
+
+<a id="ex030-runner-closeout"></a>
+
+## 运行器交付结算：离线修正通过，正式EXE取样门槛仍未满足
+
+Task `task_cf1d14d6ee1d`／Dispatch `ctx_d17241f43a47`已交付并结算退出。四次502之后，用户于2026-12-11 11:20:48 UTC恢复原Pi会话，实际模型仍为`cyxbmw/gpt-6.2-sol/high`。交付不修改旧`ex030-cli-live/cli.py`，新增本机`runner_guard.py`回调适配器及`test_runner_guard.py`，尚未接入真实桌控执行入口，不称产品修复或实机集成通过。
+
+- **红测：** 从冻结旧脚本提取原`attempt` AST，模拟创建者和捕获器；首轨迹为`launch(race) → windows(old-dos)`，触及旧退出槽，零输入，预期“首次读当前槽”的断言失败，原Popen wait=1。
+- **绿测：** 新适配器先绑定当前槽再读身份，退出恢复原捕获器值。16项标准库模拟回归通过、原wait=0，覆盖普通动作首次绑定、PID/FILETIME及槽不匹配、旧退出回执、前景/主窗变化、样本状态缺失、期限及动作异常不重发。零输入保证只限这些模拟拒绝路径，不能替代真实后端门禁验证；动作回执异常不改写成零输入。
+- **快照回放：** 未截断的主窗HWND5244376可读StatusBar，折叠树中open/save均为`unknown`；另一次RPC的菜单HWND2492200只有当时两项`enabled`。不可跨HWND/时点拼成加载时双禁用证据。
+- **接口适用范围：** 已审本机Orca只读树遍历及`tools/async_product_client/native.py`、`probe_worker.py`依赖UIA可达元素，未找到从这些入口查询隐藏Qt QAction状态的路径；这不等于所有UIA实现都不支持。未降低原正式EXE发键门槛，不再盲跑8MiB输入。
+
+协调完整读适配器、16项测试、红绿原日志/退出回执，并独立核124项文件（含101项旧现场文件）、原模型/恢复事件及快照结构。父回执`.local-analysis/acceptance-wave/ex030-runner-fix-parent-check.json`；子证据`review-tools-20261210/.local-analysis/isolated-acceptance/ex030-runner-fix/`。没有重跑无变化产品测试；无GUI、无桌控动作、无新大板副本、无产品构建。旧候选和失败材料保持不变。
+
+**预算偏差：** 子任务按恢复后25分钟计算的截止为11:45:48 UTC，最终离线重跑取证和报告超过截止；结算保留该偏差，不因红绿通过追认为按时。留存材料删除/归档/净释放均0，不包含标准库自动清理的短命模拟夹具。EX-030仍开放；原外层wait缺口不补造。
+
+<a id="ex030-host-plan"></a>
+
+## 独立诊断宿主方案（已确定范围，未实现或启动）
+
+### 证据目标与边界
+
+首轮验证同批产品库的真实Qt主窗在**确定的请求/模态顺序**下保持文档、历史和请求归属。不再追逐8MiB自然加载短窗，也不以宿主替代正式EXE的CLI/F3或原生另存验收。宿主窗口与报告标明“诊断宿主，非发行EXE”；直接读QAction只用于这个宿主自己的Qt对象，不注入或读取运行中正式EXE的私有状态。
+
+采用组合而非派生：`MainWindow`是final，宿主另建控制窗口/只读状态面板。只调用公开API或真实QAction，不访问/改写私有`m_loading`、generation、dirty或保存点。状态面板记录只读`editSession()`来源、文档身份、revision、dirty、undo/redo，StatusBar、`file.open/file.save_as`动作，`NetlistBrowser::netlist()`及信号计数。通过实际产品状态变化建立结论，不在面板预写成功状态。控件菜单与内部API触发分别注明。
+
+### 构建、来源与复用
+
+- 本机预定源和证据：review-tools树`.local-analysis/isolated-acceptance/ex030-reentry-host/`，独立构建`build/ex030-reentry-host/`。先检查是否已有内容，已有失败槽不覆盖；此处是计划路径，不声称目录/EXE已存在。不得覆盖该树18项历史修改或父两份冻结构建。
+- 宿主一份`host.cpp`配小型构建脚本，复用原创建者/持有者运行器；只编宿主TU，使用父`src/`、`build/acceptance-reason/generated`头文件，只读链接`pt_ui.lib`、`pt_geometry.lib`、`pt_core.lib`及匹配的Qt Widgets/Gui/Core/Concurrent。通过`Enter-QtEnv.ps1 -BuildAction`在独立构建控制台配置UTF-8，MSVC x64 Release `/MD`与父选项一致，不复制旧脚本中未经适配的环境调用。
+- 构建前后核父c0d584 EXE、库、产品头文件和生成版本；与父原构建manifest对应，再记录宿主EXE、实际加载Qt DLL及qwindows插件摘要。任一源/库对应关系不符即停止，不用子树旧头文件凑ABI，也不重编父库“修复”匹配。
+- 只复用207字节合成PCB和38字节NET，A/B采用不同路径的普通小副本；两板均能匹配NET，用于揭露错误附着，不需要8MiB输入、原安装或用户板。预留25MiB宿主构建及20MiB证据上限，超额先解释消费者，不能复制完整工程/SDK。
+
+### 首轮两个独立场景
+
+| 场景 | 有界触发顺序 | 必须取得的判据 |
+| --- | --- | --- |
+| H1：排队A+NET被同步B接管 | 新实例先用小板完成一次宿主API正对照，核`boardLoadFinished(true)`与`netlistLoaded(true)`及GND映射，正常退出。独立竞争实例把本进程Qt全局池临时设为1，排入有超时的阻塞任务；收到gate-entered后调用`requestOpenFileWithNetlist(A, NET)`，准确登记新增PCB watcher。实读busy画面后由诊断按钮调用`inspectFile(B)`，B成功发布且原A仍在队列；随后明确释放门，等A watcher回收及队列排空。 | 闸门未释放时同一Qt快照明确加载Name、open/save禁用；同步B返回true，来源/身份改为B，clean且无undo/redo、无外部NET，动作恢复。释放后A watcher销毁，原A不产生`boardLoadFinished`或`netlistLoaded`，B身份、修订、历史与网络保持。须等待MainWindow与NetlistBrowser的相关watcher都消失、已完成池任务及GUI延迟删除处理后才核零信号，不能用固定等几秒代替。此项证明同步接管后的API归属，不宣称普通CLI关板→异步B已通过。 |
+| H2：放弃确认内的代次变化拒绝旧确认 | 独立实例载入小A，通过真实产品移动入口建立dirty/undo历史；记录文档和修订。用户式打开B触发真实`discardChangesDialog`，完成首张读图后才由预置、单次诊断回调在同一个活动框内调用`inspectFile(C)`（小号有效输入）。确认内部返回false且未递归弹框，再以正常桌控点击原框“放弃更改”。 | 原框身份/owner及回调前后仍同框、内部API被拒、无第二确认框；外层确认返回后旧A的已编辑文档/修订/dirty/undo保留，不替换B或C，外层陈旧请求无成功信号。记录原watcher回收、完整时间线及主窗后验。只覆盖代次变化子场景，不自动外推确认框内修改修订、关闭或系统结束路径。 |
+
+H1的门闩阻塞的是**池内前置任务，使产品读取排队**，不能写成“产品reader已进入内部闸门”。gate-entered、请求watcher创建、B同步发布、release、watcher完成/销毁必须分名记录。产品没有公开callback-discarded信号，宿主不得伪造该事件；用API时序、精确watcher身份、信号计数和终态共同证明有限结论。`finished`观察槽的连接顺序也可能晚于产品回调，不把其时间戳冒充reader返回瞬间。
+
+H2不对模态背后的主窗强发键。计划用宿主专属的排他续行文件作为一次性诊断触发：首图已读取后，原操作者写入本槽随机nonce、PID/FILETIME及场景ID；GUI定时器仅在完全匹配的活动`discardChangesDialog`上消费一次，再调用公开API。该入口仅编进独立宿主、无网络监听；不是绕过正式EXE的工具控制门。焦点/权限拒绝时禁止借它继续业务。模态出现前或不匹配时不执行，超时只取消并收尾。此机制须先离线测试防重放和错误身份零业务，不能直接在现场试错。
+
+### 分阶段验收与退出要求
+
+1. **离线准备，最多35分钟，末10分钟收尾：** 实现宿主与观测日志；复用`tests/EditingTests.cpp`的公开API测试顺序，但不照抄其无限`acquire()/waitForDone()`。offscreen验证H1/H2、错误nonce/重复续行、超时释放和取消分支。交付源码、测试、构建wait及完整manifest，协调审过后才派可见现场。此计划不表示已派实现任务。
+2. **可见Windows现场，另立45分钟预算，末15分钟读图/退出/报告：** 同一Pi `cyxbmw/gpt-6.2-sol/high`唯一操作者；H1正对照、H1竞争、H2依次独立实例，前一个目标和直接持有者原wait到齐才开下一个。每个关键状态当场read，日志与截图互补，不能只读最终截图宣称中间顺序。
+3. **单门/单框最长180秒，单实例最多8分钟：** 工作线程用有限期`tryAcquire`，GUI watchdog独立标记超时并释放；正常释放/超时/退场须有唯一原因并保持幂等。超时后的业务结果一律无效，不延期采样凑通过。GUI线程不长期等待信号量，排空线程池用短时非阻塞检查；只有排空后恢复原线程数。Qt线程池设置只影响宿主进程，不修改系统线程/调度策略。
+4. 收尾先撤销待执行的诊断续行，释放所有门，取消拥有的诊断模态框，再正常关闭主窗；dirty时仅对合成工作副本按可见确认正常放弃。原创建者记录target wait，原owner记录直接持有者wait；若未能正常排空/退出，报告精确活动状态，不强杀未知进程或补造wait。最外层记录仅在确由原父持有并wait时采信。
+5. 宿主失败、预算不足或服务中断后先停止新业务、保留原日志/输入/图，不重建冻结证据；下一段要明确新预算。临时材料按已核manifest清理，仅报告实际净释放。
+
+**后续而非首轮：** Windows原生另存框内同步替换，须先独立校准该`#32770`模态期间Qt事件/定时器是否真正派发；未证明不得实施主方案、替换成Qt非原生框却称原生通过。加载中编辑提示、真实CLI作废、更多F3/LIB及最外层wait仍各保原范围，不随H1/H2计划自动关闭。
+
+## 历史候选374b1d7：原现场记录
 
 本工作在 `verify/parallel-save-hardening` 独立分支，只修改本报告和自有 `.local-analysis/parallel-save-hardening-live/`，未修改根 CMake、`src/`、`tests/` 或其他工作树。父代理完成产品集成与正式全量测试，本报告不把父测试当作本代理新跑。
 

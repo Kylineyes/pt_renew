@@ -1,6 +1,16 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前阻塞：EX-030运行器离线修正尚未执行，服务连续502
+## 当前结算：运行器离线交付已父核，独立诊断宿主方案已确定
+
+用户要求完成结算入文档并确定独立诊断宿主方案。本轮仅文档/只读审证，工作分支`docs/ex030-runner-closeout-host-plan`；产品与两份冻结候选不变，未构建或启动GUI，尚无新实现派发。原Task `task_cf1d14d6ee1d`／Dispatch `ctx_d17241f43a47`已succeeded/settled/exited、资源released，不再是服务阻塞中的活动任务。
+
+协调完整审新适配器、测试、红绿日志及回执，独立核124项文件（101项旧现场材料）、实际模型和用户恢复事件。旧AST红测原wait1，新适配器16项模拟回归原wait0；折叠菜单open/save仍unknown，不降低正式EXE发键门槛。适配器尚未接真实桌控回调，不称实机集成通过。子按恢复后25分钟计算，但最终离线取证和报告超时，如实保留。父回执`.local-analysis/acceptance-wave/ex030-runner-fix-parent-check.json`，结论见[运行器结算](docs/parallel-save-hardening-live.md#ex030-runner-closeout)。
+
+[独立宿主方案](docs/parallel-save-hardening-live.md#ex030-host-plan)确定先只读链接父acceptance-reason同批库，用小夹具和有界线程池排队验证H1（A+NET被同步B接管），再独立实例验证H2（放弃框内代次变化使旧确认失效）。首轮不做原生另存框，不增加8MiB/64MiB试跑，不改产品私有状态或注入正式EXE；宿主API/真实Qt窗口证据不能冒充正式CLI自然竞争。门闩仅使reader排队，不能记为reader内部进入；没有产品callback-discarded信号，不伪造日志。
+
+下一步按方案先实现/离线验证后交协调审，再派可见Windows；准备35分钟、现场另45分钟，均保留收尾，单门/框180秒且超时业务失效。预定子证据`ex030-reentry-host/`和独立`build/ex030-reentry-host/`，尚未创建/派发。继续同Pi `cyxbmw/gpt-6.2-sol/high`及唯一操作者，用户已有自主推进授权不变；原worker树18项历史改动/输入/失败只读保留。EX-030保持开放（正式EXE取样受阻，宿主方案待实施），EX-029其它边界不外推；本轮结算按独立分支合入推送dev，不操作main或发布。
+
+## 历史阻塞：EX-030运行器离线修正尚未执行，服务连续502
 
 Task `task_cf1d14d6ee1d`／Dispatch `ctx_d17241f43a47`仍开放ready/input_accepted、live/idle。协调核原Pi任务消息`5cf7234b`（20:25:16 UTC）之后连续四次502，最后一次20:30:45 UTC，零工具调用，`ex030-runner-fix/`目录未创建。没有本轮代码改动、测试或GUI结果。原CLI正对照父核及取样缺陷结论保持。
 
