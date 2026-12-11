@@ -1,6 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前推进：用户要求子代理实施宿主并分阶段验收
+## 当前父审：宿主十项离线已核，退场定时器风险待红绿
+
+Task `task_40ed92ef6226/ctx_03f5b462d3ad`已交付宿主1f132182…（757760字节）。协调完整审四个源/构建/审计脚本，独立核67项保护文件、构建源码摘要、实际模型及十场景原事件/等待，结果一致；父回执`.local-analysis/acceptance-wave/ex030-host-offline-parent-check.json`。只有offscreen，未授权可见Windows。
+
+父审发现尚未覆盖的退场风险：tick内window.close进入dirty确认，而超时检查依赖同一QTimer；close被取消后closeBlocked又直接返回。旧offscreen自动点放弃未覆盖无人应答/取消后截止。此为待红测确认的静态风险，不改写为已发生产品缺陷。已决定同操作者先做有独立救援的短超时复现、必要的最小宿主修正及十项回归；第一版EXE/源码/失败先冻结保留，不动父产品。
+
+协调分支`test/ex030-host-shutdown-review`，父正文`spec-ex030-host-shutdown.md`，子证据`ex030-reentry-host/shutdown-followup/`，派发编号尚未建立。预算25分钟含末8分钟收尾；仍Pi `cyxbmw/gpt-6.2-sol/high`、原树与唯一操作者。GUI关口保持关闭，待原退出链可核后再派现场。
+
+## 历史：用户要求子代理实施宿主并分阶段验收
 
 用户明确“你推进，起子agent验收”。协调实时核dev为`5db380c`且干净，原Dispatch `ctx_d17241f43a47`已settled/exited/released，宿主源/构建目录未存在，父c0d584候选大小与SHA一致。独立协调分支`test/ex030-host-acceptance`续领EX-030，先同步共享状态，再沿原Pi `cyxbmw/gpt-6.2-sol/high`、review-tools树派第一阶段实现及offscreen测试。
 
