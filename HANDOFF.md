@@ -1,16 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前接续：EX-030 strict runner fix2已交付，fix3派发遇502暂阻
+## 当前：EX-030 运行器离线复核完成，现场适配待核
 
-旧 provider Dispatch `ctx_49d160d1b6de`及旧`review-tools-20261210`工作区始终按只读处理；本轮没有向其发信或写入。
+用户已要求继续。协调 Pi `01a268f1-8744-77ca-a56e-4b971a466e25`，工作分支 `test/ex030-h2-fix3-review`。独立操作者 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19`，分支 `Kylineyes/ex030-h2-runner-resume`，继续指定 `cyxbmw/gpt-6.2-sol/high`，不恢复旧 provider 会话。旧 `review-tools-20261210` 仅只读核对冻结文件，不在其中写入或重新派发。
 
-strict runner首版、fix1、fix2均已交付。fix2证据位于`ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-h2-runner-resume-fix2/delivery.md`：16项mock测试、原始退出码0，7项manifest文件摘要/大小核对一致；修复discard动作角色、live_root/祖先reparse拒绝、mock wait身份以及固定nonce约束。报告明确其不证明Windows Popen.wait链或GUI。
+fix3 `task_840e389e4df4/ctx_51e288cbdd14` 已结算交付（23 项通过）。独立核验仍有 4 个时间及回执反例，协调在单独副本修订后 26 项单测及 19 个独立用例通过。两轮 Windows 本地目录争用各仅一个胜者；短命 Python 目标及持有者原等待分别 0/0、17/17。启动器另核 69 项冻结材料并拒绝五类无效启动；真实宿主未启动。[详见复核结果与实际 H2 顺序](docs/parallel-save-hardening-live.md#ex030-h2-offline-review)。
 
-父审随后独立构造全零/空白的批准进程与窗口身份，发现`inspect`仍会通过并发出一次mock RPC；此外槽检查仅检查“当前不存在”，没有唯一no-replace预留，存在检查与后续使用的竞争窗。fix3 Task `task_840e389e4df4`／Dispatch `ctx_51e288cbdd14`已派给同一新Pi会话，只作最多10分钟离线修正。该turn收到`cyxbmw`服务502；Orca当前报告Dispatch仍`live/idle`，未结算，fix3证据目录不存在，记录中未见502后的工具执行。协调不追加自动重试、不假定代理已退出，也不宣称目标进程检查结果。
+当前任务 `task_6c74b68fde81/ctx_0e0c2e8afc43` 只做离线适配。首次 10:01:01 UTC 后四次 502、没有工具调用，10:04:08 向同一派发发送一次恢复说明 `msg_5f46f1254458`；不延长原 20 分钟。规格 `.local-analysis/acceptance-wave/spec-ex030-h2-adapter-preflight.md`，子树预定 `.local-analysis/isolated-acceptance/ex030-h2-adapter-preflight/`。父证据在 `.local-analysis/acceptance-wave/`，后续用 `h2-reviewed/strict_driver.py`（`d0a7647e…`）、`h2_launcher.py`（当前禁用可见入口）、`check_h2_event_order.py`。先复核适配结果，不能直接运行旧 driver。
 
-本地与远端`dev`基线为`ecfa26c`；本次父审状态文档尚待提交。H2真实现场仍未验。后续仅在明确恢复后继续离线身份门和槽原子预留审查，父审通过前不启动GUI/产品或桌面RPC；不触碰旧会话、旧工作区、旧槽或冻结候选。
-
-
+**H2 仍未验。** 真实移动后宿主自动请求 B，不再手动开 B；发布续行文件不等于 C 被拒。后续单操作者、仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、预留末 7 分钟收尾。严格定址、焦点、读图及原等待条件不足即不启动；不重跑 control/H1，不外推正式 CLI 或原生另存。
 
 ## 历史：用户要求继续，EX-030 strict runner 独立离线续办
 
