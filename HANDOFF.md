@@ -1,12 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前：EX-030 运行器离线复核完成，现场适配待核
+## 当前：EX-030 离线适配已核，待独立 Qt 窗口校准
 
-用户已要求继续。协调 Pi `01a268f1-8744-77ca-a56e-4b971a466e25`，工作分支 `test/ex030-h2-fix3-review`。独立操作者 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19`，分支 `Kylineyes/ex030-h2-runner-resume`，继续指定 `cyxbmw/gpt-6.2-sol/high`，不恢复旧 provider 会话。旧 `review-tools-20261210` 仅只读核对冻结文件，不在其中写入或重新派发。
+用户已要求继续。协调 Pi `01a268f1-8744-77ca-a56e-4b971a466e25`，工作分支 `test/ex030-h2-adapter-review`。独立操作者 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19`，分支 `Kylineyes/ex030-h2-runner-resume`，继续指定 `cyxbmw/gpt-6.2-sol/high`，不恢复旧 provider 会话。旧 `review-tools-20261210` 仅只读核对冻结文件，不在其中写入或重新派发。
 
 fix3 `task_840e389e4df4/ctx_51e288cbdd14` 已结算交付（23 项通过）。独立核验仍有 4 个时间及回执反例，协调在单独副本修订后 26 项单测及 19 个独立用例通过。两轮 Windows 本地目录争用各仅一个胜者；短命 Python 目标及持有者原等待分别 0/0、17/17。启动器另核 69 项冻结材料并拒绝五类无效启动；真实宿主未启动。[详见复核结果与实际 H2 顺序](docs/parallel-save-hardening-live.md#ex030-h2-offline-review)。
 
-当前任务 `task_6c74b68fde81/ctx_0e0c2e8afc43` 只做离线适配。首次 10:01:01 UTC 后四次 502、没有工具调用，10:04:08 向同一派发发送一次恢复说明 `msg_5f46f1254458`；不延长原 20 分钟。规格 `.local-analysis/acceptance-wave/spec-ex030-h2-adapter-preflight.md`，子树预定 `.local-analysis/isolated-acceptance/ex030-h2-adapter-preflight/`。父证据在 `.local-analysis/acceptance-wave/`，后续用 `h2-reviewed/strict_driver.py`（`d0a7647e…`）、`h2_launcher.py`（当前禁用可见入口）、`check_h2_event_order.py`。先复核适配结果，不能直接运行旧 driver。
+适配任务 `task_6c74b68fde81/ctx_0e0c2e8afc43` 已结算。首次四次 502 后，原会话在原预算内完成：16 项合成回归、7 份历史回执重放和 12 项清单已核；协调修订副本 25 项转场/协议测试、6 项只读窗口模拟通过。见[适配器审查](docs/parallel-save-hardening-live.md#ex030-h2-transition-review)。工具及证据位于 `.local-analysis/acceptance-wave/` 的 `h2-bridge/`、`h2_native.py`、`h2_launcher.py`（可见入口关闭）、`check_h2_event_order.py`。
+
+下一步为单次独立 Qt 窗口只读校准，规格 `.local-analysis/acceptance-wave/spec-ex030-qt-calibration.md`，子树预定 `.local-analysis/isolated-acceptance/ex030-qt-calibration/`。仅限校准器的菜单、焦点和模态观察，不向桌面发送输入，不消耗 H2 的单次机会；以实际派发及证据为准。
 
 **H2 仍未验。** 真实移动后宿主自动请求 B，不再手动开 B；发布续行文件不等于 C 被拒。后续单操作者、仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、预留末 7 分钟收尾。严格定址、焦点、读图及原等待条件不足即不启动；不重跑 control/H1，不外推正式 CLI 或原生另存。
 
