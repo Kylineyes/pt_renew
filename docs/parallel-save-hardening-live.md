@@ -114,7 +114,15 @@ modal实际父读图显示误先选了U1内部走线，移动命令禁用；后�
 
 ## 离线strict runner先决项：新派发服务连续502
 
-H2恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`的5分钟准备门已超时拒绝启动，报告`live/modal-followup/preflight-failed.json`。离线driver先决项Task `task_f53c467f1ac6/ctx_49d160d1b6de`在Pi收到05:46:53 UTC任务后连续4次cyxbmw 502至05:48:36，零工具调用；新`ex030-h2-runner/`目录未建立。派发当前仍ready/live-idle，未结算，协调停止自动重试，不新建agent/改模型。没有strict runner实现/测试，也无新增H2现场。此错误不改变前一H2预检失败结论；原产品、候选、H2历史槽只读保留。父新spec`.local-analysis/acceptance-wave/spec-ex030-h2-runner.md`等待服务恢复或用户恢复指示；恢复时先核Dispatch、budget、进程状态，再离线补runner，现场仍另行父审。
+H2恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`的5分钟准备门已超时拒绝启动，报告`live/modal-followup/preflight-failed.json`。离线driver先决项Task `task_f53c467f1ac6/ctx_49d160d1b6de`在Pi收到05:46:53 UTC任务后连续4次cyxbmw 502至05:48:36，零工具调用；新`ex030-h2-runner/`目录未建立。派发当时仍ready/live-idle，协调停止自动重试。没有runner代码/测试，也无新增H2现场。此错误不改变前一H2预检失败结论；原产品、候选、H2历史槽只读保留。
+
+<a id="ex030-strict-runner-audit"></a>
+
+## strict runner首轮交付：mock 12项通过，父审要求窄修
+
+由于接手会话明确禁止恢复旧provider session，协调在独立新Pi会话/工作树重新派发离线任务`task_d927d745b429/ctx_eae1e96c1b53`。首turn在工具前502；协调只对该新Dispatch发送一次恢复消息，后续worker交付成功。父核新会话JSONL实际模型/推理事件为`cyxbmw/gpt-6.2-sol/high`；11项manifest成员摘要和大小与磁盘逐项一致，`python -B -m unittest -v`原退出码0，12项模拟通过。证据`ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-h2-runner-restart/`；首版本地开发测试失败快照保留，最终结果不覆盖它。
+
+父源码审查仍发现两处不满足预期fail-closed的结构缺口：通用动作入口可绕过一次性续行claim直接RPC，wait chain使用常量次数而未绑定执行owner与target身份。详见忽略目录内父报告`ex030-h2-runner-audit.md`。已续派同一新操作者做最多15分钟离线窄修Task `task_44c3b2b676a7/ctx_79a891d66346`，范围仅修端到端一次消费、严格mock owner/target wait绑定及Windows reparse拒绝；保留首版快照，不触旧会话/旧工作区/现场，不调用桌控。当前follow-up为ready，尚无修正版结果。EX-030仍开放；父审通过前禁止任何H2现场。
 
 ## 退场续段：风险已复现并修正，限定可见验收获准
 
