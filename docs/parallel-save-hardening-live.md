@@ -104,6 +104,14 @@ modal实际父读图显示误先选了U1内部走线，移动命令禁用；后�
 
 本项仍开放。若另行继续，限定为一个新的H2单场景，而非重跑正对照/H1；先调整为5分钟准备门并做无产品试预演，准备时间一到仍未满足槽/守卫清单即不启动。需明确选中独立12mil FT→提交移动→dirty/undo→业务B确认→原框内一次性inspect(C)→旧A保留，记录每动作PID/FILETIME/HWND/前景、原图、目标/holder/最外层owner原wait。预算另立，时间不足就收尾。现有H1限定结论不受H2缺失影响，EX-030未整体通过。
 
+## H2 单场景恢复：准备门未过，未启动现场
+
+用户明确要求重试后，原Pi/原Task收到恢复消息；旧会话连续502、零工具调用，modal-followup槽不存在。恢复Pi会话记录仍为`cyxbmw/gpt-6.2-sol/high`。协调独立复核预检：从恢复05:25:49 UTC起，准备硬截止05:30:49；子决定05:31:17，超门约29秒，正确拒绝启动。目标启动0、桌面RPC 0、续行0。74项父/候选/旧模态及冻结材料摘要一致，输入659字节；进程快照仅有预检Python自身，排除后无目标/owner残留；旧modal目标历史Popen wait1不变。本轮无新目标或holder原wait，快照不冒充wait。
+
+具体阻点已经读源码/driver确认：H2没有支持modal-followup新槽的launch/guard/child/authorize链；action从当时foreground自行推导HWND，不把明确预期主窗/owner身份、动作白名单和deadline绑定到每个RPC；当前执行链也没有符合该场景的holder/外层wait采集。现场需求不能靠复用`live/slots/modal`旧槽、修改旧证据或使用未审桌控回调解决，故准备门失败而停止。旧H2现场原180秒`move-timeout`未进确认框事实保持。
+
+子交付`live/modal-followup/delivery.md`及`preflight-failed.json`；会话及报告中绝无可见产品输入。后续只在新忽略目录离线设计/模拟严格新槽、显式预期HWND/owner/action/deadline守卫及Popen holder等待；先协调审查，未审前绝不恢复H2现场。spec`.local-analysis/acceptance-wave/spec-ex030-h2-runner.md`，派发尚未建立。EX-030仍开放。
+
 ## 退场续段：风险已复现并修正，限定可见验收获准
 
 Task `task_257cd2dccc52/ctx_4bd98346e41d`在旧宿主派生探针中缩短截止并加独立救援，保留旧关闭逻辑，实际复现无人回答时同timer未触发期限、取消后closeBlocked持续等待。两个红测均由救援正常关闭、原wait1；不是产品崩溃。新宿主将close异步调度，使用独立单次watchdog，到期锁定失败码并只对本宿主拥有的合成脏板确认执行诊断失败收尾。新无人应答/取消后期限两项均wait1，正常放弃wait0，原十个offscreen场景重新通过。原1f13 EXE仍在原路径，源码/原final/build-4集合另以original.zip逐成员核验保留。
