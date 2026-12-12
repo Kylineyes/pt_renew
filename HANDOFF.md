@@ -1,14 +1,16 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前：EX-030 离线适配已核，待独立 Qt 窗口校准
+## 当前：EX-030 独立 Qt 校准已结算，Windows 会话断开，H2 不启动
 
-用户已要求继续。协调 Pi `01a268f1-8744-77ca-a56e-4b971a466e25`，工作分支 `test/ex030-h2-adapter-review`。独立操作者 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19`，分支 `Kylineyes/ex030-h2-runner-resume`，继续指定 `cyxbmw/gpt-6.2-sol/high`，不恢复旧 provider 会话。旧 `review-tools-20261210` 仅只读核对冻结文件，不在其中写入或重新派发。
+用户已要求继续。协调 Pi `01a268f1-8744-77ca-a56e-4b971a466e25`，工作分支 `test/ex030-h2-qt-probe`。独立操作者 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19`，分支 `Kylineyes/ex030-h2-runner-resume`，继续指定 `cyxbmw/gpt-6.2-sol/high`，不恢复旧 provider 会话。旧 `review-tools-20261210` 仅只读核对冻结文件，不在其中写入或重新派发。
 
 fix3 `task_840e389e4df4/ctx_51e288cbdd14` 已结算交付（23 项通过）。独立核验仍有 4 个时间及回执反例，协调在单独副本修订后 26 项单测及 19 个独立用例通过。两轮 Windows 本地目录争用各仅一个胜者；短命 Python 目标及持有者原等待分别 0/0、17/17。启动器另核 69 项冻结材料并拒绝五类无效启动；真实宿主未启动。[详见复核结果与实际 H2 顺序](docs/parallel-save-hardening-live.md#ex030-h2-offline-review)。
 
 适配任务 `task_6c74b68fde81/ctx_0e0c2e8afc43` 已结算。首次四次 502 后，原会话在原预算内完成：16 项合成回归、7 份历史回执重放和 12 项清单已核；协调修订副本 25 项转场/协议测试、6 项只读窗口模拟通过。见[适配器审查](docs/parallel-save-hardening-live.md#ex030-h2-transition-review)。工具及证据位于 `.local-analysis/acceptance-wave/` 的 `h2-bridge/`、`h2_native.py`、`h2_launcher.py`（可见入口关闭）、`check_h2_event_order.py`。
 
-下一步为单次独立 Qt 窗口只读校准，规格 `.local-analysis/acceptance-wave/spec-ex030-qt-calibration.md`，子树预定 `.local-analysis/isolated-acceptance/ex030-qt-calibration/`。仅限校准器的菜单、焦点和模态观察，不向桌面发送输入，不消耗 H2 的单次机会；以实际派发及证据为准。
+独立 Qt 校准 `task_4a477c97ebe6/ctx_03b39757924f` 已结算。原 Pi 在原预算内恢复后完成。协调核 25 项清单、243 条日志：校准器原 wait 0，但首次前景检查不符，采集器退出 1，零桌面 RPC、零截图。菜单为无 owner 的独立 HWND，两个模态框均由主窗拥有。见[校准实测与限制](docs/parallel-save-hardening-live.md#ex030-qt-native-calibration)。协调侧适配回归现为 38 项（含前述 25 项），另有窗口模拟 6 项、会话检查 4 项通过。
+
+15:16:39 UTC 核 Windows 会话 2 已断开、输入桌面不可读。下一步需用户重连并解锁原隔离会话；先在协调和执行侧用 `python -B .local-analysis/acceptance-wave/h2_session.py`（脚本在协调树）确认活动会话、Default 输入桌面，再另立时段做前景只读校准，核菜单归属、字段焦点、索引新鲜度和实际读图。不得强制激活或把任意无 owner 窗口当作可信菜单。保留首轮失败，不复用原槽。工具与证据见 `.local-analysis/acceptance-wave/` 下 `h2-bridge/`、`h2_guarded_launcher.py`（可见入口关闭）、`h2-qt-parent-check/result.json`。
 
 **H2 仍未验。** 真实移动后宿主自动请求 B，不再手动开 B；发布续行文件不等于 C 被拒。后续单操作者、仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、预留末 7 分钟收尾。严格定址、焦点、读图及原等待条件不足即不启动；不重跑 control/H1，不外推正式 CLI 或原生另存。
 
