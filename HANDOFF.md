@@ -1,10 +1,18 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前结算：H2恢复预检未过；下一阶段仅做离线strict runner
+## 当前阻塞：strict runner离线适配未执行，模型服务连续502
+
+用户明确重试H2后，现场恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`已安全结算为preflight-failed：五分钟门超约29秒，目标/桌面RPC/续行0。74项保护摘要相符，旧modal目标wait1；报告`live/modal-followup/delivery.md`和`preflight-failed.json`，不能记作H2业务失败或通过。
+
+为满足其明确列出的driver缺口，协调派发了同Pi离线strict runner适配Task `task_f53c467f1ac6`／Dispatch `ctx_49d160d1b6de`。原Pi在任务消息`084654d2`（12/12 05:46:53 UTC）之后连续4次cyxbmw 502（最后05:48:36），零工具调用；子证据目录`ex030-h2-runner/`尚未创建。Dispatch仍ready/input_accepted、live/idle，未结算退出。故没有代码/测试交付，没有修复runner；当前任务未启动任何目标。此前对本轮进程查询命令失败，不作“残留为零”结论；父也不补造worker或holder原wait。
+
+协调停止自动重试，不换模型/agent、不新开任务。只读阻塞记录尚待结算；下一步若恢复，须用户明确恢复，再核原Dispatch、session、现场及新预算；先完成离线runner父审，仍不能直接开GUI。H2未验、EX-030开放。
+
+## 历史：H2恢复预检未过；下一阶段仅做离线strict runner
 
 用户明确重试后，同一Pi恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`已结算。协调复核`preflight-failed.json`：准备起点05:25:49 UTC、硬截止05:30:49、决定05:31:17；超门约29秒后正确拒绝启动。74项父/候选/旧槽摘要一致，旧H2 wait1，输入659字节不变；残留进程快照仅有预检Python自身，排除后无目标/holder。报告`live/modal-followup/delivery.md`，旧modal-followup路径只含预检回执，无现场动作。
 
-阻点在driver，不是产品：不支持新modal-followup槽；action从当前前景推导HWND、无显式owner/白名单/deadline；无本场景所需holder原等待链。下一步只派离线strict runner适配与mock fail-closed测试，详见父spec`.local-analysis/acceptance-wave/spec-ex030-h2-runner.md`，子证据预定`ex030-h2-runner/`。预算25分钟，不碰旧槽/桌面/产品；父审通过后再决定是否新预算重开单H2现场。当前未派发。EX-030开放；control/H1与上次偏差保持原结论。
+阻点在driver，不是产品：不支持新modal-followup槽；action从当前前景推导HWND、无显式owner/白名单/deadline；无本场景所需holder原等待链。下一步只派离线strict runner适配与mock fail-closed测试，详见父spec`.local-analysis/acceptance-wave/spec-ex030-h2-runner.md`，子证据预定`ex030-h2-runner/`。预算25分钟，不碰旧槽/桌面/产品；Task `task_f53c467f1ac6`／Dispatch `ctx_49d160d1b6de`已续派ready，只做忽略目录离线strict runner/mock测试，尚无交付。父审通过后再决定是否新预算重开单H2现场。当前没有H2现场结果；EX-030开放，control/H1及上次偏差保持原结论。
 
 ## 历史：H2恢复预检未过，准备门阻止启动；离线修正driver后再议
 
