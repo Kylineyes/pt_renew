@@ -1,12 +1,15 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前接续：EX-030 strict runner fix1 父审发现动作角色缺口，fix2待交付
+## 当前接续：EX-030 strict runner fix2已交付，fix3派发遇502暂阻
 
-旧 provider Dispatch `ctx_49d160d1b6de`仍显示`live/idle`，但本轮接手要求其只读；未向其发信，也未触碰旧`review-tools-20261210`工作区。
+旧 provider Dispatch `ctx_49d160d1b6de`及旧`review-tools-20261210`工作区始终按只读处理；本轮没有向其发信或写入。
 
-独立新Pi首版`task_d927d745b429/ctx_eae1e96c1b53`及fix1`task_44c3b2b676a7/ctx_79a891d66346`均已交付。fix1修订新增专用一次性续行门、mock owner/target wait绑定和reparse检测，15项mock测试报告退出0。协调父审的fix1目录manifest摘要/大小相符，并用独立mock复现：将`discard`动作定向到主窗仍会通过并发送一次RPC；另发现reparse检查遗漏live_root本身/其既有父路径，属性查询错误的fail-closed边界需补测。具体见`.local-analysis/acceptance-wave/ex030-h2-runner-audit.md`及`docs/parallel-save-hardening-live.md#ex030-strict-runner-audit`。
+strict runner首版、fix1、fix2均已交付。fix2证据位于`ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-h2-runner-resume-fix2/delivery.md`：16项mock测试、原始退出码0，7项manifest文件摘要/大小核对一致；修复discard动作角色、live_root/祖先reparse拒绝、mock wait身份以及固定nonce约束。报告明确其不证明Windows Popen.wait链或GUI。
 
-已向同一新Pi操作者派发独立fix2离线窄修Task `task_0b78b989366f`／Dispatch `ctx_c134e835914f`，限10分钟，要求动作-窗口角色绑定、root及父组件reparse/查询异常拒绝、wait禁止owner与target同身份，并补nonce约束。当前派发ready，尚无结果。H2现场仍未验；不得触碰旧会话/工作区、候选、产品或桌面RPC。当前本地/远端`dev`为`bc316a7`；本轮fix1父审结论待提交。
+父审随后独立构造全零/空白的批准进程与窗口身份，发现`inspect`仍会通过并发出一次mock RPC；此外槽检查仅检查“当前不存在”，没有唯一no-replace预留，存在检查与后续使用的竞争窗。fix3 Task `task_840e389e4df4`／Dispatch `ctx_51e288cbdd14`已派给同一新Pi会话，只作最多10分钟离线修正。该turn收到`cyxbmw`服务502；Orca当前报告Dispatch仍`live/idle`，未结算，fix3证据目录不存在，记录中未见502后的工具执行。协调不追加自动重试、不假定代理已退出，也不宣称目标进程检查结果。
+
+本地与远端`dev`基线为`ecfa26c`；本次父审状态文档尚待提交。H2真实现场仍未验。后续仅在明确恢复后继续离线身份门和槽原子预留审查，父审通过前不启动GUI/产品或桌面RPC；不触碰旧会话、旧工作区、旧槽或冻结候选。
+
 
 
 ## 历史：用户要求继续，EX-030 strict runner 独立离线续办
