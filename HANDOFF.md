@@ -1,12 +1,12 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前接续：EX-030 strict runner 独立会话恢复后运行中
+## 当前接续：EX-030 strict runner首版父审发现缺口，窄修待交付
 
 用户已明确要求继续。原 Dispatch `ctx_49d160d1b6de`仍显示`live/idle`，但本次接手指令明确禁止恢复或修改旧 provider session；没有向其发信或触碰`review-tools-20261210`旧工作区。
 
-新离线任务已在独立Pi会话及新工作树建立：Task `task_d927d745b429`／Dispatch `ctx_eae1e96c1b53`，Pi会话`7a06d7fd-96ee-4731-881a-efac21342bbc`，模型配置`cyxbmw/gpt-6.2-sol/high`，工作树`ex030-h2-runner-resume`（分支`Kylineyes/ex030-h2-runner-resume`）。首个turn在任何工具调用前遇一次502；父核工作树干净且`.local-analysis/isolated-acceptance/ex030-h2-runner-restart/`未创建。协调仅向**新Dispatch**发出一次恢复消息`msg_de613ac8b0c7`；随后`worker-show`确认新Task为`live/working`。尚未核得恢复后的实际model/thinking事件或工具交付。若再遇502，不连发重试，按服务阻塞结算。
+独立新Pi任务`task_d927d745b429`／Dispatch `ctx_eae1e96c1b53`已succeeded并交付。协调核新session `01a268f8-b180-7150-9315-2b2b11fc2a19`的实际事件为`cyxbmw/gpt-6.2-sol/high`，strict runner首版12项mock测试退出0，11项manifest文件SHA/大小一致；报告及源码位于新工作树`ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-h2-runner-restart/`。父源码审查发现followup RPC可绕过一次性claim，以及wait模型没有可信绑定owner/target身份，详见`.local-analysis/acceptance-wave/ex030-h2-runner-audit.md`；不能放行现场。
 
-范围仍仅离线strict runner/mock fail-closed回归：不触碰旧工作区、旧槽、GUI、产品、候选或桌面RPC。现场H2未验；runner交付须先协调审查，之后另立预算和现场授权门。当前本地/远端`dev`为`79c5fe9`；EX-030仍开放。
+已向同一新worker派发最多15分钟离线窄修Task `task_44c3b2b676a7`／Dispatch `ctx_79a891d66346`，修正claim端到端门、mock wait身份绑定与reparse拒绝。该派发ready，尚无结果。严格禁止触碰旧provider session、旧工作区/槽、产品/候选、GUI或桌面RPC；H2现场仍未验。当前本地/远端`dev`为`e0a965e`；本轮父审结论待按文档流程提交。
 
 ## 历史：用户要求继续，EX-030 strict runner 独立离线续办
 

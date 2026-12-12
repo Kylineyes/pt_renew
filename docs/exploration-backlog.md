@@ -375,11 +375,13 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：研究中；负责人：协调／Pi离线操作者；分支：协调`docs/ex030-h2-runner-active`、执行`Kylineyes/ex030-h2-runner-resume`；会话／证据：协调当前Pi会话，worker Pi会话`7a06d7fd-96ee-4731-881a-efac21342bbc`，Task `task_d927d745b429`／Dispatch `ctx_eae1e96c1b53`。配置模型`cyxbmw/gpt-6.2-sol/high`；首turn在工具调用前502，父核新工作树干净且证据目录未建，协调只向新Dispatch发一次恢复消息`msg_de613ac8b0c7`，`worker-show`随后确认`live/working`，实际model/thinking事件与交付待核。旧provider Dispatch `ctx_49d160d1b6de`只读不触碰；范围只限离线strict runner/mock测试，不启动GUI或桌控。此前H2预检`task_ac09f86f9a5e/ctx_0f333b8b06e7`为安全preflight-failed（目标/RPC/续行0、门超约29秒），报告`live/modal-followup/delivery.md`；EX-030开放。
+- 状态：研究中；负责人：协调／Pi离线操作者；分支：协调`docs/ex030-h2-runner-parent-audit`、执行`Kylineyes/ex030-h2-runner-resume`；会话／证据：协调当前Pi会话，worker Pi会话`01a268f8-b180-7150-9315-2b2b11fc2a19`，首轮Task `task_d927d745b429`／Dispatch `ctx_eae1e96c1b53`已交付；报告`ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-h2-runner-restart/delivery.md`。实际事件`cyxbmw/gpt-6.2-sol/high`，12项mock测试退出0、manifest 11项摘要一致。父审发现一次续行RPC可绕过claim及mock wait未强绑定owner/target，已写`.local-analysis/acceptance-wave/ex030-h2-runner-audit.md`；窄修Task `task_44c3b2b676a7`／Dispatch `ctx_79a891d66346`已派给同一新Pi，ready，尚无修正结果。旧provider Dispatch `ctx_49d160d1b6de`只读未触碰；不启动GUI/桌控；H2仍未验。此前H2预检`task_ac09f86f9a5e/ctx_0f333b8b06e7`为安全preflight-failed（目标/RPC/续行0、门超约29秒），报告`live/modal-followup/delivery.md`；EX-030开放。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[parallel-save-hardening-live.md：细节1](parallel-save-hardening-live.md#explore-ex-030)；[pcb-save-as.md：细节2](pcb-save-as.md#explore-ex-030)；[启动 NET 请求归属](engineering-review.md#startup-net-request)；[载入中的编辑提示](engineering-review.md#loading-status-edits)。
 - 已知：代次、失败保留和双闸门旧回调已有修复及真实现场；没有重演全部模态重入、同步成功替换与默认拒绝。2026-12-10 静态审查另发现启动 NET 的 SingleShotConnection 未绑定启动 PCB 请求、加载时编辑提示覆盖持续消息两条路径，两条均已取得旧版失败回归并完成离线修复，[组合候选24组通过](engineering-review.md#cpp-fix-integration)，后续[修正版有限GUI/CLI](engineering-review.md#fixed-live-acceptance)与[c0d584 CLI正对照](parallel-save-hardening-live.md#ex030-cli-live-result)通过，但启动作废竞争未命中；运行器修正不代表真实重入通过。不撤销历史G46有限通过，也不以离线结果关闭全部重入路径。
 - 要回答：嵌套原生框／放弃确认期间同步替换、旧载入返回或修订变化时，当前实际窗口是否始终保留正确文档、历史、busy 和保存点？
+- 2026-12-12独立续办：strict runner首版交付12项mock回归通过，但协调父审发现通用followup RPC可绕过一次性claim，且mock wait次数/owner-target身份关系未可信绑定；因此另行窄修，现场仍禁止。见[runner父审与窄修](parallel-save-hardening-live.md#ex030-strict-runner-audit)。
+
 - 完成条件：只补未覆盖的具体触发顺序，核对状态和实际窗口证据；已过路径及其它候选的 Created 通过不重复或交叉冒认。
 
 <a id="ex-031"></a>
