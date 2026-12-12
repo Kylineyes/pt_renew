@@ -1,12 +1,12 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前阻塞：strict runner离线适配未执行，模型服务连续502
+## 当前接续：EX-030 strict runner 只做离线续办，旧 Pi 会话保持只读
 
-用户明确重试H2后，现场恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`已安全结算为preflight-failed：五分钟门超约29秒，目标/桌面RPC/续行0。74项保护摘要相符，旧modal目标wait1；报告`live/modal-followup/delivery.md`和`preflight-failed.json`，不能记作H2业务失败或通过。
+用户已明确要求继续。原 Dispatch `ctx_49d160d1b6de`当前仍显示`live/idle`，但本次接手指令明确禁止恢复或修改旧 provider session；因此不向该 Dispatch 发消息、不重用其会话，也不把其存活状态当作正在执行。实时 Orca 快照最后活动约42分钟前，旧任务工作区仍为`review-tools-20261210`。
 
-为满足其明确列出的driver缺口，协调派发了同Pi离线strict runner适配Task `task_f53c467f1ac6`／Dispatch `ctx_49d160d1b6de`。原Pi在任务消息`084654d2`（12/12 05:46:53 UTC）之后连续4次cyxbmw 502（最后05:48:36），零工具调用；子证据目录`ex030-h2-runner/`尚未创建。Dispatch仍ready/input_accepted、live/idle，未结算退出。故没有代码/测试交付，没有修复runner；当前任务未启动任何目标。此前对本轮进程查询命令失败，不作“残留为零”结论；父也不补造worker或holder原wait。
+本轮只延续尚未完成的离线 strict runner 前置项：在新的独立 Pi 会话／工作树中完成模拟 runner 与 fail-closed 回归，不触碰旧工作区、旧槽、GUI、产品、候选或桌面 RPC。现场 H2 仍未验；runner 交付须先协调审查，之后另立预算和现场授权门。当前本地/远端`dev`均为`4874c54`，工作区接手时干净。
 
-协调停止自动重试，不换模型/agent、不新开任务。只读阻塞记录尚待结算；下一步若恢复，须用户明确恢复，再核原Dispatch、session、现场及新预算；先完成离线runner父审，仍不能直接开GUI。H2未验、EX-030开放。
+EX-030 仍开放。新会话与任务建立后，补记其真实任务、分支、模型及证据路径；如果新会话不能安全启动，则保留该限制，不向旧会话恢复或重复发送。
 
 ## 历史：H2恢复预检未过；下一阶段仅做离线strict runner
 
