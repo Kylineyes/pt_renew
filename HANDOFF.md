@@ -1,6 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前接续：用户明确重试H2单场景，准备沿原Pi恢复
+## 当前结算：H2恢复预检未过；下一阶段仅做离线strict runner
+
+用户明确重试后，同一Pi恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`已结算。协调复核`preflight-failed.json`：准备起点05:25:49 UTC、硬截止05:30:49、决定05:31:17；超门约29秒后正确拒绝启动。74项父/候选/旧槽摘要一致，旧H2 wait1，输入659字节不变；残留进程快照仅有预检Python自身，排除后无目标/holder。报告`live/modal-followup/delivery.md`，旧modal-followup路径只含预检回执，无现场动作。
+
+阻点在driver，不是产品：不支持新modal-followup槽；action从当前前景推导HWND、无显式owner/白名单/deadline；无本场景所需holder原等待链。下一步只派离线strict runner适配与mock fail-closed测试，详见父spec`.local-analysis/acceptance-wave/spec-ex030-h2-runner.md`，子证据预定`ex030-h2-runner/`。预算25分钟，不碰旧槽/桌面/产品；父审通过后再决定是否新预算重开单H2现场。当前未派发。EX-030开放；control/H1与上次偏差保持原结论。
+
+## 历史：H2恢复预检未过，准备门阻止启动；离线修正driver后再议
+
+## 历史阻塞：用户要求重试H2但driver准备门失败
 
 用户在前四次502后明确说“重试一下”。协调已核原Dispatch `ctx_0f333b8b06e7`仍ready/input_accepted、live/idle，原Pi记录task消息`1750feda`后四次502、零工具调用；modal-followup新证据目录不存在。目标进程检查未能在当前shell得到可靠PowerShell筛选回执（bash转义污染，命令失败），因此**不能据此宣称已证明没有残留目标进程**；原session liveness仅为live/idle，非原wait。
 
