@@ -112,6 +112,10 @@ modal实际父读图显示误先选了U1内部走线，移动命令禁用；后�
 
 子交付`live/modal-followup/delivery.md`及`preflight-failed.json`；会话及报告中绝无可见产品输入。后续只在新忽略目录离线设计/模拟严格新槽、显式预期HWND/owner/action/deadline守卫及Popen holder等待；先协调审查，未审前绝不恢复H2现场。spec`.local-analysis/acceptance-wave/spec-ex030-h2-runner.md`，派发尚未建立。EX-030仍开放。
 
+## 离线strict runner先决项：新派发服务连续502
+
+H2恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`的5分钟准备门已超时拒绝启动，报告`live/modal-followup/preflight-failed.json`。离线driver先决项Task `task_f53c467f1ac6/ctx_49d160d1b6de`在Pi收到05:46:53 UTC任务后连续4次cyxbmw 502至05:48:36，零工具调用；新`ex030-h2-runner/`目录未建立。派发当前仍ready/live-idle，未结算，协调停止自动重试，不新建agent/改模型。没有strict runner实现/测试，也无新增H2现场。此错误不改变前一H2预检失败结论；原产品、候选、H2历史槽只读保留。父新spec`.local-analysis/acceptance-wave/spec-ex030-h2-runner.md`等待服务恢复或用户恢复指示；恢复时先核Dispatch、budget、进程状态，再离线补runner，现场仍另行父审。
+
 ## 退场续段：风险已复现并修正，限定可见验收获准
 
 Task `task_257cd2dccc52/ctx_4bd98346e41d`在旧宿主派生探针中缩短截止并加独立救援，保留旧关闭逻辑，实际复现无人回答时同timer未触发期限、取消后closeBlocked持续等待。两个红测均由救援正常关闭、原wait1；不是产品崩溃。新宿主将close异步调度，使用独立单次watchdog，到期锁定失败码并只对本宿主拥有的合成脏板确认执行诊断失败收尾。新无人应答/取消后期限两项均wait1，正常放弃wait0，原十个offscreen场景重新通过。原1f13 EXE仍在原路径，源码/原final/build-4集合另以original.zip逐成员核验保留。
