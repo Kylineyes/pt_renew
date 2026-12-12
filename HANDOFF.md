@@ -4,7 +4,7 @@
 
 用户在前四次502后明确说“重试一下”。协调已核原Dispatch `ctx_0f333b8b06e7`仍ready/input_accepted、live/idle，原Pi记录task消息`1750feda`后四次502、零工具调用；modal-followup新证据目录不存在。目标进程检查未能在当前shell得到可靠PowerShell筛选回执（bash转义污染，命令失败），因此**不能据此宣称已证明没有残留目标进程**；原session liveness仅为live/idle，非原wait。
 
-已建立独立协调分支`docs/ex030-h2-retry`和本次恢复spec`.local-analysis/acceptance-wave/spec-ex030-host-h2-retry.md`。用户授权只重试H2，不重跑control/race；同一Pi `cyxbmw/gpt-6.2-sol/high`，新25分钟，前5分钟准备硬门，旧失败/旧H2/候选不覆盖。待Orca原Dispatch续派回执后再报告开始；**本节记录的是恢复准备，尚未恢复派发、未启动窗口。**模型再502即停止，不重复重试。
+已建立独立协调分支`docs/ex030-h2-retry`和本次恢复spec`.local-analysis/acceptance-wave/spec-ex030-host-h2-retry.md`。用户授权只重试H2，不重跑control/race；同一Pi `cyxbmw/gpt-6.2-sol/high`，新25分钟，前5分钟准备硬门，旧失败/旧H2/候选不覆盖。已将父spec发回原Dispatch `ctx_0f333b8b06e7`，消息`msg_deb29869ff34`；worker-show为live/working、input_accepted。尚无工具执行/准备通过/目标启动证明。原会话没有新派发或换agent。注意上一协调进程快照命令因bash展开失败，不能作为无残留证明；子须用可靠查询重新检查，准备门满足前不启动。
 
 ## 历史阻塞：H2单场景续验尚未启动，cyxbmw连续502
 
