@@ -1,6 +1,12 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前阻塞：H2单场景续验尚未启动，cyxbmw连续502
+## 当前接续：用户明确重试H2单场景，准备沿原Pi恢复
+
+用户在前四次502后明确说“重试一下”。协调已核原Dispatch `ctx_0f333b8b06e7`仍ready/input_accepted、live/idle，原Pi记录task消息`1750feda`后四次502、零工具调用；modal-followup新证据目录不存在。目标进程检查未能在当前shell得到可靠PowerShell筛选回执（bash转义污染，命令失败），因此**不能据此宣称已证明没有残留目标进程**；原session liveness仅为live/idle，非原wait。
+
+已建立独立协调分支`docs/ex030-h2-retry`和本次恢复spec`.local-analysis/acceptance-wave/spec-ex030-host-h2-retry.md`。用户授权只重试H2，不重跑control/race；同一Pi `cyxbmw/gpt-6.2-sol/high`，新25分钟，前5分钟准备硬门，旧失败/旧H2/候选不覆盖。待Orca原Dispatch续派回执后再报告开始；**本节记录的是恢复准备，尚未恢复派发、未启动窗口。**模型再502即停止，不重复重试。
+
+## 历史阻塞：H2单场景续验尚未启动，cyxbmw连续502
 
 Task `task_ac09f86f9a5e`／Dispatch `ctx_0f333b8b06e7`仍ready/input_accepted、live/idle，未结算退出。原Pi会话在用户H2任务消息`1750feda`（15:18:46 UTC）之后连续4次cyxbmw 502至15:20:29，零工具调用；`live/modal-followup/`目录未创建。进程名快照未见ex030-host或pt-renew目标，只见检查命令本身；这是快照，不等于原wait。故本轮无准备/业务/桌面动作、无新GUI结果，不改写上一轮H2 move-timeout或准备越门记录。
 

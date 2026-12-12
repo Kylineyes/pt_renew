@@ -375,7 +375,7 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：受阻；负责人：协调／同一现场Pi；分支：协调`docs/ex030-h2-provider-block`、现场`review-tools-20261210`；会话／证据：协调`3bc245e1-9d3f-4c01-984e-796758cf8c16`，沿Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`、`cyxbmw/gpt-6.2-sol/high`。上一可见Task `task_5dd78c1d99db/ctx_fbeb1e01f65c`部分成立、H2 move-timeout未进模态，准备越10分钟门；不重跑control/race。唯一H2续验spec`.local-analysis/acceptance-wave/spec-ex030-host-h2-followup.md`已派Task `task_ac09f86f9a5e`／Dispatch `ctx_0f333b8b06e7`，但任务消息后连续四次502、零工具调用，证据槽未建；实时仍live/idle未结算，协调停止自动重试。阻塞记录父`ex030-h2-provider-block.json`，无新现场结果；恢复需核原派发/预算，EX-030开放。
+- 状态：研究中；负责人：协调／同一现场Pi；分支：协调`docs/ex030-h2-retry`、现场`review-tools-20261210`；会话／证据：协调`3bc245e1-9d3f-4c01-984e-796758cf8c16`，原Pi `01a25dd9-a6bb-730f-bd0f-97912d8b8790`、`cyxbmw/gpt-6.2-sol/high`。上一可见Task部分结论与H2未命中详见父`ex030-host-live-parent-checkout.md`及子delivery。原H2 Dispatch `ctx_0f333b8b06e7`仍live/idle；用户明确“重试一下”后，已准备同一Pi、H2-only新25分钟恢复spec`.local-analysis/acceptance-wave/spec-ex030-host-h2-retry.md`，前5分钟硬准备门。不重跑control/H1，不重编宿主；当前尚未向原Dispatch续派、未启动目标。上次502/零工具与目录未建见`ex030-h2-provider-block.json`。EX-030开放。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[parallel-save-hardening-live.md：细节1](parallel-save-hardening-live.md#explore-ex-030)；[pcb-save-as.md：细节2](pcb-save-as.md#explore-ex-030)；[启动 NET 请求归属](engineering-review.md#startup-net-request)；[载入中的编辑提示](engineering-review.md#loading-status-edits)。
 - 已知：代次、失败保留和双闸门旧回调已有修复及真实现场；没有重演全部模态重入、同步成功替换与默认拒绝。2026-12-10 静态审查另发现启动 NET 的 SingleShotConnection 未绑定启动 PCB 请求、加载时编辑提示覆盖持续消息两条路径，两条均已取得旧版失败回归并完成离线修复，[组合候选24组通过](engineering-review.md#cpp-fix-integration)，后续[修正版有限GUI/CLI](engineering-review.md#fixed-live-acceptance)与[c0d584 CLI正对照](parallel-save-hardening-live.md#ex030-cli-live-result)通过，但启动作废竞争未命中；运行器修正不代表真实重入通过。不撤销历史G46有限通过，也不以离线结果关闭全部重入路径。
