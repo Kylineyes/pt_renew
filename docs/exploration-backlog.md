@@ -375,7 +375,7 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：研究中；负责人：协调／新Pi离线操作者待派发；分支：协调`docs/ex030-h2-runner-restart`、执行独立工作树待建立；会话／证据：协调当前Pi会话、`cyxbmw/gpt-6.2-sol/high`待新会话核实。用户明确要求续办，但旧Pi Dispatch `ctx_49d160d1b6de`仍为`live/idle`且本次禁止恢复/修改旧provider session；不向旧派发发信或写入。现阶段仅离线strict runner/mock回归，未派发新会话、无代码/GUI结果。此前H2预检`task_ac09f86f9a5e/ctx_0f333b8b06e7`仍为安全preflight-failed（目标/RPC/续行0、准备门超约29秒），报告`live/modal-followup/delivery.md`；EX-030开放。
+- 状态：研究中；负责人：协调／Pi离线操作者；分支：协调`docs/ex030-h2-runner-dispatch`、执行`Kylineyes/ex030-h2-runner-resume`；会话／证据：协调当前Pi会话，worker Pi会话`7a06d7fd-96ee-4731-881a-efac21342bbc`，Task `task_d927d745b429`／Dispatch `ctx_eae1e96c1b53`。配置模型`cyxbmw/gpt-6.2-sol/high`；首turn在工具调用前502，父核新工作树干净且证据目录未建，协调仅发一次恢复消息`msg_de613ac8b0c7`，尚无turn重启/工具执行证明。旧provider Dispatch `ctx_49d160d1b6de`只读不触碰；范围只限离线strict runner/mock测试，不启动GUI或桌控。此前H2预检`task_ac09f86f9a5e/ctx_0f333b8b06e7`为安全preflight-failed（目标/RPC/续行0、门超约29秒），报告`live/modal-followup/delivery.md`；EX-030开放。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[parallel-save-hardening-live.md：细节1](parallel-save-hardening-live.md#explore-ex-030)；[pcb-save-as.md：细节2](pcb-save-as.md#explore-ex-030)；[启动 NET 请求归属](engineering-review.md#startup-net-request)；[载入中的编辑提示](engineering-review.md#loading-status-edits)。
 - 已知：代次、失败保留和双闸门旧回调已有修复及真实现场；没有重演全部模态重入、同步成功替换与默认拒绝。2026-12-10 静态审查另发现启动 NET 的 SingleShotConnection 未绑定启动 PCB 请求、加载时编辑提示覆盖持续消息两条路径，两条均已取得旧版失败回归并完成离线修复，[组合候选24组通过](engineering-review.md#cpp-fix-integration)，后续[修正版有限GUI/CLI](engineering-review.md#fixed-live-acceptance)与[c0d584 CLI正对照](parallel-save-hardening-live.md#ex030-cli-live-result)通过，但启动作废竞争未命中；运行器修正不代表真实重入通过。不撤销历史G46有限通过，也不以离线结果关闭全部重入路径。

@@ -1,14 +1,14 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前接续：EX-030 strict runner 只做离线续办，旧 Pi 会话保持只读
+## 当前接续：EX-030 strict runner 独立会话遇一次502，已发单次恢复消息
 
-用户已明确要求继续。原 Dispatch `ctx_49d160d1b6de`当前仍显示`live/idle`，但本次接手指令明确禁止恢复或修改旧 provider session；因此不向该 Dispatch 发消息、不重用其会话，也不把其存活状态当作正在执行。实时 Orca 快照最后活动约42分钟前，旧任务工作区仍为`review-tools-20261210`。
+用户已明确要求继续。原 Dispatch `ctx_49d160d1b6de`仍显示`live/idle`，但本次接手指令明确禁止恢复或修改旧 provider session；没有向其发信或触碰`review-tools-20261210`旧工作区。
 
-本轮只延续尚未完成的离线 strict runner 前置项：在新的独立 Pi 会话／工作树中完成模拟 runner 与 fail-closed 回归，不触碰旧工作区、旧槽、GUI、产品、候选或桌面 RPC。现场 H2 仍未验；runner 交付须先协调审查，之后另立预算和现场授权门。当前本地/远端`dev`均为`4874c54`，工作区接手时干净。
+新离线任务已在独立Pi会话及新工作树建立：Task `task_d927d745b429`／Dispatch `ctx_eae1e96c1b53`，Pi会话`7a06d7fd-96ee-4731-881a-efac21342bbc`，模型配置`cyxbmw/gpt-6.2-sol/high`，工作树`ex030-h2-runner-resume`（分支`Kylineyes/ex030-h2-runner-resume`）。首个turn在任何工具调用前遇一次502；父核工作树干净且`.local-analysis/isolated-acceptance/ex030-h2-runner-restart/`未创建。协调仅向**新Dispatch**发出一次恢复消息`msg_de613ac8b0c7`，沿原新Task/预算恢复；消息已存储，但尚无turn重新开始或工具调用证据。不得再连发重试，若再次502则按服务阻塞结算。
 
-EX-030 仍开放。新会话与任务建立后，补记其真实任务、分支、模型及证据路径；如果新会话不能安全启动，则保留该限制，不向旧会话恢复或重复发送。
+范围仍仅离线strict runner/mock fail-closed回归：不触碰旧工作区、旧槽、GUI、产品、候选或桌面RPC。现场H2未验；runner交付须先协调审查，之后另立预算和现场授权门。当前本地/远端`dev`基线为`fb5c356`；EX-030仍开放。
 
-## 历史：H2恢复预检未过；下一阶段仅做离线strict runner
+## 历史：用户要求继续，EX-030 strict runner 独立离线续办
 
 用户明确重试后，同一Pi恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`已结算。协调复核`preflight-failed.json`：准备起点05:25:49 UTC、硬截止05:30:49、决定05:31:17；超门约29秒后正确拒绝启动。74项父/候选/旧槽摘要一致，旧H2 wait1，输入659字节不变；残留进程快照仅有预检Python自身，排除后无目标/holder。报告`live/modal-followup/delivery.md`，旧modal-followup路径只含预检回执，无现场动作。
 
