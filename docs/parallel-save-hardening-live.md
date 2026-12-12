@@ -122,7 +122,7 @@ H2恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`的5分钟准备门已超时拒
 
 由于接手会话明确禁止恢复旧provider session，协调在独立新Pi会话/工作树重新派发离线任务`task_d927d745b429/ctx_eae1e96c1b53`。首turn在工具前502；协调只对该新Dispatch发送一次恢复消息，后续worker交付成功。父核新会话JSONL实际模型/推理事件为`cyxbmw/gpt-6.2-sol/high`；11项manifest成员摘要和大小与磁盘逐项一致，`python -B -m unittest -v`原退出码0，12项模拟通过。证据`ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-h2-runner-restart/`；首版本地开发测试失败快照保留，最终结果不覆盖它。
 
-父源码审查仍发现两处不满足预期fail-closed的结构缺口：通用动作入口可绕过一次性续行claim直接RPC，wait chain使用常量次数而未绑定执行owner与target身份。详见忽略目录内父报告`ex030-h2-runner-audit.md`。修复后fix1交付15项mock回归通过，协调核其7项manifest成员；但独立mock又证实`discard`可以错误地指向主窗并成功发RPC。另发现reparse检测未覆盖live_root及既有父路径，查询异常边界需要fail-closed测试。已向同一新操作者派发最多10分钟离线fix2 Task `task_0b78b989366f/ctx_c134e835914f`，修正动作-窗口角色绑定、root/父路径reparse与异常处理、owner/target同身份拒绝及nonce约束。保留fix1，不触旧会话/旧工作区/现场，不调用桌控。当前fix2为ready，尚无结果。EX-030仍开放；父审通过前禁止任何H2现场。
+父审源码仍发现缺口：首版通用动作入口可绕过一次性续行claim、wait模型身份绑定不足；fix1修复后，父核又复现`discard`可被错误定向至main并发RPC，以及root/reparse边界不足；fix2新增动作-角色白名单、root/祖先reparse检查、owner-target差异检查、固定nonce，交付16项mock测试退出0，7项manifest成员核验一致。fix2父审进一步发现：批准Identity与ActionRecord中PID/FILETIME/EXE/hash及HWND全部为零/空时，`inspect`仍会触发一次RPC；槽校验也没有原子no-replace预留。已向同一新Pi操作者派fix3限10分钟离线续修Task `task_840e389e4df4/ctx_51e288cbdd14`，但其turn遇cyxbmw 502；当前Orca状态`live/idle`、未结算，fix3证据目录未创建，协调停止自动重试。当前所有结果仅为mock，不证明真实Windows Popen.wait、GUI或H2现场。保留首版、fix1、fix2材料，不触旧provider session、旧工作区/现场，不调用桌控。EX-030仍开放，父审通过前不启动H2现场。
 
 ## 退场续段：风险已复现并修正，限定可见验收获准
 
