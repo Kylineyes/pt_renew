@@ -152,6 +152,16 @@ H2恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`的5分钟准备门已超时拒
 
 本机证据：子树 `ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-h2-runner-resume-fix3/`；协调树 `.local-analysis/acceptance-wave/` 下的 `h2-reviewed/`、`ex030-h2-*-parent*.json`、`h2-os-probe/`、`h2-launch-dry/` 和 `check_h2_event_order.py`。仅本机核验，不纳入产品依赖。
 
+<a id="ex030-h2-transition-review"></a>
+
+### 从动作投递到窗口后验：离线适配与待校准项
+
+`task_6c74b68fde81/ctx_0e0c2e8afc43` 于 2026-12-12 10:01:01 UTC 开始，四次 502 后沿同一 Pi 派发恢复，10:17:42 已交付。协调核对 12 项清单和两条原始退出码 0。子树 `.local-analysis/isolated-acceptance/ex030-h2-adapter-preflight/` 包含 16 项合成回归和独立历史重放。Windows 合成文件验证了先关闭临时文件再同目录无覆盖发布；标记保留以防消费后再次发布。发布、宿主改名、同框拒绝 C、业务成功和真正退出分开确认。校准时首次 Windows 文件时间比较和历史回执解析失败均保留，不视为产品失败。
+
+七份旧回执中四份目标窗口号和 PID 相符，但原工具标记为 `synthetic_input/unverified`，仅确认投递；另三份（一次控件不存在、两次应用不存在）为未知。旧主窗快照 `0febc47c` 中选中 U1 内部线，移动菜单子项明确禁用；`9d6e780c` 显示源行 4、底层自由线、12 mil、附加字段 42，菜单已折叠。两者不能拼成可执行证据，且两份快照都没有明确的 `focusedElementId`。
+
+协调侧使用独立副本补充限定的后继窗口检查：保持目标进程、每步前景和焦点核对；点击后须有新快照并按阶段检查菜单命令、移动框、ΔX/ΔY 回读、自动 B 的原确认框、原 A 保留及不同的退场框。移动走线提交后 `publishWorkingDocument()` 会清除选择，不能拿旧选择面板冒充移动后几何。中间修订因丢失活动框绑定、错误时点检查业务终态而出现 1 失败和 1 错误；修正后 25 项全部通过（含原 16 项，合成演练到退场框出现为止），另有 6 项窗口模拟通过。真实窗口探测尚未接到执行链；实际 Qt 菜单归属、控件焦点、缓存快照有效性及原图实读授权必须独立核验，不能直接开启 H2。
+
 ## 退场续段：风险已复现并修正，限定可见验收获准
 
 Task `task_257cd2dccc52/ctx_4bd98346e41d`在旧宿主派生探针中缩短截止并加独立救援，保留旧关闭逻辑，实际复现无人回答时同timer未触发期限、取消后closeBlocked持续等待。两个红测均由救援正常关闭、原wait1；不是产品崩溃。新宿主将close异步调度，使用独立单次watchdog，到期锁定失败码并只对本宿主拥有的合成脏板确认执行诊断失败收尾。新无人应答/取消后期限两项均wait1，正常放弃wait0，原十个offscreen场景重新通过。原1f13 EXE仍在原路径，源码/原final/build-4集合另以original.zip逐成员核验保留。
