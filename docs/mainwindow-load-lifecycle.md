@@ -23,6 +23,16 @@
 
 此目标使用 `Qt::AA_DontUseNativeDialogs`；不把 Qt 文件框、测试内的 QAction/公开 API 调用等同于 Windows 原生另存框、外部受控 H2 或正式 CLI 的竞争。系统会话结束需另验。下文为原修复的历史记录。
 
+<a id="reentry-private-settings"></a>
+
+### Qt 文件框测试的 Windows 设置隔离
+
+现场启动前发现：[Qt 6.12.0 的 QFileDialog](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/dialogs/qfiledialog.cpp#L2834) 保存 `QtProject/FileDialog` 下的 `history` 和 `lastVisited`。[显式指定作用域和组织名的 QSettings 构造函数](https://github.com/qt/qtbase/blob/v6.12.0/src/corelib/io/qsettings.cpp#L2561) 使用 NativeFormat，不受 `setDefaultFormat` 控制。只设置临时目录、使用非原生文件框或 offscreen 不能保证隔离 Windows 用户设置。此前未隔离的离线测试不能排除已更新当前用户的 Qt 文件框历史；没有读取、删除或回滚用户的历史记录。
+
+仅新重入测试程序在 Windows 创建 QApplication 前，使用 `RegLoadAppKeyW` 在独占临时目录创建进程私有 hive，以 `RegOverridePredefKey` 映射本进程 HKCU。先从私有句柄创建随机目录名对应的标记，再从映射读回；失败即退出，不启动窗口。另存场景通过原 hive 句柄核对 `Software/QtProject/OrganizationDefaults/FileDialog/lastVisited` 存在，应用析构后解除映射并释放句柄。此举不改变发行程序设置策略，也不表示其它独立测试程序已获得隔离。
+
+首次全量 26/26 的测试程序摘要为 `b60b5c3c…`。私有设置版使用单独目录 `build/ex030-isolated/`，目标 `pt-mainwindow-reentry-tests.exe` 摘要 `84a307c61397e9bd59b9226a2a416d6522a21768c699982febbc6bdf69996ae2`，离线定向 16 项通过。两份候选的主窗源码相同；清单分别为 `candidate.json` 和 `isolated.json`。全量中另两组历史用例留下的合成 `async.pcb` 和 `empty.pcb` 经日志、路径和内容核实，进程退出后清除 58 字节。
+
 ## 触发与结果
 
 | 触发 | 旧行为 | 修复行为 |

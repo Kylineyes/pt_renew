@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -22,7 +23,48 @@
 #include <QTimer>
 #include <QtTest/QTest>
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+
 namespace {
+#ifdef Q_OS_WIN
+// Qt 的文件框显式使用 NativeFormat。只在本测试进程内把 HKCU 映射到新建的私有文件，
+// 不能依赖 TEMP 或 QSettings::setDefaultFormat 隔离 Windows 注册表。
+class TestRegistry final {
+public:
+    bool initialize() {
+        if (!directory.isValid()) return false;
+        const auto path = QDir::toNativeSeparators(directory.filePath("settings.hiv")).toStdWString();
+        if (RegLoadAppKeyW(path.c_str(), &hive, KEY_ALL_ACCESS, REG_PROCESS_APPKEY, 0) != ERROR_SUCCESS)
+            return false;
+        // 先在私有句柄下创建唯一空子键，再从进程映射读取；验证失败时不创建 QApplication。
+        const auto marker = QFileInfo(directory.path()).fileName().toStdWString();
+        HKEY key = nullptr;
+        if (RegCreateKeyExW(hive, marker.c_str(), 0, nullptr, 0, KEY_READ, nullptr, &key, nullptr) != ERROR_SUCCESS)
+            return false;
+        RegCloseKey(key);
+        redirected = RegOverridePredefKey(HKEY_CURRENT_USER, hive) == ERROR_SUCCESS;
+        if (!redirected || RegOpenKeyExW(HKEY_CURRENT_USER, marker.c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS)
+            return false;
+        RegCloseKey(key);
+        return true;
+    }
+    bool hasFileDialogSettings() const {
+        DWORD bytes = 0;
+        return RegGetValueW(hive, LR"(Software\QtProject\OrganizationDefaults\FileDialog)", L"lastVisited",
+                            RRF_RT_REG_SZ, nullptr, nullptr, &bytes) == ERROR_SUCCESS && bytes > 0;
+    }
+    ~TestRegistry() {
+        if (redirected) RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
+        if (hive) RegCloseKey(hive);
+    }
+private:
+    QTemporaryDir directory;
+    HKEY hive = nullptr;
+    bool redirected = false;
+};
+#endif
 const QByteArray board = "PCB FILE 4\r\nFT\r\n100 100 400 500 10 1\r\nFT\r\n600 100 900 100 12 6 42\r\nENDPCB\r\n";
 const QByteArray other = "PCB FILE 4\r\nFT\r\n10 10 20 20 10 1\r\nENDPCB\r\n";
 
@@ -98,6 +140,12 @@ void boundModal(QTimer& timer, pt::MainWindow& window) {
 
 class MainWindowReentryTests final : public QObject {
     Q_OBJECT
+#ifdef Q_OS_WIN
+public:
+    explicit MainWindowReentryTests(const TestRegistry& registry) : m_registry(registry) {}
+private:
+    const TestRegistry& m_registry;
+#endif
 private slots:
     void staleDiscardPreservesCheckpoint_data() {
         QTest::addColumn<QString>("operation");
@@ -422,6 +470,9 @@ private slots:
         action(window, "file.save_as")->trigger();
         timer.stop();
         QVERIFY(requested && selected);
+#ifdef Q_OS_WIN
+        QVERIFY2(m_registry.hasFileDialogSettings(), "文件框设置没有写入私有注册表");
+#endif
         QVERIFY(!QFile::exists(stale));
         QCOMPARE(QDir(dir.path()).entryList(QDir::Files).size(), replace ? 3 : 4);
         QVERIFY(warned);
@@ -446,10 +497,21 @@ private slots:
 };
 
 int main(int argc, char** argv) {
+#ifdef Q_OS_WIN
+    TestRegistry registry;
+    if (!registry.initialize()) {
+        qCritical("无法隔离测试进程的用户设置，停止测试");
+        return 2;
+    }
+#endif
     // 此测试特意使用 Qt 文件框，不能作为平台原生文件框事件分派证据。
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
+#ifdef Q_OS_WIN
+    MainWindowReentryTests tests(registry);
+#else
     MainWindowReentryTests tests;
+#endif
     return QTest::qExec(&tests, argc, argv);
 }
 

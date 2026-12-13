@@ -20,7 +20,7 @@ fix3 `task_840e389e4df4/ctx_51e288cbdd14` 已结算交付（23 项通过）。�
 
 用户要求完成 EX-030。独立分支 `test/ex030-reentry-contract` 的 `1ff2a62` 已修正 5 个加载/关闭动作通知反例、3 个保存/放弃重入反例；增加 `pt-mainwindow-reentry-tests`。Release `build/ex030-reentry/` 定向 14 个业务行及全量 offscreen CTest 26/26 通过。见[重入回归](docs/mainwindow-load-lifecycle.md#reentrant-publication)。协调证据 `.local-analysis/acceptance-wave/ex030-contract/`，新产品 EXE `c3c7a6c1…`，QtTest `b60b5c3c…`。旧二进制不变；旧清单的 2 个主窗源码路径现为新版本，原字节已核验并保存在 `red-sources.zip`，其余 67 项仍一致。旧启动器必须保持拒绝，不能把旧宿主与新源码混用。
 
-同一指定 Pi 收到 `task_7796bc269a41/ctx_c6efe837adb1`，只准新候选独立 QtTest 在 Windows 运行一次，20 分钟含末 7 分钟收尾。父要求 `.local-analysis/acceptance-wave/spec-ex030-reentry-windows-tests.md`；子树预定 `.local-analysis/isolated-acceptance/ex030-reentry-windows-tests/`。未报告结果前不切换源码、重编或合入 dev。QtTest 窗口验证独立计证，不替代冻结 H2、Windows 原生文件框或正式 CLI 自然竞争。
+同一指定 Pi 收到 `task_7796bc269a41/ctx_c6efe837adb1`，只准新候选独立 QtTest 在 Windows 运行一次，原采集硬门 12:01:02 UTC 不延长。父要求 `.local-analysis/acceptance-wave/spec-ex030-reentry-windows-tests.md`；子树预定 `.local-analysis/isolated-acceptance/ex030-reentry-windows-tests/`。启动前操作者识别到文件框用户设置风险，协调回复 `msg_43e1e0102620` 明确禁止用户级写入及运行 `b60b5c3c…`，改用 `build/ex030-isolated/pt-mainwindow-reentry-tests.exe`（`84a307c6…`）与 `ex030-contract/isolated.json`。仅测试进程增加 HKCU 私有临时映射，应用创建前核标记，三个另存数据行核私有句柄，定向 offscreen 16 项通过。此前未隔离的离线测试无法排除更新了 Qt 文件框历史。未报告结果前不切换源码、重编或合入 dev。QtTest 窗口验证独立计证，不替代冻结 H2、Windows 原生文件框或正式 CLI 自然竞争。
 
 **H2 仍未验。** 真实移动后宿主自动请求 B，不再手动开 B；发布续行文件不等于 C 被拒。后续单操作者、仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、预留末 7 分钟收尾。严格定址、焦点、读图及原等待条件不足即不启动；不重跑 control/H1，不外推正式 CLI 或原生另存。
 
