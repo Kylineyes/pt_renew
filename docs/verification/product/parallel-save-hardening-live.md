@@ -2,13 +2,61 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 批量校准](#ex030-cache) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
 [探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 ## 后续候选：真实重入触发与证据边界
+
+<a id="ex030-p0-provider"></a>
+
+### P0-A：只读候选已生成，未接入运行时
+
+**离线通过，不是 P1。** 子派发 `task_464697e06ba4/ctx_44c388fa3b36`（Pi `01a27126-db72-75e6-bc0c-ec5573ccd911`）等待模型超时，未交补丁，按失败结算。协调者在其结束后独立实现以下候选。P0-B、P1 和 P2 子任务各自交付的是预检、计时框架和离线模型，不是现场放行。
+
+- [生成器](../../../tools/ex030_provider/build.py)校验 Orca v1.4.284 [上游 Windows 脚本](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/native/computer-use-windows/runtime.ps1)（LF，Git blob `80f97aaa4251ff233971a4495a5a2fe4f3e6b986`，与已安装版按行相同）和固定独立校准器 `build/ex030-cache/batch.exe`。只在本机忽略目录生成，不下载、不改安装、不覆盖不同候选。生成结果含绝对目标路径；本机 SHA-256 `59f6db319d5ab4345ae8f2b16fa01f22bd834fb9ae151ccf4c299b1bc0cbe493`。
+- [只读入口](../../../tools/ex030_provider/cache.ps1)仅允许握手及指定 PID、HWND 的无图整窗请求，拒绝子树、激活和所有输入。缺原创建者传入的 PID、出生时间或映像、完整性、窗口根不符即拒绝；不按进程名枚举其它窗口。保留上游应用许可、窗口归属检查、快照代次、响应关联与渲染函数。[节点适配](../../../tools/ex030_provider/Node.cs)为每次请求新建缓存，使用 `AutomationElementMode.None`；从缓存读属性与模式后交给原渲染器，不复用实时对象。不支持的原生编辑控件、跨进程、缺关键字段、重复运行标识或超限均停止，不回落原生编辑读值。节点和深度限制约束缓存转换，不代表 Windows 建立缓存之前已限制遍历量，因此不能扩到任意应用。
+- [无窗口验证](../../../tools/ex030_provider/verify.py)使用真实 Windows PowerShell 5.1、默认策略、原 `-Serve` 就绪和握手。未设置目标绑定，9 个无绑定或越界请求均未返回快照，空输入退出正常。另一个无绑定进程使用[纯内存节点](../../../tools/ex030_provider/replay.ps1)回放 7 份[历史批量样本](#ex030-cache)，共 567 个节点；核字段、层级、坐标、禁用状态与动作集合。只有展开文件菜单和选中 FT 两份有同阶段 Orca 原树，107 + 108 行文本逐行一致。其余五份的矩形仅核屏幕坐标。旧样本未记录 `IsPassword` 与范围值 `IsReadOnly`，回放占位值及另外的遮盖、可写性、文本裁剪、缺字段、截断测试只属合成验证。
+
+~~~powershell
+# 需本机固定上游、校准器、ex030-cache/manifest.json 与所列原始样本；不是现场启动器。
+python -B tools/ex030_provider/build.py
+python -B tools/ex030_provider/verify.py
+~~~
+
+本机 `.local-analysis/acceptance-wave/ex030-orca/` 的 `upstream.ps1`、`provider/runtime.ps1` 和 `provider-dev/`。初次运行相对路径点入失败；后续验证脚本将环境复制为普通字典后读取 `SystemRoot` 大小写不符，现已改正。未执行真实窗口的 `GetUpdatedCache`、未验证实际双路时延。下一步先解决[隔离运行时](#ex030-p0-isolation)和脚本身份、策略与独立退场；不能以本候选替换现用实例的提供方，或以离线握手、原生微基准宣称端到端通过。
+
+<a id="ex030-p0-isolation"></a>
+
+### P0-B：原版运行时不满足本轮隔离条件
+
+**只做静态预检，未启动第二个 Orca。** 本轮要求不碰现用配置、安装和桌面，不新增网络监听。Orca v1.4.284 的 [Electron](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/startup/runtime-startup/main-process-runtime-launch.ts#L59-L68) 与 [orcad](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/orcad/host-runtime/orcad-runtime-rpc.ts#L11-L30) 正常启动均启用 WebSocket。[本地传输启动之后](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/runtime/rpc/server/runtime-rpc-lifecycle.ts#L106-L155)还会初始化主机描述和网络传输。CLI 走本地命名管道不等于整个进程只用管道；禁用配对邀请不关闭监听。未发现符合条件的原版启动方式。
+
+两处独立兼容门：指定的 [Windows 脚本不存在时会回落](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/computer/desktop-script/desktop-script-provider-paths.ts#L16-L40)，不能仅凭指定路径相信已加载候选；[官方启动参数](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/computer/desktop-script/runtime-host/windows-powershell-execution-policy.ts#L1-L33)即使在首选模式也显式传执行策略，而本轮 `timing/audit_p1.py:validate_policy` 不接受任何此类覆盖。需另核只管道、独立用户环境、保留来源与权限检查且不覆盖执行策略的构建，实证原进程、实际脚本、时钟关联和正常退出。不能靠启动失败后回落或只关一个选项代替。
+
+本机 `.local-analysis/acceptance-wave/ex030-orca/isolation/`，Pi `01a27126-db89-7594-8c65-198127925c8b`。复核 `source-lock.json` 的 116 份源码摘要，109 份有公开树或目录条目校核。`preflight.py` 退出 3 表示证据有效但原版不通过；7 个预检反例拒绝、安装清单检查退出 0。`build-checklist.md` 是待验方案而非启动许可。
+
+<a id="ex030-p1-contract"></a>
+
+### P1 计时约定：离线回放不代表端到端通过
+
+本机 `.local-analysis/acceptance-wave/ex030-orca/timing/`，Pi `01a27126-dbea-76d4-9f82-183c95c55972`。`capture.py` 只有只读端口约定与计时核心，没有运行时启动器。它与 `audit_p1.py`、`replay.py`、`contract.md` 四份交付的摘要与 `verification.log` 相符。9 组回放通过，42 个同槽反例均拒绝；历史回放和缺槽外核准的入口各退出 2，符合预期。未产生新窗口时延，不能将[历史单路耗时](#ex030-latency)与[批量助手耗时](#ex030-cache)相减或拼成新样本。
+
+- 先在独立环境证明指定 CLI、实际运行时与 Windows 提供方、原始请求和回执的关联，保留三个运行时计时点、进程身份和退出见证。直接向 `-Serve` 请求只测提供方，不能用于 P1；不能让隔离 CLI 回落到现用 Orca。
+- 依次核主窗选中 FT、主窗展开 M、移动框 X 初值 0/0、Y 焦点 20/15。每阶段从首次守卫前开始，同一单调时钟核双路完整返回、身份、焦点、业务字段与最后守卫，到模拟调用边界必须 **小于 500 ms**。恰好 500 ms 也拒绝；主窗首字节已过期即停，不能重置。同一槽拒绝后不可重启，模拟边界无投递能力。四阶段均通过也只代表该批只读校准，另须满足 [P2 条件](#ex030-p2-readiness)。
+
+<a id="ex030-p2-readiness"></a>
+
+### P2 就绪审计：采集达标也不能推导动作送达
+
+**不启动现场。** [批量采样](#ex030-cache)的 `main` 阶段是校准器已用进程内接口选好 FT 的状态。冻结宿主 `beginH2()` 只在 offscreen 调用 `focusPrimitive`，可见模式从未选线的 A 开始。须另外验证以下两端：
+
+- **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。尚无经校准的同通道首选路径。后续主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
+- **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。提交、业务放弃、退场放弃均须验证原动作目标及同窗回执。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
+
+本机 `.local-analysis/acceptance-wave/ex030-orca/gates/`，Pi `01a27126-dc0e-745c-a2e1-1119cbd095b8`。核验 32 项清单，`model-run-4` 的 21 项离线测试通过，覆盖 12 个模拟动作位置的 108 个调用前拒绝与 72 个调用后未知不重发子例；仅限单一合成所有者，不证明运行时或 OS 恰好送达一次。`audit-run-4` 复核 69 项历史输入、22 项脚本及清单；`legacy-candidate` 仍退出 1，未放宽候选条件。旧失败及原始日志留在同目录。
 
 <a id="ex030-cache"></a>
 

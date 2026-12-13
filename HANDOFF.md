@@ -2,14 +2,14 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) 受阻，无在途现场。误移、误删已修复；Windows 定向与离线 H2 通过。
+[EX-030](docs/exploration-backlog.md#ex-030) 受阻，四项派发已结算，无在途现场。P0-A 子任务超时，协调者补交只读候选，至今仅离线验证。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-cache)：批量 UIA 原型 97–123 ms，非 Orca 回执。待同通道提供方优化后再校准，禁用旧索引。双路 500 ms、外部动作、原图实读及退场未核准前不启动。禁止强行激活或换通道。
-2. CLI 受控展开已见双禁用，未证明自然加载内展开与关板送达。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)须有可丢弃的 Windows 用户环境及不依赖 Qt 定时器的触发和收尾。
+1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-p0-provider)：先核准只用管道、独立用户环境且不覆盖执行策略的运行时。不改安装。P1 同通道双路 <500 ms；首选走线、弹窗送达、原图实读及退场未核准不启 P2。禁旧索引、强行激活、换通道。
+2. CLI 缺自然加载内展开与关板送达。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制
 
@@ -20,7 +20,7 @@
 
 ## 按需查证
 
-[文档导航](docs/README.md) · 本机 `.local-analysis/acceptance-wave/ex030-cache/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。现场前重新核准同批候选，不混用启动器。
+本机 `.local-analysis/acceptance-wave/ex030-orca/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。须核准同批候选和启动器。
 
 <a id="history"></a>
 
