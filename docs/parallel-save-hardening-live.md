@@ -8,6 +8,16 @@
 
 ## 后续候选：真实重入触发与证据边界
 
+<a id="ex030-target-host"></a>
+
+### 2026-12-13 选线修复后的 H2 候选与离线回归
+
+[移动与删除目标保护](mainwindow-load-lifecycle.md#track-command-target)改变了产品库，`718e4cf2…` 仍只代表上轮。使用 `8c7b0ce`、`build/ex030-target/` 同批头文件和 Release 库，直接复用上次宿主源码 `2d1e65ea…` 和四个只读合成输入，另建 `build/ex030-h2-target/ex030-host.exe`（766,464 字节，SHA-256 `a7e723d52f54d33596874a00429887c2b5bff12d74eb3d5392c001538a7f14ca`）。核对 69 项输入。新适配器只改目标路径与映像摘要，**未改变菜单前景、owner、焦点或 500 ms 条件**。65 项离线检查通过，含对旧两版映像及把离线事件用作可见现场的拒绝。
+
+仅一次 offscreen H2：32 条事件，实际加载 qoffscreen.dll。源行 4 移动 Δ20/15，修订 2→3，其余两线及来源不变；记录修改后 47,100 ns 自动请求 B，确认框内一次续行，嵌套同步探测 C 被拒，同一框放弃后保留 A、几何及撤销状态。B watcher 完成销毁，两层原等待 0/0。此宿主的离线驱动直接触发 QAction 和 Qt 按钮，不走外部菜单输入链。未启动可见 H2、control 或 H1。
+
+本机 `.local-analysis/acceptance-wave/ex030-target/`：`candidate.json`、`frozen.json`、`offscreen/result.json`、`bridge.log` 和 `reviewed.json`，运行 `python -B .local-analysis/acceptance-wave/ex030-target/check_current.py` 原位核对 22 项脚本及清单、宿主、事件和两层等待。旧批次验证器会因本次产品与测试源码变化拒绝当前检出，不能回写旧清单或把两批结果互换。`check_previous.py` 对上轮 69 项输入中 67 项原位核对，主窗和重入测试源码取 `6418c12` 的 CRLF 检出字节；旧宿主、事件摘要和 21 项脚本也匹配（两份审计脚本按 LF 核）。
+
 <a id="ex030-current-host"></a>
 
 ### 2026-12-13 同批库 H2 离线回归与几何核验
@@ -106,6 +116,22 @@ Task `task_cf1d14d6ee1d`／Dispatch `ctx_d17241f43a47`已交付并结算退出�
 协调完整读适配器、16项测试、红绿原日志/退出回执，并独立核124项文件（含101项旧现场文件）、原模型/恢复事件及快照结构。父回执`.local-analysis/acceptance-wave/ex030-runner-fix-parent-check.json`；子证据`review-tools-20261210/.local-analysis/isolated-acceptance/ex030-runner-fix/`。没有重跑无变化产品测试；无GUI、无桌控动作、无新大板副本、无产品构建。旧候选和失败材料保持不变。
 
 **预算偏差：** 子任务按恢复后25分钟计算的截止为11:45:48 UTC，最终离线重跑取证和报告超过截止；结算保留该偏差，不因红绿通过追认为按时。留存材料删除/归档/净释放均0，不包含标准库自动清理的短命模拟夹具。EX-030仍开放；原外层wait缺口不补造。
+
+<a id="ex030-folded-accessibility"></a>
+
+### 为什么不能从折叠的文件菜单推断加载时双禁用
+
+[较早的正式 EXE 回执](#ex030-runner-closeout)中，折叠菜单的两个动作缺失。为区分“动作不存在”“动作禁用”“当前导航不可达”，用 `8c7b0ce` 同批库、合成小板及 Qt 6.12.0 offscreen 独立进程检查实际主窗 `menu.F`。逐次核菜单是否为活动弹窗、状态栏可访问名称、子项对象与 QAction 身份、启用状态和 `QAccessible::State`。以下“请求后”指 GUI 尚未收到读取完成通知，不假定工作线程仍在执行磁盘读取。
+
+| 观察点 | 状态栏有读取提示 | 打开 / 另存的 disabled | 两项 invisible |
+| --- | --- | --- | --- |
+| 未载板，折叠 | 否 | 否 / 是 | 均是 |
+| 请求后，折叠 → 展开 → 收起 | 是 | 均是 | 是 → 否 → 是 |
+| 完成后，折叠 → 展开 | 否 | 均否 | 是 → 否 |
+
+`QAccessibleMenuItem::state()` [根据菜单可见性和动作启用状态分别填两个标志](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/accessible/qaccessiblemenu.cpp#L251-L273)。Windows 的 `QWindowsUiaMainProvider::Navigate` [对子项和相邻项跳过 invisible 节点](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/uiautomation/qwindowsuiamainprovider.cpp#L720-L784)。因此即使 Qt 进程内能按菜单索引直接读到状态，也不能指望从折叠主窗经这条 UIA 导航取得两个动作；仅改客户端树视图或加快轮询不能恢复提供方已经略过的节点。缺项仍记未知，不能把展开后的另一时点拼成同次证据。未排除其他独立渠道，也未给正式程序增加测试接口。
+
+本机 `.local-analysis/acceptance-wave/ex030-target/menu-probe.cpp` 与 `menu-probe.ps1`；首轮构建和运行返回 0，但重定向未得 Qt 明细。保留原记录，`capture-menu.py` 对同一检查器 `02626365…` 仅在子进程显式启用标准错误日志，`menu-samples.log` 六次观察、`menu-samples.json` 原等待 0。日志按 UTF-8 读取在字节 296 失败，原文件按 GB18030 解码后逐行核对 12 个动作状态。离线插件不支持键盘抓取或置前等警告仍保留。未启动正式 EXE、未调用外部 UIA 或发送输入，不能替代启动作废竞争。下一步如果能独立核实同一有效时段的前景、状态栏及展开菜单两个动作，仍要单独证明正常关板命令可达和发出时序。
 
 <a id="ex030-host-plan"></a>
 
