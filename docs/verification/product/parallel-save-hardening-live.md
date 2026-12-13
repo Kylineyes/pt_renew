@@ -2,13 +2,38 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 整窗时延](#ex030-latency) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 批量校准](#ex030-cache) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
 [探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 ## 后续候选：真实重入触发与证据边界
+
+<a id="ex030-cache"></a>
+
+### 外部 H2：批量读取原型与文件菜单同窗对照
+
+**已经验证读取方法，尚未接入 Orca。** 独立 UIA 读取器在 7 个阶段各取一次完整子树，耗时 97.37–123.01 ms；原版 Orca 1.4.284 对照仍超过 500 ms。批量读数没有 Orca 快照代次或可投递索引，不能据此启动外部 H2。没有更改 Orca、候选、系统配置或产品代码。
+
+**方法。** 同批产品库、207 字节普通副本，独立 `batch.exe`（`835ff58b…`）。仅在该校准进程限时占住单线程池，让一个 A 请求排队；文件菜单由进程内展开，释放后 A 正常完成一次。再选中底层 FT，按[进程内路线](#ex030-route)打开移动框，输入 20/15 后取消，不提交。没有 NET、换板、请求 B、外部动作或截图，不是正式 EXE 自然竞争，也不是 H2 宿主。offscreen 自检 0；Windows 由 Pi `01a270e8-538d-7418-89b0-e8947d504b19`（`cyxbmw/gpt-6.2-sol/high`）启动一次，目标和采集器原等待 0/0，911 条 Qt 记录，输入标记首尾相同。
+
+- 同一 .NET 读取器，助手先预热到 `query=false`；每次才给原进程 PID、出生时间与指定 HWND，重新绑定映像与窗口，取样前后核对焦点。批量路径对根调用一次 [GetUpdatedCache](https://learn.microsoft.com/en-us/dotnet/api/system.windows.automation.automationelement.getupdatedcache?view=windowsdesktop-10.0)，配置 `TreeScope.Subtree`、`RawViewCondition`、[AutomationElementMode.None](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/caching-in-ui-automation-clients)，递归只读 `CachedChildren` 与缓存属性，**不跨请求复用**。对照路径逐层 `FindAll(Children)`、逐字段 `GetCurrentPropertyValue`。两者均保留不支持的空值，不当作禁用。
+- 每节点 38 列：运行标识、PID、HWND、控件类型与本地化类型、自动化路径、类名、名称、矩形、启用、离屏、焦点、可聚焦、值、范围值、选中与展开状态，以及 21 种模式可用性。四组顺序对照共 340 节点、12,920 个属性槽位（含空值），逐项类型、值、树深度与顺序一致。两组先批量，两组先逐项。下表从各自请求前计到助手退出、解析及进程、阶段和窗口复查；不包括事后语义复核或投递。非并行、非原子取样，单次差异不作长期性能保证。
+
+| 阶段 | 节点 | 批量（ms） | 逐项（ms） | 独立 Orca 整窗（ms） |
+| --- | ---: | ---: | ---: | ---: |
+| 排队，文件菜单折叠 | 101 | 116.00 | — | — |
+| 排队，文件菜单展开 | 107 | 123.01 | 561.77 | 2484.14（首次） |
+| 完成，文件菜单展开 | 112 | 117.58 | 517.35 | — |
+| 主窗选中 FT | 108 | 106.16 | 565.37 | 1228.33 |
+| 展开移动菜单 | 113 | 118.77 | — | — |
+| 移动框 X，0/0 | 13 | 97.37 | 162.45 | — |
+| 移动框 Y，20/15 | 13 | 98.26 | — | — |
+
+[离线核对工具](../../../tools/audit_h2_batch.py)在上述两个有原通道对照的阶段，复核 215 行的层级、角色、标题、值、禁用项及本批出现的辅助动作标签，均一致；267 个变异均拒绝。仅适用于已见格式，不证明隐藏节点、任意模式、稀疏编号或实际可写性相同；不把 UIA 行号交给 Orca。执行 `python -B tools/audit_h2_batch.py .local-analysis/acceptance-wave/ex030-cache/probe`。上一级 `Reader.cs`、`batch.cpp`、`probe.py`、`review.py`、`compare.py`、`reject.py` 及清单保留原始依据。
+
+**后续门槛。** 原通道须在提供方内部批量建树，同时保留原有敏感值处理、模式可写性、裁剪、快照代次、目标复核和索引管理。只有在可隔离验证的 Orca 构建上重新取得完整回执，才能检验端到端预算；不能从[既往分段](#ex030-latency)直接扣除两次测量之差。CLI 限制见[展开菜单实测](#ex030-expanded-cache)。
 
 <a id="ex030-latency"></a>
 
@@ -215,6 +240,17 @@
 方案交付位于review-tools树`.local-analysis/isolated-acceptance/ex030-reentry-plan/delivery.md`及两份只读清单；Pi实际模型为`cyxbmw/gpt-6.2-sol/high`。EX-030继续开放，以下旧候选实证及其未重演范围保持原义。
 
 
+<a id="ex030-expanded-cache"></a>
+
+### 正式 CLI 的前置校准：展开时同一棵主窗树能看见三项状态
+
+[独立排队实验](#ex030-cache)中，Windows 主窗在前景，线程焦点为主窗、UIA 焦点为画布。菜单折叠时，状态栏提示正在后台读取，文件入口的展开状态为 0，三个子项均缺失，仍记未知。展开后，同一次批量读取在主窗根下看到：
+
+- `QApplication.mainWindow.QStatusBar` 的 Name 与 Qt 加载提示一致；文件入口展开状态为 1，`QApplication.mainWindow.QMenuBar.QAction.menu.F` 的 HWND 与 Qt 弹窗一致，不等于主窗。
+- 同一菜单下 `file.open` 与 `file.save_as` 均不可用，`file.close` 可用；三项路径、名称和角色唯一。不能将始终禁用的占位 `file.save` 当成另存。该阶段另一次独立的 Orca 整窗也同时显示状态栏、双禁用和可用的关闭板图，不需跨窗口拼图。正常载入后批量读取三项均启用。
+
+这是一次受控停留，不代表缓存读取原子化。[正式入口](../../../src/main.cpp)在显示后零延时开始加载，不会自行展开菜单。尚未证明能在同一次自然加载中及时展开、采到有效状态、经普通命令关板并排除动作送达前已完成；本轮没有重开 8 MiB 或沿用旧批准。
+
 <a id="ex030-cli-live-result"></a>
 
 ## c0d584 正式 CLI 正对照与未命中的启动作废尝试
@@ -256,7 +292,7 @@ Task `task_cf1d14d6ee1d`／Dispatch `ctx_d17241f43a47`已交付并结算退出�
 
 `QAccessibleMenuItem::state()` [根据菜单可见性和动作启用状态分别填两个标志](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/accessible/qaccessiblemenu.cpp#L251-L273)。Windows 的 `QWindowsUiaMainProvider::Navigate` [对子项和相邻项跳过 invisible 节点](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/uiautomation/qwindowsuiamainprovider.cpp#L720-L784)。因此即使 Qt 进程内能按菜单索引直接读到状态，也不能指望从折叠主窗经这条 UIA 导航取得两个动作；仅改客户端树视图或加快轮询不能恢复提供方已经略过的节点。缺项仍记未知，不能把展开后的另一时点拼成同次证据。未排除其他独立渠道，也未给正式程序增加测试接口。
 
-本机 `.local-analysis/acceptance-wave/ex030-target/menu-probe.cpp` 与 `menu-probe.ps1`；首轮构建和运行返回 0，但重定向未得 Qt 明细。保留原记录，`capture-menu.py` 对同一检查器 `02626365…` 仅在子进程显式启用标准错误日志，`menu-samples.log` 六次观察、`menu-samples.json` 原等待 0。日志按 UTF-8 读取在字节 296 失败，原文件按 GB18030 解码后逐行核对 12 个动作状态。离线插件不支持键盘抓取或置前等警告仍保留。未启动正式 EXE、未调用外部 UIA 或发送输入，不能替代启动作废竞争。下一步如果能独立核实同一有效时段的前景、状态栏及展开菜单两个动作，仍要单独证明正常关板命令可达和发出时序。
+本机 `.local-analysis/acceptance-wave/ex030-target/menu-probe.cpp` 与 `menu-probe.ps1`；首轮构建和运行返回 0，但重定向未得 Qt 明细。保留原记录，`capture-menu.py` 对同一检查器 `02626365…` 仅在子进程显式启用标准错误日志，`menu-samples.log` 六次观察、`menu-samples.json` 原等待 0。日志按 UTF-8 读取在字节 296 失败，原文件按 GB18030 解码后逐行核对 12 个动作状态。离线插件不支持键盘抓取或置前等警告仍保留。未启动正式 EXE、未调用外部 UIA 或发送输入，不能替代启动作废竞争。后续[独立 Windows 展开校准](#ex030-expanded-cache)已读到三项状态，正式竞争及关板送达仍未证明。
 
 <a id="ex030-host-plan"></a>
 
