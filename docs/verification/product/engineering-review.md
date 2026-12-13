@@ -4,7 +4,7 @@
 
 本报告记录2026-12-10从首轮工程复核到修复、环境恢复和真实验收的完整边界；实时任务、授权和接续安排仍只在HANDOFF维护。基线为 `7ba93d733a178ff55b4f7b415a0714a3989ca27e`，随后四项C++缺陷的八文件修复和两文件JS修复已集成到独立工作区；版本与正式新增/覆盖保存/DRC能力门不变。
 
-**最终状态：** Qt/MSVC/Python工具链已恢复，组合候选24组自动测试及关键产品GUI流程通过，原软件合成移动/删除的文件名/6→5计数/几何对照通过。原生单线已完成放置、全新N.PCB保存及独立重开，七字段extra=1/CRLF的场景基准已核；原EX-007完成，其他条件及产品新增输出兼容仍待验。全部派发已结算，现场目标正常退出，原失败及必要证据保留。下文环境表中的失败记录是首轮快照，不覆盖后续成功。
+**当次验收：** Qt/MSVC/Python工具链已恢复，组合候选24组自动测试及关键产品GUI流程通过，原软件合成移动/删除的文件名/6→5计数/几何对照通过。原生单线已完成放置、全新N.PCB保存及独立重开，七字段extra=1/CRLF的场景基准已核；原EX-007完成，产品新增输出当时未验，后续结果见[独立重开](../legacy/pcb-legacy-native-verification.md#created-output-result)。全部派发已结算，现场目标正常退出，原失败及必要证据保留。下文环境表中的失败记录是首轮快照，不覆盖后续成功。
 
 详情见[环境验证](../../qt-development.md#msvc-build-verified)、[修复与父集成](#cpp-fix-integration)、[修正版真实窗口](#fixed-live-acceptance)和[原生单线保存重开结论](../legacy/native-ft-created-roundtrip.md#native-single-track-result)。
 
@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 产品 | C++/Qt分层，PCB/LIB/NET查看、测量、有限铜分析，载入自由走线编辑与另存 | 四项代码缺陷先复现后修复，组合24组通过；CLI、NET/LIB保留、8MiB空行板编辑另存重开实测通过。 |
 | GUI边界 | 历史C有48项父审，新修正版另有本轮关键流程 | 新版没有全48项矩阵，加载/旧回调实际竞争未命中；旧A/B失败不改写。 |
-| 原软件兼容 | SRC/RESULT的客体文件名、6/5计数、几何及正常退出已核 | 合成移动/删除子范围及原生单线保存重开通过；产品新增输出和跨条件默认策略未验，正式新增禁用。 |
+| 原软件兼容 | SRC/RESULT的客体文件名、6/5计数、几何及正常退出已核 | 合成移动/删除子范围及原生单线保存重开通过；当时未开放正式新增，不能据此推断跨条件默认策略。 |
 | 离线工具 | EX-005读取→提取→组装→审计合成链，control/async有界守卫 | JS两项拒绝缺陷修复，17项通过；恢复Python后EX-005 151项与文档检查器4项通过，未无筛选执行全部平台测试。 |
 | 工程/发行 | 远端 dev/main/release 可只读核实；0.12 源码已合 main | SSH 主机校验失败未绕过；HTTPS 核定 refs。公开发行只有 0.11；旧 C 包/截图等指定路径缺件。 |
 
@@ -208,15 +208,15 @@ AUTOTRAX在独立串行实例打开两板，实际Status分别显示 `SRC.PCB / 
 
 已点查但未找到：旧 main-2 的构建/Qt源码/C部署，GUI/原软件工作树的指定原图、前置回执、SYN0/SYN1，固定 DOSBox-X 精确路径。只表示这些位置不可访问，不表示全盘无备份或历史验收无效。不能根据报告重建并冒充原截图或同一 EXE。必要材料应由原持有人定点交付并按已有 SHA 核验，或作为新候选重新冻结、重新验收。
 
-## 下一步与剩余完成条件
+## 历史复核结算与后续证据
 
-1. **开发环境已恢复并验证。** 当前Qt/MSVC/Python工具链及组合候选24组测试通过，后续复用父`build/acceptance-fixed`；退役子树构建缓存已清理，原测试结果仍在。
+1. **开发环境已恢复并验证。** 当次Qt/MSVC/Python工具链及组合候选24组测试通过，使用父`build/acceptance-fixed`；退役子树构建缓存已清理，原测试结果仍在。
 2. **修复已集成，继续严格区分证据。** 四项代码缺陷已复现并离线修复，修正版关键GUI流程已验；加载时编辑/关闭、NET作废回调、启动busy/同路径的真实竞争时间线仍未命中，不能用普通正例补成通过。
-3. **原生单线已闭环。** [原生保存重开](../legacy/native-ft-created-roundtrip.md#native-single-track-result)现有全新N.PCB、独立实例Status/属性及原始字节证据；正式新增仍须产品输出兼容和默认策略接入。此前文件名输入失败与两轮DOS阴性对照作为历史保留。
-4. **Git与发行。** 所有改动留在独立协调分支；Git作者信息缺失导致提交未完成，未替用户设置身份，也未merge/push。0.12发布须用户决定；验收包、许可及[干净Windows](../../exploration-backlog.md#ex-040)依旧各自有边界。
+3. **原生单线已闭环。** [原生保存重开](../legacy/native-ft-created-roundtrip.md#native-single-track-result)现有全新N.PCB、独立实例Status/属性及原始字节证据；后续正式新增范围见[产品策略](../../reference/editing/track-placement-ui.md#restricted-product-candidate)。此前文件名输入失败与两轮DOS阴性对照作为历史保留。
+4. **Git与发行。** 当次改动留在独立协调分支；Git作者信息缺失导致提交未完成，未替用户设置身份，也未merge/push。该记录不代表今天的仓库状态，版本进度见[能力概览](../../../PROGRESS.md)；验收包、许可及[干净Windows](../../exploration-backlog.md#ex-040)依旧各自有边界。
 
 原工程复核轮未关闭探索事项；后续输入校准和原生保存重开满足原EX-007完成条件，已移除该开放项。完整配置来源/Property/windir/Host I/O、真实采集器/ABI和退出链、更多格式/NETDEF/字体、完整 DRC/布线/生产输出仍各按既有待办处理，不再扩建重复诊断框架。
 
 ## 本机回执定位
 
-协调证据在 `.local-analysis/project-review/`：三个 spec/start 回执、`node-integration.log`、`document-check.log`、`added-links.json`、`remote-refs-https.log`、`releases-https.json`。子树 `review-core-20261210`、`review-tools-20261210`、`review-history-20261210` 各自 `.local-analysis/project-*-audit/delivery.md` 保存详细盘点和原失败日志；本轮仅把结论及可复现回归入版控，不提交这些本机材料或原软件。任务/派发和分支状态见 HANDOFF。
+协调证据在 `.local-analysis/project-review/`：三个 spec/start 回执、`node-integration.log`、`document-check.log`、`added-links.json`、`remote-refs-https.log`、`releases-https.json`。子树 `review-core-20261210`、`review-tools-20261210`、`review-history-20261210` 各自 `.local-analysis/project-*-audit/delivery.md` 保存详细盘点和原失败日志；本轮仅把结论及可复现回归入版控，不提交这些本机材料或原软件。历史派发与分支按 Git 追溯。

@@ -1,5 +1,7 @@
 # 菜单点击审计、短时观测与一次菜单后验
 
+先看[一次菜单动作的实机结论](#live-menu-conclusion)，再按需查[退出边界](#normal-exit-boundary)和[前景来源](#foreground-source-boundary)。下文早期离线推导和失败不被后续样本覆盖。
+
 已完成第二槽 `step-003-focus-owned-post` 与 `step-004-menu-one-*` 的原图、裁剪、公开请求响应、原生窗口状态及父 Pi 会话时序核对。**旧记录没有 Click 自动应用截图比例的路径，也不足以确定当时前景为何转为终端。** 后续[一次菜单动作的实机时序与真实后验](#live-menu-conclusion)已完成：本次前景保持目标、光标到达请求点、菜单可见，并由原创建者正常退出；该有限结论不补造旧失败原因。原软件连续客体截图、文件状态、单线保存重开及默认字段继续未完成。
 
 从 `dev=66955ba` 建立 `verify/native-menu-click-audit`。当前 Pi 会话 `01a1a2ac-682d-754e-b2da-87798ba11eb3` 的环境、model_change、thinking_level_change 和 assistant 记录一致为 `deng/gpt-6.1-sol high`；本会话实际读取两张旧原图，SHA 与 image 回执均匹配。没有派发子任务、恢复旧槽或操作原安装。

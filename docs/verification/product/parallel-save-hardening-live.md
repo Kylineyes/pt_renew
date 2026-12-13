@@ -2,7 +2,9 @@
 
 <a id="explore-ex-030"></a>
 
-最终固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 的菜单约束](#ex030-popup-contract)与[时限](#ex030-uia-preload)。
+
+早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
 [探索 EX-030](../../exploration-backlog.md#ex-030)。
 
@@ -26,7 +28,9 @@
 
 仅一次 offscreen H2：32 条事件，实际加载 qoffscreen.dll。源行 4 移动 Δ20/15，修订 2→3，其余两线及来源不变；记录修改后 47,100 ns 自动请求 B，确认框内一次续行，嵌套同步探测 C 被拒，同一框放弃后保留 A、几何及撤销状态。B watcher 完成销毁，两层原等待 0/0。此宿主的离线驱动直接触发 QAction 和 Qt 按钮，不走外部菜单输入链。未启动可见 H2、control 或 H1。
 
-本机 `.local-analysis/acceptance-wave/ex030-target/`：`candidate.json`、`frozen.json`、`offscreen/result.json`、`bridge.log` 和 `reviewed.json`，运行 `python -B .local-analysis/acceptance-wave/ex030-target/check_current.py` 原位核对 22 项脚本及清单、宿主、事件和两层等待。旧批次验证器会因本次产品与测试源码变化拒绝当前检出，不能回写旧清单或把两批结果互换。`check_previous.py` 对上轮 69 项输入中 67 项原位核对，主窗和重入测试源码取 `6418c12` 的 CRLF 检出字节；旧宿主、事件摘要和 21 项脚本也匹配（两份审计脚本按 LF 核）。
+本机 `.local-analysis/acceptance-wave/ex030-target/`：`candidate.json`、`frozen.json`、`offscreen/result.json`、`bridge.log` 和 `reviewed.json`。当次运行 `python -B .local-analysis/acceptance-wave/ex030-target/check_current.py` 原位核对 22 项脚本及清单、宿主、事件和两层等待。旧批次验证器会因本次产品与测试源码变化拒绝当前检出，不能回写旧清单或把两批结果互换。`check_previous.py` 对上轮 69 项输入中 67 项原位核对，主窗和重入测试源码取 `6418c12` 的 CRLF 检出字节；旧宿主、事件摘要和 21 项脚本也匹配（两份审计脚本按 LF 核）。
+
+**文档重构后的复核**：`check_current.py` 将 `src/`、整个 `tests/` 和根 CMake 与 `8c7b0ce` 比较。仅 `tests/test_exploration_docs.py` 变化也使它拒绝（退出 1）。另行只读核对 69 项输入、22 项脚本及清单、宿主摘要和原事件几何均相符，仅供历史追溯。未改旧检查器或冻结材料，未启动任何宿主；下次现场仍须核准当时的候选及验证链。
 
 <a id="ex030-current-host"></a>
 

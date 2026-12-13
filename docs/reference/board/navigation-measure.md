@@ -68,6 +68,6 @@ Debug 与 Release 四组报告均为：菜单 18 项、PCB 29 项、选择 18 �
 
 <a id="explore-ex-028"></a>
 
-仍不支持编辑、保存、封装库载入、网表连通性、DRC、自动布线或生产输出。尚未实现精确端点吸附、网格捕捉、多段测量及尺寸标注。旧格式与 LIB/NET 逆向仍需继续，不把本阶段导航/测量工具当成已经恢复这些功能。
+本阶段只验证导航和自由测量。后续功能分见[端点捕捉](measurement-snap.md)、[编辑保存](../../topics/editing.md)、[封装库](../../topics/library.md)和[网表分析](../../topics/connectivity.md)。端点捕捉不等于网格捕捉、多段测量或尺寸标注。
 
 [探索 EX-028](../../exploration-backlog.md#ex-028)。

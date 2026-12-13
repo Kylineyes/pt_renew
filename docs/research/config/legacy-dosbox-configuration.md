@@ -2,6 +2,8 @@
 
 最新有限实机结论见[第八Status与正常退出](#eighth-status-conclusion)：同一新槽已实际核 `SYN1.PCB` 与八项计数，Up／Esc路径及四原等待通过；完整配置来源／继承仍按[剩余离线核验方案](#remaining-configuration-plan)保留，不把旧Shift失败或第七预算停止改写为成功。
 
+按问题跳转：[来源缺口](#ex005-evidence-gap-matrix) · [见证键](#ex005-witness-key-binding) · [路径预读](#fixed-config-path-static) · [配置写入](#fixed-config-parser-setter) · [启动顺序](#autoexec-main-conditional-order) · [虚拟文件](#autoexec-generated-vfile-data)。下文各阶段的授权与时限不复用。
+
 本次离线复核确认：DOSBox-X 的文件日志选项为 **`[log]` 下的 `logfile`**；类别日志开关也在 `[log]`，DOS 控制台输出开关则为 **`[dos]` 下的 `log console`**。现有 verification-33 证据不能证明安装配置或用户配置是否被额外加载，也不能把黑底白横线归因为 OpenGL、vsync 或原程序。下一轮应先保存启动日志和配置来源，再决定是否需要输出后端对照。
 
 本次基线为 `origin/dev=a5c2bde201bec8f7b405553a8bc0c5f0d2abe35f`，独立分支为 `Kylineyes/research-dosbox-config-evidence`。只新增本文；未启动 DOSBox、GUI 或 Windows-MCP，未进行键鼠/窗口控制，未安装、下载依赖，也未改动共享场景或用户配置。未合并或推送 `dev`、`main`。

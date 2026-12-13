@@ -1,10 +1,8 @@
 # 主窗显式新增另存闭环
 
-后续更新：当前工作区普通`saveAsFile`已按[受限产品策略](track-placement-ui.md#restricted-product-candidate)为适用Created调用同一显式writer，规范简单板12mil顶/底层的[正式菜单另存与双重重开](../../verification/product/track-placement-live-verification.md#restricted-product-live-result)通过。底层默认writer仍拒绝Created，显式API仍非通用缺省保证。下文“普通主窗拒绝／门false”为原内部阶段记录，不覆盖当前有限接入，也不把原阶段改写成当时已开放。
+普通 `saveAsFile` 与内部 `saveAsFileWithCreated(path, options, error)` 都由主窗处理保存点和最近输出记录。前者仅在有新增段且符合[产品策略](track-placement-ui.md#restricted-product-candidate)时选用显式编码；后者要求调用者明确提供参数，用于内部验收，不是额外的菜单或 CLI 入口。
 
-`MainWindow::saveAsFileWithCreated(path, options, error)` 已把主窗中真实提交的 Created 走线接到显式 writer 发布流程。成功后工作副本进入保存点，撤销变 dirty、重做回到保存点变 clean；写出失败保留文档、身份、历史、dirty 和最近成功输出元信息。普通 `saveAsFile`／文件菜单继续使用默认 writer，仍拒绝 Created，`trackPlacementUserEntryAvailable()` 仍为 `false`。
-
-这是**内部显式验收 API**，没有增加用户菜单、命令行开关或 FT 默认值，不代表原 AUTOTRAX 兼容，也不代表普通产品新增功能已开放。
+成功写出标记保存点，撤销离开保存点变 dirty，重做返回变 clean。失败保留文档、身份、历史、dirty 和最近成功输出。文件框和重入保护见[另存规则](pcb-save-as.md#explore-ex-030)。
 
 ## 调用与职责
 
@@ -33,11 +31,11 @@ const bool saved = window.saveAsFileWithCreated(newPath, options, &error);
 
 直接 public 保存与菜单文件框都只取消临时走线。菜单原有命令分派也保留相同规则，不再依赖必须先经过 QAction 才能正确取消。取消路径不扩大为清除全部选择或测量。
 
-默认文件框打开前保存修订、当前文档、原始文档和载入代次；用户选定路径后，只要这些信息变化或仍在后台载入，就拒绝陈旧写出。即使后台载入失败、当前文档和修订没变，载入代次改变仍让旧文件框失效。现有“文件框期间移动旧走线”的回归继续通过，原选择没有被取消操作清掉。
+普通文件框返回后还会核对文档与来源身份、工作修订、载入代次和保存代次。即使载入失败或再次保存未改变几何，旧选择也不得继续写出。见[主窗重入](mainwindow-load-lifecycle.md#reentrant-publication)。
 
 显式 API 接收调用方已选择的路径，不自行弹文件框。诊断宿主若提供原生路径选择，应在打开文件框前取消预览并记录文档／修订，在文件框返回后复核；真实桌面验收须另行排程，不能把 offscreen 测试当作原生文件框验收。
 
-## 专项与回归结果
+## 历史：仅有显式入口时的专项与回归结果
 
 新增 `tests/MainWindowCreatedSaveTests.cpp` 全部通过真实 MainWindow API 建立保存点，没有直接 writer 调用加手动 `markSaved()` 冒充主窗测试。所有文件均为 `QTemporaryDir` 中的独立合成输入，逐项比较输入字节；不使用原软件或用户原件。专项覆盖：
 
@@ -66,4 +64,4 @@ const bool saved = window.saveAsFileWithCreated(newPath, options, &error);
 
 本地证据包括 `session-audit.json`（同一 Pi `deng/gpt-6.1-sol high` 的实际 model／thinking／assistant／成功工具原事件）、`build-exit.json`、`build-attempt2-exit.json`、`tests-exit.json`、首轮失败回执及各测试文本日志。没有改变 `CommandCatalog` 能力门、选择默认编码、合并 dev、推送或派生代理。
 
-当前结果为**实现及局部 offscreen 验证通过**。本轮未操作桌面，Windows 原生文件框中显式另存、保存后的真实窗口 clean／Undo／Redo，以及真实重开输出仍待父明确排程；原 AUTOTRAX 生成与重开兼容仍无证明。这些边界不因专项通过而改变。
+本轮只验证内部实现与局部 offscreen 路径。后续[显式接口现场](../../history/editing/mainwindow-created-save-live.md)和[有限正式入口](../../verification/product/track-placement-live-verification.md#restricted-product-live-result)分别取证，不能扩展到任意显式参数。

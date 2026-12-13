@@ -2,35 +2,23 @@
 
 <a id="restricted-product-candidate"></a>
 
-## EX-029 受限正式入口候选（菜单主路径及双重重开通过）
+## dev 自由走线入口
 
-后续三文件提示修复已通过[新父c0d584候选定向GUI](../../verification/product/track-placement-live-verification.md#visible-reason-live-result)：信息栏顶部独立标签直接显示新增可用性/拒绝原因，复用同一状态、不重解析、不抢焦点；四负例可见理由、失败保留、LIB redo隔离与返回正式入口已核。底层策略、保存及快捷键不变，新旧候选的验收范围分列。
-
-在[简单新增输出的原软件重开](../../verification/legacy/pcb-legacy-native-verification.md#created-output-result)通过后，已实现并合入当前工作区九文件候选：唯一 `trackPlacementUserEntryAvailable()` 开启，但每个板图另经 `TrackCreationPolicy` 检查；菜单、画布F3及旧式P→T共用同一QAction。下面的“门false／默认主窗拒绝全部Created”描述此前内部阶段，不再代表该候选代码；候选已通过父离线及增量构建复验，后续[真实菜单主路径与双重重开](../../verification/product/track-placement-live-verification.md#restricted-product-live-result)也已父核；后续[输入与预览补验](../../verification/product/track-placement-live-verification.md#input-followup-result)也已父核；[画布F3与铜层字段焦点隔离](../../verification/product/track-placement-live-verification.md#manual-f3-result)后由用户人工确认通过，其它上下文仍未闭环。
+菜单、画布 F3 和 P→T 共用一个 QAction。命令目录开放入口，具体板图再由 [TrackCreationPolicy](../../../src/application/TrackCreationPolicy.cpp) 判断是否可用。文件信息区固定显示可用性或拒绝原因。
 
 **范围：** 标准 `PCB FILE 4` 头，仅自由FT与ENDPCB，全CRLF且末尾CRLF、无DOS EOF/空白变体；输入为空板或七字段width12、layer1/6、extra1的规范FT序列。正式新增宽度固定12mil，用户必须选择可见顶/底层；坐标沿现有整数、±1000000与非零长度约束，不把模型范围等同原软件全坐标实测。不适用板图禁用新增并给中文原因；旧移动/删除另存保持。NETDEF、元件/其它图元、其它宽度、六字段/LF/混合换行不在本次正式新增范围，显式研究API不受产品策略冒充。
 
 源策略使用严格读取器的顶层边界和逐记录规范字节比对，不复制行索引或猜ENDPCB；按原件共享身份缓存，只在成功换板或清板时更新，焦点、工作修订与撤销不重复解析。参数框返回重新核原件/工作文档/修订/读取代次及图层。普通另存含Created时重新核源策略与所有Created，再复用显式writer写七字段CRLF/extra1；内存extra仍空。无Created仍走原默认writer，底层默认writer本身仍拒绝Created，同输入/已有目标/容量/身份和陈旧文件框保护保持。
 
-子树Release/offscreen定向6/6、全量25/25通过，新增专项27项（含初始化/清理），覆盖三种入口、19种格式负例、普通另存、保存点、缓存失效、模态代次及合成Qt IME。父审补丁并逐文件SHA核一致后，在原增量构建中出现18/25、六组崩溃及一组异常状态值：Ninja的MSVC头文件前缀缓存乱码、旧引用对象依赖为0，新增MainWindow字段后旧TU仅重链。详见[增量依赖阻塞](../../qt-development.md#ex029-incremental-dependency)。该失败未隐藏；后续双UTF-8控制台修复已由CMake自动探测及真实依赖证明，父全量25/25、头文件触碰后实际增量8/8通过。当前父候选SHA为6f2c3351…，正式鼠标菜单、Windows另存防覆盖和新输出产品／原软件重开已另轮通过，小写p→t、参数字段真实IME、可见预览与成功换板随后补验通过；画布F3/铜层字段后由用户人工确认，其它上下文仍未验。[EX-029](../../exploration-backlog.md#ex-029)继续保留。
-
-## 历史内部接入阶段
-
-本阶段把现有 `TrackPlacementController` 接入 `MainWindow`，复用其文档身份、修订、临时状态和提交校验。未改写控制器、编辑会话或 writer，也没有复制新增历史核心。
-
-## 历史能力门与现行入口
-
 <a id="explore-ex-029"></a>
 
-早期内部候选的 `trackPlacementUserEntryAvailable()` 返回 `false`，当时菜单、F3 与 P→T 均禁用。现在该函数返回 `true`，共用的 QAction 还需通过上方的板图策略。F3 是画布 `WidgetShortcut`。
+**验收范围**：[菜单、Windows 另存及双重重开](../../verification/product/track-placement-live-verification.md#restricted-product-live-result)、[键盘与预览](../../verification/product/track-placement-live-verification.md#input-followup-result)、[人工 F3](../../verification/product/track-placement-live-verification.md#manual-f3-result)与[拒绝原因](../../verification/product/track-placement-live-verification.md#visible-reason-live-result)按各自候选解释。未覆盖范围见[探索 EX-029](../../exploration-backlog.md#ex-029)。
 
-[探索 EX-029](../../exploration-backlog.md#ex-029)。
-
-早期参数窗口允许显式指定线宽和层，仅用于内部验证。dev 用户入口固定 12 mil，只输入可见层 1 或 6，参数框返回后会复查文档与修订。
+早期内部候选只开放显式测试接口，参数框允许指定宽度；当前用户窗口固定宽度，只让用户输入可见层 1 或 6。历史构建中头文件依赖识别错误导致 18/25 组通过，后经[双 UTF-8 修复](../../qt-development.md#ex029-incremental-dependency)全量 25/25、实际增量 8/8 通过；这不是窗口证据。
 
 ## 显式内部接口
 
-接口位于 `src/ui/MainWindow.h`，仅供测试、内部验收和后续产品命令复用；它们不是面向当前用户开放的新增入口。
+以下是 `src/ui/MainWindow.h` 的程序接口。取点与取消逻辑也服务于用户命令，但直接调用接口不证明菜单或快捷键可用。
 
 | 接口 | 行为 |
 | --- | --- |
@@ -66,12 +54,12 @@
 
 主窗析构在成员销毁前移除 qApp 事件过滤、解除 qApp、画布及走线面板到主窗的回调，避免子控件随后隐藏时访问已销毁的控制器或 QAction 容器。
 
-## 验证与边界
+## 历史：内部阶段的验证与边界
 
-本阶段仅使用 Windows Qt 6.12 / MSVC Debug、`QT_QPA_PLATFORM=offscreen` 验证，未启动可见桌面窗口，没有真实产品交互或截图验收。真实 GUI 由协调者排队验收；本阶段也不构成原软件新增 FT 或保存兼容证明。
+以下是最初的 Windows Qt 6.12 / MSVC Debug、`QT_QPA_PLATFORM=offscreen` 测试，仅验证内部交互，不替代上方独立窗口记录。
 
 新增 `tests/TrackPlacementUiTests.cpp`，11 项通过（含初始化/清理），覆盖能力门、画布与整数面板、预览不 dirty/不分配身份、非法点、取消、后端拒绝保留预览、成功发布、Created 编辑、Undo/Redo、模态/同步异步换图/隐藏层、失效修订、文本焦点。既有 Editing、Shell、Selection、Navigation、EndpointSnap 五组同步回归。最终 CTest 6/6，13.41 秒，构建、专项和 CTest 实际退出码均为 0。
 
-测试通过忽略目录内独立 CMake harness 注册，未修改仓库 CMake 或既有测试；协调者需将新专项链接到 pt_ui / Qt6::Test 并注册 offscreen 执行。
+当时用隔离 CMake 工程测试，未修改根 CMake；目前 [CMakeLists.txt](../../../CMakeLists.txt) 已注册该专项。
 
 本机证据：`.local-analysis/track-placement-ui/` 的 `session-audit.json`、`build-debug-final.log`、`track-placement-ui-debug.txt`、`ctest-debug-final.log`、`ctest-debug-final-exit.json`。首轮退出 8 的析构崩溃，以及第二轮菜单 Esc 回归失败亦保留在 `ctest-debug.log`、`ctest-debug-exit.json`、`ctest-debug-attempt2.log` 和对应退出回执中；最终通过不覆盖这些失败事实。

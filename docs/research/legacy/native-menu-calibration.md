@@ -1,5 +1,7 @@
 # 原 AUTOTRAX 菜单选择校准
 
+查[按键通道](#shortcut-offline-semantics)、[配置隔离](#isolation-offline-repair)、[第六槽导航](#sixth-navigation-conclusion)或[第八槽状态页](../config/legacy-dosbox-configuration.md#eighth-status-conclusion)。以下按原阶段保留失败与时限，不据旧计划恢复现场。
+
 本轮先离线复核 2026-11-02 单线样例现场的原图、RPC、窗口矩形及输入通道。**File 点击坐标已经包含裁剪原点，不能将误入 BLOCK 简单归为漏加偏移；单字符 Shortcut 与 Shift 修饰的字母走不同输入通道。** 当时依据既有成功记录建议优先复用 Shift+I；后续 EX-005 的相同公开参数却出现 IME 候选框，因此该建议不构成普遍保证，最新[原 AST／假 API 结论与消费者边界](#shortcut-offline-semantics)已限定其范围。DOS 客体指针与菜单高亮的关系仍待实测，尚未据此核定 FT 默认字段。
 
 本轮沿用 Pi `deng/gpt-6.1-sol high`，分支 `verify/native-menu-calibration`，fetch 后 `HEAD=origin/dev=fbda57f66abeb04e8aab574667e465b735405c9c`。模型／thinking 事件、实际 assistant 和成功工具回执见本工作树忽略目录 `.local-analysis/native-menu-calibration/session-audit.json`。随后附加监督 Task `task_5762f1bd719e`／Dispatch `ctx_001465cfe3a8`；范围仅限本报告、原软件单线保存重开报告及本地证据，不改 writer、UI、CMake，不自行合 dev 或推送。

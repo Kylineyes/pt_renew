@@ -14,4 +14,11 @@
 | 原软件有哪些可复现的行为和文件样例？ | [原软件研究](topics/legacy.md) |
 | 如何构建、分层测试和解释证据？ | [工程与验证](topics/engineering.md) |
 
-需要追查技术细节、现场记录或旧版限制时，按[完整资料索引](reference-index.md)定位。发布包、开发分支、测试宿主和原软件的结果不互相替代。历史记录不是现行授权。
+## 按需深入
+
+- 查实现与约束：[板图、库、网络](reference-index.md#reference-board) · [编辑与写出](reference-index.md#reference-editing)。
+- 查研究：[配置与启动](reference-index.md#research-config) · [原软件语义](reference-index.md#research-legacy)。
+- 查证据：[产品](reference-index.md#verification-product) · [原软件](reference-index.md#verification-legacy) · [异步](reference-index.md#verification-async) · [控制工具](reference-index.md#verification-control)。
+- 查旧记录：[版本与发布](reference-index.md#releases) · [编辑集成](reference-index.md#history-editing) · [原软件现场](reference-index.md#history-legacy) · [异步实验](reference-index.md#history-async) · [桌面控制](reference-index.md#history-control)。
+
+只查一个待办：在仓库根运行 `python tools/check_exploration_docs.py --item EX-030`，替换编号即可。旧链接迁移后可用原文件名在[自动索引](reference-index.md)的源码中检索，或用 `git ls-files 'docs/**/原文件名.md'` 定位。发布包、开发分支、测试宿主和原软件的结果不互相替代。历史记录不是现行授权。

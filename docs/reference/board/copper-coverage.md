@@ -18,7 +18,7 @@
 
 ## 原始文件范围
 
-> 后续已建立覆盖模块描述符与入口映射，见 [覆盖模块映射](../../research/legacy/legacy-overlays.md)。该工具解决 EXE 到 OVR 的定位问题，尚未恢复文字笔画。
+> [覆盖模块映射](../../research/legacy/legacy-overlays.md)用于 EXE 到 OVR 的定位；具体笔画表和未验边界见上方文字专题。
 
 原软件位于 `D:/project/pt_renew/pt`。所有验证均以只读访问或 `.local-analysis/verification-09/` 下的隔离副本进行；本阶段没有执行 DOS 原软件或任何会写原始目录的工具。
 

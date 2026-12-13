@@ -2,7 +2,7 @@
 
 <a id="explore-ex-007"></a>
 
-`LegacyPcbWriter` 增加可消费现有插入预检与编码器的输出入口。调用方必须明确提供编码参数；本功能通过本项目严格解析与语义检查，**不是原 AUTOTRAX 接受这些新增记录的兼容证明**。后续[原生单线基准](../../verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)已核定本场景七字段、extra=1及CRLF，后续[产品简单新增输出](../../verification/legacy/pcb-legacy-native-verification.md#created-output-result)已通过固定原软件独立重开，范围为纯FT/CRLF/七字段extra=1/12mil顶底层，不扩大本页全部显式参数组合；现有默认写出入口继续拒绝新建走线，正式产品策略另由EX-029接入。
+`LegacyPcbWriter` 增加可消费现有插入预检与编码器的输出入口。调用方必须明确提供编码参数；本功能通过本项目严格解析与语义检查，**不是原 AUTOTRAX 接受这些新增记录的兼容证明**。后续[原生单线基准](../../verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)已核定本场景七字段、extra=1及CRLF，后续[产品简单新增输出](../../verification/legacy/pcb-legacy-native-verification.md#created-output-result)已通过固定原软件独立重开，范围为纯FT/CRLF/七字段extra=1/12mil顶底层，不扩大本页全部显式参数组合；底层默认写出仍拒绝新建走线，主窗按[受限策略](track-placement-ui.md#restricted-product-candidate)选用显式接口。
 
 ## 接口与调用责任
 
@@ -48,4 +48,4 @@ auto saved = pt::LegacyPcbWriter::saveAsWithCreated(newPath, original, current, 
 
 本次独立 harness 的 Debug／Release 配置、构建（并行最多 2）及 CTest 真实退出均为 0，各 3/3 专项通过。新增 writer 专项各 67 项，现有插入预检各 72 项、预检工作流各 8 项，均零失败、零跳过；QtTest 统计包含初始化和清理。Debug CTest 合计 156.15 秒，Release 21.26 秒；其中新增 writer 专项分别 124.22／18.54 秒，正式 CTest 建议至少 240 秒预算。首次构建曾发现测试中把 NETDEF 的 QByteArray 元数据赋为 QString，修正后两配置通过，初次失败日志另存。
 
-本专项只涉及源代码与文件系统，不启动桌面，不读截图。独立工作树使用忽略的 `.local-analysis/track-explicit-output/harness/`，不修改跟踪 CMake；专项目标与全量 Debug／Release 验收由协调者纳入正式构建。测试结果和本次实际模型／thinking／assistant／工具审计保存在同一证据目录。原 AUTOTRAX 实际生成样例、默认编码和原软件重开验收仍待专门证据，不能由本次合成测试替代。
+本专项只涉及源代码与文件系统，不启动桌面，不读截图。独立工作树使用忽略的 `.local-analysis/track-explicit-output/harness/`，不修改跟踪 CMake；专项目标与全量 Debug／Release 验收由协调者纳入正式构建。测试结果和本次实际模型／thinking／assistant／工具审计保存在同一证据目录。原软件样例和重开证据见页首，不由此处合成测试替代。
