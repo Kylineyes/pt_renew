@@ -212,6 +212,23 @@ H2恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`的5分钟准备门已超时拒
 
 子树 `ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-qt-calibration-foreground/` 保留原始记录与图片。协调树 `.local-analysis/acceptance-wave/h2-uia-precheck/` 含 `check.py`、`result.json` 和只加 BOM 的脚本（SHA-256 `9ab6ea7ffc9ca43c1ebe54822c79736fdd0846595517c93805f917127cd283a3`）。
 
+<a id="ex030-qt-focus"></a>
+
+### 两个模态框的焦点与跨来源时限
+
+2026-12-13 `task_f1a80ccb6d30/ctx_418de3e841af` 首轮工具前四次 502，原派发恢复后在原时限内结算。独立校准器 10:40:21–10:41:11 UTC 自然退场，校准器与采集器原等待均为 0。协调核对 56 个清单成员、245 条 Qt 记录、两次绑定查询和两次窗口读的原回执、两份 Pi 实读图片载荷与原图 SHA-256。无菜单 RPC、无输入、未启动宿主。Windows PowerShell 5.1 使用同一 BOM 脚本完成预检及真实绑定查询。
+
+| 独立窗口 | 本次能证实的初态 | UIA / Orca 单路核完（ms） | 整段（ms） |
+| --- | --- | ---: | ---: |
+| 移动 | `moveDeltaX` 的 `HasKeyboardFocus=true`，`moveDeltaY=false`，两个值均为 0 | 455.394 / 1463.023 | 1924.417 |
+| 放弃 | 「取消」有键盘焦点，「放弃更改」没有；Qt 另报默认按钮为取消 | 438.733 / 480.997 | 923.862 |
+
+两框的原生前景是各自顶层窗口，子控件 HWND 均为 0，Orca 的 `focusedElementId` 均为 null。单独绑定 UIA 补足了初始焦点证据，但从首路请求开始到第二路核完，即便去掉首尾开销也要 1920.583 / 921.698 ms，**均不能作为同一 500 ms 内的动作依据**。不允许从第二路返回重新计时。读图取证与实时索引核对用途不同；`--no-screenshot` 只读树不能替代任何要求的原图或读图授权。
+
+受保护的 `src/ui/MainWindow.cpp`（SHA-256 `304464ce…`）与校准器不同：两边都有 `moveDeltaX/Y`，但产品标签还标明整数与方向，移动按钮位于 `QDialogButtonBox`；放弃框按角色添加按钮，未设置校准器的 `discardButton`、`cancelButton` 对象名。不能搬用校准器的完整 AutomationId、索引或画面。字段切换、动作可达性、菜单前景与退出路径均未据此验证。
+
+执行树 `.local-analysis/isolated-acceptance/ex030-qt-calibration-focus/`；协调树 `.local-analysis/acceptance-wave/h2-uia-precheck/` 的 `check_focus.py`、`focus-result.json`。`timed_tree.py` 的 7 项离线检查通过，包含一份真实旧无图主窗树、此次两框字段及合成无图、时限和错误样本；尚不能由此判断并行读耗时。
+
 ## 退场续段：风险已复现并修正，限定可见验收获准
 
 Task `task_257cd2dccc52/ctx_4bd98346e41d`在旧宿主派生探针中缩短截止并加独立救援，保留旧关闭逻辑，实际复现无人回答时同timer未触发期限、取消后closeBlocked持续等待。两个红测均由救援正常关闭、原wait1；不是产品崩溃。新宿主将close异步调度，使用独立单次watchdog，到期锁定失败码并只对本宿主拥有的合成脏板确认执行诊断失败收尾。新无人应答/取消后期限两项均wait1，正常放弃wait0，原十个offscreen场景重新通过。原1f13 EXE仍在原路径，源码/原final/build-4集合另以original.zip逐成员核验保留。
