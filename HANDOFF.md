@@ -1,6 +1,18 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前：EX-030 已修复 8 个失败场景，Windows 主窗回归通过，外部现场仍待验
+## 当前：EX-030 打开框、文档发布和启动 NET 归属
+
+协调 Pi `01a26f65-bcec-7130-a0e0-2251b4b39b0c`，从远端 `f7f6b30` 续办，分支 `fix/ex030-publication`，旧协调会话只读，不恢复或修改。用户要求完成 EX-030，既有自主推进和单一 Pi 窗口验收操作者 `cyxbmw/gpt-6.2-sol/high` 的明确覆盖继续有效，旧时限不复用。协调证据根 `.local-analysis/acceptance-wave/ex030-publication/`。
+
+`879d173` [补测 14 行、修复 13 个失效时序](docs/mainwindow-load-lifecycle.md#file-command-publication)，Release `build/ex030-publication/` 全量离线 26/26，重入 30/30（含初始化和清理）。四个 Qt 文件框测试入口均改用私有设置。上轮 `isolated.json` 10 项中 7 项原位未变，两份主窗源码用 Git `f7f6b30` 的 CRLF 检出字节、测试源用 LF 原 blob 复核。保留旧启动器拒绝；本轮连画布布局也已改变，旧二进制和不同批次库不可混用。
+
+同一分支指定 Pi `01a26f73-5137-7130-a0e0-22526c8ba452`（`cyxbmw/gpt-6.2-sol/high`）单次验收已结算，协调核 [14 个新增 Windows 业务行](docs/parallel-save-hardening-live.md#ex030-publication-windows)、21 张同 SHA 实读控件图、40 项清单、实际 qwindows.dll 路径和原等待 0/0。子槽 `ex030-publication-windows/`，父核 `windows-verified.json` 和 `ex030-publication-windows-proof.json`。
+
+同一操作者在 `a7a9d33` [启动网表面板显示期间的五行](docs/parallel-save-hardening-live.md#ex030-startup-windows)也已结算，4 个失效时序和 1 个对照通过，5 张实读图、24 项清单和原等待 0/0 已父核。子槽 `ex030-startup-windows/`，父核 `startup-verified.json`、`ex030-startup-windows-proof.json`。最终 `build/ex030-startup/` Release 全量离线 26/26，重入 35/35（含初始化、清理）。`startup.json` 冻结 QtTest `91f90698…` 和产品 `f22604ed…`；产品只构建未启动。首批 `candidate.json` 的两个变更源码按 `879d173` CRLF 复核；两批新头文件 `tests/FileDialogTestEnvironment.h` 均取 LF 原 blob，注意 Windows 检出转换。`cleanup.json` 记录两轮旧测试遗留合成夹具及暂存检查器清理，删除 2,529,859 字节，新增归档 0，清理净减 2,529,859 字节（不抵扣新增构建和证据）。
+
+**EX-030 尚未整体验收，当前无在途现场。** [原生路径隔离条件](docs/pcb-save-as.md#windows-native-save-history)：本机尚无已证可丢弃的 Windows 配置环境，私有 HKCU 不足以隔离 Shell 最近项目。不得在宿主用户配置上试开原生文件框。正式启动作废竞争仍缺同次可核的加载状态和动作禁用，外部 H2 仍须重新冻结同批库宿主、菜单前景与字段切换、双路 500 ms、实读图与双层原等待；仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、末 7 分钟仅收尾，移动后自动请求 B，不重跑 control/H1。
+
+## 历史：EX-030 已修复 8 个失败场景，Windows 主窗回归通过，外部现场仍待验
 
 本轮协调 Pi `01a26eca-9966-75b3-9cf5-46c8d62fcddb`，分支 `test/ex030-reentry-contract`。上轮协调会话只读，未恢复或修改。上次校准 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19` 已结算退出。本轮独立时段唯一操作者 Pi `01a26eea-61dc-704d-96fd-e4901ab545c3`，复用分支 `Kylineyes/ex030-h2-runner-resume`，已核本次派发、模型和强度 `cyxbmw/gpt-6.2-sol/high`。旧 `review-tools-20261210` 只读，不写入或重新派发。
 

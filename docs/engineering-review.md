@@ -79,6 +79,8 @@
 
 归入[EX-030](exploration-backlog.md#ex-030)。用合成启动参数和有界阻塞复现该顺序；明确启动 NET 只消费同一请求成功，失败/作废必须解除该计划，下一次板图不继承。产品层/启动逻辑回归与真实 CLI 窗口证据分开记录。
 
+**后续另一触发点：** `879d173` 已将 NET 路径绑定在板图读取回调中，但 `openNetlist` 在发起读取前还会显示并置前网表面板。这两个操作会发出同步通知。使用同批库和合成 A.PCB、B.PCB、A.NET，等面板显示时在 `visibilityChanged` 直接槽中同步换 B 或关闭，均在 A 的完成信号已被抑制时仍读到了 A.NET；正常对照则是 A 和 A.NET 各一个成功信号。这里是**旧 NET 在新板状态下才开始读取**，不是 EX-033 的“已启动的 NET 回调迟到”。[面板显示后的载入代次修复和五行对照](mainwindow-load-lifecycle.md#startup-dock-generation)另覆盖重开同一路径、后继探测失败。
+
 <a id="loading-status-edits"></a>
 
 ### P3：加载中的编辑覆盖持续提示

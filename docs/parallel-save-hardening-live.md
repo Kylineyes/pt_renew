@@ -8,6 +8,26 @@
 
 ## 后续候选：真实重入触发与证据边界
 
+<a id="ex030-startup-windows"></a>
+
+### 2026-12-13 启动 NET：网表面板显示期间的 Windows 回归
+
+同一 Pi 会话 `01a26f73-5137-7130-a0e0-22526c8ba452`（`cyxbmw/gpt-6.2-sol/high`）在 `a7a9d33` 的新 QtTest 候选 `91f90698…` 上只运行[启动网表归属五行](mainwindow-load-lifecycle.md#startup-dock-generation)。13:04:38–13:04:40 UTC，实际平台 windows、Qt 6.12.0、进程内 qwindows.dll 路径和摘要已核。五行及初始化、清理 7/7 通过，原等待 0/0，无同名残留。34 次前景采样中，22 次自有窗可见且在前景，12 次未见自有窗。
+
+对照图同时显示 A.PCB、A.NET 和两节点 GND；同步换成 B、重开同一路径 A、关板、探测失败保留 A 的四张图均无网络来源。文档身份、四行均无旧请求完成信号，以及所有 watcher 已销毁，以断言为准。注入点仅为停靠窗 `visibilityChanged`，不是分别触发每个内部边界，更不是正式 EXE 的自然竞争。
+
+协调核 `.local-analysis/acceptance-wave/ex030-publication/ex030-startup-windows/` 的 24 项清单、5 张原图与实读载荷、18 项候选及 10 项引用。私有 hive 与两份日志共 24,576 字节原位保留。未重跑上一批 14 行现场。两批的窗口图、库和可执行文件分别归属各自的提交，不能互换。
+
+<a id="ex030-publication-windows"></a>
+
+### 2026-12-13 旧文件选择、发布通知及确认析构的 Windows 回归
+
+指定 Pi `cyxbmw/gpt-6.2-sol/high`（会话 `01a26f73-5137-7130-a0e0-22526c8ba452`）仅对 `879d173` 的[新增 14 个业务行](mainwindow-load-lifecycle.md#file-command-publication)执行一次可见测试。12:50:52–12:50:55 UTC，QtTest `5834addb…` 的 14 行与初始化、清理均通过。81 次活动桌面采样中 62 次前景属于本进程，其余 19 次无可见自有窗。两层原创建句柄等待为 0/0，无同名残留。测试进程内从实际模块句柄取得 `qwindows.dll` 路径，核对 Qt 6.12.0、平台 `windows` 和插件摘要 `12eef54b…`；不回填上一候选的模块日志缺口。
+
+六行打开框均实际选中 B，普通打开显示 B，同步／异步换板保留 C，先关板的仍为空，另存或撤销后的仍为 A。五行同步通知均保留 C，标题、画布指针和动作状态以断言为准。两行后继读排队时加载提示可见，失败行未载入板图，底部仍用通用的“当前工作副本仍保留”提示。放弃框销毁时发生撤销和重做，原 A 的修改、保存点及历史保留。两张打开框列表抓图仅见 B，其他四张见 A/B/C；文件名、实际接受路径与各自终态均已独立核对。
+
+证据根 `.local-analysis/acceptance-wave/ex030-publication/`。协调复核 `ex030-publication-windows/manifest.json` 的 40 个文件、21 份指定模型实读 PNG 载荷、18 项候选及 10 项引用、XML、前景采样及原等待。该槽保留私有 hive 和日志共 69,632 字节，工作区清单外的文档改动来自协调。控件图不是系统桌面截图；测试使用非原生 Qt 文件框，不能替代正式 CLI 自然竞争、Windows 原生框或 H2。
+
 <a id="ex030-reentry-windows-tests"></a>
 
 ### 2026-12-13 新候选 Windows 主窗回归

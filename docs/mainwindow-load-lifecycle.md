@@ -23,13 +23,44 @@
 
 此目标使用 `Qt::AA_DontUseNativeDialogs`；不把 Qt 文件框、测试内的 QAction/公开 API 调用等同于 Windows 原生另存框、外部受控 H2 或正式 CLI 的竞争。系统会话结束需另验。下文为原修复的历史记录。
 
+<a id="file-command-publication"></a>
+
+### 旧打开框、确认框销毁及文档分发
+
+在先前 8 个反例之外，`879d173` 补测了 14 个业务行。普通打开作为正对照；其余 13 行在修正前各有失败断言，不能把不同触发顺序等同于 13 个独立根因。全部只用合成小板，在测试内连接同步槽或使用限时读队列，不向正式程序添加入口。
+
+| 触发顺序 | 修正前观察 | 当前处理与回归依据 |
+| --- | --- | --- |
+| A 的打开框显示期间同步或异步换成 C、关闭、另存或移动后撤销，再选择 B（5 行） | 旧选择仍读入 B，替换已经更新的工作状态 | 在命令通知前保留载入代次、保存代次、编辑修订及文档和来源身份。返回后有任一变化就不发起旧读取；同时检查实际选择路径、成功信号、原件字节、保存记录或重做分支。对照行确认状态没变时 B 正常载入。 |
+| 关闭命令发通知、清板／载入／保存改文件信息、画布取消交互时同步打开 C（5 行） | C 被清空、标题来自上一块板，或画布和编辑会话指向不同文档 | 文件命令在同步通知后再核快照。统一刷新画布、浏览器和动作，文档被接管时停止旧分发；画布在递归设置文档时也检查自己的代次。标题在文本通知返回后只读当前来源。已经成功写出的文件仍有效。 |
+| 同步探测成功或失败更新信息时，后继 B 已排队但未开始读（2 行） | 旧成功提示覆盖加载提示，或旧失败路径禁用关闭入口 | 单独检查加载代次，不把“文档未换”当作请求仍有效。排队期间打开和另存禁用、关闭可用，释放后仅 B 有成功信号。 |
+| 用户已点放弃，确认框销毁通知中撤销再重做（1 行） | 几何恢复但修订变了，旧确认仍使 B 成功替换 | 在销毁前只记按钮选择，销毁后防递归标志仍生效时才核状态。旧请求不得成功换板或加载配套 NET；核原工作副本、修改和重做、跨保存点的历史及文件字节。 |
+
+证据根 `.local-analysis/acceptance-wave/ex030-publication/`。第一次构建脚本返回失败但没有 QtTest 明细，不据此计数；同一可执行文件定向 XML `red-new.xml` 显示 12 行失败、普通打开通过，`stage1.xml` 修正后含原回归 29 项通过。`teardown-red.xml` 单独复现销毁时序错误。Release `build/ex030-publication/` 完整 CTest 26/26 组通过（`full.xml`），其中重入组 28 个业务行和初始化、清理共 30 项通过。新 18 项清单 `candidate.json`：QtTest `5834addb…`、产品 EXE `785f45c5…`，后者只构建未做正式 CLI 验收。画布布局已变，不能使用旧宿主或混用不同批次的库、源码与头文件。
+
+<a id="startup-dock-generation"></a>
+
+### 启动网表在面板显示期间丢失请求归属
+
+`a7a9d33` 修复的重入时序发生在板图 A 成功发布**之后**、`NetlistBrowser::requestFile(A.NET)` **之前**。原有 PCB 完成回调虽已把 NET 路径与代次绑定，显示和置前网表面板仍可同步调用外部槽。若此时换成 B，随后才开始的 A.NET 读取反而会取得 B 的新代次；仅验证 NET 回调本身是否过期不能阻止它。现在在取消放置、显示面板及置前之后分别核对原载入代次，失效便不再提交 NET 读取。
+
+| 面板首次可见且 A 已安装、NET 尚未启动时 | 修正前 | 修正后 |
+| --- | --- | --- |
+| 不触发重入 | A 与 A.NET 各一个成功信号 | 相同，核 NET 来源 |
+| 同步打开 B 或重新打开相同路径的 A | 旧板完成信号为零，但仍有一次 NET 完成 | 当前板分别为 B 或新 A；旧板与 NET 完成信号均为零，无网表 |
+| 关闭板图或同步检查不存在的路径 | 已清板或仍保留 A，旧 NET 仍发完成信号 | 分别无板或保留原 A；均无旧 NET，打开与另存状态符合当前文档 |
+
+验证使用 `startupNetFollowsDockOwner` 的真实停靠窗 `visibilityChanged` 直接槽，等待所有原 watcher 销毁。协调证据仍在 `ex030-publication/`：`dock-test.log` 的最小探针对照退出 0、换 B 和关闭各 12；`staged-red.xml` 的四行均实际多收到 1 次 NET 完成。首次探针编译缺少 MSVC 的 `/Zc:__cplusplus`，另一次临时源码读取被截断导致试编失败，均保留为工具失败，不计产品结果。红测暂存测试文件已逐字节核对与正式回归一致。修正按仓库完整源文件构建，独立 Release `build/ex030-startup/` 定向 7/7（含初始化、清理），全量 26/26 组、重入 35/35 项通过，见 `startup-green.xml`、`startup-full.xml`、`startup.json`。[Windows 上的同组验证](parallel-save-hardening-live.md#ex030-startup-windows)另行取证。此处不是正式进程启动读取尚未结束时的自然取消，也不替代 EX-033 迟到 NET 回调的验收。
+
 <a id="reentry-private-settings"></a>
 
 ### Qt 文件框测试的 Windows 设置隔离
 
 现场启动前发现：[Qt 6.12.0 的 QFileDialog](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/dialogs/qfiledialog.cpp#L2834) 保存 `QtProject/FileDialog` 下的 `history` 和 `lastVisited`。[显式指定作用域和组织名的 QSettings 构造函数](https://github.com/qt/qtbase/blob/v6.12.0/src/corelib/io/qsettings.cpp#L2561) 使用 NativeFormat，不受 `setDefaultFormat` 控制。只设置临时目录、使用非原生文件框或 offscreen 不能保证隔离 Windows 用户设置。此前未隔离的离线测试不能排除已更新当前用户的 Qt 文件框历史；没有读取、删除或回滚用户的历史记录。
 
-仅新重入测试程序在 Windows 创建 QApplication 前，使用 `RegLoadAppKeyW` 在独占临时目录创建进程私有 hive，以 `RegOverridePredefKey` 映射本进程 HKCU。先从私有句柄创建随机目录名对应的标记，再从映射读回；失败即退出，不启动窗口。另存场景通过原 hive 句柄核对 `Software/QtProject/OrganizationDefaults/FileDialog/lastVisited` 存在，应用析构后解除映射并释放句柄。此举不改变发行程序设置策略，也不表示其它独立测试程序已获得隔离。
+原版仅新重入测试程序在 Windows 创建 QApplication 前，使用 `RegLoadAppKeyW` 在独占临时目录创建进程私有 hive，以 `RegOverridePredefKey` 映射本进程 HKCU。先从私有句柄创建随机目录名对应的标记，再从映射读回；失败即退出，不启动窗口。另存场景通过原 hive 句柄核对 `Software/QtProject/OrganizationDefaults/FileDialog/lastVisited` 存在，应用析构后解除映射并释放句柄。此举不改变发行程序设置策略。
+
+`879d173` 将同一逻辑提取为 `tests/FileDialogTestEnvironment.h`。重入、主窗 Created 另存、产品新增、写出四个使用文件框的测试程序均在创建 QApplication 前启用 Qt 文件框和 Windows 私有设置；最后销毁应用再释放设置。重入组检查打开和另存后私有键存在；同进程内存在该键并不逐次证明每个路径都已写入，更不能外推到 [Windows 原生通用文件框](pcb-save-as.md#windows-native-save-history)。
 
 首次全量 26/26 的测试程序摘要为 `b60b5c3c…`。私有设置版使用单独目录 `build/ex030-isolated/`，目标 `pt-mainwindow-reentry-tests.exe` 摘要 `84a307c61397e9bd59b9226a2a416d6522a21768c699982febbc6bdf69996ae2`，离线定向 16 项通过。两份候选的主窗源码相同；清单分别为 `candidate.json` 和 `isolated.json`。全量中另两组历史用例留下的合成 `async.pcb` 和 `empty.pcb` 经日志、路径和内容核实，进程退出后清除 58 字节。
 
