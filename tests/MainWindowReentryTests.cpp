@@ -389,6 +389,73 @@ private slots:
         QVERIFY(window.close());
     }
 
+    void startupNetFollowsDockOwner_data() {
+        QTest::addColumn<QString>("operation");
+        for (const auto* name : {"net-control", "net-replace", "net-same-path", "net-close", "net-failed"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void startupNetFollowsDockOwner() {
+        QFETCH(QString, operation);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.PCB"), b = dir.filePath("B.PCB"), net = dir.filePath("A.NET");
+        QVERIFY(create(a, board)); QVERIFY(create(b, other));
+        QVERIFY(create(net, "[\nU1\nDIP\nValue\n\n\n\n]\n(\nGND\nU1-1\nU1-2\n)\n"));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        QVERIFY(browser);
+        browser->hide();
+        const auto& session = window.editSession();
+        QSignalSpy boards(&window, &pt::MainWindow::boardLoadFinished);
+        QSignalSpy networks(browser, &pt::NetlistBrowser::netlistLoaded);
+        bool entered = false;
+        const auto connection = connect(browser, &QDockWidget::visibilityChanged, &window, [&](bool visible) {
+            if (!visible || entered) return;
+            entered = true;
+            // 已完成 A 的主窗发布，但尚未把路径交给 NET 读取器。
+            QVERIFY(session.original());
+            QCOMPARE(session.original()->filePath, a);
+            QVERIFY(!browser->netlist() && browser->findChildren<QFutureWatcherBase*>().isEmpty());
+            QVERIFY(boards.isEmpty() && networks.isEmpty());
+            const auto original = session.original();
+            if (operation == "net-replace") QVERIFY(window.inspectFile(b));
+            if (operation == "net-same-path") {
+                QVERIFY(window.inspectFile(a));
+                QVERIFY(session.original() != original);
+            }
+            if (operation == "net-close") action(window, "file.close")->trigger();
+            if (operation == "net-failed") {
+                QVERIFY(!window.inspectFile(dir.filePath("MISSING.PCB")));
+                QCOMPARE(session.original(), original);
+            }
+        });
+        const auto disconnectOnExit = qScopeGuard([connection] { QObject::disconnect(connection); });
+        window.requestOpenFileWithNetlist(a, net);
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        QVERIFY(entered);
+        const bool control = operation == "net-control";
+        QCOMPARE(boards.size(), control ? 1 : 0);
+        QCOMPARE(networks.size(), control ? 1 : 0);
+        if (control) {
+            QVERIFY(boards.first().first().toBool() && networks.first().first().toBool());
+            QVERIFY(browser->netlist());
+            QCOMPARE(browser->netlist()->filePath, net);
+        } else QVERIFY(!browser->netlist());
+        if (operation == "net-close") QVERIFY(!session.original() && !session.document());
+        else {
+            QVERIFY(session.original());
+            QCOMPARE(session.original()->filePath, operation == "net-replace" ? b : a);
+        }
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        QVERIFY(action(window, "file.open")->isEnabled());
+        QCOMPARE(action(window, "file.save_as")->isEnabled(), operation != "net-close");
+        capture(window, "settled");
+        QVERIFY(window.close());
+    }
+
     void openChooserKeepsNewerWork_data() {
         QTest::addColumn<QString>("operation");
         for (const auto* name : {"ordinary", "inspect", "async", "close", "checkpoint", "revision"})

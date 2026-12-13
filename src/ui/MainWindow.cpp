@@ -535,8 +535,15 @@ void MainWindow::executeCommand(const QString& id) {
 }
 
 void MainWindow::openNetlist(const QString& path) {
+    // 显示和置前停靠窗均可同步触发换板或关板。须在提交 NET 读取前再核 PCB 请求，
+    // 不能让失效的启动 NET 在新板的代次下开始读取。
+    const auto generation = m_loadGeneration;
     cancelTrackPlacement();
-    m_netlistBrowser->show();m_netlistBrowser->raise();m_netlistBrowser->requestFile(path);
+    if (generation != m_loadGeneration) return;
+    m_netlistBrowser->show();
+    if (generation != m_loadGeneration) return;
+    m_netlistBrowser->raise();
+    if (generation == m_loadGeneration) m_netlistBrowser->requestFile(path);
 }
 
 void MainWindow::openLibrary(const QString& path) {
