@@ -22,7 +22,7 @@ fix3 `task_840e389e4df4/ctx_51e288cbdd14` 已结算交付（23 项通过）。�
 
 `task_7796bc269a41/ctx_c6efe837adb1` 已结算。启动前操作者识别到文件框用户设置风险，协调明确禁止用户级写入和原 `b60b5c3c…` 现场启动。`7a51035` 仅为新测试目标增加 Windows 私有 HKCU 映射；此前未隔离的离线测试不能排除更新了 Qt 文件框历史。独立 `build/ex030-isolated/pt-mainwindow-reentry-tests.exe`（`84a307c6…`）定向 offscreen 和 Windows QtTest 均 16/16（含初始化、清理）。协调已核 50 项、20 图原载荷、两层原 wait 0。见[窗口证据与缺口](docs/parallel-save-hardening-live.md#ex030-reentry-windows-tests)。未留存 qwindows.dll 实际加载记录；私有 hive 及日志在子槽清单内保留，无同名进程残留。
 
-**EX-030 尚未整体验收。** QtTest 已覆盖真实主窗内同步探测、旧确认、过期 Qt 文件框及保存点，不能替代 Windows 原生另存框或正式 CLI 自然竞争。下一步先评估 Windows 原生框隔离和事件分派；外部 H2 另须按修订后的主窗 ABI 冻结一致的新候选和清单，再核菜单前景、字段切换、双路 500 ms、实读图与两级原等待。仍为单操作者、仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、预留末 7 分钟收尾。移动后宿主自动请求 B，不再手动开 B。不重跑 control/H1。
+**EX-030 尚未整体验收。** QtTest 已覆盖真实主窗内同步探测、旧确认、过期 Qt 文件框及保存点，不能替代 Windows 原生另存框或正式 CLI 自然竞争。产品修复已合入 `39f8c58`。协调在 `docs/ex030-native-modal-boundary` 核对 [Qt 6.12.0 原生阻塞循环限制](docs/pcb-save-as.md#windows-native-save-dispatch)，不能沿用测试中的 QTimer 做触发或救援。下一步先证原生框设置隔离和独立有界收尾；外部 H2 另须按修订后的主窗 ABI 冻结一致的新候选和清单，再核菜单前景、字段切换、双路 500 ms、实读图与两级原等待。仍为单操作者、仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、预留末 7 分钟收尾。移动后宿主自动请求 B，不再手动开 B。不重跑 control/H1。
 
 ## 历史：用户要求继续，EX-030 strict runner 独立离线续办
 

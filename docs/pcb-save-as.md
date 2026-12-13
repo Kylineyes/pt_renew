@@ -43,6 +43,16 @@
 
 [探索 EX-030](exploration-backlog.md#ex-030)。
 
+<a id="windows-native-save-dispatch"></a>
+
+### Windows 原生另存的事件分派限制
+
+产品 `MainWindow::saveAsDialog` 使用静态 `QFileDialog::getSaveFileName`。Qt 6.12.0 的[该接口文档与实现](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/dialogs/qfiledialog.cpp#L2439-L2466)明确说明：在 Windows 原生框的阻塞模态循环中不派发 `QTimer`。Windows 平台助手的 [exec](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowsdialoghelpers.cpp#L310-L318) 调用原生对象，[doExec](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowsdialoghelpers.cpp#L902-L916) 等待 `IFileDialog::Show` 返回后再派发接受或拒绝。这个结论仅针对该静态原生路径；不意味着所有 Windows 通知或所有 Qt 回调都被禁止。
+
+`MainWindowReentryTests` 故意使用 Qt 文件框，以 `QTimer` 在选择过程中调用同步／异步换板和另存，并用另一个定时器限制等待。直接去掉 `AA_DontUseNativeDialogs` 会同时失去有保证的触发方式和超时收尾，且原生框没有这些 Qt 子控件。不能据此试跑或把定时器未触发判为产品通过。
+
+原生验收前须另证用户设置和最近文件记录隔离、独立于 Qt 同线程定时器的有界收尾，以及在原生框仍可见且归属测试主窗期间可观测的回调。先用独立空白场景区分选框前、框内和返回后时序，再考虑合成 A／B 的替换；不得用工作线程直接调用 GUI。进程私有 HKCU 的 Qt 文件框验证不证明已隔离 Windows Shell 的所有副作用。此处只核了上游源码和本地调用点，未启动原生框。
+
 ## 验证边界
 
 `tests/WritingTests.cpp`覆盖原字节往返、移动与删除后的精确内容、来源及范围伪造、未支持图元修改、保存点分支、原路径／已有目标／NTFS路径拒绝、保存取消、保存失败保留历史，以及真实Qt移动框／文件框／重开流程。300字符目标名用于确定性触发临时文件已写入后的发布失败，并检查临时文件已清理；文件框期间编辑用例核对修订变化不会写出。
