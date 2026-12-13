@@ -375,10 +375,10 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：受阻；负责人：协调 Pi；分支：test/ex030-orca-provider；会话／证据：`01a270e5-8011-7418-89b0-e8922f3b7dc7`，`.local-analysis/acceptance-wave/ex030-orca/`。P0-A `task_464697e06ba4/ctx_44c388fa3b36` 已超时待结算，无现场。
+- 状态：受阻；负责人：协调 Pi；分支：test/ex030-orca-provider；会话／证据：`01a270e5-8011-7418-89b0-e8922f3b7dc7`，`.local-analysis/acceptance-wave/ex030-orca/`。派发已结算，隔离运行时受阻，无在途现场。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
-- 已知：[Windows 主窗回归](verification/product/parallel-save-hardening-live.md#ex030-target-windows)与[离线 H2](verification/product/parallel-save-hardening-live.md#ex030-target-host)通过，不能替代外部 H2。[批量读取原型](verification/product/parallel-save-hardening-live.md#ex030-cache)七阶段低于 500 ms，[原版隔离](verification/product/parallel-save-hardening-live.md#ex030-p0-isolation)未过，[计时](verification/product/parallel-save-hardening-live.md#ex030-p1-contract)与[动作](verification/product/parallel-save-hardening-live.md#ex030-p2-readiness)仅离线复核。受控展开已读到双禁用，正式 CLI 正对照通过但未命中作废竞争；Qt 文件框不代表原生框。
+- 已知：[Windows 主窗回归](verification/product/parallel-save-hardening-live.md#ex030-target-windows)与[离线 H2](verification/product/parallel-save-hardening-live.md#ex030-target-host)通过，不能替代外部 H2。[只读候选](verification/product/parallel-save-hardening-live.md#ex030-p0-provider)离线回放通过，[原版隔离](verification/product/parallel-save-hardening-live.md#ex030-p0-isolation)未过，[计时](verification/product/parallel-save-hardening-live.md#ex030-p1-contract)与[动作](verification/product/parallel-save-hardening-live.md#ex030-p2-readiness)仅离线复核。受控展开已读到双禁用，正式 CLI 正对照通过但未命中作废竞争；Qt 文件框不代表原生框。
 - 要回答：嵌套原生框／放弃确认期间同步替换、旧载入返回或修订变化时，当前实际窗口是否始终保留正确文档、历史、busy 和保存点？
 - 完成条件：只补[原生另存框内重入](reference/editing/pcb-save-as.md#windows-native-save-dispatch)、[正式启动作废](verification/product/parallel-save-hardening-live.md#ex030-expanded-cache)与[外部 H2](verification/product/parallel-save-hardening-live.md#ex030-cache)真实时序，核对窗口、文档、历史、保存点及退出。不复跑已验路径，不混用候选。
 

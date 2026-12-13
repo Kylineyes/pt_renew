@@ -2,13 +2,31 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 隔离条件](#ex030-p0-isolation) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
 [探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 ## 后续候选：真实重入触发与证据边界
+
+<a id="ex030-p0-provider"></a>
+
+### P0-A：只读候选已生成，未接入运行时
+
+**离线通过，不是 P1。** 子派发 `task_464697e06ba4/ctx_44c388fa3b36`（Pi `01a27126-db72-75e6-bc0c-ec5573ccd911`）等待模型超时，未交补丁，按失败结算。协调者在其结束后独立实现以下候选。P0-B、P1 和 P2 子任务各自交付的是预检、计时框架和离线模型，不是现场放行。
+
+- [生成器](../../../tools/ex030_provider/build.py)校验 Orca v1.4.284 [上游 Windows 脚本](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/native/computer-use-windows/runtime.ps1)（LF，Git blob `80f97aaa4251ff233971a4495a5a2fe4f3e6b986`，与已安装版按行相同）和固定独立校准器 `build/ex030-cache/batch.exe`。只在本机忽略目录生成，不下载、不改安装、不覆盖不同候选。生成结果含绝对目标路径；本机 SHA-256 `59f6db319d5ab4345ae8f2b16fa01f22bd834fb9ae151ccf4c299b1bc0cbe493`。
+- [只读入口](../../../tools/ex030_provider/cache.ps1)仅允许握手及指定 PID、HWND 的无图整窗请求，拒绝子树、激活和所有输入。缺原创建者传入的 PID、出生时间或映像、完整性、窗口根不符即拒绝；不按进程名枚举其它窗口。保留上游应用许可、窗口归属检查、快照代次、响应关联与渲染函数。[节点适配](../../../tools/ex030_provider/Node.cs)为每次请求新建缓存，使用 `AutomationElementMode.None`；从缓存读属性与模式后交给原渲染器，不复用实时对象。不支持的原生编辑控件、跨进程、缺关键字段、重复运行标识或超限均停止，不回落原生编辑读值。节点和深度限制约束缓存转换，不代表 Windows 建立缓存之前已限制遍历量，因此不能扩到任意应用。
+- [无窗口验证](../../../tools/ex030_provider/verify.py)使用真实 Windows PowerShell 5.1、默认策略、原 `-Serve` 就绪和握手。未设置目标绑定，9 个无绑定或越界请求均未返回快照，空输入退出正常。另一个无绑定进程使用[纯内存节点](../../../tools/ex030_provider/replay.ps1)回放 7 份[历史批量样本](#ex030-cache)，共 567 个节点；核字段、层级、坐标、禁用状态与动作集合。只有展开文件菜单和选中 FT 两份有同阶段 Orca 原树，107 + 108 行文本逐行一致。其余五份的矩形仅核屏幕坐标。旧样本未记录 `IsPassword` 与范围值 `IsReadOnly`，回放占位值及另外的遮盖、可写性、文本裁剪、缺字段、截断测试只属合成验证。
+
+~~~powershell
+# 需本机固定上游、校准器、ex030-cache/manifest.json 与所列原始样本；不是现场启动器。
+python -B tools/ex030_provider/build.py
+python -B tools/ex030_provider/verify.py
+~~~
+
+本机 `.local-analysis/acceptance-wave/ex030-orca/` 的 `upstream.ps1`、`provider/runtime.ps1` 和 `provider-dev/`。初次运行相对路径点入失败；后续验证脚本将环境复制为普通字典后读取 `SystemRoot` 大小写不符，现已改正。未执行真实窗口的 `GetUpdatedCache`、未验证实际双路时延。下一步先解决[隔离运行时](#ex030-p0-isolation)和脚本身份、策略与独立退场；不能以本候选替换现用实例的提供方，或以离线握手、原生微基准宣称端到端通过。
 
 <a id="ex030-p0-isolation"></a>
 

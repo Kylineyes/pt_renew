@@ -2,13 +2,13 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) `test/ex030-orca-provider`，授权派发 `run_e555d355fe90`。P0-B/P1/P2 仅离线交付。P0-A `ctx_44c388fa3b36` 12-13 21:09 UTC 已超时，仍在线，仅待结算，不重派。
+[EX-030](docs/exploration-backlog.md#ex-030) 受阻，四项派发已结算，无在途现场。P0-A 子任务超时，协调者补交只读候选，至今仅离线验证。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-p0-isolation)：原版另开监听，不改安装；P1 双路 <500 ms，动作、原图实读及退场未核准不启 P2。禁旧索引、强行激活、换通道。
+1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-p0-provider)：先核准只用管道、独立用户环境且不覆盖执行策略的运行时。不改安装。P1 同通道双路 <500 ms；首选走线、弹窗送达、原图实读及退场未核准不启 P2。禁旧索引、强行激活、换通道。
 2. CLI 缺自然加载内展开与关板送达。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制
