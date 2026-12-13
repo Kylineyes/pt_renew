@@ -8,6 +8,24 @@
 
 ## 后续候选：真实重入触发与证据边界
 
+<a id="ex030-current-host"></a>
+
+### 2026-12-13 同批库 H2 离线回归与几何核验
+
+主窗与画布重入修复后，协调用 `a7a9d33` 的完整 Release 构建 `build/ex030-startup/` 中的三份库和对应头文件，单独重建诊断宿主 `build/ex030-h2-current/ex030-host.exe`（765,440 字节，SHA-256 `718e4cf2d909a2c4eb9bc5647986beb1f828cedd80b88e0d48f477054087f26a`）。未覆盖旧候选、旧现场或产品库。复用旧目录的四个只读合成输入，共 659 字节，编译前后及运行后核对 69 项输入与独立宿主摘要。新宿主源 `2d1e65ea…`，不能把它当作旧候选 `251b0965…`。
+
+**发现的验证差异。** 旧宿主仅离线分支使用走线索引 0，即第一条 10 mil 顶层 FT，并非可见 H2 要求的第二条自由 FT。旧正例仍只证明当次模态与保留顺序，不证明目标或位移。新离线分支选索引 1，真实移动框中设置 ΔX=20、ΔY=15 后点击移动；可见分支仍不代替操作者选线或输入。宿主在移动前、移动后、嵌套同步探测返回后和最终关闭时分别记录三条线的来源、工作几何及画布是否与会话指向同一文档。
+
+| 检查 | 本次唯一离线 H2 结果 |
+| --- | --- |
+| 来源与目标 | A 来源摘要 `92f1a18c…`；仅底层第 4 行 FT 由 (600,100)→(900,100) 变为 (620,115)→(920,115)，宽 12、层 6、附加字段 42 不变。第一条自由线、U1 内线及来源均不变。 |
+| 编辑与重入 | 修订 2→3、dirty、可撤销、不可重做，未曾另存。宿主在记录移动后 80,200 ns 自动请求 B；一次续行被消费，确认框内探测 C 返回 false，仍是同一框，原框放弃后仍为 A。 |
+| 退场 | 同一 B watcher 完成并销毁，零板图或 NET 完成信号，几何及编辑身份保持。32 条事件，宿主与直接持有者原等待 0/0，实际模块 qoffscreen.dll。未执行 control、H1 或可见 H2。 |
+
+新增 [几何核验工具](../tools/audit_h2_geometry.py)：`python -B tools/audit_h2_geometry.py <events.jsonl>`，要求完整链且拒绝缺失、重复、错序、类型错配或几何／身份变化。阶段性前缀只供本地适配器拒绝不合规续行。旧 `shutdown-followup/green/H2` 日志缺少 `before-move`，实测按预期退出 2；不撤销旧结论。用 `python -B -m unittest discover -s tests -p test_audit_h2_geometry.py` 跑 7 项纯合成测试。本地新适配副本 64 项通过，包括真实离线日志不能作为 Windows 现场、旧映像拒绝和几何不符零发布。日志工具不判断窗口归属、令牌、用户输入、实际读图和退出；它们仍需独立核对。
+
+本机证据根 `.local-analysis/acceptance-wave/ex030-h2-current/`：`frozen.json`、`offscreen/result.json`、`offscreen/live/modal-followup/offscreen-only/events.jsonl`、`bridge-bound.log`、`reviewed.json`。离线启动器仅适用已经执行过的那次不可复用槽，旧可见启动器未放行。新桥接测试仅用模拟、历史结构回放及离线日志，不表明前景菜单、字段切换、正常退场和两级等待已在可见场景一起通过。
+
 <a id="ex030-startup-windows"></a>
 
 ### 2026-12-13 启动 NET：网表面板显示期间的 Windows 回归
@@ -204,6 +222,14 @@ H2恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`的5分钟准备门已超时拒
 七份旧回执中四份目标窗口号和 PID 相符，但原工具标记为 `synthetic_input/unverified`，仅确认投递；另三份（一次控件不存在、两次应用不存在）为未知。旧主窗快照 `0febc47c` 中选中 U1 内部线，移动菜单子项明确禁用；`9d6e780c` 显示源行 4、底层自由线、12 mil、附加字段 42，菜单已折叠。两者不能拼成可执行证据，且两份快照都没有明确的 `focusedElementId`。
 
 协调侧使用独立副本补充限定的后继窗口检查：保持目标进程、每步前景和焦点核对；点击后须有新快照并按阶段检查菜单命令、移动框、ΔX/ΔY 回读、自动 B 的原确认框、原 A 保留及不同的退场框。移动走线提交后 `publishWorkingDocument()` 会清除选择，不能拿旧选择面板冒充移动后几何。中间修订因丢失活动框绑定、错误时点检查业务终态而出现 1 失败和 1 错误；修正后 25 项全部通过（含原 16 项，合成演练到退场框出现为止），另有 6 项窗口模拟通过。真实窗口探测尚未接到执行链；实际 Qt 菜单归属、控件焦点、缓存快照有效性及原图实读授权必须独立核验，不能直接开启 H2。
+
+<a id="ex030-popup-contract"></a>
+
+### 为什么不能等菜单“自行拿到前景”
+
+产品 `MainWindow::createMenus` 使用非原生菜单栏；键盘入口 `showLegacyMenu` 也对同一个菜单调用 `popup()`。Qt 6.12.0 [QMenu 构造函数](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/widgets/qmenu.cpp#L1739-L1747)把它创建为 `Qt::Popup`。Windows 插件[构造顶层弹窗时不使用父句柄](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowswindow.cpp#L789-L799)，[更新 transient parent 时也直接返回](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowswindow.cpp#L1939-L1947)。[显示弹窗用 SW_SHOWNOACTIVATE](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowswindow.cpp#L2031-L2041)，[置前用 SWP_NOACTIVATE](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowswindow.cpp#L1355-L1363)。Qt 对象归属不等于 Win32 的 GW_OWNER；窗口位于最上层也不代表它是系统前景。这与[重连后实际观察到的独立菜单窗口](#ex030-qt-foreground)一致，不是多等一个采样周期就能保证改变的关系。
+
+当前适配器要求菜单目标本身为前景、由主窗直接拥有；独立校准的拓扑不符合要求。另对此前并行计时的源日志、窗口记录和预检摘要离线复核：菜单阶段 50/50 个样本均为无 owner、控制窗在前景，实际弹窗句柄 852346 与线程焦点 656518 不同；用原身份和句柄检查 `binding_ok` 得到 false（`ex030-h2-current/menu-contract.json`），未发送动作。不能把“同 PID 无 owner”、主窗树内同名 QAction 或另一个窗口的索引当成授权。后续要先在独立校准中验证同一 GUI 线程的实际前景、Qt 活动菜单与主窗菜单对象的唯一对应，再判断是否存在同时符合现场约束的正常入口。未验证前不向该菜单发动作，不添加替代投递通道，亦不将此限制外推为“产品菜单不可用”。
 
 <a id="ex030-qt-native-calibration"></a>
 
