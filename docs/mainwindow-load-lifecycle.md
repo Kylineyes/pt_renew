@@ -2,6 +2,37 @@
 
 本次从 `0655a004a2772e3624f73eb9cb3341ded0f7ef74` 的独立分支 `fix/mainwindow-load-lifecycle` 开发，仅修改主窗及既有 EditingTests。普通新增走线能力门、显式新增编码和保存路径保持现有边界。
 
+<a id="reentrant-publication"></a>
+
+## 后续修正：动作通知、旧确认与另存保存点
+
+2026-12-13，`1ff2a62` 在 `tests/MainWindowReentryTests.cpp` 固定了两类此前没有覆盖的重入。以下使用真实产品类、独立临时小板、公开 API 和 QAction。动作信号的后继请求由测试中的直接连接触发，不表示普通用户已在发行 EXE 自然命中该时序。
+
+| 时序 | 修正前实际失败 | 修正及断言 |
+| --- | --- | --- |
+| 开始读取或完成时，打开/另存动作的 `enabledChanged` 立即发起后继读取或同步检查 | 旧调用禁用已恢复的动作、重开后继 busy 下的打开入口，或清掉新提示（3 行） | `updateLoadState` 在动作和状态栏可能同步通知外部槽时再核代次。旧回调只回收自己的 watcher，不改后继的 busy、提示或信号。 |
+| 同步探测 B 或关闭时解除旧 busy，打开动作恢复的槽成功探测 C | B 借用了 C 的新代次，或旧关闭将 C 清空（2 行） | 作废操作显式返回本次代次是否仍有效。失效的同步探测返回 false，旧关闭停止，C 保留。 |
+| 放弃确认或另存框打开时成功发布另一份输出，编辑修订不变 | 仍接受旧确认换板，或仍创建旧文件框选中的 STALE.PCB（2 行） | 仅在成功发布时推进独立保存代次。旧确认拒绝，旧文件框警告退出，保留新保存点、输出摘要和历史。 |
+| 写出成功更新文件信息，同步槽立即请求新载入 | 旧成功提示覆盖新加载提示（1 行） | 成功状态消息只在载入代次、保存代次、编辑修订均未变化时显示。另测发布期间关板，不解引用已清空来源，已写文件仍有效。 |
+
+另测：先另存，再移动、撤销建立 dirty 且可重做的状态。在 B 的真实放弃框内同步检查 C、Undo/Redo 回到同一几何、启动后继读或移动保存点后，点击原放弃按钮。逐项核对原件、文档、修订、NET、成功信号、历史及保存点；后继读的排队区间用限时线程池闸门控制。Qt 另存框内同步或异步换成 B 后，旧路径不写，新板 clean 且无历史。文件框测试核对实际 `selectedFiles()` 和目录文件数，不仅检查期望名称是否存在。
+
+首批加载红测失败 5 行，修正后通过。首轮保存红测中 `selectFile` 未保证已显示文件框的最终文件名，不能仅凭缺少警告认定写出了指定文件；改用文件名字段并核对实际路径后复现 STALE.PCB 已创建。补齐保存点反例后保存红测共 3 行失败。修正版 Release 定向 14 个业务行通过（含初始化和清理 16 项），offscreen 全量 CTest 26/26 组通过。早期断言失败时临时目录清理与后台读竞争，改为析构时有界排空；核对红测日志、目录类型和合成内容后已清除 5 份临时输入共 276 字节。失败日志仍保留。
+
+协调证据 `.local-analysis/acceptance-wave/ex030-contract/`：`red.log`、`red-save*.log`、`green-save.log`、`full.xml`、`candidate.json`。旧 `280a169` 主窗两文件在修改前与旧清单及 Git 工作树转换字节相符，连同首批红测源码归档 `red-sources.zip`（19,226 字节，不计作释放空间）。旧 69 项核验中 67 项原位未变，2 项按归档核对。新候选更改主窗类布局，不允许旧宿主或测试链接新旧混用的库与头文件。
+
+此目标使用 `Qt::AA_DontUseNativeDialogs`；不把 Qt 文件框、测试内的 QAction/公开 API 调用等同于 Windows 原生另存框、外部受控 H2 或正式 CLI 的竞争。系统会话结束需另验。下文为原修复的历史记录。
+
+<a id="reentry-private-settings"></a>
+
+### Qt 文件框测试的 Windows 设置隔离
+
+现场启动前发现：[Qt 6.12.0 的 QFileDialog](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/dialogs/qfiledialog.cpp#L2834) 保存 `QtProject/FileDialog` 下的 `history` 和 `lastVisited`。[显式指定作用域和组织名的 QSettings 构造函数](https://github.com/qt/qtbase/blob/v6.12.0/src/corelib/io/qsettings.cpp#L2561) 使用 NativeFormat，不受 `setDefaultFormat` 控制。只设置临时目录、使用非原生文件框或 offscreen 不能保证隔离 Windows 用户设置。此前未隔离的离线测试不能排除已更新当前用户的 Qt 文件框历史；没有读取、删除或回滚用户的历史记录。
+
+仅新重入测试程序在 Windows 创建 QApplication 前，使用 `RegLoadAppKeyW` 在独占临时目录创建进程私有 hive，以 `RegOverridePredefKey` 映射本进程 HKCU。先从私有句柄创建随机目录名对应的标记，再从映射读回；失败即退出，不启动窗口。另存场景通过原 hive 句柄核对 `Software/QtProject/OrganizationDefaults/FileDialog/lastVisited` 存在，应用析构后解除映射并释放句柄。此举不改变发行程序设置策略，也不表示其它独立测试程序已获得隔离。
+
+首次全量 26/26 的测试程序摘要为 `b60b5c3c…`。私有设置版使用单独目录 `build/ex030-isolated/`，目标 `pt-mainwindow-reentry-tests.exe` 摘要 `84a307c61397e9bd59b9226a2a416d6522a21768c699982febbc6bdf69996ae2`，离线定向 16 项通过。两份候选的主窗源码相同；清单分别为 `candidate.json` 和 `isolated.json`。全量中另两组历史用例留下的合成 `async.pcb` 和 `empty.pcb` 经日志、路径和内容核实，进程退出后清除 58 字节。
+
 ## 触发与结果
 
 | 触发 | 旧行为 | 修复行为 |

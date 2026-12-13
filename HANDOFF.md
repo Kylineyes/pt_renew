@@ -1,6 +1,6 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前：EX-030 补齐主窗重入与保存点回归，冻结 H2 仍未放行
+## 当前：EX-030 已修复 8 个失败场景，Windows 主窗回归通过，外部现场仍待验
 
 本轮协调 Pi `01a26eca-9966-75b3-9cf5-46c8d62fcddb`，分支 `test/ex030-reentry-contract`。上轮协调会话只读，未恢复或修改。上次校准 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19` 已结算退出。本轮独立时段唯一操作者 Pi `01a26eea-61dc-704d-96fd-e4901ab545c3`，复用分支 `Kylineyes/ex030-h2-runner-resume`，已核本次派发、模型和强度 `cyxbmw/gpt-6.2-sol/high`。旧 `review-tools-20261210` 只读，不写入或重新派发。
 
@@ -18,9 +18,11 @@ fix3 `task_840e389e4df4/ctx_51e288cbdd14` 已结算交付（23 项通过）。�
 
 同一操作者 `task_226f1ce147b3/ctx_b01e922d8508` 已结算。协调核 57 项、245 条日志、两级原 wait 0。主窗首读核完 1472.611 ms；移动框及放弃框两路确实重叠，但整段 521.257 / 577.141 ms，均过期。见[并行计时与无查询对照](docs/parallel-save-hardening-live.md#ex030-qt-timing)。无图观测不代替实读图。已停止窗口试验，无需用户继续为本轮保持桌面空闲。
 
-用户明确要求完成 EX-030。先用独立测试目标补同一主窗的放弃框、保存点、后继 busy 及文件框换板时序，独立构建 `build/ex030-reentry/`，证据 `.local-analysis/acceptance-wave/ex030-contract/`。旧冻结文件、旧测试、候选与现场槽均不改。QtTest 窗口验证独立计证，不替代冻结 H2、Windows 原生文件框或正式 CLI 自然竞争。外部双路受阻时不降低 500 ms 门槛、不重复试跑。
+用户要求完成 EX-030。独立分支 `test/ex030-reentry-contract` 的 `1ff2a62` 已修正 5 个加载/关闭动作通知反例、3 个保存/放弃重入反例；增加 `pt-mainwindow-reentry-tests`。Release `build/ex030-reentry/` 定向 14 个业务行及全量 offscreen CTest 26/26 通过。见[重入回归](docs/mainwindow-load-lifecycle.md#reentrant-publication)。协调证据 `.local-analysis/acceptance-wave/ex030-contract/`，新产品 EXE `c3c7a6c1…`，QtTest `b60b5c3c…`。旧二进制不变；旧清单的 2 个主窗源码路径现为新版本，原字节已核验并保存在 `red-sources.zip`，其余 67 项仍一致。旧启动器必须保持拒绝，不能把旧宿主与新源码混用。
 
-**H2 仍未验。** 真实移动后宿主自动请求 B，不再手动开 B；发布续行文件不等于 C 被拒。后续单操作者、仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、预留末 7 分钟收尾。严格定址、焦点、读图及原等待条件不足即不启动；不重跑 control/H1，不外推正式 CLI 或原生另存。
+`task_7796bc269a41/ctx_c6efe837adb1` 已结算。启动前操作者识别到文件框用户设置风险，协调明确禁止用户级写入和原 `b60b5c3c…` 现场启动。`7a51035` 仅为新测试目标增加 Windows 私有 HKCU 映射；此前未隔离的离线测试不能排除更新了 Qt 文件框历史。独立 `build/ex030-isolated/pt-mainwindow-reentry-tests.exe`（`84a307c6…`）定向 offscreen 和 Windows QtTest 均 16/16（含初始化、清理）。协调已核 50 项、20 图原载荷、两层原 wait 0。见[窗口证据与缺口](docs/parallel-save-hardening-live.md#ex030-reentry-windows-tests)。未留存 qwindows.dll 实际加载记录；私有 hive 及日志在子槽清单内保留，无同名进程残留。
+
+**EX-030 尚未整体验收。** QtTest 已覆盖真实主窗内同步探测、旧确认、过期 Qt 文件框及保存点，不能替代 Windows 原生另存框或正式 CLI 自然竞争。下一步先评估 Windows 原生框隔离和事件分派；外部 H2 另须按修订后的主窗 ABI 冻结一致的新候选和清单，再核菜单前景、字段切换、双路 500 ms、实读图与两级原等待。仍为单操作者、仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、预留末 7 分钟收尾。移动后宿主自动请求 B，不再手动开 B。不重跑 control/H1。
 
 ## 历史：用户要求继续，EX-030 strict runner 独立离线续办
 

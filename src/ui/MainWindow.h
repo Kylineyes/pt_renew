@@ -57,7 +57,8 @@ signals:
 private:
     void requestBoardRead(const QString& path, std::optional<QString> netlistPath);
     bool applyReadResult(const BoardReadResult& result, const QString& path, quint64 generation);
-    void invalidatePendingLoad();
+    bool updateLoadState(quint64 generation, bool loading);
+    bool invalidatePendingLoad();
     void createMenus();
     bool confirmDiscard();
     bool selectedTrackEditable() const;
@@ -100,6 +101,7 @@ private:
     QHash<QString, QAction*> m_actions;
     QHash<QString, QMenu*> m_menus;
     quint64 m_loadGeneration = 0;
+    quint64 m_saveGeneration = 0;
     bool m_loading = false;
     bool m_confirmingDiscard = false;
     QString m_savedPath, m_savedSha256;
