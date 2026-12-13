@@ -2,13 +2,39 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 焦点与取树](#ex030-focus) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 整窗时延](#ex030-latency) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
 [探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 ## 后续候选：真实重入触发与证据边界
+
+<a id="ex030-latency"></a>
+
+### 外部 H2：主窗在读到首字节前已经过期
+
+**同通道完整取树仍受阻，未启动 H2。** 在独立校准器上，预热后单独读主窗，首字节也要 1,131.19 ms。因此仅优化解析、等待退出或去掉并行 UIA 都不足以通过本机 500 ms 门。无需重复用户切窗或[筛选树实验](#ex030-focus)。
+
+**计时与对照。** 沿用同批库与独立 207 字节副本，校准器 `timing.exe`（`1688afd4…`）由上轮 `loop.cpp` 增加本进程 `WM_GETOBJECT` 计数器记录并延长主窗停留，既不吞消息也不发送外部输入。offscreen 自检 0；Pi `01a270e8-538d-7418-89b0-e8947d504b19`（`cyxbmw/gpt-6.2-sol/high`）独立 Windows 一次，校准器和采集器原等待 0/0、936 条 Qt 记录、输入标记首尾一致。12 次整窗无图请求均核过原参数、回执与行覆盖；7 次并行 UIA 中，6 次前景焦点唯一匹配，独立菜单不在前景。
+
+均为自首路请求发出前起算的累计毫秒。创建指 `Popen` 返回，首字节为读线程收到 stdout 第一个字节；命令完成须收齐两条管道、等到原进程退出并归队。核完含解析、行覆盖及身份与阶段复查，不含事后业务审计、读图或投递。单路只读 Orca，**不具备动作资格**。
+
+| 对象 | 路数 | 节点 | 创建 | 首字节 | 命令完成 | 核完 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 预热 | 单 | 108 | 5.31 | 2394.01 | 2461.84 | 2466.45 |
+| 选中 FT | 单 | 108 | 6.24 | 1131.19 | 1203.34 | 1208.39 |
+| M 展开后主窗 | 双 | 113 | 18.54 | 1267.37 | 1338.81 | 1343.17 |
+| 修改后主窗 | 单 | 106 | 4.54 | 1207.64 | 1279.33 | 1283.90 |
+| 同阶段同窗、树文本相同 | 双 | 106 | 6.06 | 1085.17 | 1155.32 | 1159.84 |
+
+- 修改后两次查询各用新代次。窗口最后一条 `WM_GETOBJECT` 至首字节分别 838.98 / 744.09 ms。消息不标识调用方，也不代表 UIA 遍历结束，不能将间隔全部归因于某个组件。三次无窗口帮助命令耗时 191.82–214.44 ms，三次能力查询 340.18–388.23 ms，不从现场数据扣除。
+- 仅弹窗 465.23 ms、Tab 后 479.05 ms、第一次关闭框 484.93 ms 未超时；分别为非前景、双路只读、单路。ΔX 初始、填 X 后、20/15 和第二次关闭框分别 501.33、534.54、541.76、547.56 ms。没有证明可连续操作。
+- 本机 `orca --version` 为 1.4.284。对应公开源码从[窗口根或旧目标子树](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L1668-L1708)开始，[逐节点读取属性和支持模式](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L1344-L1371)，[递归枚举子项](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L1386-L1465)。该版本快照直接将 `focusedElementId` 设为空。[官方说明](https://orca.dev/docs/cli/computer-use)允许索引稀疏，本项目的连续行检查仅限已校准格式，不能自行补号。公开源码不是本机运行时逐字节鉴定或独占耗时证明。
+
+**下一步条件**：同一 Orca 通道有批量读取完整属性等实质优化后，先测独立主窗；首字节已超限则停止动作准备，未超限仍须在原预算内核完双路和投递前守卫。不得以子树旧索引、改计时起点或单路代替。待办仍见[探索 EX-030](../../exploration-backlog.md#ex-030)。
+
+[离线分段工具](../../../tools/audit_h2_latency.py)：`python -B tools/audit_h2_latency.py .local-analysis/acceptance-wave/ex030-latency/probe`。只统计本格式整窗记录，退出 0 表示数据可统计，不表示时限或现场通过；32 个请求、代次、身份和时序反例均拒绝。该目录上一级 `segments.py`、`timing.cpp`、`review.py`、`counterexamples.py`、`control/` 和 `outer.wait.json` 为采样、交叉核对及无窗口对照依据。
 
 <a id="ex030-focus"></a>
 
@@ -34,7 +60,7 @@
 
 [整窗覆盖检查](../../../tools/audit_h2_tree.py)仅供离线复核，运行 `python -B -m doctest tools/audit_h2_tree.py`。按本机格式核标题、行数、连续编号、层次和禁用项；两批含预热共 18 份整窗树通过，4 份部分树及 216 个删行或重复替代样本均拒绝。**行覆盖不证明提供方枚举了隐藏项**，还须从原请求排除筛选、限量或子树查询，另核身份、快照代次、期限和业务字段。
 
-本机 `.local-analysis/acceptance-wave/ex030-focus/`：`probe.py`、`focus.ps1`、`ready.ps1`、`probe/`、`outer-*.wait.json`；`audit.py` 与 `replay.py` 只读复核。下一步须先有同通道、无旧索引依赖的完整新鲜快照方案；不要重跑筛选对照或放宽 500 ms。外部动作、实读原图、单次续行和退场仍见[动作表缺口](#ex030-external-focus)。
+本机 `.local-analysis/acceptance-wave/ex030-focus/`：`probe.py`、`focus.ps1`、`ready.ps1`、`probe/`、`outer-*.wait.json`；`audit.py` 与 `replay.py` 只读复核。后续[同通道完整快照](#ex030-latency)已查明主窗收到首字节时已过期。外部动作、实读原图、单次续行和退场仍见[动作表缺口](#ex030-external-focus)。
 
 <a id="ex030-route"></a>
 
