@@ -2,13 +2,43 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 批量校准](#ex030-cache) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 隔离条件](#ex030-p0-isolation) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
 [探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 ## 后续候选：真实重入触发与证据边界
+
+<a id="ex030-p0-isolation"></a>
+
+### P0-B：原版运行时不满足本轮隔离条件
+
+**只做静态预检，未启动第二个 Orca。** 本轮要求不碰现用配置、安装和桌面，不新增网络监听。Orca v1.4.284 的 [Electron](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/startup/runtime-startup/main-process-runtime-launch.ts#L59-L68) 与 [orcad](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/orcad/host-runtime/orcad-runtime-rpc.ts#L11-L30) 正常启动均启用 WebSocket。[本地传输启动之后](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/runtime/rpc/server/runtime-rpc-lifecycle.ts#L106-L155)还会初始化主机描述和网络传输。CLI 走本地命名管道不等于整个进程只用管道；禁用配对邀请不关闭监听。未发现符合条件的原版启动方式。
+
+两处独立兼容门：指定的 [Windows 脚本不存在时会回落](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/computer/desktop-script/desktop-script-provider-paths.ts#L16-L40)，不能仅凭指定路径相信已加载候选；[官方启动参数](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/computer/desktop-script/runtime-host/windows-powershell-execution-policy.ts#L1-L33)即使在首选模式也显式传执行策略，而本轮 `timing/audit_p1.py:validate_policy` 不接受任何此类覆盖。需另核只管道、独立用户环境、保留来源与权限检查且不覆盖执行策略的构建，实证原进程、实际脚本、时钟关联和正常退出。不能靠启动失败后回落或只关一个选项代替。
+
+本机 `.local-analysis/acceptance-wave/ex030-orca/isolation/`，Pi `01a27126-db89-7594-8c65-198127925c8b`。复核 `source-lock.json` 的 116 份源码摘要，109 份有公开树或目录条目校核。`preflight.py` 退出 3 表示证据有效但原版不通过；7 个预检反例拒绝、安装清单检查退出 0。`build-checklist.md` 是待验方案而非启动许可。
+
+<a id="ex030-p1-contract"></a>
+
+### P1 计时约定：离线回放不代表端到端通过
+
+本机 `.local-analysis/acceptance-wave/ex030-orca/timing/`，Pi `01a27126-dbea-76d4-9f82-183c95c55972`。`capture.py` 只有只读端口约定与计时核心，没有运行时启动器。它与 `audit_p1.py`、`replay.py`、`contract.md` 四份交付的摘要与 `verification.log` 相符。9 组回放通过，42 个同槽反例均拒绝；历史回放和缺槽外核准的入口各退出 2，符合预期。未产生新窗口时延，不能将[历史单路耗时](#ex030-latency)与[批量助手耗时](#ex030-cache)相减或拼成新样本。
+
+- 先在独立环境证明指定 CLI、实际运行时与 Windows 提供方、原始请求和回执的关联，保留三个运行时计时点、进程身份和退出见证。直接向 `-Serve` 请求只测提供方，不能用于 P1；不能让隔离 CLI 回落到现用 Orca。
+- 依次核主窗选中 FT、主窗展开 M、移动框 X 初值 0/0、Y 焦点 20/15。每阶段从首次守卫前开始，同一单调时钟核双路完整返回、身份、焦点、业务字段与最后守卫，到模拟调用边界必须 **小于 500 ms**。恰好 500 ms 也拒绝；主窗首字节已过期即停，不能重置。同一槽拒绝后不可重启，模拟边界无投递能力。四阶段均通过也只代表该批只读校准，另须满足 [P2 条件](#ex030-p2-readiness)。
+
+<a id="ex030-p2-readiness"></a>
+
+### P2 就绪审计：采集达标也不能推导动作送达
+
+**不启动现场。** [批量采样](#ex030-cache)的 `main` 阶段是校准器已用进程内接口选好 FT 的状态。冻结宿主 `beginH2()` 只在 offscreen 调用 `focusPrimitive`，可见模式从未选线的 A 开始。须另外验证以下两端：
+
+- **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。尚无经校准的同通道首选路径。后续主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
+- **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。提交、业务放弃、退场放弃均须验证原动作目标及同窗回执。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
+
+本机 `.local-analysis/acceptance-wave/ex030-orca/gates/`，Pi `01a27126-dc0e-745c-a2e1-1119cbd095b8`。核验 32 项清单，`model-run-4` 的 21 项离线测试通过，覆盖 12 个模拟动作位置的 108 个调用前拒绝与 72 个调用后未知不重发子例；仅限单一合成所有者，不证明运行时或 OS 恰好送达一次。`audit-run-4` 复核 69 项历史输入、22 项脚本及清单；`legacy-candidate` 仍退出 1，未放宽候选条件。旧失败及原始日志留在同目录。
 
 <a id="ex030-cache"></a>
 
