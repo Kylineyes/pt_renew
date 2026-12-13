@@ -1,6 +1,20 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前：EX-030 同批宿主离线 H2 与独立窗口预热
+## 当前：EX-030 移动与删除目标保护
+
+用户要求继续完成交付。新协调 Pi `01a27021-5da3-738c-a469-33b22ca3b9f7`，从 `6418c12` 续办，分支 `fix/ex030-move-target`。此前 Orca 提供方会话只读，不恢复、不修改。自主推进和单一窗口操作者 `cyxbmw/gpt-6.2-sol/high` 的明确覆盖继续有效，不复用旧现场期限。
+
+`8c7b0ce` [四个误移／误删时序及四个对照](docs/mainwindow-load-lifecycle.md#track-command-target)，同一路径重开也不能沿用旧删除命令。独立 `build/ex030-target/` Release 全量 26/26 组、重入 43/43 项。证据根 `.local-analysis/acceptance-wave/ex030-target/`，`red-geometry.xml` 保留四行原失败，`candidate.json` 核 18 项，QtTest `578b0125…`、产品 `9c0fd3c8…`。
+
+[Windows 定向验收](docs/parallel-save-hardening-live.md#ex030-target-windows)已结算，无在途现场。新操作者 Pi `01a27028-908c-738c-a469-33b4ca3a47f3`（`cyxbmw/gpt-6.2-sol/high`），唯一一次 8 行通过。父核 32 项、13 张原图实读、实际 qwindows.dll 和原等待 0/0。见 `ex030-target-windows/`、`windows-verified.json` 及 `ex030-target-windows-proof.json`。实测 Qt 活动菜单与主窗同 GUI 线程；主窗持有前景及焦点，弹窗无 Win32 owner。QtTest 内 Tab 切换与 20/15 回读通过，不是外部动作通过。
+
+[同批库新宿主](docs/parallel-save-hardening-live.md#ex030-target-host) `build/ex030-h2-target/ex030-host.exe`（`a7e723d5…`），复用上轮只读 `host.cpp`，运行 `python -B .local-analysis/acceptance-wave/ex030-target/check_current.py` 核 69 项输入、22 项脚本与清单和 32 条事件。离线 H2 一次，指定线移动、嵌套 C 拒绝、保留 A 及原等待 0/0；适配器 65 项通过。旧 `718e4cf2…` 和旧启动器不得混用。`cleanup.json`、`probe-summary.json`：删除两个临时 obj 与一份 40 字节再生夹具共 1,164,926 字节，归档 0，清理净减同额（不抵扣新构建和证据）。
+
+[折叠文件菜单六次对照](docs/parallel-save-hardening-live.md#ex030-folded-accessibility)已证实 invisible 与 disabled 独立；折叠菜单动作从 Windows Qt UIA 的正常导航中被略过，不能把缺项当禁用。正式 EXE 未启动，仍缺同次动作状态和启动作废自然竞争；原生文件框仍缺可丢弃 Windows 用户环境及独立于 Qt 定时器的框内触发与收尾。
+
+**可见 H2 未启动。** 先解决[菜单归属和前景](docs/parallel-save-hardening-live.md#ex030-popup-contract)、字段切换、双路 500 ms、实读图及正常退场，不能强行激活、混用主窗索引或更换投递通道。仅一次可见 H2，独立新槽及 25 分钟时段，前 5 分钟准备硬门，末 7 分钟仅收尾。移动后自动请求 B，禁止手动开 B，不重跑 control/H1。
+
+## 历史：EX-030 同批宿主离线 H2 与独立窗口预热
 
 用户要求继续完成交付，沿本次协调 Pi `01a26f65-bcec-7130-a0e0-2251b4b39b0c`，分支 `test/ex030-h2-current`，从远端 `fae7201` 续办。既有单一窗口操作者 Pi `01a26f73-5137-7130-a0e0-22526c8ba452`（`cyxbmw/gpt-6.2-sol/high`）及自主推进覆盖继续适用。先前 Orca 协调会话只读，不恢复、不修改。
 
