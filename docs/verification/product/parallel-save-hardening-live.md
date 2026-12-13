@@ -2,13 +2,39 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 读数和动作门](#ex030-route) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 焦点与取树](#ex030-focus) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
 [探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 ## 后续候选：真实重入触发与证据边界
+
+<a id="ex030-focus"></a>
+
+### 外部 H2：能辨认画布焦点，但筛选树没有解决超时
+
+**不放行。** 沿用[上轮事件循环校准器](#ex030-route)和 207 字节普通副本，独立启动一次，未启动 H2。操作者 Pi `01a270e8-538d-7418-89b0-e8947d504b19`（`cyxbmw/gpt-6.2-sol/high`）。校准器与采集器原等待 0/0，819 条 Qt 记录；输入时间戳首尾相同。Qt 进程内切换阶段，外部只有绑定窗口的无截图只读查询。未改变产品、候选或动作适配器。
+
+**四个焦点真值的含义不同。** 旧菜单入口由画布处理无修饰字母（[按键入口](../../../src/ui/BoardCanvas.cpp)）。Qt 6.12.0 的 [HasKeyboardFocus 属性](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/uiautomation/qwindowsuiamainprovider.cpp#L611-L623)对非顶层读取节点的 focused 状态。[表格单元](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/accessible/itemviews.cpp#L1257-L1271)与[选项卡](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/accessible/complexwidgets.cpp#L76-L86)可以仅因是各自的当前项而置位。[GetFocus](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/uiautomation/qwindowsuiamainprovider.cpp#L919-L933)则询问 [focusChild](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/accessible/qaccessiblewidget.cpp#L282-L299)。两者不能混用。
+
+- 先绑定原进程、出生时间、映像和本次窗口。只有指定窗口在前景时才读 UIA `FocusedElement`，复核所属进程；将枚举前后相同的 `RuntimeId` 与该 HWND 下全部后代比对，必须唯一，再核名称、路径、类型、矩形、启用和焦点状态，与 Win32 线程焦点及同阶段 Qt 日志交叉核对。标识不跨代复用，不能按前景反推目标。
+- 选中 FT、菜单展开、修改后三次均有 U1、两个选项卡和画布同时报告有焦点且可聚焦，三次唯一匹配均为 `QApplication.mainWindow.boardCanvas`。移动框四次依次为 X、X、Y、Y，两个关闭框均为取消。九组回放拒绝 184 个变异。独立菜单不在前景，跳过焦点查询，不能对它投递；另核菜单归属并拒绝 13 个变异。Orca 本身仍未给出焦点。
+
+**取树范围对照。** 新增 UIA 运行标识比对，其余计时同上轮，从发布首路请求前算到两路返回并重核进程、窗口、阶段和线程焦点；不含离线语义复核和投递。每种条件只有一个样本，不能据此推断内部遍历方式。
+
+| 窗口及 Orca 参数 | 返回节点行 / 报告总数 | UIA / Orca / 核完（ms） |
+| --- | ---: | ---: |
+| 选中 FT，`--query "Secondary Actions"` | 102 / 108 | 471.8 / 1905.4 / 1911.1 |
+| 展开后主窗，`--query 移动` | 11 / 113 | 351.0 / 1413.3 / 1417.9 |
+| ΔX 初值，`--query Δ` | 6 / 13 | 264.8 / 527.1 / 530.9 |
+| 修改后主窗，`--max-elements 8` | 8 / 106 | 466.2 / 1683.5 / 1687.4 |
+
+四份都报 `truncated=false` 且未触达深度限制。第一份甚至能通过旧解析器的来源、修订 2、自由 FT 与菜单入口检查，**仍然缺行**。其余六阶段未加筛选，仅非前景菜单在 500 ms 内（469.1 ms）；字段三次 516.7、564.7、523.3 ms，两次关闭 518.0、522.2 ms。没有一组同时满足前景与时限。
+
+[整窗覆盖检查](../../../tools/audit_h2_tree.py)仅供离线复核，运行 `python -B -m doctest tools/audit_h2_tree.py`。按本机格式核标题、行数、连续编号、层次和禁用项；两批含预热共 18 份整窗树通过，4 份部分树及 216 个删行或重复替代样本均拒绝。**行覆盖不证明提供方枚举了隐藏项**，还须从原请求排除筛选、限量或子树查询，另核身份、快照代次、期限和业务字段。
+
+本机 `.local-analysis/acceptance-wave/ex030-focus/`：`probe.py`、`focus.ps1`、`ready.ps1`、`probe/`、`outer-*.wait.json`；`audit.py` 与 `replay.py` 只读复核。下一步须先有同通道、无旧索引依赖的完整新鲜快照方案；不要重跑筛选对照或放宽 500 ms。外部动作、实读原图、单次续行和退场仍见[动作表缺口](#ex030-external-focus)。
 
 <a id="ex030-route"></a>
 
@@ -49,7 +75,7 @@
 - `fields/`：预热后移动框 ΔX 焦点、两值 0，UIA 249.8 ms，Orca 596.7 ms，至调用前复查 603.8 ms；`entered=false`。Qt 自报 801 个移动框样本，均未写入，后续取消和退场由校准器自行完成。没有外部 Tab 或提交。
 - `keys/`：复用 75 字节板专用校准器。主窗及画布焦点核实后另取快照，至返回已 1,751.9 ms，未进入末次守卫。`M.request.json` 只是预备参数，无 M 或 T 投递回执；3,753 条记录全部零 M/T，输入时间戳在目标存活采样中一致，事后复核已变化，来源不明。
 
-后续先在同一 Orca 只读通道验证能否减少整窗遍历且保持必需字段、来源、唯一性、代次与未截断证据。不能重用旧索引或从返回时刻重算 500 ms。另须处理主窗 UIA 多焦点、弹窗与主窗各自身份、原图实读、续行及退场，见[动作表缺口](#ex030-external-focus)。本轮未发外部输入，未证明这些步骤可连续执行。
+后续同一 Orca 只读通道的[焦点与筛选对照](#ex030-focus)已能区分主窗焦点，但筛选不能证明整树完整。不能重用旧索引或从返回时刻重算 500 ms。另须处理主窗 UIA 多焦点、弹窗与主窗各自身份、原图实读、续行及退场，见[动作表缺口](#ex030-external-focus)。本轮未发外部输入，未证明这些步骤可连续执行。
 
 证据：`.local-analysis/acceptance-wave/ex030-route/` 下的 `route.cpp`、`capture.py`、`ready.ps1`、`tree.py`、`small.py`、`loop.cpp`、`loop_capture.py`、`loop/`、`summarize.py` 与 `compare_loop.py`。Qt 日志与外部工具分开核对；预热助手通过上次验证的匿名管道就绪，不预取目标。计时从向首路发布查询前到两路返回且重核原进程、窗口、阶段为止，未包括事后语义复核或输入。单次超时不丢弃，单次达标不代表动作来得及送达。
 
