@@ -1,42 +1,24 @@
-# 文档导航：从软件能力逐步深入
+# 文档导航
 
-PT Renew 用 C++ / Qt 6 重建 DOS AUTOTRAX 的 Windows 桌面工作流。先了解能做什么，再选择一个功能主题；需要核对实现或结论时，才进入源码、验证报告和本机证据。
+**使用软件**：[版本与下载](../README.md) · [操作指南](usage.md) · [源码构建](qt-development.md#build-presets)
 
-## 第一层：了解软件
+**接手开发**：先看[唯一交接](../HANDOFF.md)，再选相关主题。查能力看[概览](../PROGRESS.md)，领任务看[待办](exploration-backlog.md)和[探索规则](exploration-workflow.md)。不需要通读历史。
 
-| 想了解什么 | 从这里开始 |
+| 想解决的问题 | 从这里开始 |
 | --- | --- |
-| 下载、启动和常用操作 | [项目首页](../README.md) → [使用指南](usage.md) |
-| 当前开发到哪里、还缺什么 | [当前能力与推进顺序](../PROGRESS.md) |
-| 接手开发 | [接手步骤](../HANDOFF.md) |
-| 领取一个未知工程问题 | [探索待办](exploration-backlog.md) → [研究与沉淀规则](exploration-workflow.md) |
+| PCB 如何解析、显示并保留原始字节？ | [板图与文件模型](topics/board.md) |
+| 菜单、按键、选择、定位和测量怎么工作？ | [交互与测量](topics/interaction.md) |
+| 哪些板能新增自由走线？如何撤销、另存和保护原件？ | [编辑与保存](topics/editing.md) |
+| 封装库能做什么？ | [封装库与元件](topics/library.md) |
+| 引脚映射、铜层分析与 DRC 有何区别？ | [网络与检查](topics/connectivity.md) |
+| 原软件有哪些可复现的行为和文件样例？ | [原软件研究](topics/legacy.md) |
+| 如何构建、分层测试和解释证据？ | [工程与验证](topics/engineering.md) |
 
-已发布的 **v0.11.0-alpha 是只读版本**；当前 dev 已加入自由 FT 移动、删除、历史和受限另存。内部显式新增链路已完成，正式新增入口仍关闭。版本号相近不代表功能范围相同。
+## 按需深入
 
-## 第二层：选择软件主题
+- 查实现与约束：[板图、库、网络](reference-index.md#reference-board) · [编辑与写出](reference-index.md#reference-editing)。
+- 查研究：[配置与启动](reference-index.md#research-config) · [原软件语义](reference-index.md#research-legacy)。
+- 查证据：[产品](reference-index.md#verification-product) · [原软件](reference-index.md#verification-legacy) · [异步](reference-index.md#verification-async) · [控制工具](reference-index.md#verification-control)。
+- 查旧记录：[版本与发布](reference-index.md#releases) · [编辑集成](reference-index.md#history-editing) · [原软件现场](reference-index.md#history-legacy) · [异步实验](reference-index.md#history-async) · [桌面控制](reference-index.md#history-control)。
 
-| 软件主题 | 核心问题 | 当前范围 |
-| --- | --- | --- |
-| [板图与文件模型](topics/board.md) | 文件里有哪些对象，怎样读取、显示并保留来源？ | 严格解析、图层预览、布局及只读核验 |
-| [命令、视图与测量](topics/interaction.md) | 鼠标、现代快捷键和旧按键怎样操作同一功能？ | 菜单、选择、定位、测量与可选端点捕捉 |
-| [编辑、历史与保存](topics/editing.md) | 修改怎样进入历史、保存又怎样保留原件？ | 自由 FT 编辑与新文件另存；内部新增有条件完成 |
-| [封装库与元件](topics/library.md) | 库条目怎样成为可浏览的几何，何时才能放置？ | LIB 只读浏览；放置、替换和库写入未实现 |
-| [网络、铜层与检查](topics/connectivity.md) | 引脚归属、铜几何接触与 DRC 各自判断什么？ | 引脚映射及受限铜分析；完整 DRC 未实现 |
-| [原软件行为与兼容研究](topics/legacy.md) | 菜单、默认字段、文字和文件往返有哪些独立依据？ | 静态及局部运行证据；原自建单线往返未完成 |
-| [架构、构建与验证](topics/engineering.md) | 代码怎样分层，如何复现检查和判断证据范围？ | 现有构建与验证入口、发布和取证工具分工 |
-
-每个主题按“结论 → 原软件与领域模型 → 当前实现 → 验证边界 → 下一步 → 深入资料”展开。可以在读完结论后停止，也可以沿该主题继续，不必先读完整开发历史。
-
-## 第三层：查实现和证据
-
-主题页只归纳已存在的结论。具体字段、错误路径、测试范围和原现场结果仍以链接的报告为依据。[完整资料索引](reference-index.md)收录现有专题、现场和发布文档，按软件主题归组；桌面工具故障记录单列，按需查阅。
-
-阅读证据时区分：静态推导回答“代码可能如何运行”；函数级实验回答“受控条件下如何运行”；Qt 测试回答“本项目实现如何运行”；原软件现场及真实文件往返回答“目标软件实际接受什么”。这些结果不能互相替代。报告中的 passed / failed、版本、PID、时段和批准均属于其原阶段。
-
-## 文档维护方式
-
-- 工程未知在原文段落和[探索待办](exploration-backlog.md)之间建立双向链接；探索 agent 依[工作规则](exploration-workflow.md)领取、自由扩展阅读并修正文档。独立新未知入队，完成事项沉淀到正文后从待办删除。
-- 新能力先更新对应主题和[当前进度](../PROGRESS.md)，再链接实现或验证报告；不把每次工具尝试追加到首页。
-- 同一功能继续补充现有主题；确有独立问题时新增专题并加入[完整索引](reference-index.md)。历史报告保留原结论和边界。
-- [HANDOFF](../HANDOFF.md)是唯一交接文档，集中当前进度、下一步、授权、会话结算与本机证据；[PROGRESS](../PROGRESS.md)只保留能力概览。不再新建兼容入口、日期交接或本机接手简报，旧全文按[追溯说明](../HANDOFF.md#history)查 Git。
-- 原软件、截图、构建、会话和数据库留在 Git 忽略目录；远端读者可读报告，但不能假定本机证据随仓库提供。协作及临时材料复用遵循[项目规范](../AGENTS.md)。
+只查一个待办：在仓库根运行 `python tools/check_exploration_docs.py --item EX-030`，替换编号即可。旧链接迁移后可用原文件名在[自动索引](reference-index.md)的源码中检索，或用 `git ls-files 'docs/**/原文件名.md'` 定位。发布包、开发分支、测试宿主和原软件的结果不互相替代。历史记录不是现行授权。

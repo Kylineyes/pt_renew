@@ -2,24 +2,38 @@
 
 <a id="ex029-incremental-dependency"></a>
 
-## 当前结论：双 UTF-8 控制台修复增量依赖，父候选离线通过
+## 构建前提：让 CMake 和编译器使用同一编码
 
 修复已完成并由协调复核：实际输入/输出Win32控制台代码页均为65001时，CMake自动探测的中文前缀、cl原UTF-8字节及Ninja生成规则一致。仅设置输出代码页仍会乱码，不能只改PowerShell输出编码。新`scripts/Enter-QtEnv.ps1`增加可选`-BuildAction { ... }`，在回调内设置Console输入/输出UTF-8并finally恢复；必须在独立构建终端使用，控制台代码页是同一控制台进程共享状态，不用于用户活动终端。不传参数保留旧环境导入行为，但本机后续CMake配置/构建须放回调内，不能据旧调用方式认定依赖可靠。无需VSLANG、下载或修改安装。
 
 父同一build仅失效旧6732字节编译器检测缓存并由CMake重探，clean后83个对象完整重编。16/16引用对象恢复MainWindow.h依赖；原失败7/7、全量25/25（83.73秒），只触头文件mtime且SHA不变后16个TU实际增量重编、回归8/8。协调核原JUnit、命令exit、16条实际编译行及当前九文件摘要；环境脚本补丁已精确集成，SHA `5fc12a7dd4a086aef7fd9956e3a8c8faf2cf3f671e7e5865bb54de23f2d036a5`。原18/25、缺英文资源、探针路径分隔符误判均保留为历史，不覆盖。
 
-当前父候选696320字节，SHA `6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`，不是失败f979、旧d744或子树候选。此处只认离线/增量通过，正式GUI另验。证据在`.local-analysis/acceptance-wave/ex029-build-repair-utf8-*`，子`utf8-delivery.md`保存两种编码对照；clean删除后重建的字节不算净释放。
+当时的父候选696320字节，SHA `6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`，不是失败f979、旧d744或子树候选。此处只认离线/增量通过，对应的[正式菜单和保存验收](verification/product/track-placement-live-verification.md#restricted-product-live-result)另有记录。证据在`.local-analysis/acceptance-wave/ex029-build-repair-utf8-*`，子`utf8-delivery.md`保存两种编码对照；clean删除后重建的字节不算净释放。
 
-独立PowerShell构建终端中的调用形式（原生退出码由调用方检查）：
+<a id="build-presets"></a>
 
-```powershell
+## 配置、构建与测试
+
+在项目根目录打开**独立的 PowerShell 终端**。以下示例使用 Scoop 的 Qt 6.12.0 MSVC x64 和 Release 预设；其他安装位置要调整 QtPrefix。调试时把三个预设名一起改成 `debug`。先核对构建目录，不能覆盖已冻结的验收候选。
+
+~~~powershell
 & ./scripts/Enter-QtEnv.ps1 -QtPrefix "$HOME/scoop/apps/qt6-msvc/current" -BuildAction {
-    cmake -S . -B build/acceptance-fixed -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+    cmake --preset release
     if ($LASTEXITCODE -ne 0) { throw '配置失败' }
-    cmake --build build/acceptance-fixed --parallel 4
+    cmake --build --preset release --parallel 4
     if ($LASTEXITCODE -ne 0) { throw '构建失败' }
+    $platform = $env:QT_QPA_PLATFORM
+    try {
+        $env:QT_QPA_PLATFORM = 'offscreen'
+        ctest --preset release --output-on-failure
+        if ($LASTEXITCODE -ne 0) { throw '测试失败' }
+    } finally {
+        $env:QT_QPA_PLATFORM = $platform
+    }
 }
-```
+~~~
+
+离线测试不代替 Windows 交互验收。旧缓存若记录了错误的依赖前缀，先换用本工作树未冻结的干净构建目录重新配置，不能只看增量构建退出码。
 
 ### 首次增量失败及定位（历史）
 
@@ -59,17 +73,7 @@ scoop install main/python main/cmake main/ninja main/vswhere
 scoop install (Resolve-Path ./scripts/scoop/qt6-msvc.json).Path
 ```
 
-用户已完成MSVC安装，本机无须重复安装。Scoop只管理安装器，系统组件的维护/卸载交由Visual Studio Installer。本次vswhere报告安装完整、可启动且无需重启。以下命令供新机器复用；已安装机器从启用环境步骤继续：
-
-```powershell
-scoop install third/vs-buildtools2022
-# 确认完成安装后，在同一PowerShell终端启用项目环境。
-& ./scripts/Enter-QtEnv.ps1 -QtPrefix "$HOME/scoop/apps/qt6-msvc/current"
-cmake --preset release
-cmake --build --preset release
-$env:QT_QPA_PLATFORM = 'offscreen'
-ctest --preset release
-```
+本机已安装 MSVC，无须重复安装。新机器可用 `scoop install third/vs-buildtools2022` 获取安装器，在 Visual Studio Installer 中完成 C++ 工具集和 Windows SDK 安装，再按[构建步骤](#build-presets)验证。
 
 已实测EX-005纯合成链151/151、文档检查器测试4/4、JS合成IO17/17通过；没有裸跑涉及真实进程/Windows API的全部Python测试。初次Enter-QtEnv缺系统VS查询器退出1和空实例列表属于安装前历史，不覆盖后续成功。
 
@@ -120,7 +124,7 @@ Qt 6.12.0 已从 Qt 官方正式发布目录及在线套件仓库确认。本次
 - `aqtinstall 3.3.0` 无法识别这一版本按架构划分的仓库结构，因此未通过关闭校验来绕过错误，而是改用官方仓库元数据和归档校验安装。
 - SDK 与下载文件不在 Git 版本控制中；不修改系统级 PATH。
 
-## 使用方法
+## 历史 SDK 路径与环境查询（非构建步骤）
 
 在项目根目录的 PowerShell 中运行：
 
@@ -137,13 +141,7 @@ ninja --version
 & .\scripts\Enter-QtEnv.ps1 -QtPrefix 'D:\Qt\6.12.0\msvc2022_64'
 ```
 
-正式项目已建立根 `CMakeLists.txt` 与 Debug/Release 预设。推荐构建及测试方式：
-
-```powershell
-cmake --preset debug
-cmake --build --preset debug
-ctest --preset debug
-```
+构建及测试请用[双 UTF-8 回调示例](#build-presets)，单独启用环境只用于查询和运行已有程序。
 
 包含中文的 Windows PowerShell 5.1 脚本使用 UTF-8 BOM 保存，避免系统默认代码页导致语法错误；`Enter-QtEnv.ps1` 已在当前 PowerShell 5.1 环境验证。
 

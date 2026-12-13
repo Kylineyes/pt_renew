@@ -2,14 +2,14 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) 受阻，无在途现场。走线误移、误删已修复（dev `eab201c`）。仅 Windows 定向与离线 H2 通过。
+[EX-030](docs/exploration-backlog.md#ex-030) 受阻，无在途现场。误移、误删已修复；Windows 定向与离线 H2 通过。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. 先核[外部 H2 菜单](docs/parallel-save-hardening-live.md#ex030-target-windows)：主窗在前景，弹窗无 Win32 owner。禁止强行激活、混用索引或换通道。归属、字段切换、双路 500 ms、原图实读及退场未核实前不启动。
-2. 正式 CLI 启动作废缺同次禁用证据，[菜单缺项不等于禁用](docs/parallel-save-hardening-live.md#ex030-folded-accessibility)。[原生另存](docs/pcb-save-as.md#windows-native-save-dispatch)须有可丢弃的 Windows 用户环境及不依赖 Qt 定时器的触发和收尾方案。
+1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-target-windows)：主窗在前景，菜单无 Win32 owner。禁止强行激活、混用索引或换通道。归属、字段切换、双路 500 ms、原图实读及退场未核实前不启动。
+2. CLI 启动作废缺同次禁用证据，菜单缺项不等于禁用。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)须有可丢弃的 Windows 用户环境及不依赖 Qt 定时器的触发和收尾。
 
 ## 有效授权与限制
 
@@ -20,7 +20,7 @@
 
 ## 按需查证
 
-本机 `.local-analysis/acceptance-wave/ex030-target/`，用 `check_current.py` 核对[同批宿主](docs/parallel-save-hardening-live.md#ex030-target-host)，不混用旧启动器。
+[文档导航](docs/README.md) · 本机 `.local-analysis/acceptance-wave/ex030-target/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。现场前重新核准同批候选，不混用启动器。
 
 <a id="history"></a>
 

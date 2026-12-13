@@ -1,0 +1,65 @@
+# 走线放置的主窗与画布接入
+
+<a id="restricted-product-candidate"></a>
+
+## dev 自由走线入口
+
+菜单、画布 F3 和 P→T 共用一个 QAction。命令目录开放入口，具体板图再由 [TrackCreationPolicy](../../../src/application/TrackCreationPolicy.cpp) 判断是否可用。文件信息区固定显示可用性或拒绝原因。
+
+**范围：** 标准 `PCB FILE 4` 头，仅自由FT与ENDPCB，全CRLF且末尾CRLF、无DOS EOF/空白变体；输入为空板或七字段width12、layer1/6、extra1的规范FT序列。正式新增宽度固定12mil，用户必须选择可见顶/底层；坐标沿现有整数、±1000000与非零长度约束，不把模型范围等同原软件全坐标实测。不适用板图禁用新增并给中文原因；旧移动/删除另存保持。NETDEF、元件/其它图元、其它宽度、六字段/LF/混合换行不在本次正式新增范围，显式研究API不受产品策略冒充。
+
+源策略使用严格读取器的顶层边界和逐记录规范字节比对，不复制行索引或猜ENDPCB；按原件共享身份缓存，只在成功换板或清板时更新，焦点、工作修订与撤销不重复解析。参数框返回重新核原件/工作文档/修订/读取代次及图层。普通另存含Created时重新核源策略与所有Created，再复用显式writer写七字段CRLF/extra1；内存extra仍空。无Created仍走原默认writer，底层默认writer本身仍拒绝Created，同输入/已有目标/容量/身份和陈旧文件框保护保持。
+
+<a id="explore-ex-029"></a>
+
+**验收范围**：[菜单、Windows 另存及双重重开](../../verification/product/track-placement-live-verification.md#restricted-product-live-result)、[键盘与预览](../../verification/product/track-placement-live-verification.md#input-followup-result)、[人工 F3](../../verification/product/track-placement-live-verification.md#manual-f3-result)与[拒绝原因](../../verification/product/track-placement-live-verification.md#visible-reason-live-result)按各自候选解释。未覆盖范围见[探索 EX-029](../../exploration-backlog.md#ex-029)。
+
+早期内部候选只开放显式测试接口，参数框允许指定宽度；当前用户窗口固定宽度，只让用户输入可见层 1 或 6。历史构建中头文件依赖识别错误导致 18/25 组通过，后经[双 UTF-8 修复](../../qt-development.md#ex029-incremental-dependency)全量 25/25、实际增量 8/8 通过；这不是窗口证据。
+
+## 显式内部接口
+
+以下是 `src/ui/MainWindow.h` 的程序接口。取点与取消逻辑也服务于用户命令，但直接调用接口不证明菜单或快捷键可用。
+
+| 接口 | 行为 |
+| --- | --- |
+| `beginTrackPlacement(int width, int layer, QString* error)` | 显式参数开始放置；拒绝无文档、库、隐藏目标层、读取中、模态窗口及画布文档身份不一致；合法开始后清除选择和测量，显示整数取点面板 |
+| `setTrackPlacementStart(QPointF, QString*)` | 指定整数 mil 起点，进入等待终点状态 |
+| `previewTrackPlacementEnd(QPointF, QString*)` | 更新有效临时终点，不创建永久身份、不改 dirty、修订或历史 |
+| `commitTrackPlacement(QString*)` | 控制器成功新增后调用既有 `publishWorkingDocument()`；后端失败保留有效预览并返回原错误 |
+| `pickTrackPlacementPoint(QPointF, QString*)` | 画布共享取点路径：第一次设起点，第二次先校验终点、再提交；非法第二点不会提交旧预览 |
+| `cancelTrackPlacement()` | 幂等取消临时放置，不改工作文档 |
+| `trackPlacement() const` | 只读控制器状态、参数和临时几何 |
+
+核心仍校验宽度 1..1000000、层 1/6、端点 ±1000000、有限整数和非零长度；主窗不放宽限制。每次取点、预览和提交都经过控制器真实文档指针、编辑修订、文档修订及目标层可见性检查；画布与编辑会话文档身份也必须相同。
+
+## 取点与预览
+
+`BoardCanvas` 仅保存绘制所需的临时宽度、层、起终点，发出坐标信号，由主窗调用控制器。预览使用目标层颜色、实际线宽和端点标记，没有图元控件或永久身份。
+
+画布按原始浮点坐标逆变换取点，不进行隐含网格捕捉、容差吸附或取整。点击落在非整数 mil 时明确提示使用整数取点面板，不修改文档。鼠标移动仅更新合法终点；无效移动不会覆盖上一有效预览。
+
+整数取点面板支持有符号十进制整数 X/Y，不接受小数、非有限值或越界值。“使用此点”先指定起点，再指定终点预览；状态列出实际待提交起终点、宽度和层，再由“确认提交预览”完成提交。修改坐标输入会禁用提交按钮，须重新预览。画布第二次合法点击则直接提交。每次成功只新增一段，回到 Idle，不自动重复或推断下一段参数。
+
+## 取消与既有行为
+
+活动放置会在画布 Esc、主菜单 Esc、编辑菜单“取消当前工具 / 清除选择”、面板取消或隐藏、Undo/Redo、换图请求（包括失败的载入）、关闭板图、打开模态窗口、隐藏目标层、切换测量、定位其他图元或元件、打开库及失效的身份/修订时取消。Undo/Redo 即使没有相应历史，也先取消；文本框里的 Ctrl+Z/Ctrl+Y 仍归文本框。
+
+模态窗口与另存为等命令仅取消走线临时放置，不额外清除既有选择；保存对话框期间发生文档修订仍由原保存保护拒绝旧快照。没有活动走线或测量的画布保持原 Esc 传播，LIB 预览第一次清选择，第二次仍能关闭所属对话框。
+
+没有放置会话时，主菜单 Esc 维持原行为：只关菜单，不清除已有选择或测量。文本框内字母 P/T、F3 和 Esc 不触发画布工具。画布 Esc 与明确取消命令退出当前工具，已完成的只读测量结果仍按原规则保留。
+
+提交后复用 `publishWorkingDocument()`：清除旧选择、测量和捕捉，保留视图参考范围及缩放，重新映射外部 NET，并使用原有 NetlistBrowser 的文档身份/代次规则使铜分析及迟到回调失效。没有修改该浏览器或异步核心。
+
+新建 Created 走线的选择、移动、删除直接复用 `BoardEditSession::editable()`；该规则不依赖正数 source.line，而检查真实修订、有效会话身份和自由图元归属，因此不需要补造来源行。专项验证 Created 线可移动、删除，Undo/Redo 保留身份。
+
+主窗析构在成员销毁前移除 qApp 事件过滤、解除 qApp、画布及走线面板到主窗的回调，避免子控件随后隐藏时访问已销毁的控制器或 QAction 容器。
+
+## 历史：内部阶段的验证与边界
+
+以下是最初的 Windows Qt 6.12 / MSVC Debug、`QT_QPA_PLATFORM=offscreen` 测试，仅验证内部交互，不替代上方独立窗口记录。
+
+新增 `tests/TrackPlacementUiTests.cpp`，11 项通过（含初始化/清理），覆盖能力门、画布与整数面板、预览不 dirty/不分配身份、非法点、取消、后端拒绝保留预览、成功发布、Created 编辑、Undo/Redo、模态/同步异步换图/隐藏层、失效修订、文本焦点。既有 Editing、Shell、Selection、Navigation、EndpointSnap 五组同步回归。最终 CTest 6/6，13.41 秒，构建、专项和 CTest 实际退出码均为 0。
+
+当时用隔离 CMake 工程测试，未修改根 CMake；目前 [CMakeLists.txt](../../../CMakeLists.txt) 已注册该专项。
+
+本机证据：`.local-analysis/track-placement-ui/` 的 `session-audit.json`、`build-debug-final.log`、`track-placement-ui-debug.txt`、`ctest-debug-final.log`、`ctest-debug-final-exit.json`。首轮退出 8 的析构崩溃，以及第二轮菜单 Esc 回归失败亦保留在 `ctest-debug.log`、`ctest-debug-exit.json`、`ctest-debug-attempt2.log` 和对应退出回执中；最终通过不覆盖这些失败事实。

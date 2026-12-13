@@ -54,6 +54,6 @@ PLACED.PCB + DEMO.NET 的 36 个声明元件、88 网络、370 节点已有唯�
 
 ## 按需深入
 
-- [NET / NETDEF 语法和映射](../netlist-compatibility.md)。
-- [铜层模型与退出码](../copper-analysis.md)、[圆弧包络](../copper-arcs.md)、[未覆盖对象定位](../copper-coverage.md)。
-- [异步结果边界](../async-result-boundaries.md)：与[工程验证主题](engineering.md)一起阅读竞争实验的适用范围。
+- [NET / NETDEF 语法和映射](../reference/board/netlist-compatibility.md)。
+- [铜层模型与退出码](../reference/board/copper-analysis.md)、[圆弧包络](../reference/board/copper-arcs.md)、[未覆盖对象定位](../reference/board/copper-coverage.md)。
+- [异步结果边界](../verification/async/async-result-boundaries.md)：与[工程验证主题](engineering.md)一起阅读竞争实验的适用范围。
