@@ -1,3 +1,4 @@
+#include "FileDialogTestEnvironment.h"
 #include "application/BoardEditSession.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
@@ -380,10 +381,11 @@ private slots:
     }
 };
 
-int main(int argc,char** argv) {
-    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-    QApplication app(argc,argv);
+int main(int argc, char** argv) {
+    pt::test::FileDialogTestEnvironment environment;
+    if (!environment.initialize(argc, argv)) return 2;
     WritingTests tests;
-    return QTest::qExec(&tests,argc,argv);
+    return QTest::qExec(&tests, argc, argv);
 }
+
 #include "WritingTests.moc"

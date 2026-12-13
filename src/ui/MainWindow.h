@@ -55,6 +55,13 @@ signals:
     void boardLoadFinished(bool succeeded);
 
 private:
+    struct FileState {
+        quint64 loadGeneration, saveGeneration, revision;
+        std::shared_ptr<const BoardDocument> document, original;
+    };
+    FileState fileState() const;
+    bool isCurrent(const FileState& state) const;
+    void refreshBoardViews(bool editing);
     void requestBoardRead(const QString& path, std::optional<QString> netlistPath);
     bool applyReadResult(const BoardReadResult& result, const QString& path, quint64 generation);
     bool updateLoadState(quint64 generation, bool loading);

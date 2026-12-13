@@ -84,6 +84,7 @@ private:
     qreal m_zoom = 1.0;
     QPointF m_pan;
     QPointF m_lastMouse;
+    quint64 m_documentGeneration = 0;
     std::shared_ptr<const BoardDocument> m_document;
     QSet<int> m_visibleLayers;
     QRectF m_boardBounds;

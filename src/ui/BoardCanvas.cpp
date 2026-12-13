@@ -21,7 +21,10 @@ BoardCanvas::BoardCanvas(QWidget* parent) : QWidget(parent) {
 }
 
 void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, bool preserveView) {
+    // 取消交互、清空选择或测量的同步槽可能已递归安装另一块板（包括空板）。
+    const auto generation = ++m_documentGeneration;
     emit interactionCancelRequested();
+    if (generation != m_documentGeneration) return;
     setTrackPlacementPreview(false);
     const bool snap = m_measurementSnap;
     m_document = std::move(document);
@@ -33,9 +36,11 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     clearSnapPreview();
     setMouseTracking(false);
     clearSelection();
+    if (generation != m_documentGeneration) return;
     m_measurementMode=false;
     setCursor(Qt::ArrowCursor);
     clearMeasurement();
+    if (generation != m_documentGeneration) return;
     // 编辑时保留视图变换的参考包围盒，移动边缘走线也不引起缩放或平移跳动。
     if (!preserveView) {
         m_boardBounds = m_document ? m_document->bounds() : QRectF();
