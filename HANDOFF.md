@@ -1,8 +1,8 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前：EX-030 两框并行读仍超 500 ms，已停止窗口采集
+## 当前：EX-030 补齐主窗重入与保存点回归，冻结 H2 仍未放行
 
-本轮协调 Pi `01a26eca-9966-75b3-9cf5-46c8d62fcddb`，分支 `test/ex030-h2-timing-review`。上轮协调会话只读，未恢复或修改。上次校准 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19` 已结算退出。本轮独立时段唯一操作者 Pi `01a26eea-61dc-704d-96fd-e4901ab545c3`，复用分支 `Kylineyes/ex030-h2-runner-resume`，已核本次派发、模型和强度 `cyxbmw/gpt-6.2-sol/high`。旧 `review-tools-20261210` 只读，不写入或重新派发。
+本轮协调 Pi `01a26eca-9966-75b3-9cf5-46c8d62fcddb`，分支 `test/ex030-reentry-contract`。上轮协调会话只读，未恢复或修改。上次校准 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19` 已结算退出。本轮独立时段唯一操作者 Pi `01a26eea-61dc-704d-96fd-e4901ab545c3`，复用分支 `Kylineyes/ex030-h2-runner-resume`，已核本次派发、模型和强度 `cyxbmw/gpt-6.2-sol/high`。旧 `review-tools-20261210` 只读，不写入或重新派发。
 
 fix3 `task_840e389e4df4/ctx_51e288cbdd14` 已结算交付（23 项通过）。独立核验仍有 4 个时间及回执反例，协调在单独副本修订后 26 项单测及 19 个独立用例通过。两轮 Windows 本地目录争用各仅一个胜者；短命 Python 目标及持有者原等待分别 0/0、17/17。启动器另核 69 项冻结材料并拒绝五类无效启动；真实宿主未启动。[详见复核结果与实际 H2 顺序](docs/parallel-save-hardening-live.md#ex030-h2-offline-review)。
 
@@ -18,7 +18,7 @@ fix3 `task_840e389e4df4/ctx_51e288cbdd14` 已结算交付（23 项通过）。�
 
 同一操作者 `task_226f1ce147b3/ctx_b01e922d8508` 已结算。协调核 57 项、245 条日志、两级原 wait 0。主窗首读核完 1472.611 ms；移动框及放弃框两路确实重叠，但整段 521.257 / 577.141 ms，均过期。见[并行计时与无查询对照](docs/parallel-save-hardening-live.md#ex030-qt-timing)。无图观测不代替实读图。已停止窗口试验，无需用户继续为本轮保持桌面空闲。
 
-下一步先离线评估一次性预加载只读组件，禁止缓存窗口数据或改变原计时起点。仅 `-Mode check` 三次新建进程与三次预加载后调用中位数 326.537 / 6.238 ms，未测实际查询；放弃框 Orca 路本身也已超过 500 ms。须兼顾两路，保留超时拒绝、目标身份、前景、焦点、一次消费及原等待，不原样重试刷样本。协调证据 `.local-analysis/acceptance-wave/h2-uia-precheck/` 的 `timing-result.json` 和 `check-cost.json`。
+用户明确要求完成 EX-030。先用独立测试目标补同一主窗的放弃框、保存点、后继 busy 及文件框换板时序，独立构建 `build/ex030-reentry/`，证据 `.local-analysis/acceptance-wave/ex030-contract/`。旧冻结文件、旧测试、候选与现场槽均不改。QtTest 窗口验证独立计证，不替代冻结 H2、Windows 原生文件框或正式 CLI 自然竞争。外部双路受阻时不降低 500 ms 门槛、不重复试跑。
 
 **H2 仍未验。** 真实移动后宿主自动请求 B，不再手动开 B；发布续行文件不等于 C 被拒。后续单操作者、仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、预留末 7 分钟收尾。严格定址、焦点、读图及原等待条件不足即不启动；不重跑 control/H1，不外推正式 CLI 或原生另存。
 
