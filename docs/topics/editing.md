@@ -31,7 +31,7 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 | 新 FT 编码 | [LegacyFreeTrackCodec.h](../../src/io/LegacyFreeTrackCodec.h) | 调用方明确给出六／七字段、extra 与换行 |
 | 插入预检 | [LegacyTrackInsertionPlanner.h](../../src/io/LegacyTrackInsertionPlanner.h) | 严格确认顶层插入点；当前拒绝新增 NETDEF |
 | 校验与发布 | [LegacyPcbWriter.h](../../src/io/LegacyPcbWriter.h) | 字节与几何复核，全新目标、不覆盖原件 |
-| 主窗闭环 | [MainWindow.h](../../src/ui/MainWindow.h) | 内部 saveAsFileWithCreated 显式参数；发布成功才标保存点 |
+| 主窗闭环 | [MainWindow.h](../../src/ui/MainWindow.h) | 普通另存按策略选用写出路径，内部 saveAsFileWithCreated 接受显式参数；发布成功才标保存点 |
 
 已有 FT 移动只替换四个坐标词，删除只移除该记录；其他字段、空白、换行和未知附加值原样保留。输出先重解析比较，再写目标同目录临时文件并改名发布。取消和失败保留工作、历史及 dirty；Ctrl+S 覆盖保存未开放。
 
@@ -39,7 +39,7 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 
 ## 第三层分析：实现完成与产品开放分开验收
 
-已测候选有 Debug/Release 各 24/24 CTest；核心定向审查另有 82 passed（含初始化／清理）。主窗生命周期和保存有独立真实 Qt 现场，更早内部 Created 已完成显式参数另存与输出重开。它们的范围见下列报告，不等于正式新增入口、全场景焦点或原软件兼容通过。
+[移动和删除验收](../parallel-save-hardening-live.md#ex030-target-windows)核对了换选、同路径重开、排队期间编辑等时序。命令通知或移动框返回后，修订与选中图元必须仍与原目标一致；[仅发起后台读取并不禁止在旧板编辑](../mainwindow-load-lifecycle.md#track-command-target)。
 
 ## 下一步怎样推进
 
@@ -49,7 +49,7 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 
 [探索 EX-029](../exploration-backlog.md#ex-029)。
 
-加载重入的[运行器离线结算](../parallel-save-hardening-live.md#ex030-runner-closeout)已核：16项模拟回归通过，正式EXE折叠菜单状态仍未知，不重跑同一大板尝试。[独立宿主方案](../parallel-save-hardening-live.md#ex030-host-plan)先验证小夹具的同步接管和放弃框内代次失效；尚未实现/运行，不等同[EX-030](../exploration-backlog.md#ex-030)闭环。
+[EX-030](../exploration-backlog.md#ex-030)：[诊断宿主离线 H2](../parallel-save-hardening-live.md#ex030-target-host)已通过；不能代替外部桌控、正式 EXE 启动作废竞争或 Windows 原生另存框内的重入。
 
 ## 按需深入
 

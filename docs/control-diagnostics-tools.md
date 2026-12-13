@@ -2,7 +2,7 @@
 
 <a id="explore-ex-037"></a>
 
-当前稳定产品/dist为0.10.0。最新[本机连续启动器现场](control-supervisor-local-live.md)限定succeeded：双图/双回调、7寿命8887上传零账本、1898健康全healthy，以及监督器和全部已知控制链的原始exit0核验通过。普通AltF4后目标前景守卫仍保守拒绝，完整无拒绝关闭流程未过；长期稳定/性能倍率与产品竞争未过。运行时实验默认关闭，历史失败与缺口不追溯改写。原包及部署未改，源码无变化未为文档重跑122项测试。
+本页的工具与开关按原实验版本解释，不标识当前产品版本。[早期连续启动](control-supervisor-local-live.md)在普通 Alt+F4 后仍有拒绝；后续[独立诊断窗口专用关闭](control-close-journal-live.md)取得一组无拒绝退出证据，不代表通用关闭、长期稳定或产品竞争通过。运行时实验仍默认关闭。
 
 [探索 EX-037](exploration-backlog.md#ex-037)。
 

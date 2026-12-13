@@ -1,6 +1,6 @@
 # 自由走线编辑与受限另存为
 
-本轮从 `dev=ef86125` 建立 `feat/pcb-save-as`，接续已有基础编辑候选，打通“载入原件 → 移动或删除自由走线 → 另存为新 PCB → 重新打开”的工作闭环。不修改已发布的 alpha 包，不创建新 tag，也不合入独立异步实验的门闩或控制服务。
+主窗只允许另存到新文件。无新增段时用默认写出器；有新增段时先检查[受限新增策略](track-placement-ui.md#restricted-product-candidate)，再调用[显式写出路径](track-explicit-output.md)。两条路径都不能覆盖已有文件。
 
 ## 用户操作
 
@@ -19,11 +19,11 @@
 
 ## 写出方式与限制
 
-`BoardDocument::sourceBytes`保留载入时的原始字节，并在文档副本间共享。`LegacyPcbWriter`先重新解析原字节并核对来源摘要和结构，再按 `Track::source.line`及对应载入身份识别原记录，拒绝新增、重复、重排或伪造来源、身份的走线。
+`BoardDocument::sourceBytes`保留载入时的原始字节，并在文档副本间共享。默认 `LegacyPcbWriter::prepare`／`saveAs` 先重新解析原字节并核对来源摘要和结构，再按 `Track::source.line`及对应载入身份识别原记录，拒绝新增、重复、重排或伪造来源、身份的走线。
 
 <a id="explore-ex-043"></a>
 
-仅接受已有自由走线的整体整数平移或删除。宽度、图层、第七附加字段、元件内部走线、焊盘、过孔、圆弧、填充、文字、元件与内嵌网表的修改全部拒绝。删除仅移除对应的FT标签行和数值行；移动仅替换数值行的四个坐标词，保留分隔符、换行和其他字段。其余字节原样复制，包括空白、混合换行、非ASCII原字节、隐藏元件标签、未解释附加信息和尾部DOS EOF；不会从近似显示模型重新生成它们。
+默认路径仅接受已有自由走线的整体整数平移或删除。宽度、图层、第七附加字段、元件内部走线、焊盘、过孔、圆弧、填充、文字、元件与内嵌网表的修改全部拒绝。删除仅移除对应的FT标签行和数值行；移动仅替换数值行的四个坐标词，保留分隔符、换行和其他字段。其余字节原样复制，包括空白、混合换行、非ASCII原字节、隐藏元件标签、未解释附加信息和尾部DOS EOF；不会从近似显示模型重新生成它们。
 
 [探索 EX-043](exploration-backlog.md#ex-043)。
 
@@ -71,6 +71,4 @@ Qt 6.12.0 的 [QWindowsNativeFileDialogBase::setMode](https://github.com/qt/qtba
 
 产品Debug／Release的全部CTest均为 **12/12组通过**，每配置QtTest310项（含初始化/清理），其中WritingTests **40项**、EditingTests23项。最后完整CTest区间约Release4.70秒、Debug19.61秒，以本机原日志为准；两组Python格式研究测试是CTest独立组，不和历史控制工具全集混算。GUI核验使用Qt Windows平台及链接同一产品UI的独立`pt-writing-tests`驱动，操作真实MainWindow、移动框、Qt文件框和命令；五业务函数（含初始化/清理共7项）一次通过、原进程退出0，四图由指定Pi `deng/gpt-6.1-sol high`实际读取。详见[独立核验报告](pcb-save-as-verification.md)。该方式不等于直接操作发行EXE，也不证明Windows原生文件框、原AUTOTRAX重开或全部历史格式兼容。
 
-原固定候选的完整NET／铜竞争、900000mil极端现场、系统会话结束及原字形运行时边界仍按原报告保留。此开发阶段不把自动测试或另存往返计作这些旧现场通过；完整DRC、元件编辑、新增图元、布线和生产输出仍未实现。
-
-下一阶段的身份、工具取消及原字节插入约束见[新增自由走线设计](free-track-creation-design.md)。2026-11-02 已实现[身份与新增历史核心](free-track-history-core.md)，当前放置入口和写出器仍未开放新增图元。
+以上为初期移动、删除及保存点测试。新增段的[正式入口双重重开](track-placement-live-verification.md#restricted-product-live-result)和[显式写出](mainwindow-created-save.md)分别取证，不外推到其他布局或生产输出。完整 NET／铜竞争、900000 mil 极端现场、系统会话结束及原字形运行时边界保留原报告结论。

@@ -15,7 +15,7 @@ FT
 ENDPCB
 ```
 
-本样例核定七字段布局、附加值1、CRLF及单记录位于ENDPCB前。对应显式编码器的样例参数为`SevenFields`、`CrLf`、`extra=1`；这是本场景的可复现基准，不自动成为所有层、对象、配置的产品默认策略。第七字段完整电气含义仍见[EX-008](exploration-backlog.md#ex-008)，含NETDEF新增布局见[EX-010](exploration-backlog.md#ex-010)；产品新增输出的原软件兼容仍见[EX-009](exploration-backlog.md#ex-009)，正式入口与默认策略见[EX-029](exploration-backlog.md#ex-029)。正式新增能力门保持关闭。本结论满足原EX-007的有限单线取证条件，该事项从开放队列移除，旧失败历史保留。
+本样例核定七字段布局、附加值1、CRLF及单记录位于ENDPCB前。对应显式编码器的样例参数为`SevenFields`、`CrLf`、`extra=1`；这是本场景的可复现基准，不自动成为所有层、对象、配置的产品默认策略。第七字段完整电气含义仍见[EX-008](exploration-backlog.md#ex-008)，含NETDEF新增布局见[EX-010](exploration-backlog.md#ex-010)；产品新增输出的原软件兼容仍见[EX-009](exploration-backlog.md#ex-009)，正式入口与默认策略见[EX-029](exploration-backlog.md#ex-029)。后续[正式新增与另存](track-placement-live-verification.md#restricted-product-live-result)仅在限定简单板通过。本结论满足原EX-007的有限单线取证条件，该事项从开放队列移除，旧失败历史保留。
 
 ### 可复用输入及保存步骤
 

@@ -18,17 +18,15 @@
 
 本阶段把现有 `TrackPlacementController` 接入 `MainWindow`，复用其文档身份、修订、临时状态和提交校验。未改写控制器、编辑会话或 writer，也没有复制新增历史核心。
 
-## 产品能力门
+## 历史能力门与现行入口
 
 <a id="explore-ex-029"></a>
 
-`pt::trackPlacementUserEntryAvailable()` 是唯一产品入口能力门，目前返回 `false`。`place.track` 因此仍显示“未实现”并禁用，菜单、F3、画布旧式 P→T 都使用同一个 QAction 和命令分派。F3 采用画布 `WidgetShortcut`，不抢文本框焦点。
+早期内部候选的 `trackPlacementUserEntryAvailable()` 返回 `false`，当时菜单、F3 与 P→T 均禁用。现在该函数返回 `true`，共用的 QAction 还需通过上方的板图策略。F3 是画布 `WidgetShortcut`。
 
 [探索 EX-029](exploration-backlog.md#ex-029)。
 
-原软件新增 FT 的默认编码尚未核定，当前基线 writer 仍拒绝新增。不得仅因本阶段的内部放置测试通过而打开能力门，也不能将测试中明确给出的宽度、层、无附加字段当作原软件默认值。后续须由协调者根据原软件证据和保存闭环验证决定开放；本阶段没有连接默认编码或新增保存参数。
-
-能力门开放后的参数窗口代码已准备：宽度和层均为空白，须明确填写整数 mil 宽度及可见铜层 1/6。它通过同一个显式 begin 接口进入工具，没有假定默认值。当前禁用状态下不会出现该窗口。
+早期参数窗口允许显式指定线宽和层，仅用于内部验证。dev 用户入口固定 12 mil，只输入可见层 1 或 6，参数框返回后会复查文档与修订。
 
 ## 显式内部接口
 

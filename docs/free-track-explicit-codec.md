@@ -1,6 +1,6 @@
 # 自由走线 FT 显式合成编码器
 
-`LegacyFreeTrackCodec` 是仅依赖 Qt Core 的内存编码工具，将调用方独立提供的走线几何和明确编码选项转换为一条 FT 记录。它不读写文件，不接入生产入口，不改变 `LegacyPcbWriter` 的新增拒绝保护。原 AUTOTRAX 的 FT 默认字段、附加属性及默认换行编码仍未核定；本项目解析器能够读回合成结果，不构成原软件兼容验收。
+`LegacyFreeTrackCodec` 是仅依赖 Qt Core 的内存编码工具，将调用方独立提供的走线几何和明确编码选项转换为一条 FT 记录。它不读写文件，不接入生产入口，不改变 `LegacyPcbWriter` 的新增拒绝保护。[原生单线基准](native-ft-created-roundtrip.md#native-single-track-result)已核定一种七字段、extra=1、CRLF 样例，不代表跨场景默认值；本项目解析器能够读回合成结果，不构成原软件兼容验收。
 
 本阶段基线为 `2c0a60697c20ac565759d052229749583e89f839`，开发分支为 `feat/free-track-codec`。仅新增编码器头／实现、专项测试和本文档；根 CMake 注册及集成回归由协调者完成。
 
@@ -58,4 +58,4 @@ const auto result = Codec::encode({10, 20}, {30, 40}, 8, 6, options);
 
 成功记录放入合成 `PCB FILE 4` 后通过现有解析器核对几何和附加字段。这仅证明项目内部语法往返。另以现有七字段源记录建立编辑会话，调用 `addTrack` 后执行显式编码，确认会话、修订、冻结原字节与原附加字段不变；`LegacyPcbWriter::prepare` 和 `saveAs` 仍拒绝新增工作副本，临时目录不产生目标或临时文件。
 
-完整命令与退出码见 `verification-transcript.txt`，日志为 `configure-Debug.log`、`build-Debug.log`、`ctest-Debug.log`，详细断言结果为 `build-Debug/free-track-codec-test-results.txt`。本轮未运行 GUI、截图、原二进制或原安装，也未开放新增写出或 GUI 功能。后续仍需独立核定原 FT 默认编码及原软件兼容，不能用本工具的显式选择自动解锁 writer。
+完整命令与退出码见 `verification-transcript.txt`，日志为 `configure-Debug.log`、`build-Debug.log`、`ctest-Debug.log`，详细断言结果为 `build-Debug/free-track-codec-test-results.txt`。本轮未运行 GUI、截图、原二进制或原安装，也未开放新增写出或 GUI 功能。[产品受限策略](track-placement-ui.md#restricted-product-candidate)与原软件兼容有各自的验证范围，不能用本工具的显式选择自动解锁 writer。

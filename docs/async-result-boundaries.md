@@ -1,6 +1,6 @@
 # 异步迟到结果：源码审查与可重复实验协议
 
-后续进度：独立实验构建已实现并完成Debug/Release自动验证，见[实验开发报告](async-experiment-development.md)。真实GUI仍未执行，固定候选现场结论不变。下文保留前一轮审查与设计时的状态。
+这是早期审查和实验协议。[实验开发](async-experiment-development.md)之后已执行[真实 GUI 对照](async-gui-recovered-120.md)及[竞争续验](async-races-adaptive.md)。正对照与有效竞争不同，不回填旧候选。以下按当时版本阅读。
 
 <a id="explore-ex-033"></a>
 

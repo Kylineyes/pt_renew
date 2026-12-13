@@ -1,8 +1,6 @@
 # 新增自由走线：身份与编辑历史核心
 
-2026-11-02，从 `dev=30761ec` 建立独立分支 `feat/free-track-history`。本阶段完成新增自由走线所需的内部身份与历史模型，尚未向产品菜单或 F3 开放新增，也没有开放新增图元写出。后续工具及文件规则继续以[新增自由走线设计](free-track-creation-design.md)为准。
-
-后续进展：已完成布局解析与放置状态模型，之后[第二轮并行完成显式编码、插入预检和提交控制](parallel-track-preflight.md)，最新集成后 Debug／Release 各 19/19 组通过。以下验证结果保留本核心阶段当时的记录，新增写出和产品入口仍未开放。
+本页记录 `30761ec` 之后的内部历史模型与当时验证。当前[产品入口](track-placement-ui.md#restricted-product-candidate)和[主窗保存路径](mainwindow-created-save.md)另有条件；下面的默认写出拒绝不等于用户不能另存。
 
 ## 已实现行为
 
@@ -20,7 +18,7 @@
 
 ## 写出保护
 
-`LegacyPcbWriter` 在重新解析冻结原字节时，同时核对载入身份；当前走线的身份必须与对应原记录一致。把旧走线改成新建身份、篡改原身份，或同时伪造来源快照均拒绝。包含新建段的工作副本不能写出，目标文件和临时文件均不会生成。
+`LegacyPcbWriter` 在重新解析冻结原字节时，同时核对载入身份；当前走线的身份必须与对应原记录一致。把旧走线改成新建身份、篡改原身份，或同时伪造来源快照均拒绝。底层默认路径拒绝写出包含新建段的工作副本，目标文件和临时文件均不会生成。
 
 撤销新增或删除新段后，只要剩余修改符合已有受限规则，仍可使用原字节保留写出；原有移动／删除另存为能力通过回归。新建段删除后即使几何与原件相同，dirty 仍由历史保存点决定。
 
@@ -43,8 +41,4 @@ QtTest 项数包含初始化／清理。新增 `TrackCreationTests` 仅链接核
 
 <a id="explore-ex-007"></a>
 
-1. 后续已取得[原生单线基准](native-ft-created-roundtrip.md#native-single-track-result)：顶层12mil、七字段extra=1、CRLF并原软件重开通过。早期黑线现场和GLM配额失败保持原记录；其他布局及产品输出仍待验证。
-2. 读取器已提供[严格布局元数据](pcb-layout-analysis.md)，后续又完成[未编码插入预检](track-insertion-plan.md)及[显式合成编码器](free-track-explicit-codec.md)。原软件格式规则明确后，组合实际输出的大小／语义复核及新文件发布，逐字保留原记录；尾部和交错 NETDEF 的新增仍未开放。
-3. [独立放置状态模型](track-placement-session.md)和[提交控制器](track-placement-controller.md)已实现，新增后端拒绝时保留有效预览。后续接入参数、画布起点／终点预览、统一取消命令与菜单／F3，再完成指定模型的真实窗口交互、dirty 原生文件往返和原软件重开验收。
-
-用户目前仍只能通过界面编辑已有自由走线。新增自由走线、连续布线、网络归属、完整 DRC 和生产输出不能据本阶段宣称可用。
+[身份、编码与放置的组合规则](free-track-creation-design.md)及[产品输出重开](pcb-legacy-native-verification.md#created-output-result)已有独立证据。七字段、extra=1 和 CRLF 只在限定样例中有依据；含 NETDEF 的新增不开放。

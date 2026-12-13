@@ -1,6 +1,6 @@
 # PCB 严格语法布局元数据
 
-本阶段以 `dev=6a29de0db7ba8f4d0dcc2d6822f0ed1f3a08499c` 为基线，在独立分支 `feat/pcb-layout-boundaries` 实现读取布局元数据。它为未来新增走线写出提供语法边界；新增写出仍未开放，原软件兼容性仍未验收。相关设计见[新增自由走线与工具取消设计](free-track-creation-design.md)和[身份与编辑历史核心](free-track-history-core.md)。
+本阶段以 `dev=6a29de0db7ba8f4d0dcc2d6822f0ed1f3a08499c` 为基线，在独立分支 `feat/pcb-layout-boundaries` 实现读取布局元数据。本阶段只验证读取边界；后续[简单板新增和双重重开](track-placement-live-verification.md#restricted-product-live-result)不改变下文的布局元数据含义。相关设计见[新增自由走线与工具取消设计](free-track-creation-design.md)和[身份与编辑历史核心](free-track-history-core.md)。
 
 ## API 与解析路径
 

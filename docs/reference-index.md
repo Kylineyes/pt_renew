@@ -76,7 +76,7 @@
 
 ## 原软件行为与兼容研究
 
-先读[主题概览或接手入口](topics/legacy.md)。本组 42 篇，以下保留原报告标题。
+先读[主题概览或接手入口](topics/legacy.md)。本组 49 篇，以下保留原报告标题。
 
 - [固定 DOSBox-X 默认配置根与启动守卫静态核验](dosbox-default-roots-static.md)
 - [原 PT 的 DFT 载入、历史路径与命令行消费](pt-dft-load-static.md)
@@ -92,9 +92,8 @@
 - [联合观测记录审计 v1／v2及离线互通](legacy-source-observation-audit.md#capture-v2-integration)
 - [EX-005 Shell32 调用快照与审计 v2 的字段绑定](legacy-source-capture-binding.md#shell32-capture-binding)
 - [Shell32 调用快照的纯提取核心](legacy-source-call-capture.md#interfaces)
-- [v0.12.0-alpha轻量编辑发布候选](releases/v0.12.0-alpha.md)
-- [v0.12.0-alpha真实窗口验收清单](releases/v0.12.0-alpha-gui-plan.md)
-- [v0.12.0-alpha当前候选四十八项GUI验收](releases/v0.12.0-alpha-verification.md#gui-matrix)
+
+
 - [Win64 有界只读内存适配器](legacy-source-memory-reader.md#parent-review)
 - [Shell32 事件组装、失败封存及读取互通](legacy-source-observation-session.md#reader-session-integration)
 - [DOSBox 启动日志核验：verification-34](legacy-dosbox-startup-validation.md)
@@ -133,13 +132,16 @@
 
 ## 构建与发布
 
-先读[主题概览或接手入口](topics/engineering.md)。本组 5 篇，以下保留原报告标题。
+先读[主题概览或接手入口](topics/engineering.md)。本组 8 篇，以下保留原报告标题。
 
 - [全工程审查与离线验收记录](engineering-review.md)
 - [Qt 6 开发环境](qt-development.md)
 - [v0.11.0-alpha 构建与打包](releases/v0.11.0-alpha-build.md)
 - [v0.11.0-alpha Windows 发布包冒烟核验](releases/v0.11.0-alpha-verification.md)
 - [PT Renew v0.11.0-alpha](releases/v0.11.0-alpha.md)
+- [v0.12.0-alpha 轻量编辑候选](releases/v0.12.0-alpha.md)
+- [v0.12.0-alpha 真实窗口清单](releases/v0.12.0-alpha-gui-plan.md)
+- [v0.12.0-alpha 验收](releases/v0.12.0-alpha-verification.md#gui-matrix)
 
 ## 异步结果与产品验收工具记录
 
@@ -208,7 +210,7 @@
 
 ## 探索队列与共识
 
-[工程逻辑探索待办](exploration-backlog.md)列出仍需回答的问题，每项回到本索引报告中的具体细节；原文反向链接到事项。[领取与研究规则](exploration-workflow.md)规定自由扩展阅读、修正文档、追加未知和完成后沉淀删除的流程。两页属于维护入口，不计入上述 141 篇专题报告。
+[工程逻辑探索待办](exploration-backlog.md)列出仍需回答的问题，每项回到本索引报告中的具体细节；原文反向链接到事项。[领取与研究规则](exploration-workflow.md)规定自由扩展阅读、修正文档、追加未知和完成后沉淀删除的流程。两页属于维护入口，不计入上述 155 篇专题报告。
 
 ## 增补与追溯规则
 
