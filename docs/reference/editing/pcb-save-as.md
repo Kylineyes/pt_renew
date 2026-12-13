@@ -55,6 +55,10 @@
 
 原生验收前须另证用户设置和最近文件记录隔离、独立于 Qt 同线程定时器的有界收尾，以及在原生框仍可见且归属测试主窗期间可观测的回调。先用独立空白场景区分选框前、框内和返回后时序，再考虑合成 A／B 的替换；不得用工作线程直接调用 GUI。进程私有 HKCU 的 Qt 文件框验证不证明已隔离 Windows Shell 的所有副作用。此处只核了上游源码和本地调用点，未启动原生框。
 
+**触发候选与收尾要分开。** 独立空白校准器可评估本 GUI 线程的 Win32 [SetTimer 回调](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-settimer)，但必须实际观察到原生框内分派，不能把建立计时器当作触发成功。[WM_TIMER 优先级低](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-timer)，且 [KillTimer 不清除已入队的消息](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-killtimer)。回调必须核对本次代次、仍在调用内、框归属与截止，只消费一次；返回后迟到不得执行，不能以同一个计时器承诺有界退出。独立创建者仍须有不依赖该 GUI 循环的截止与环境回收保障。
+
+另一个边界是 [IFileDialog::Close](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close)：持有该接口的自建 COM 试验可在回调中取消，但[产品](../../../src/ui/MainWindow.cpp)调用静态 Qt 接口，只得到返回路径，不持有此对象。取消返回空路径会直接退出，**没有运行非空路径后的代次检查**。即使将来空白框能正常取消，仍须单独验证换板后接受隔离新路径、拒写提示、输出不存在及新板状态。以上均为接口分析，未做原生框实测。
+
 <a id="windows-native-save-history"></a>
 
 ### 原生文件框与用户历史的隔离条件
@@ -63,7 +67,7 @@ Qt 6.12.0 的 [QWindowsNativeFileDialogBase::setMode](https://github.com/qt/qtba
 
 [RegOverridePredefKey](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regoverridepredefkey) 只影响调用进程。[Qt 测试的私有 HKCU](mainwindow-load-lifecycle.md#reentry-private-settings)不保证 Shell 的跨进程行为或最近项目文件也被重定向。即使产品最终因代次变化拒绝落盘，文件框仍可能已经接受了路径。以上是源码和接口约束，不是对本机用户历史发生变化的实测。
 
-本轮在 PATH 和 System32 中均未找到 WindowsSandbox.exe，也未取得其它一次性用户配置环境的证明。未启用系统功能、创建账号、修改用户历史或发起原生试跑。应先在可丢弃的独立 Windows 环境核对合成路径、Shell 历史和超时收尾，再验框内换板；不能以临时工作目录或事后删除用户历史代替隔离。
+复核时 PATH 和 System32 均未找到 `WindowsSandbox.exe` 或 `wsb.exe`，也未取得其它一次性用户配置环境的证明。未启用系统功能、创建账号、修改用户历史或发起原生试跑。应先在可丢弃的独立 Windows 环境核对合成路径、Shell 历史和超时收尾，再验框内换板；不能以临时工作目录或事后删除用户历史代替隔离。
 
 ## 验证边界
 
