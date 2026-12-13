@@ -436,7 +436,11 @@ void MainWindow::executeCommand(const QString& id) {
     const bool fileCommand = id == QStringLiteral("file.open") || id == QStringLiteral("file.close")
         || id == QStringLiteral("file.save_as") || id == QStringLiteral("app.exit");
     const auto before = fileState();
+    const auto selection = m_canvas->selection();
     emit commandInvoked(id);
+    // 命令通知可以同步换选或重开同一路径；旧命令不能转而编辑新的目标。
+    if ((id == QStringLiteral("move.track") || id == QStringLiteral("delete.track"))
+        && (before.revision != m_editSession.revision() || selection != m_canvas->selection())) return;
     if (fileCommand && !isCurrent(before)) return;
     if (fileCommand || id == QStringLiteral("library.file") || id == QStringLiteral("library.browse")
         || id == QStringLiteral("netlist.load") || id == QStringLiteral("app.about")) cancelTrackPlacement();
@@ -819,9 +823,14 @@ void MainWindow::saveAsDialog() {
 }
 
 void MainWindow::moveTrackDialog() {
-    cancelTrackPlacement();
-    if (!selectedTrackEditable()) return;
     const auto revision = m_editSession.revision();
+    const auto selection = m_canvas->selection();
+    // 仅排队读取、尚未换板时仍可编辑；同一修订内换选也要拒绝旧位移。
+    const auto targetIsCurrent = [&] {
+        return revision == m_editSession.revision() && selection == m_canvas->selection() && selectedTrackEditable();
+    };
+    cancelTrackPlacement();
+    if (!targetIsCurrent()) return;
     QDialog dialog(this); dialog.setObjectName(QStringLiteral("moveTrackDialog"));
     dialog.setWindowTitle(QStringLiteral("移动所选自由走线"));
     auto* layout = new QFormLayout(&dialog);
@@ -841,7 +850,7 @@ void MainWindow::moveTrackDialog() {
         if (!xOk || !yOk || x < -2000000 || x > 2000000 || y < -2000000 || y > 2000000) {
             error->setText(QStringLiteral("请输入 ±2000000 范围内的整数 mil，不接受小数或非有限值。")); return;
         }
-        if (revision != m_editSession.revision() || !selectedTrackEditable()) { dialog.reject(); return; }
+        if (!targetIsCurrent()) { dialog.reject(); return; }
         if (x == 0 && y == 0) { dialog.accept(); return; }
         QString message;
         if (moveSelectedTrack(QPointF(qreal(x), qreal(y)), &message)) dialog.accept();

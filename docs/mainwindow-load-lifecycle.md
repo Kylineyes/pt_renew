@@ -52,6 +52,22 @@
 
 验证使用 `startupNetFollowsDockOwner` 的真实停靠窗 `visibilityChanged` 直接槽，等待所有原 watcher 销毁。协调证据仍在 `ex030-publication/`：`dock-test.log` 的最小探针对照退出 0、换 B 和关闭各 12；`staged-red.xml` 的四行均实际多收到 1 次 NET 完成。首次探针编译缺少 MSVC 的 `/Zc:__cplusplus`，另一次临时源码读取被截断导致试编失败，均保留为工具失败，不计产品结果。红测暂存测试文件已逐字节核对与正式回归一致。修正按仓库完整源文件构建，独立 Release `build/ex030-startup/` 定向 7/7（含初始化、清理），全量 26/26 组、重入 35/35 项通过，见 `startup-green.xml`、`startup-full.xml`、`startup.json`。[Windows 上的同组验证](parallel-save-hardening-live.md#ex030-startup-windows)另行取证。此处不是正式进程启动读取尚未结束时的自然取消，也不替代 EX-033 迟到 NET 回调的验收。
 
+<a id="track-command-target"></a>
+
+### 移动和删除不能在重入后改到另一条自由走线
+
+[主窗菜单回归](../tests/MainWindowReentryTests.cpp)的 `moveMenuKeepsTarget` 用两条合成 FT，初选源行 4（底层、12 mil、附加字段 42），经画布 M→T 或 D→T 进入共享命令。旧实现在发出 `commandInvoked` 后按返回时的选择操作；移动框另有修订检查，但同一工作修订内可以换选。仅检查“有可编辑的走线”没有绑定用户原来选择的目标。
+
+| 触发顺序 | 修复前实际几何 | `8c7b0ce` 结果 |
+| --- | --- | --- |
+| 移动命令通知内，或移动框提交前，改选源行 2 | 两种时序均移动了顶层线，变成 (120,115)→(420,515)；目标底层线反而未动 | 前者不再开框，后者拒绝已输入的位移。没有编辑、历史或修订变化。 |
+| 删除命令通知内换选，或重开同一路径并再次选择源行 4 | 前者只剩源行 4，后者把**新工作副本**的源行 4 删除 | 两种时序都保留回调返回时的文档与修订。 |
+| 原目标正常移动、正常删除、移动框中同路径重开、框中排队读取不存在的板图 | 四项对照原先即通过 | 正常操作可撤销；框内重开拒绝旧位移。排队读取本身不撤销编辑资格，移动后仍有加载提示，读取失败后保留已移动的目标线 (620,115)→(920,115)。 |
+
+移动与删除在同步通知前记录修订与 `PrimitiveId`，返回时两项都必须相同；移动框在取消放置后和提交位移前另核编辑资格。`BoardEditSession::reset` 每次递增修订，同路径、同索引也能区分。这里不以载入代次变化替代工作修订：单纯开始异步请求不能禁止在旧板上继续编辑。测试仅在通知或模态中用公开接口模拟换选、换板，不声称普通键鼠能在模态期间操作背景画布。
+
+本机 `.local-analysis/acceptance-wave/ex030-target/`：`red.xml` 首批 7 行、`red-geometry.xml` 加入排队对照及实测几何后 8 行，均有同样 4 个失败行（同一行多个断言不重复计数）。`green.xml` 定向 8 行加初始化、清理通过，`complete.xml` 全组 43/43；`full.xml` 独立 Release 构建 `build/ex030-target/` 全量 CTest 26/26。产品 EXE `9c0fd3c8…` 只构建，非正式 CLI 竞争。见[同批宿主的回归范围](parallel-save-hardening-live.md#ex030-target-host)。
+
 <a id="reentry-private-settings"></a>
 
 ### Qt 文件框测试的 Windows 设置隔离
