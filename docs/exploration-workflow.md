@@ -66,13 +66,13 @@ python tools/check_exploration_docs.py
 
 | 旧阶段说法 | 后续依据及仍需研究的边界 |
 | --- | --- |
-| NETDEF 无读取、铜圆弧完全未知 | [NETDEF](netlist-compatibility.md)、[圆弧包络](copper-arcs.md)已实现有限范围；剩余见 [EX-021](exploration-backlog.md#ex-021)、[EX-023](exploration-backlog.md#ex-023)。 |
-| 字形表、复制或边界函数尚无证据 | [静态路径](legacy-text.md)、[机器码](legacy-text-machine-verification.md)、[复制](legacy-text-copy-verification.md)、[边界](legacy-text-boundary-verification.md)已有；完整运行与消费者仍见 [EX-013](exploration-backlog.md#ex-013)～[EX-016](exploration-backlog.md#ex-016)。 |
-| C21 文件名／属性未见，A240 显隐恢复未做 | [C21 属性](legacy-text-object-verification.md)和[A240 后续](legacy-text-screen-next.md)已有局部事实；不能外推到新槽状态或完整变体。 |
-| 端点吸附、另存或 Created 核心未实现 | [端点捕捉](measurement-snap.md)、[受限另存](pcb-save-as.md)、[显式主窗另存](mainwindow-created-save.md)已有；默认策略和正式开放仍见 [原生单线基准](native-ft-created-roundtrip.md#native-single-track-result)、[EX-029](exploration-backlog.md#ex-029)。 |
-| 需要从头建冷探针、文件框或创建者运行器 | [阶段截止与运行器](async-product-deadlines.md)、[探针](async-product-probe-runtime.md)、[文件框](async-product-file-dialog.md)已有；[EX-035](exploration-backlog.md#ex-035)研究真实全流程兼容与预算。 |
-| 单 UIA 对象及全部关闭路径都未过 | [严格对象生命周期](uia-object-lifecycle-worker.md)、[完整关闭组](control-close-journal-live.md)有限通过，不能扩大为 Qt、长期稳定或竞争通过。 |
+| NETDEF 无读取、铜圆弧完全未知 | [NETDEF](reference/board/netlist-compatibility.md)、[圆弧包络](reference/board/copper-arcs.md)已实现有限范围；剩余见 [EX-021](exploration-backlog.md#ex-021)、[EX-023](exploration-backlog.md#ex-023)。 |
+| 字形表、复制或边界函数尚无证据 | [静态路径](research/legacy/legacy-text.md)、[机器码](verification/legacy/legacy-text-machine-verification.md)、[复制](verification/legacy/legacy-text-copy-verification.md)、[边界](verification/legacy/legacy-text-boundary-verification.md)已有；完整运行与消费者仍见 [EX-013](exploration-backlog.md#ex-013)～[EX-016](exploration-backlog.md#ex-016)。 |
+| C21 文件名／属性未见，A240 显隐恢复未做 | [C21 属性](history/legacy/legacy-text-object-verification.md)和[A240 后续](history/legacy/legacy-text-screen-next.md)已有局部事实；不能外推到新槽状态或完整变体。 |
+| 端点吸附、另存或 Created 核心未实现 | [端点捕捉](reference/board/measurement-snap.md)、[受限另存](reference/editing/pcb-save-as.md)、[显式主窗另存](reference/editing/mainwindow-created-save.md)已有；默认策略和正式开放仍见 [原生单线基准](verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)、[EX-029](exploration-backlog.md#ex-029)。 |
+| 需要从头建冷探针、文件框或创建者运行器 | [阶段截止与运行器](verification/async/async-product-deadlines.md)、[探针](verification/async/async-product-probe-runtime.md)、[文件框](verification/async/async-product-file-dialog.md)已有；[EX-035](exploration-backlog.md#ex-035)研究真实全流程兼容与预算。 |
+| 单 UIA 对象及全部关闭路径都未过 | [严格对象生命周期](history/async/uia-object-lifecycle-worker.md)、[完整关闭组](history/control/control-close-journal-live.md)有限通过，不能扩大为 Qt、长期稳定或竞争通过。 |
 | 旧退出缺口可重新查 PID 补齐 | 原创建证据不可事后补造，旧缺口保留。[EX-039](exploration-backlog.md#ex-039)研究未来见证范围和可复现故障。 |
-| 旧 F11+p 和 Click 比例假设可以继续套用 | [输入语义](native-capture-checkpoint.md)、[点击审计](native-menu-click-audit.md)已否定相应假设；[一次菜单时序与真实后验](native-menu-click-audit.md#live-menu-conclusion)及[两轮真实客体捕获](native-capture-checkpoint.md#continuous-capture-conclusion)已取得，继续[工作状态 EX-005](exploration-backlog.md#ex-005)。 |
+| 旧 F11+p 和 Click 比例假设可以继续套用 | [输入语义](verification/legacy/native-capture-checkpoint.md)、[点击审计](verification/legacy/native-menu-click-audit.md)已否定相应假设；[一次菜单时序与真实后验](verification/legacy/native-menu-click-audit.md#live-menu-conclusion)及[两轮真实客体捕获](verification/legacy/native-capture-checkpoint.md#continuous-capture-conclusion)已取得，继续[工作状态 EX-005](exploration-backlog.md#ex-005)。 |
 
 以上数量是初始盘点快照，后续不要求保持 43 项。清单随研究追加、归并和删除；文档中的稳定结论才是项目知识的最终落点。

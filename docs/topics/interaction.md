@@ -48,6 +48,6 @@
 
 ## 按需深入
 
-- [初期菜单模型](../reverse-architecture.md)、[原菜单与宏路径](../legacy-menu-keypath.md)。
-- [选择与属性](../selection-inspector.md)、[检索定位与测量](../navigation-measure.md)。
-- [端点捕捉](../measurement-snap.md)：候选规则、来源与实测。
+- [初期菜单模型](../reference/board/reverse-architecture.md)、[原菜单与宏路径](../research/legacy/legacy-menu-keypath.md)。
+- [选择与属性](../reference/board/selection-inspector.md)、[检索定位与测量](../reference/board/navigation-measure.md)。
+- [端点捕捉](../reference/board/measurement-snap.md)：候选规则、来源与实测。

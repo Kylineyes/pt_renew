@@ -56,10 +56,10 @@ def freeze(destination, *, references, inputs, python_environment=None, probe_en
                                      'tools/async_product_command.py',
                                      'tests/test_audit_async_race.py',
                                      'tests/test_probe_async_images.py', 'tests/test_freeze_async_product.py',
-                                     'docs/uia-object-compat-worker.md', 'docs/async-uia-object-compat.md', 'docs/async-product-probe-runtime.md', 'docs/async-product-drivers.md', 'docs/async-product-deadlines.md',
-                                     'docs/async-product-batch-observation.md', 'docs/async-product-session.md', 'docs/async-product-file-dialog.md', 'docs/async-product-bounded-probe.md', 'docs/async-product-gate-binding.md',
-                                     'docs/async-product-evidence-adapters.md', 'docs/async-product-client-offline.md',
-                                     'docs/async-product-client-contract.md')]
+                                     'docs/history/async/uia-object-compat-worker.md', 'docs/history/async/async-uia-object-compat.md', 'docs/verification/async/async-product-probe-runtime.md', 'docs/verification/async/async-product-drivers.md', 'docs/verification/async/async-product-deadlines.md',
+                                     'docs/verification/async/async-product-batch-observation.md', 'docs/verification/async/async-product-session.md', 'docs/verification/async/async-product-file-dialog.md', 'docs/verification/async/async-product-bounded-probe.md', 'docs/verification/async/async-product-gate-binding.md',
+                                     'docs/verification/async/async-product-evidence-adapters.md', 'docs/verification/async/async-product-client-offline.md',
+                                     'docs/verification/async/async-product-client-contract.md')]
     for name in names:
         path = candidate / name
         path.parent.mkdir(parents=True, exist_ok=True)

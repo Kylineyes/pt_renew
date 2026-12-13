@@ -19,6 +19,6 @@
 
 ## 验证范围
 
-- [新增与重开](docs/track-placement-live-verification.md#restricted-product-live-result)：菜单主路径、键盘、IME 和拒绝提示按各批次证据判断，剩余上下文见 [EX-029](docs/exploration-backlog.md#ex-029)。
-- [加载与重入](docs/mainwindow-load-lifecycle.md#track-command-target)：已修复旧请求、文件选择、保存点和走线目标保护问题。[Windows 主窗测试](docs/parallel-save-hardening-live.md#ex030-target-windows)与[离线宿主](docs/parallel-save-hardening-live.md#ex030-target-host)不能代替 [EX-030](docs/exploration-backlog.md#ex-030) 的剩余现场。
+- [新增与重开](docs/verification/product/track-placement-live-verification.md#restricted-product-live-result)：菜单主路径、键盘、IME 和拒绝提示按各批次证据判断，剩余上下文见 [EX-029](docs/exploration-backlog.md#ex-029)。
+- [加载与重入](docs/reference/editing/mainwindow-load-lifecycle.md#track-command-target)：已修复旧请求、文件选择、保存点和走线目标保护问题。[Windows 主窗测试](docs/verification/product/parallel-save-hardening-live.md#ex030-target-windows)与[离线宿主](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)不能代替 [EX-030](docs/exploration-backlog.md#ex-030) 的剩余现场。
 - [验证方法](docs/topics/engineering.md)区分离线、实际主窗、独立程序与原软件。查指定候选、旧失败或证据路径用[资料索引](docs/reference-index.md)。

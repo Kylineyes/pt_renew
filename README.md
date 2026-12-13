@@ -1,6 +1,6 @@
 # PT Renew
 
-**v0.12.0-alpha 轻量编辑源码已合入 main，标签和公开发行附件尚未发布**，见[候选范围与验证](docs/releases/v0.12.0-alpha.md)：历史固定 C 候选通过独立 Release 构建、24/24 组自动测试及[48 项 GUI 验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)，正式新增仍禁用。2026-12-10 HTTPS 只读查询确认远端基线与上述状态；下方下载仍为 v0.11.0-alpha 只读发行包。本轮环境缺口、两项 JS 修复和待复现风险见[全工程审查](docs/engineering-review.md)。
+**v0.12.0-alpha 轻量编辑源码已合入 main，标签和公开发行附件尚未发布**，见[候选范围与验证](docs/releases/v0.12.0-alpha.md)：历史固定 C 候选通过独立 Release 构建、24/24 组自动测试及[48 项 GUI 验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)，正式新增仍禁用。2026-12-10 HTTPS 只读查询确认远端基线与上述状态；下方下载仍为 v0.11.0-alpha 只读发行包。本轮环境缺口、两项 JS 修复和待复现风险见[全工程审查](docs/verification/product/engineering-review.md)。
 
 使用 **C++ + Qt 6** 重建 DOS 版 Protel AUTOTRAX 的 Windows 桌面工程。当前支持旧 PCB / LIB / NET 资料查看、选择定位、测量及受限铜层分析；dev 另有自由走线编辑和保留原件的另存为。
 
@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 已发布 v0.11.0-alpha | PCB / LIB / NET 只读查看，选择、定位、测量及端点捕捉，受限铜分析 | 不含编辑、保存或新增；见[发布说明](docs/releases/v0.11.0-alpha.md) |
 | dev | 已载入自由 FT 的整数整线移动、删除、撤销重做、保存点及另存全新 PCB | 不覆盖原件或已有目标，Ctrl+S 未开放 |
-| 当前工作区受限新增 | 规范纯FT/CRLF/七字段extra1板的12mil顶/底层；正式鼠标菜单、Windows另存及产品/原软件双重重开已验 | 已合入dev，未发行；小写p→t、参数字段IME及预览换板补验通过，画布F3/铜层焦点已人工确认，其它上下文仍待验，NETDEF/其它格式新增仍拒绝；见[验收范围](docs/track-placement-live-verification.md#restricted-product-live-result) |
+| 当前工作区受限新增 | 规范纯FT/CRLF/七字段extra1板的12mil顶/底层；正式鼠标菜单、Windows另存及产品/原软件双重重开已验 | 已合入dev，未发行；小写p→t、参数字段IME及预览换板补验通过，画布F3/铜层焦点已人工确认，其它上下文仍待验，NETDEF/其它格式新增仍拒绝；见[验收范围](docs/verification/product/track-placement-live-verification.md#restricted-product-live-result) |
 
 文字与部分轮廓为近似显示，旧格式覆盖受限。网络引脚映射与铜几何接触各有独立边界；当前不提供完整 DRC、断短路确认、交互布线、元件放置或生产输出。
 

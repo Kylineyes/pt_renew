@@ -8,7 +8,7 @@
 
 父同一build仅失效旧6732字节编译器检测缓存并由CMake重探，clean后83个对象完整重编。16/16引用对象恢复MainWindow.h依赖；原失败7/7、全量25/25（83.73秒），只触头文件mtime且SHA不变后16个TU实际增量重编、回归8/8。协调核原JUnit、命令exit、16条实际编译行及当前九文件摘要；环境脚本补丁已精确集成，SHA `5fc12a7dd4a086aef7fd9956e3a8c8faf2cf3f671e7e5865bb54de23f2d036a5`。原18/25、缺英文资源、探针路径分隔符误判均保留为历史，不覆盖。
 
-当时的父候选696320字节，SHA `6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`，不是失败f979、旧d744或子树候选。此处只认离线/增量通过，对应的[正式菜单和保存验收](track-placement-live-verification.md#restricted-product-live-result)另有记录。证据在`.local-analysis/acceptance-wave/ex029-build-repair-utf8-*`，子`utf8-delivery.md`保存两种编码对照；clean删除后重建的字节不算净释放。
+当时的父候选696320字节，SHA `6f2c3351371712aed6232d893ed3a141c29fb77c80b509ed8cebab31454a4313`，不是失败f979、旧d744或子树候选。此处只认离线/增量通过，对应的[正式菜单和保存验收](verification/product/track-placement-live-verification.md#restricted-product-live-result)另有记录。证据在`.local-analysis/acceptance-wave/ex029-build-repair-utf8-*`，子`utf8-delivery.md`保存两种编码对照；clean删除后重建的字节不算净释放。
 
 <a id="build-presets"></a>
 

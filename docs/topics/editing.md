@@ -13,7 +13,7 @@
 
 <a id="explore-ex-007"></a>
 
-原 AUTOTRAX 已取得[原生单线保存及独立重开](../native-ft-created-roundtrip.md#native-single-track-result)证据：本场景顶层12mil的FT为七字段、extra=1、CRLF。后续[正式菜单输出双重重开](../track-placement-live-verification.md#restricted-product-live-result)已在简单顶/底层12mil场景通过；其它条件不外推，存在NETDEF时继续拒绝新增。
+原 AUTOTRAX 已取得[原生单线保存及独立重开](../verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)证据：本场景顶层12mil的FT为七字段、extra=1、CRLF。后续[正式菜单输出双重重开](../verification/product/track-placement-live-verification.md#restricted-product-live-result)已在简单顶/底层12mil场景通过；其它条件不外推，存在NETDEF时继续拒绝新增。
 
 ## 第一层分析：一次修改需要哪些身份
 
@@ -39,21 +39,21 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 
 ## 第三层分析：实现完成与产品开放分开验收
 
-[移动和删除验收](../parallel-save-hardening-live.md#ex030-target-windows)核对了换选、同路径重开、排队期间编辑等时序。命令通知或移动框返回后，修订与选中图元必须仍与原目标一致；[仅发起后台读取并不禁止在旧板编辑](../mainwindow-load-lifecycle.md#track-command-target)。
+[移动和删除验收](../verification/product/parallel-save-hardening-live.md#ex030-target-windows)核对了换选、同路径重开、排队期间编辑等时序。命令通知或移动框返回后，修订与选中图元必须仍与原目标一致；[仅发起后台读取并不禁止在旧板编辑](../reference/editing/mainwindow-load-lifecycle.md#track-command-target)。
 
 ## 下一步怎样推进
 
 <a id="explore-ex-029"></a>
 
-[受限策略](../track-placement-ui.md#restricted-product-candidate)及[正式菜单主闭环](../track-placement-live-verification.md#restricted-product-live-result)已通过；后续[输入与预览补验](../track-placement-live-verification.md#input-followup-result)覆盖小写p→t、参数字段IME、可见预览及成功换板。[人工F3](../track-placement-live-verification.md#manual-f3-result)已覆盖画布与铜层字段。[固定可见理由及LIB redo/返回入口](../track-placement-live-verification.md#visible-reason-live-result)现已由新c0d584候选补验通过；继续只补其它F3上下文、LIB未测命令及加载中重入，不重跑已冻UISING/UIBOTH主流程。
+[受限策略](../reference/editing/track-placement-ui.md#restricted-product-candidate)及[正式菜单主闭环](../verification/product/track-placement-live-verification.md#restricted-product-live-result)已通过；后续[输入与预览补验](../verification/product/track-placement-live-verification.md#input-followup-result)覆盖小写p→t、参数字段IME、可见预览及成功换板。[人工F3](../verification/product/track-placement-live-verification.md#manual-f3-result)已覆盖画布与铜层字段。[固定可见理由及LIB redo/返回入口](../verification/product/track-placement-live-verification.md#visible-reason-live-result)现已由新c0d584候选补验通过；继续只补其它F3上下文、LIB未测命令及加载中重入，不重跑已冻UISING/UIBOTH主流程。
 
 [探索 EX-029](../exploration-backlog.md#ex-029)。
 
-[EX-030](../exploration-backlog.md#ex-030)：[诊断宿主离线 H2](../parallel-save-hardening-live.md#ex030-target-host)已通过；不能代替外部桌控、正式 EXE 启动作废竞争或 Windows 原生另存框内的重入。
+[EX-030](../exploration-backlog.md#ex-030)：[诊断宿主离线 H2](../verification/product/parallel-save-hardening-live.md#ex030-target-host)已通过；不能代替外部桌控、正式 EXE 启动作废竞争或 Windows 原生另存框内的重入。
 
 ## 按需深入
 
-- [普通编辑与另存](../pcb-save-as.md)、[精确写出边界](../pcb-writer-boundaries.md)。
-- [新增设计](../free-track-creation-design.md) → [历史身份](../free-track-history-core.md) → [插入预检](../track-insertion-plan.md)。
-- [主窗与画布](../track-placement-ui.md)、[显式新增另存](../mainwindow-created-save.md)。
-- [核心审查](../track-core-boundary-review.md)、[主窗保存现场](../parallel-save-hardening-live.md)、[显式新增现场](../mainwindow-created-save-live.md)。
+- [普通编辑与另存](../reference/editing/pcb-save-as.md)、[精确写出边界](../reference/editing/pcb-writer-boundaries.md)。
+- [新增设计](../reference/editing/free-track-creation-design.md) → [历史身份](../reference/editing/free-track-history-core.md) → [插入预检](../reference/editing/track-insertion-plan.md)。
+- [主窗与画布](../reference/editing/track-placement-ui.md)、[显式新增另存](../reference/editing/mainwindow-created-save.md)。
+- [核心审查](../history/editing/track-core-boundary-review.md)、[主窗保存现场](../verification/product/parallel-save-hardening-live.md)、[显式新增现场](../history/editing/mainwindow-created-save-live.md)。

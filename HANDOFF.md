@@ -8,8 +8,8 @@
 
 ## 下一步
 
-1. 先核[外部 H2 菜单](docs/parallel-save-hardening-live.md#ex030-target-windows)：主窗在前景，弹窗无 Win32 owner。禁止强行激活、混用索引或换通道。归属、字段切换、双路 500 ms、原图实读及退场未核实前不启动。
-2. 正式 CLI 启动作废缺同次禁用证据，[菜单缺项不等于禁用](docs/parallel-save-hardening-live.md#ex030-folded-accessibility)。[原生另存](docs/pcb-save-as.md#windows-native-save-dispatch)须有可丢弃的 Windows 用户环境及不依赖 Qt 定时器的触发和收尾方案。
+1. 先核[外部 H2 菜单](docs/verification/product/parallel-save-hardening-live.md#ex030-target-windows)：主窗在前景，弹窗无 Win32 owner。禁止强行激活、混用索引或换通道。归属、字段切换、双路 500 ms、原图实读及退场未核实前不启动。
+2. 正式 CLI 启动作废缺同次禁用证据，[菜单缺项不等于禁用](docs/verification/product/parallel-save-hardening-live.md#ex030-folded-accessibility)。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)须有可丢弃的 Windows 用户环境及不依赖 Qt 定时器的触发和收尾方案。
 
 ## 有效授权与限制
 
@@ -20,7 +20,7 @@
 
 ## 按需查证
 
-本机 `.local-analysis/acceptance-wave/ex030-target/`，用 `check_current.py` 核对[同批宿主](docs/parallel-save-hardening-live.md#ex030-target-host)，不混用旧启动器。
+本机 `.local-analysis/acceptance-wave/ex030-target/`，用 `check_current.py` 核对[同批宿主](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)，不混用旧启动器。
 
 <a id="history"></a>
 

@@ -17,7 +17,7 @@
 
 <a id="explore-ex-008"></a>
 
-几何单位为整数 mil，1 mil = 0.0254 mm；模型 Y 向上，绘制时变换。图像像素和毫米显示小数都不改变文件单位。FT 允许已观测的六／七字段，第七字段保留原值及存在性。固定原程序的读入链将缺失置为 0、仅整数 1 转为内部标志真，保存路径输出 0／1；该标志已发现预布走线平滑消费者，电气影响的完整性仍未确认，见 [FT 第七字段阶段结论](../ft-extra-static-semantics.md#load-save)。
+几何单位为整数 mil，1 mil = 0.0254 mm；模型 Y 向上，绘制时变换。图像像素和毫米显示小数都不改变文件单位。FT 允许已观测的六／七字段，第七字段保留原值及存在性。固定原程序的读入链将缺失置为 0、仅整数 1 转为内部标志真，保存路径输出 0／1；该标志已发现预布走线平滑消费者，电气影响的完整性仍未确认，见 [FT 第七字段阶段结论](../research/legacy/ft-extra-static-semantics.md#load-save)。
 
 [探索 EX-008](../exploration-backlog.md#ex-008)。
 
@@ -47,10 +47,10 @@
 
 ## 下一步怎样推进
 
-已有[原生单线保存与独立重开](../native-ft-created-roundtrip.md#native-single-track-result)的有限基准；其他图元与布局仍须分别比较字段、布局和显示。编辑与原字节保护见[编辑主题](editing.md)，字形见[原软件研究](legacy.md)。
+已有[原生单线保存与独立重开](../verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)的有限基准；其他图元与布局仍须分别比较字段、布局和显示。编辑与原字节保护见[编辑主题](editing.md)，字形见[原软件研究](legacy.md)。
 
 ## 按需深入
 
-- [PCB 字段与预览](../pcb-readonly.md)：记录布局、样例和早期验收。
-- [严格布局分析](../pcb-layout-analysis.md)：顶层区间、NETDEF 与插入候选。
-- [只读 PCB 核验命令](../pcb-check.md)：调用、JSON、退出码与过程测试。
+- [PCB 字段与预览](../reference/board/pcb-readonly.md)：记录布局、样例和早期验收。
+- [严格布局分析](../reference/board/pcb-layout-analysis.md)：顶层区间、NETDEF 与插入候选。
+- [只读 PCB 核验命令](../reference/board/pcb-check.md)：调用、JSON、退出码与过程测试。

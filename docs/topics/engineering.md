@@ -20,7 +20,7 @@
 | 本地工具 | tools | 只读 CLI、研究与控制诊断；按用途区分 |
 | 验证 | tests | 合成数据、Qt 事件、CLI 进程与工具测试 |
 
-依赖从界面指向业务和模型，文件层不弹对话框；图元由模型及渲染器处理，不为每段线创建控件。[首阶段架构](../reverse-architecture.md)记录设计来源，其早期目录树不是当前完整源码清单。
+依赖从界面指向业务和模型，文件层不弹对话框；图元由模型及渲染器处理，不为每段线创建控件。[首阶段架构](../reference/board/reverse-architecture.md)记录设计来源，其早期目录树不是当前完整源码清单。
 
 ## 第二层分析：怎样复现开发
 
@@ -38,7 +38,7 @@
 | 原软件现场与文件往返 | 当次目标行为与字节 | 未覆盖层、字段、NETDEF 或全部生产规则 |
 | <a id="explore-ex-035"></a> 控制驱动假环境／离线测试 | 门禁、时限和材料逻辑 | GUI 成功或目标实际退出  [探索 EX-035](../exploration-backlog.md#ex-035) |
 
-[固定版本验收](../releases/v0.12.0-alpha-verification.md#gui-matrix)、[开发版主窗回归](../parallel-save-hardening-live.md#ex030-target-windows)和[原软件菜单实测](../native-menu-click-audit.md#live-menu-conclusion)分别对应不同目标与证据，不能叠加为全产品通过。
+[固定版本验收](../releases/v0.12.0-alpha-verification.md#gui-matrix)、[开发版主窗回归](../verification/product/parallel-save-hardening-live.md#ex030-target-windows)和[原软件菜单实测](../verification/legacy/native-menu-click-audit.md#live-menu-conclusion)分别对应不同目标与证据，不能叠加为全产品通过。
 
 ## 下一步怎样推进
 
@@ -46,10 +46,10 @@
 
 ## 按需深入
 
-- [工程复核](../engineering-review.md#cpp-fix-integration)：两项 JS 修复及四项 C++ 缺陷的复现、修复和分批验收。
+- [工程复核](../verification/product/engineering-review.md#cpp-fix-integration)：两项 JS 修复及四项 C++ 缺陷的复现、修复和分批验收。
 - [Qt 开发环境](../qt-development.md)：组件、路径、构建及平台限制。
-- [综合候选验证](../native-sample-wave.md)、[核心边界审查](../track-core-boundary-review.md)：固定候选和检查范围。
-- [主窗真实 Qt 验收](../parallel-save-hardening-live.md)：交互、文件输出及原创建者退出证据。
+- [综合候选验证](../history/legacy/native-sample-wave.md)、[核心边界审查](../history/editing/track-core-boundary-review.md)：固定候选和检查范围。
+- [主窗真实 Qt 验收](../verification/product/parallel-save-hardening-live.md)：交互、文件输出及原创建者退出证据。
 - [构建与打包](../releases/v0.11.0-alpha-build.md)、[发布冒烟验证](../releases/v0.11.0-alpha-verification.md)：发行物来源与局限。
 
 临时材料放当前工作树已忽略目录；优先复用脚本、会话、SDK 和构建。冻结现场不覆盖。分支、提交、原件保护和清理遵循[AGENTS](../../AGENTS.md)。具体现场身份和本机证据见[统一交接](../../HANDOFF.md#evidence)，控制工具历史按[资料索引](../reference-index.md)查阅。

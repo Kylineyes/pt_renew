@@ -1,0 +1,441 @@
+# 主窗载入生命周期与写出保留：独立现场验收
+
+<a id="explore-ex-030"></a>
+
+最终固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
+
+[探索 EX-030](../../exploration-backlog.md#ex-030)。
+
+## 后续候选：真实重入触发与证据边界
+
+<a id="ex030-target-windows"></a>
+
+### 2026-12-13 Windows 产品主窗：菜单、位移字段与重入后的目标
+
+新 Pi `01a27028-908c-738c-a469-33b4ca3a47f3`（`cyxbmw/gpt-6.2-sol/high`）仅运行一次 `8c7b0ce` 的 QtTest `578b0125…`，16:08:15–16:08:16 UTC。`moveMenuKeepsTarget` 的[八个业务行](../../reference/editing/mainwindow-load-lifecycle.md#track-command-target)及初始化、清理全部通过。按键是测试进程内的 QTest 事件，初选、回调内改选及重开通过公开接口，未发送系统输入。
+
+- 所有行经画布 M→T 或 D→T。每次均确认目标菜单是 Qt 当前活动弹窗，Qt 父控件是该主窗菜单栏，菜单栏持有其菜单动作，目标 QAction 在其中恰好出现一次。`move-ok` 同时核实：主窗与弹窗 HWND 不同，均属当前 GUI 线程；**主窗是前景和线程焦点，弹出菜单无 Win32 owner，根是弹窗自身**。这是一次实际产品主窗读数，不只是独立校准器观察。符合[Qt 的弹窗实现](#ex030-popup-contract)，不符合当前外部动作条件。
+- 四次出现移动框，Qt 焦点从 ΔX 经 Tab 转到 ΔY，逐项回读 20 和 15。正常及排队读取失败两行保留移动和撤销；框内换选或重载两行拒绝提交。通知内改选的移动未进入提交。删除对照只剩第一条线，通知内换选／重开后的两次删除均未修改。精确几何与历史以断言为准；1 张菜单图、4 张值图、8 张终态图由指定 Pi 逐一读取，值图内容相同但各有独立路径和读取回执。
+- 协调核对 `ex030-target/ex030-target-windows/` 的 32 项清单、13 次 read 返回载荷与原 PNG 逐字节一致，18 项候选、10 项引用、实际 qwindows.dll 路径与摘要和两层原等待 0/0。40 个活动桌面样本中 28 个为自有窗口前景，其余 12 个没有可见自有窗口，结束无同名进程。报告时的文档差异为协调侧同步记录，并非冻结输入变动。父核 `windows-verified.json`、`ex030-target-windows-proof.json`。未测外部 UIA 字段切换、送达、500 ms 有效期、正式程序自然竞争或原生文件框。不能把同线程或 Qt 父控件证据当作外部输入授权。
+
+<a id="ex030-target-host"></a>
+
+### 2026-12-13 选线修复后的 H2 候选与离线回归
+
+[移动与删除目标保护](../../reference/editing/mainwindow-load-lifecycle.md#track-command-target)改变了产品库，`718e4cf2…` 仍只代表上轮。使用 `8c7b0ce`、`build/ex030-target/` 同批头文件和 Release 库，直接复用上次宿主源码 `2d1e65ea…` 和四个只读合成输入，另建 `build/ex030-h2-target/ex030-host.exe`（766,464 字节，SHA-256 `a7e723d52f54d33596874a00429887c2b5bff12d74eb3d5392c001538a7f14ca`）。核对 69 项输入。新适配器只改目标路径与映像摘要，**未改变菜单前景、owner、焦点或 500 ms 条件**。65 项离线检查通过，含对旧两版映像及把离线事件用作可见现场的拒绝。
+
+仅一次 offscreen H2：32 条事件，实际加载 qoffscreen.dll。源行 4 移动 Δ20/15，修订 2→3，其余两线及来源不变；记录修改后 47,100 ns 自动请求 B，确认框内一次续行，嵌套同步探测 C 被拒，同一框放弃后保留 A、几何及撤销状态。B watcher 完成销毁，两层原等待 0/0。此宿主的离线驱动直接触发 QAction 和 Qt 按钮，不走外部菜单输入链。未启动可见 H2、control 或 H1。
+
+本机 `.local-analysis/acceptance-wave/ex030-target/`：`candidate.json`、`frozen.json`、`offscreen/result.json`、`bridge.log` 和 `reviewed.json`，运行 `python -B .local-analysis/acceptance-wave/ex030-target/check_current.py` 原位核对 22 项脚本及清单、宿主、事件和两层等待。旧批次验证器会因本次产品与测试源码变化拒绝当前检出，不能回写旧清单或把两批结果互换。`check_previous.py` 对上轮 69 项输入中 67 项原位核对，主窗和重入测试源码取 `6418c12` 的 CRLF 检出字节；旧宿主、事件摘要和 21 项脚本也匹配（两份审计脚本按 LF 核）。
+
+<a id="ex030-current-host"></a>
+
+### 2026-12-13 同批库 H2 离线回归与几何核验
+
+主窗与画布重入修复后，协调用 `a7a9d33` 的完整 Release 构建 `build/ex030-startup/` 中的三份库和对应头文件，单独重建诊断宿主 `build/ex030-h2-current/ex030-host.exe`（765,440 字节，SHA-256 `718e4cf2d909a2c4eb9bc5647986beb1f828cedd80b88e0d48f477054087f26a`）。未覆盖旧候选、旧现场或产品库。复用旧目录的四个只读合成输入，共 659 字节，编译前后及运行后核对 69 项输入与独立宿主摘要。新宿主源 `2d1e65ea…`，不能把它当作旧候选 `251b0965…`。
+
+**发现的验证差异。** 旧宿主仅离线分支使用走线索引 0，即第一条 10 mil 顶层 FT，并非可见 H2 要求的第二条自由 FT。旧正例仍只证明当次模态与保留顺序，不证明目标或位移。新离线分支选索引 1，真实移动框中设置 ΔX=20、ΔY=15 后点击移动；可见分支仍不代替操作者选线或输入。宿主在移动前、移动后、嵌套同步探测返回后和最终关闭时分别记录三条线的来源、工作几何及画布是否与会话指向同一文档。
+
+| 检查 | 本次唯一离线 H2 结果 |
+| --- | --- |
+| 来源与目标 | A 来源摘要 `92f1a18c…`；仅底层第 4 行 FT 由 (600,100)→(900,100) 变为 (620,115)→(920,115)，宽 12、层 6、附加字段 42 不变。第一条自由线、U1 内线及来源均不变。 |
+| 编辑与重入 | 修订 2→3、dirty、可撤销、不可重做，未曾另存。宿主在记录移动后 80,200 ns 自动请求 B；一次续行被消费，确认框内探测 C 返回 false，仍是同一框，原框放弃后仍为 A。 |
+| 退场 | 同一 B watcher 完成并销毁，零板图或 NET 完成信号，几何及编辑身份保持。32 条事件，宿主与直接持有者原等待 0/0，实际模块 qoffscreen.dll。未执行 control、H1 或可见 H2。 |
+
+新增 [几何核验工具](../../../tools/audit_h2_geometry.py)：`python -B tools/audit_h2_geometry.py <events.jsonl>`，要求完整链且拒绝缺失、重复、错序、类型错配或几何／身份变化。阶段性前缀只供本地适配器拒绝不合规续行。旧 `shutdown-followup/green/H2` 日志缺少 `before-move`，实测按预期退出 2；不撤销旧结论。用 `python -B -m unittest discover -s tests -p test_audit_h2_geometry.py` 跑 7 项纯合成测试。本地新适配副本 64 项通过，包括真实离线日志不能作为 Windows 现场、旧映像拒绝和几何不符零发布。日志工具不判断窗口归属、令牌、用户输入、实际读图和退出；它们仍需独立核对。
+
+本机证据根 `.local-analysis/acceptance-wave/ex030-h2-current/`：`frozen.json`、`offscreen/result.json`、`offscreen/live/modal-followup/offscreen-only/events.jsonl`、`bridge-bound.log`、`reviewed.json`。离线启动器仅适用已经执行过的那次不可复用槽，旧可见启动器未放行。新桥接测试仅用模拟、历史结构回放及离线日志，不表明前景菜单、字段切换、正常退场和两级等待已在可见场景一起通过。
+
+<a id="ex030-startup-windows"></a>
+
+### 2026-12-13 启动 NET：网表面板显示期间的 Windows 回归
+
+同一 Pi 会话 `01a26f73-5137-7130-a0e0-22526c8ba452`（`cyxbmw/gpt-6.2-sol/high`）在 `a7a9d33` 的新 QtTest 候选 `91f90698…` 上只运行[启动网表归属五行](../../reference/editing/mainwindow-load-lifecycle.md#startup-dock-generation)。13:04:38–13:04:40 UTC，实际平台 windows、Qt 6.12.0、进程内 qwindows.dll 路径和摘要已核。五行及初始化、清理 7/7 通过，原等待 0/0，无同名残留。34 次前景采样中，22 次自有窗可见且在前景，12 次未见自有窗。
+
+对照图同时显示 A.PCB、A.NET 和两节点 GND；同步换成 B、重开同一路径 A、关板、探测失败保留 A 的四张图均无网络来源。文档身份、四行均无旧请求完成信号，以及所有 watcher 已销毁，以断言为准。注入点仅为停靠窗 `visibilityChanged`，不是分别触发每个内部边界，更不是正式 EXE 的自然竞争。
+
+协调核 `.local-analysis/acceptance-wave/ex030-publication/ex030-startup-windows/` 的 24 项清单、5 张原图与实读载荷、18 项候选及 10 项引用。私有 hive 与两份日志共 24,576 字节原位保留。未重跑上一批 14 行现场。两批的窗口图、库和可执行文件分别归属各自的提交，不能互换。
+
+<a id="ex030-publication-windows"></a>
+
+### 2026-12-13 旧文件选择、发布通知及确认析构的 Windows 回归
+
+指定 Pi `cyxbmw/gpt-6.2-sol/high`（会话 `01a26f73-5137-7130-a0e0-22526c8ba452`）仅对 `879d173` 的[新增 14 个业务行](../../reference/editing/mainwindow-load-lifecycle.md#file-command-publication)执行一次可见测试。12:50:52–12:50:55 UTC，QtTest `5834addb…` 的 14 行与初始化、清理均通过。81 次活动桌面采样中 62 次前景属于本进程，其余 19 次无可见自有窗。两层原创建句柄等待为 0/0，无同名残留。测试进程内从实际模块句柄取得 `qwindows.dll` 路径，核对 Qt 6.12.0、平台 `windows` 和插件摘要 `12eef54b…`；不回填上一候选的模块日志缺口。
+
+六行打开框均实际选中 B，普通打开显示 B，同步／异步换板保留 C，先关板的仍为空，另存或撤销后的仍为 A。五行同步通知均保留 C，标题、画布指针和动作状态以断言为准。两行后继读排队时加载提示可见，失败行未载入板图，底部仍用通用的“当前工作副本仍保留”提示。放弃框销毁时发生撤销和重做，原 A 的修改、保存点及历史保留。两张打开框列表抓图仅见 B，其他四张见 A/B/C；文件名、实际接受路径与各自终态均已独立核对。
+
+证据根 `.local-analysis/acceptance-wave/ex030-publication/`。协调复核 `ex030-publication-windows/manifest.json` 的 40 个文件、21 份指定模型实读 PNG 载荷、18 项候选及 10 项引用、XML、前景采样及原等待。该槽保留私有 hive 和日志共 69,632 字节，工作区清单外的文档改动来自协调。控件图不是系统桌面截图；测试使用非原生 Qt 文件框，不能替代正式 CLI 自然竞争、Windows 原生框或 H2。
+
+<a id="ex030-reentry-windows-tests"></a>
+
+### 2026-12-13 新候选 Windows 主窗回归
+
+`1ff2a62` 修复[动作信号和保存点重入](../../reference/editing/mainwindow-load-lifecycle.md#reentrant-publication)。`7a51035` 增加[测试进程设置隔离](../../reference/editing/mainwindow-load-lifecycle.md#reentry-private-settings)。此处结论针对新构建的 `pt-mainwindow-reentry-tests.exe`，不是对旧宿主 H2 结果的补认。测试通过公开 API、真实 QAction 和本进程的 Qt 按钮控制确定的顺序，不向其它进程或系统发送输入。
+
+现场操作者在启动前提出用户设置持久化问题。协调未授权写入用户注册表，原 `b60b5c3c…` 未用于现场。仅运行隔离版 `84a307c6…` 一次。2026-12-13 11:56:14–11:56:16 UTC，Task `task_7796bc269a41/ctx_c6efe837adb1`，Pi `cyxbmw/gpt-6.2-sol/high`。QtTest 6.12.0 XML 的 14 个业务行及初始化、清理共 16 项全部通过。校验了 50 项文件清单、候选清单 10 项、测试程序和采集器的原创建身份及两层原 wait 0。79 次前景抽样中 60 次系统前景属本测试 PID，另 19 次未见自有可见顶层窗。无同名残留进程。
+
+| 触发 | 控件与状态证据 |
+| --- | --- |
+| B 的放弃确认内同步探测 C、撤销再重做、开启后继读、成功另存新保存点 | 4 行均未错误替换 A；默认取消，放弃后核坐标、修订、历史和新旧检查点字节；后继 busy 图显示加载提示，阻止另存。 |
+| 开始或结束加载、同步探测、关板时，动作通知触发后继请求 | 5 行分别核旧回调不得解锁或清除后继提示、旧探测和旧关闭不得覆盖或清空 C。 |
+| 保存信息通知内关闭当前板或请求新载入 | 2 行均保留已发布文件，关板时无旧标题，新读时加载提示仍在，失败后保存点可用。 |
+| Qt 另存框内同步或异步换 B、在 A 上另建保存点 | 3 行均有重新另存提示，拒绝创建旧目标；换板后 B 只有一条走线、无历史，另存后 A 两条线且保存点为新输出。 |
+
+20 张图由本轮指定 Pi 实际读取；协调逐一核对调用路径、消息身份、图片载荷和原 PNG 字节。`QWidget::grab` 是自有控件渲染，不是桌面截图，几何、历史、信号、文件存在性和原始等待以断言及日志为准。Windows 可见运行有前景和 Qt 运行记录，但没有活进程模块枚举或 `qwindows.dll` 加载行，不能以插件文件摘要代替加载证据。初次审计误将事务日志的 `regf` 文件头判为异常，保留失败；修正离线审计后退出 0，未再启动。私有 hive 和两份事务日志合计 69,632 字节，原位保存在证据清单内，未挂载或删除。
+
+父证据 `.local-analysis/acceptance-wave/ex030-contract/`：`isolated.json`、`check_windows.py`、`windows-verified.json`。子树 `ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-reentry-windows-tests/`：`run/qtest.xml`、`test.wait.json`、`collector.wait.json`、`image-read-audit.json`、`manifest.json`。Windows 原生 `#32770` 文件框事件派发、发行 EXE 的启动作废竞争、带外部输入和一次续行的 H2 仍无本轮通过证据。修订后的主窗类布局与旧候选不能混编。
+
+新测试源码在构建时为 LF；核对清单可用 `git cat-file blob 7a51035:tests/MainWindowReentryTests.cpp` 取得原字节（SHA-256 `4874395f…`），不要把 Windows 检出时的 CRLF 转换当成已验证的原始字节。
+
+<a id="ex030-reentry-plan"></a>
+
+### 2026-12-10 原诊断方案
+
+2026-12-10 对父c0d584候选（`c3db26c`产品源码，后续仅文档变更）补做方案核查。协调复核`MainWindow::requestBoardRead`、`applyReadResult`、`confirmDiscard`、`saveAsDialog`及`EditingTests`的启动NET五种归属、同步探测替换、确认框五种重入：这些有离线回归，不能据此补认真实Windows交错已通过。13项父源码/候选/库及9项旧材料摘要一致；本次方案研究没有启动产品或构建。
+
+正式EXE可以通过普通入口尝试加载中关板/编辑和启动A+NET作废后再开B，但状态采样与按键之间存在时间间隔。必须区分：动作后仍明确busy且旧板编辑变化的直接证据、busy采样→关板→B的有限序列，以及加载已完成的未命中。B最终无NET或等待数秒不证明旧watcher已运行。下一轮先以同候选小板CLI+NET作正对照，再以已有8MiB合成输入作有界取消尝试；不靠扩大至64MiB或改变系统调度获得窗口。
+
+同步`inspectFile`在普通菜单没有入口；有效加载完成回调在进入放弃确认前已清除loading，确认框出现本身也不证明后台仍在读取。精确同步接管、确认框内修订/代次改变及另存框内文档替换须单独使用公开API诊断宿主，不能写成正式EXE自然交互。旧宿主在文档所记本机归档位置未找到，目前可复用的是现有测试闸门和创建者等待工具；若重建宿主，只读链接父同批库、核头文件ABI并使用独立构建。Windows原生文件框的计时器/回调派发还需核验，不从Qt非原生文件框测试外推。
+
+方案交付位于review-tools树`.local-analysis/isolated-acceptance/ex030-reentry-plan/delivery.md`及两份只读清单；Pi实际模型为`cyxbmw/gpt-6.2-sol/high`。EX-030继续开放，以下旧候选实证及其未重演范围保持原义。
+
+
+<a id="ex030-cli-live-result"></a>
+
+## c0d584 正式 CLI 正对照与未命中的启动作废尝试
+
+固定父EXE `c0d584921e52ed758b8fcb4b72132d67d3a36d82ab5de9b5dcc30e62d21901ae`在真实Windows上通过小号`--netlist A.NET CONTROL.PCB`正对照：207字节板、38字节NET，界面显示五图元/三走线、clean、GND一网和U1-1/U1-2两唯一匹配，缺失/歧义/冲突均0。本次没有保存输出。
+
+8MiB A+NET竞争实例只启动一次，运行器在首次身份检查之前未把`capture.SLOT`绑定到当前证据槽，复用模块默认旧槽中已有exit回执，守卫随即中止；没有加载状态样本、关板命令或打开B。随后实际看到A完成、A.NET及两映射，只能证明正常终态，不能证明启动作废或旧回调隔离。原失败脚本与`race/decision.json`保留。
+
+另一个独立限制是普通折叠菜单主窗快照没有open/save子项；状态栏Name约一秒可读并经view.grid提示校准，但不能把菜单子项缺失推为disabled。展开文件菜单所见可用状态只属于那个较晚时点，不可拼成加载时同次样本。后续已完成[运行器离线修正](#ex030-runner-closeout)，但隐藏动作状态仍未知，未重启相同竞争尝试。
+
+协调只读核143文件保护摘要、6张原图SHA及4张指定Pi模型实读载荷，并实际查看这4图。正对照PID16984和竞争PID5892及各直接持有者的原wait均0，前者完全退出后才启动后者；最外层原父wait仍缺。原四次502及19:55:14 UTC恢复消息分别保留，执行使用原35分钟预算。子证据`ex030-cli-live/`，父回执`.local-analysis/acceptance-wave/ex030-cli-parent-check.json`；保留约9MiB输入和证据，删除/归档/净释放均0。EX-030继续开放。
+
+<a id="ex030-runner-closeout"></a>
+
+## 运行器交付结算：离线修正通过，正式EXE取样门槛仍未满足
+
+Task `task_cf1d14d6ee1d`／Dispatch `ctx_d17241f43a47`已交付并结算退出。四次502之后，用户于2026-12-11 11:20:48 UTC恢复原Pi会话，实际模型仍为`cyxbmw/gpt-6.2-sol/high`。交付不修改旧`ex030-cli-live/cli.py`，新增本机`runner_guard.py`回调适配器及`test_runner_guard.py`，尚未接入真实桌控执行入口，不称产品修复或实机集成通过。
+
+- **红测：** 从冻结旧脚本提取原`attempt` AST，模拟创建者和捕获器；首轨迹为`launch(race) → windows(old-dos)`，触及旧退出槽，零输入，预期“首次读当前槽”的断言失败，原Popen wait=1。
+- **绿测：** 新适配器先绑定当前槽再读身份，退出恢复原捕获器值。16项标准库模拟回归通过、原wait=0，覆盖普通动作首次绑定、PID/FILETIME及槽不匹配、旧退出回执、前景/主窗变化、样本状态缺失、期限及动作异常不重发。零输入保证只限这些模拟拒绝路径，不能替代真实后端门禁验证；动作回执异常不改写成零输入。
+- **快照回放：** 未截断的主窗HWND5244376可读StatusBar，折叠树中open/save均为`unknown`；另一次RPC的菜单HWND2492200只有当时两项`enabled`。不可跨HWND/时点拼成加载时双禁用证据。
+- **接口适用范围：** 已审本机Orca只读树遍历及`tools/async_product_client/native.py`、`probe_worker.py`依赖UIA可达元素，未找到从这些入口查询隐藏Qt QAction状态的路径；这不等于所有UIA实现都不支持。未降低原正式EXE发键门槛，不再盲跑8MiB输入。
+
+协调完整读适配器、16项测试、红绿原日志/退出回执，并独立核124项文件（含101项旧现场文件）、原模型/恢复事件及快照结构。父回执`.local-analysis/acceptance-wave/ex030-runner-fix-parent-check.json`；子证据`review-tools-20261210/.local-analysis/isolated-acceptance/ex030-runner-fix/`。没有重跑无变化产品测试；无GUI、无桌控动作、无新大板副本、无产品构建。旧候选和失败材料保持不变。
+
+**预算偏差：** 子任务按恢复后25分钟计算的截止为11:45:48 UTC，最终离线重跑取证和报告超过截止；结算保留该偏差，不因红绿通过追认为按时。留存材料删除/归档/净释放均0，不包含标准库自动清理的短命模拟夹具。EX-030仍开放；原外层wait缺口不补造。
+
+<a id="ex030-folded-accessibility"></a>
+
+### 为什么不能从折叠的文件菜单推断加载时双禁用
+
+[较早的正式 EXE 回执](#ex030-runner-closeout)中，折叠菜单的两个动作缺失。为区分“动作不存在”“动作禁用”“当前导航不可达”，用 `8c7b0ce` 同批库、合成小板及 Qt 6.12.0 offscreen 独立进程检查实际主窗 `menu.F`。逐次核菜单是否为活动弹窗、状态栏可访问名称、子项对象与 QAction 身份、启用状态和 `QAccessible::State`。以下“请求后”指 GUI 尚未收到读取完成通知，不假定工作线程仍在执行磁盘读取。
+
+| 观察点 | 状态栏有读取提示 | 打开 / 另存的 disabled | 两项 invisible |
+| --- | --- | --- | --- |
+| 未载板，折叠 | 否 | 否 / 是 | 均是 |
+| 请求后，折叠 → 展开 → 收起 | 是 | 均是 | 是 → 否 → 是 |
+| 完成后，折叠 → 展开 | 否 | 均否 | 是 → 否 |
+
+`QAccessibleMenuItem::state()` [根据菜单可见性和动作启用状态分别填两个标志](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/accessible/qaccessiblemenu.cpp#L251-L273)。Windows 的 `QWindowsUiaMainProvider::Navigate` [对子项和相邻项跳过 invisible 节点](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/uiautomation/qwindowsuiamainprovider.cpp#L720-L784)。因此即使 Qt 进程内能按菜单索引直接读到状态，也不能指望从折叠主窗经这条 UIA 导航取得两个动作；仅改客户端树视图或加快轮询不能恢复提供方已经略过的节点。缺项仍记未知，不能把展开后的另一时点拼成同次证据。未排除其他独立渠道，也未给正式程序增加测试接口。
+
+本机 `.local-analysis/acceptance-wave/ex030-target/menu-probe.cpp` 与 `menu-probe.ps1`；首轮构建和运行返回 0，但重定向未得 Qt 明细。保留原记录，`capture-menu.py` 对同一检查器 `02626365…` 仅在子进程显式启用标准错误日志，`menu-samples.log` 六次观察、`menu-samples.json` 原等待 0。日志按 UTF-8 读取在字节 296 失败，原文件按 GB18030 解码后逐行核对 12 个动作状态。离线插件不支持键盘抓取或置前等警告仍保留。未启动正式 EXE、未调用外部 UIA 或发送输入，不能替代启动作废竞争。下一步如果能独立核实同一有效时段的前景、状态栏及展开菜单两个动作，仍要单独证明正常关板命令可达和发出时序。
+
+<a id="ex030-host-plan"></a>
+
+## 历史方案：独立诊断宿主（方案拟定时尚未启动）
+
+后续[同批宿主回归](#ex030-target-host)已经运行。以下计划和预算只记录当时条件，不作为新启动许可。
+
+### 证据目标与边界
+
+首轮验证同批产品库的真实Qt主窗在**确定的请求/模态顺序**下保持文档、历史和请求归属。不再追逐8MiB自然加载短窗，也不以宿主替代正式EXE的CLI/F3或原生另存验收。宿主窗口与报告标明“诊断宿主，非发行EXE”；直接读QAction只用于这个宿主自己的Qt对象，不注入或读取运行中正式EXE的私有状态。
+
+采用组合而非派生：`MainWindow`是final，宿主另建控制窗口/只读状态面板。只调用公开API或真实QAction，不访问/改写私有`m_loading`、generation、dirty或保存点。状态面板记录只读`editSession()`来源、文档身份、revision、dirty、undo/redo，StatusBar、`file.open/file.save_as`动作，`NetlistBrowser::netlist()`及信号计数。通过实际产品状态变化建立结论，不在面板预写成功状态。控件菜单与内部API触发分别注明。
+
+### 构建、来源与复用
+
+- 本机预定源和证据：review-tools树`.local-analysis/isolated-acceptance/ex030-reentry-host/`，独立构建`build/ex030-reentry-host/`。先检查是否已有内容，已有失败槽不覆盖；此处是计划路径，不声称目录/EXE已存在。不得覆盖该树18项历史修改或父两份冻结构建。
+- 宿主一份`host.cpp`配小型构建脚本，复用原创建者/持有者运行器；只编宿主TU，使用父`src/`、`build/acceptance-reason/generated`头文件，只读链接`pt_ui.lib`、`pt_geometry.lib`、`pt_core.lib`及匹配的Qt Widgets/Gui/Core/Concurrent。通过`Enter-QtEnv.ps1 -BuildAction`在独立构建控制台配置UTF-8，MSVC x64 Release `/MD`与父选项一致，不复制旧脚本中未经适配的环境调用。
+- 构建前后核父c0d584 EXE、库、产品头文件和生成版本；与父原构建manifest对应，再记录宿主EXE、实际加载Qt DLL及qwindows插件摘要。任一源/库对应关系不符即停止，不用子树旧头文件凑ABI，也不重编父库“修复”匹配。
+- 只复用207字节合成PCB和38字节NET，A/B采用不同路径的普通小副本；两板均能匹配NET，用于揭露错误附着，不需要8MiB输入、原安装或用户板。预留25MiB宿主构建及20MiB证据上限，超额先解释消费者，不能复制完整工程/SDK。
+
+### 首轮两个独立场景
+
+| 场景 | 有界触发顺序 | 必须取得的判据 |
+| --- | --- | --- |
+| H1：排队A+NET被同步B接管 | 新实例先用小板完成一次宿主API正对照，核`boardLoadFinished(true)`与`netlistLoaded(true)`及GND映射，正常退出。独立竞争实例把本进程Qt全局池临时设为1，排入有超时的阻塞任务；收到gate-entered后调用`requestOpenFileWithNetlist(A, NET)`，准确登记新增PCB watcher。实读busy画面后由诊断按钮调用`inspectFile(B)`，B成功发布且原A仍在队列；随后明确释放门，等A watcher回收及队列排空。 | 闸门未释放时同一Qt快照明确加载Name、open/save禁用；同步B返回true，来源/身份改为B，clean且无undo/redo、无外部NET，动作恢复。释放后A watcher销毁，原A不产生`boardLoadFinished`或`netlistLoaded`，B身份、修订、历史与网络保持。须等待MainWindow与NetlistBrowser的相关watcher都消失、已完成池任务及GUI延迟删除处理后才核零信号，不能用固定等几秒代替。此项证明同步接管后的API归属，不宣称普通CLI关板→异步B已通过。 |
+| H2：放弃确认内的代次变化拒绝旧确认 | 独立实例载入小A，通过真实产品移动入口建立dirty/undo历史；记录文档和修订。用户式打开B触发真实`discardChangesDialog`，完成首张读图后才由预置、单次诊断回调在同一个活动框内调用`inspectFile(C)`（小号有效输入）。确认内部返回false且未递归弹框，再以正常桌控点击原框“放弃更改”。 | 原框身份/owner及回调前后仍同框、内部API被拒、无第二确认框；外层确认返回后旧A的已编辑文档/修订/dirty/undo保留，不替换B或C，外层陈旧请求无成功信号。记录原watcher回收、完整时间线及主窗后验。只覆盖代次变化子场景，不自动外推确认框内修改修订、关闭或系统结束路径。 |
+
+H1的门闩阻塞的是**池内前置任务，使产品读取排队**，不能写成“产品reader已进入内部闸门”。gate-entered、请求watcher创建、B同步发布、release、watcher完成/销毁必须分名记录。产品没有公开callback-discarded信号，宿主不得伪造该事件；用API时序、精确watcher身份、信号计数和终态共同证明有限结论。`finished`观察槽的连接顺序也可能晚于产品回调，不把其时间戳冒充reader返回瞬间。
+
+H2不对模态背后的主窗强发键。计划用宿主专属的排他续行文件作为一次性诊断触发：首图已读取后，原操作者写入本槽随机nonce、PID/FILETIME及场景ID；GUI定时器仅在完全匹配的活动`discardChangesDialog`上消费一次，再调用公开API。该入口仅编进独立宿主、无网络监听；不是绕过正式EXE的工具控制门。焦点/权限拒绝时禁止借它继续业务。模态出现前或不匹配时不执行，超时只取消并收尾。此机制须先离线测试防重放和错误身份零业务，不能直接在现场试错。
+
+### 分阶段验收与退出要求
+
+1. **离线准备，最多35分钟，末10分钟收尾：** 实现宿主与观测日志；复用`tests/EditingTests.cpp`的公开API测试顺序，但不照抄其无限`acquire()/waitForDone()`。offscreen验证H1/H2、错误nonce/重复续行、超时释放和取消分支。交付源码、测试、构建wait及完整manifest，协调审过后才派可见现场。此计划不表示已派实现任务。
+2. **可见Windows现场，另立45分钟预算，末15分钟读图/退出/报告：** 同一Pi `cyxbmw/gpt-6.2-sol/high`唯一操作者；H1正对照、H1竞争、H2依次独立实例，前一个目标和直接持有者原wait到齐才开下一个。每个关键状态当场read，日志与截图互补，不能只读最终截图宣称中间顺序。
+3. **单门/单框最长180秒，单实例最多8分钟：** 工作线程用有限期`tryAcquire`，GUI watchdog独立标记超时并释放；正常释放/超时/退场须有唯一原因并保持幂等。超时后的业务结果一律无效，不延期采样凑通过。GUI线程不长期等待信号量，排空线程池用短时非阻塞检查；只有排空后恢复原线程数。Qt线程池设置只影响宿主进程，不修改系统线程/调度策略。
+4. 收尾先撤销待执行的诊断续行，释放所有门，取消拥有的诊断模态框，再正常关闭主窗；dirty时仅对合成工作副本按可见确认正常放弃。原创建者记录target wait，原owner记录直接持有者wait；若未能正常排空/退出，报告精确活动状态，不强杀未知进程或补造wait。最外层记录仅在确由原父持有并wait时采信。
+5. 宿主失败、预算不足或服务中断后先停止新业务、保留原日志/输入/图，不重建冻结证据；下一段要明确新预算。临时材料按已核manifest清理，仅报告实际净释放。
+
+**后续而非首轮：** Windows原生另存框内同步替换，须先独立校准该`#32770`模态期间Qt事件/定时器是否真正派发；未证明不得实施主方案、替换成Qt非原生框却称原生通过。加载中编辑提示、真实CLI作废、更多F3/LIB及最外层wait仍各保原范围，不随H1/H2计划自动关闭。
+
+## 宿主第一阶段交付：十项offscreen已核，GUI仍待退场风险验证
+
+宿主Task `task_40ed92ef6226/ctx_03f5b462d3ad`已交付，EXE为757760字节、SHA `1f13218297b60e3bb0e597fe9c1bf76f91554230aa191146d3402e8a83899d5d`。只读链接父同批库、只编宿主TU，H1-control/H1-race/H2、续行拒绝/重放及门/框超时共十个独立offscreen进程原wait均0。父完整审源码/构建/执行/审计脚本，核67项保护文件、最终构建源SHA与十场景事件链一致；qoffscreen实际加载，qwindows未运行。原第一版警告和早期H2收尾计数混入业务框的失败保留，不冒认可见现场通过。
+
+父审另发现未被这些测试覆盖的静态风险：`tick()`退场分支直接`window.close()`进入脏板模态框，同一timer内的`closeUntil`检查可能无法在该调用栈尚未返回时运行；取消后`closeBlocked`提前return也没有独立截止。旧offscreen驱动自动点放弃，不能证明无人应答/取消后有界退出。必须先用独立救援计时器做红测确认，必要时分离关闭调度与watchdog，并复验原十项，才能放行GUI；这是宿主取证设施风险，不是产品主窗缺陷结论。
+
+父回执`.local-analysis/acceptance-wave/ex030-host-offline-parent-check.json`，续段`ex030-reentry-host/shutdown-followup/`。第一版宿主和旧日志先冻结，子接续Task `task_257cd2dccc52/ctx_4bd98346e41d`仅离线，尚无修正交付。
+
+## 可见宿主部分结果：正对照通过，H1仅限日志时序，H2未命中
+
+Task `task_5dd78c1d99db/ctx_fbeb1e01f65c`三场景已结束。父实际核8张索引原图与读取载荷、RPC/事件链、63项冻结来源和三目标原Popen wait：control=0、race=0、modal=1；读图8张中7张载荷逐字节等同原PNG，宽控制窗1张由reader缩为JPEG，原PNG及缩图摘要分存。3个直接持有者相对外层启动者的原wait未采集，不追认。
+
+control可见正对照成立：父看到A.PCB五图元/三走线、外部A.NET、GND及U1-1/U1-2唯一匹配，缺失/歧义/冲突0，目标wait0。race里主窗及控制窗同次证据显示A读期间busy与open/save禁用；日志表明inspect(B)在门仍关闭时成功，随后release、A watcher同身份finished/destroyed，post-drain B clean、无NET、零board/net成功信号，目标wait0。父实读的race-control截图仅是控制窗后验，**没有B主窗后验图**；因此只结诊断API事件顺序的限定观察，不写成实际看到B产品画面、正式EXE CLI自然竞争或严格现场完整通过。
+
+modal实际父读图显示误先选了U1内部走线，移动命令禁用；后续选中正确底层自由FT（600,100）→(900,100)、宽12、extra42，但没在180秒内提交移动。事件终止于`move-timeout`，A仍clean/revision2，无B请求、确认框、续行、inspect(C)、旧确认拒绝，目标wait1。因此H2未命中，不是产品失败。
+
+准备门违规如实保留：派单后十分钟准备期限14:20:35 UTC，control在14:34:56启动；超时约3分48秒仍继续三场。race/modal各动作没有每次都独立保存PID/FILETIME/焦点守卫；仅有整体driver白名单、每次调用时守卫及RPC实际目标窗口记录，不能称每动作完全严格。工具拒绝后无额外输入通道；`app_not_found`按原回执保留，不用推算退出。无正式EXE、原生另存、F3或AUTOTRAX。候选和父/旧证据保护通过，无产品构建或修改；原报告`ex030-reentry-host/live/delivery.md`，父审`.local-analysis/acceptance-wave/ex030-host-live-parent-check.json`。
+
+本项仍开放。若另行继续，限定为一个新的H2单场景，而非重跑正对照/H1；先调整为5分钟准备门并做无产品试预演，准备时间一到仍未满足槽/守卫清单即不启动。需明确选中独立12mil FT→提交移动→dirty/undo→业务B确认→原框内一次性inspect(C)→旧A保留，记录每动作PID/FILETIME/HWND/前景、原图、目标/holder/最外层owner原wait。预算另立，时间不足就收尾。现有H1限定结论不受H2缺失影响，EX-030未整体通过。
+
+## H2 单场景恢复：准备门未过，未启动现场
+
+用户明确要求重试后，原Pi/原Task收到恢复消息；旧会话连续502、零工具调用，modal-followup槽不存在。恢复Pi会话记录仍为`cyxbmw/gpt-6.2-sol/high`。协调独立复核预检：从恢复05:25:49 UTC起，准备硬截止05:30:49；子决定05:31:17，超门约29秒，正确拒绝启动。目标启动0、桌面RPC 0、续行0。74项父/候选/旧模态及冻结材料摘要一致，输入659字节；进程快照仅有预检Python自身，排除后无目标/owner残留；旧modal目标历史Popen wait1不变。本轮无新目标或holder原wait，快照不冒充wait。
+
+具体阻点已经读源码/driver确认：H2没有支持modal-followup新槽的launch/guard/child/authorize链；action从当时foreground自行推导HWND，不把明确预期主窗/owner身份、动作白名单和deadline绑定到每个RPC；当前执行链也没有符合该场景的holder/外层wait采集。现场需求不能靠复用`live/slots/modal`旧槽、修改旧证据或使用未审桌控回调解决，故准备门失败而停止。旧H2现场原180秒`move-timeout`未进确认框事实保持。
+
+子交付`live/modal-followup/delivery.md`及`preflight-failed.json`；会话及报告中绝无可见产品输入。后续只在新忽略目录离线设计/模拟严格新槽、显式预期HWND/owner/action/deadline守卫及Popen holder等待；先协调审查，未审前绝不恢复H2现场。spec`.local-analysis/acceptance-wave/spec-ex030-h2-runner.md`，派发尚未建立。EX-030仍开放。
+
+## 离线strict runner先决项：新派发服务连续502
+
+H2恢复Task `task_ac09f86f9a5e/ctx_0f333b8b06e7`的5分钟准备门已超时拒绝启动，报告`live/modal-followup/preflight-failed.json`。离线driver先决项Task `task_f53c467f1ac6/ctx_49d160d1b6de`在Pi收到05:46:53 UTC任务后连续4次cyxbmw 502至05:48:36，零工具调用；新`ex030-h2-runner/`目录未建立。派发当时仍ready/live-idle，协调停止自动重试。没有runner代码/测试，也无新增H2现场。此错误不改变前一H2预检失败结论；原产品、候选、H2历史槽只读保留。
+
+<a id="ex030-strict-runner-audit"></a>
+
+## strict runner首轮交付：mock 12项通过，父审要求窄修
+
+由于接手会话明确禁止恢复旧provider session，协调在独立新Pi会话/工作树重新派发离线任务`task_d927d745b429/ctx_eae1e96c1b53`。首turn在工具前502；协调只对该新Dispatch发送一次恢复消息，后续worker交付成功。父核新会话JSONL实际模型/推理事件为`cyxbmw/gpt-6.2-sol/high`；11项manifest成员摘要和大小与磁盘逐项一致，`python -B -m unittest -v`原退出码0，12项模拟通过。证据`ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-h2-runner-restart/`；首版本地开发测试失败快照保留，最终结果不覆盖它。
+
+首版的普通动作入口未强制消费一次性续行凭据，模拟等待次数也未绑定到创建者和目标。fix1 补了两者，15 项模拟通过，但对主窗发送放弃命令仍会调用一次模拟 RPC，路径检查也遗漏了证据根及其祖先。fix2 将放弃限制到有明确所属主窗的确认框，增加重解析点检查和固定续行声明，16 项通过。协调仍能以全零或空白身份触发一次模拟调用；路径预检也不等于独占创建。fix3 的首次请求在 2026-12-12 07:19:42 UTC 后连续四次 502，未调用工具。上述版本、失败记录及旧现场均保留。
+
+<a id="ex030-h2-offline-review"></a>
+
+## H2 运行器复核：身份、截止、回执及两级等待
+
+用户要求继续后，于 09:47:00 UTC 在同一独立 Pi 会话以新十分钟预算恢复 `task_840e389e4df4/ctx_51e288cbdd14`，09:50:31 前交付。实际模型为 `cyxbmw/gpt-6.2-sol/high`。协调逐项核对首版、fix1、fix2、fix3 共 32 个清单成员的文件集合、大小及 SHA-256；fix3 自带 23 项单测退出 0。无效进程和窗口身份在调用检查器前拒绝；两方争用同一槽时，模拟创建器必须精确返回 `True` 才可启动。不是先查目录不存在就启动。
+
+| 使用同一组独立输入的版本 | 19 项检查结果 | 适用范围 |
+| --- | --- | --- |
+| fix2 | 5 项符合、14 项不符 | 包括无效进程、窗口、等待身份，以及下列四项 |
+| fix3 | 15 项符合、4 项不符 | 续行消费中到期、无效截止值、普通和续行各一个失败回执带正确窗口号 |
+| 协调修订版 | 19 项全部符合；另有 26 项单测通过 | 仅模拟；各组用例有重合，不合并计数 |
+
+协调副本在消费一次性凭据后复核进程、窗口、焦点和截止；消费后失效不退还、不补发。只接受有限时间值、未到期、无错误、显式 `ok=true` 且返回的整数窗口号精确相符的归一化回执。已调用但超时、应用消失或结果不明时保留原响应和不确定状态，不能报零输入或成功。此规则尚未证明真实桌面工具的原始响应一定能归一化。
+
+### Windows 本机探针（非宿主）
+
+在协调树自己的临时目录中用两线程屏障使两方同时通过只读检查，再争用同一新目录的 `mkdir(exist_ok=False)`。正常和故意非零两轮各只有一方取得目录并启动。复用 `tools/async_product_client/process.py` 的 `OriginalHandleApi`，外层 Python 等持有者、持有者等短命 Python 目标，核对创建时原对象、句柄、PID、出生 FILETIME、子进程自报及结束顺序。目标/持有者的原始等待分别为 **0/0** 和 **17/17**。这是同一受控目录下的排他创建，不是对任意父路径并发替换的保证。
+
+禁用可见入口的启动器另核 63 项保护文件、冻结宿主和源码、四个输入，共 69 项；过期、未授权现场、错误摘要、错误槽、重复启动五项均拒绝。实际运行的仍是 Python 测试进程，非零 17 在两级均保留。以上不能补造此前宿主的持有者或最外层 Pi 退出回执。
+
+### 冻结宿主的真实操作约束
+
+源码 `host.cpp`（`07f8fd04…`）与可执行文件（`251b0965…`）经复核。可见 H2 只通过真实产品菜单移动 A 中的独立走线。`tick()` 观察到 dirty、可撤销且移动框已关闭，就会记录 `dirty-from-move` 并自动请求一次 `B-discard`。**不得再手工打开 B**，也不把移动后、请求 B 前的独立截图作为准备条件。旧 offscreen 样本两事件相隔 42,900 ns，仅说明该次顺序；移动目标、位移及最终几何仍须实图核验，日志中的文档身份不能代替几何。
+
+续行不是桌控命令。宿主在 `discard-active` 后写出仅含 `nonce/pid/birth/scenario` 的预期文件，窗口号和所属关系另从同槽事件及实时窗口取证。首图实读、身份和期限都满足后才能一次性发布 `continue.json`。宿主将其无覆盖改名为 `continuation-consumed.json` 后还会验证内容、活动框和期限；文件存在或改名不能代替 `nested-inspect-return` 的拒绝结果。核同框、原确认的放弃选择、同一 B 观察者完成并销毁、A 文档/修订/历史保持及零成功信号，且退场须无超时、原等待为 0。协调回放旧 offscreen 正例符合；旧 Windows 移动超时、离线混作可见、非零退出和四个内存变体（错观察者、同框失效、修订变化、重复 B）均被拒绝。**未新增可见 H2 结果。**
+
+本机证据：子树 `ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-h2-runner-resume-fix3/`；协调树 `.local-analysis/acceptance-wave/` 下的 `h2-reviewed/`、`ex030-h2-*-parent*.json`、`h2-os-probe/`、`h2-launch-dry/` 和 `check_h2_event_order.py`。仅本机核验，不纳入产品依赖。
+
+<a id="ex030-h2-transition-review"></a>
+
+### 从动作投递到窗口后验：离线适配与待校准项
+
+`task_6c74b68fde81/ctx_0e0c2e8afc43` 于 2026-12-12 10:01:01 UTC 开始，四次 502 后沿同一 Pi 派发恢复，10:17:42 已交付。协调核对 12 项清单和两条原始退出码 0。子树 `.local-analysis/isolated-acceptance/ex030-h2-adapter-preflight/` 包含 16 项合成回归和独立历史重放。Windows 合成文件验证了先关闭临时文件再同目录无覆盖发布；标记保留以防消费后再次发布。发布、宿主改名、同框拒绝 C、业务成功和真正退出分开确认。校准时首次 Windows 文件时间比较和历史回执解析失败均保留，不视为产品失败。
+
+七份旧回执中四份目标窗口号和 PID 相符，但原工具标记为 `synthetic_input/unverified`，仅确认投递；另三份（一次控件不存在、两次应用不存在）为未知。旧主窗快照 `0febc47c` 中选中 U1 内部线，移动菜单子项明确禁用；`9d6e780c` 显示源行 4、底层自由线、12 mil、附加字段 42，菜单已折叠。两者不能拼成可执行证据，且两份快照都没有明确的 `focusedElementId`。
+
+协调侧使用独立副本补充限定的后继窗口检查：保持目标进程、每步前景和焦点核对；点击后须有新快照并按阶段检查菜单命令、移动框、ΔX/ΔY 回读、自动 B 的原确认框、原 A 保留及不同的退场框。移动走线提交后 `publishWorkingDocument()` 会清除选择，不能拿旧选择面板冒充移动后几何。中间修订因丢失活动框绑定、错误时点检查业务终态而出现 1 失败和 1 错误；修正后 25 项全部通过（含原 16 项，合成演练到退场框出现为止），另有 6 项窗口模拟通过。真实窗口探测尚未接到执行链；实际 Qt 菜单归属、控件焦点、缓存快照有效性及原图实读授权必须独立核验，不能直接开启 H2。
+
+<a id="ex030-popup-contract"></a>
+
+### 为什么不能等菜单“自行拿到前景”
+
+产品 `MainWindow::createMenus` 使用非原生菜单栏；键盘入口 `showLegacyMenu` 也对同一个菜单调用 `popup()`。Qt 6.12.0 [QMenu 构造函数](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/widgets/qmenu.cpp#L1739-L1747)把它创建为 `Qt::Popup`。Windows 插件[构造顶层弹窗时不使用父句柄](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowswindow.cpp#L789-L799)，[更新 transient parent 时也直接返回](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowswindow.cpp#L1939-L1947)。[显示弹窗用 SW_SHOWNOACTIVATE](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowswindow.cpp#L2031-L2041)，[置前用 SWP_NOACTIVATE](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowswindow.cpp#L1355-L1363)。Qt 对象归属不等于 Win32 的 GW_OWNER；窗口位于最上层也不代表它是系统前景。这与[重连后实际观察到的独立菜单窗口](#ex030-qt-foreground)一致，不是多等一个采样周期就能保证改变的关系。
+
+当前适配器要求菜单目标本身为前景、由主窗直接拥有；独立校准的拓扑不符合要求。另对此前并行计时的源日志、窗口记录和预检摘要离线复核：菜单阶段 50/50 个样本均为无 owner、控制窗在前景，实际弹窗句柄 852346 与线程焦点 656518 不同；用原身份和句柄检查 `binding_ok` 得到 false（`ex030-h2-current/menu-contract.json`），未发送动作。不能把“同 PID 无 owner”、主窗树内同名 QAction 或另一个窗口的索引当成授权。后续要先在独立校准中验证同一 GUI 线程的实际前景、Qt 活动菜单与主窗菜单对象的唯一对应，再判断是否存在同时符合现场约束的正常入口。未验证前不向该菜单发动作，不添加替代投递通道，亦不将此限制外推为“产品菜单不可用”。
+
+<a id="ex030-qt-native-calibration"></a>
+
+### Qt 6.12.0 独立窗口校准：线程焦点不等于系统前景
+
+2026-12-12 的 `task_4a477c97ebe6/ctx_03b39757924f` 首次收到四次 502，无工具调用。原 Pi 会话在原 20 分钟内恢复并交付。构建包装器首次因缺少父目录退出 1；目录修正和阶段计时调整后的两次实际编译均退出 0。单次运行仅链接 Qt 和系统库的独立校准器，按自身定时器显示各窗，未发送键鼠输入。校准器 PID 7192、创建 FILETIME `134415615461017032`，原等待为 0；**采集器退出 1**。首次读取前发现前景不属于本实例，零条 Orca 窗口 RPC、零张截图。没有桌控拒绝回执或模型读图结果。
+
+协调核对 25 个清单成员及 243 条日志（主窗 46、双窗 50、菜单 49、移动框 48、放弃框 49、关闭 1）。以下结论仅限该独立、非前景样本：
+
+| 观察 | 对 H2 的影响 |
+| --- | --- |
+| 所有样本均未观察到本进程处于系统前景。双窗阶段 GUI 线程焦点指向控制窗。 | 单独显示主窗时也未取得前景，不能断定控制窗抢走焦点。 |
+| 49/49 次活动 `QMenu` 有独立 HWND，`GA_ROOT` 为自身，`GW_OWNER` 为空，线程焦点仍在控制窗。 | 现有“菜单必须由主窗直接拥有”的动作条件无法由该样本满足。不能改为接受任意无 owner 窗口，也不能混用主窗和弹窗的索引。 |
+| 移动框与放弃框的 owner 均为主窗，root 为各自对话框。Qt 焦点分别是 X 字段和默认取消按钮，均无独立原生 HWND。 | 顶层 HWND 不证明字段焦点。需从当前控件树核对字段归属、焦点和数值。 |
+
+协调侧 `h2-bridge/` 现有 38 项离线检查通过（含原 25 项，以及读图绑定 5 项、历史快照或几何 5 项、创建者绑定 3 项）。旧样本中同一菜单入口的索引从 90 变成 85；A、B、C 摘要相同，仍须核路径。合成读图回执不替代指定模型实读。UIAutomationClient 仅验证能加载，未向真实窗口查询。前景下菜单与主窗的关系、UIA 字段、缓存代次和 500 ms 新鲜度仍未知。
+
+15:14:57 和 15:16:39 UTC 查询协调进程所在的 Windows 会话 2，`WTSConnectState=4`（`WTSDisconnected`），输入桌面不可核。两次快照都晚于校准器退出，不能据此断言先前未取得前景的原因。启动器在占槽前及创建进程前检查会话编号、活动状态及 Default 输入桌面。4 项会话模拟通过，真实状态查询按预期退出 1、不就绪；独立 Python 探针两级保留退出码 17。**没有启动 H2、产品或旧软件。** 重连后仍须验证实际前景，不能凭会话活动直接放行。
+
+证据：子树 `ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-qt-calibration/`；协调树 `.local-analysis/acceptance-wave/` 下 `h2-qt-parent-check/result.json`、`h2_session.py`、`h2_guarded_launcher.py` 和 `h2-session-probe/result.json`。旧采集槽只读。
+
+<a id="ex030-h2-snapshot-time"></a>
+
+### H2 快照时限与独立回执：只完成离线核验
+
+2026-12-13 09:45:22 和 09:51:35 UTC，协调进程所在 Windows 会话 2 仍是 `WTSDisconnected`，输入桌面未知，预检两次退出 1。未启动校准器、宿主或产品，未发桌面请求，未占用新的 H2 现场机会。
+
+原适配器 38 项测试通过，但新增首批 9 个合成用例有 7 个不符合预期。例如同一快照在第二次检查时换上新时间，已过 500 ms 仍调用模拟动作或发布隔离测试文件；另有动作尚未返回就采集的画面、动作自带的快照被误作后验。读图绑定另有 4 个反例：带动作、无截图状态、跳过截图、截图窗口号不符，原检查均未拒绝。
+
+协调副本采用以下约束：
+
+- 动作和续行使用同一场景的快照记录。以取样请求开始时的单调时间为准，复查进程、窗口与焦点不重置时间或索引。调用前再核年龄不超过 500 ms 且未到阶段截止；新代次也不接受早于上一取样的时间。
+- 转场验证要求动作回执有快照号。后验须另取新快照，取样不得早于动作返回。已发送但缺少证据时记为未知并停止，不补发。仅模拟同窗投递的旧接口不证明转场。
+- 确认图必须是独立只读回执，截图状态为 `captured`，截图元数据和快照的窗口号相同，并核进程、原图和实读回执。回放旧 `orca-rpc-replay.json` 中 8 份含快照的 JSON：4 份符合独立截图回执格式，3 份附带动作，1 份明确跳过截图。选中自由走线的 `9d6e780c` 是动作回执，可研究当时的属性，不作为新的独立后验。旧日志没有完整的单调请求区间，不能推算真实 500 ms 可行性。
+
+中间回归有 1 个旧正例跨适配器复用了同一代次，改用新代次后仍保留重复拒绝断言。51 项通过后另补两项反例（异号旧时间、回执缺代次），两项均先失败再修正。最终 `python -B -m unittest -v` 通过 53 项，退出 0。原 `h2-bridge/` 的 10 份 Python 文件摘要未变。协调树 `.local-analysis/acceptance-wave/h2-bridge-time/` 保存副本、各次日志和退出码、`session.json` 与 `manifest.sha256`。只验证了离线逻辑；重连后的采集端仍须实测能否取得独立快照并及时复查焦点，不能以本轮合成时钟放行 H2。
+
+<a id="ex030-qt-foreground"></a>
+
+### 重连后的独立 Qt 窗口与实测时限
+
+2026-12-13 用户重连后，协调及执行进程核实会话 2 活动、Default 输入桌面可读。`task_2bc767330df6/ctx_481c556d2b34` 在首次工具前连续四次 502，同一派发收到一次恢复消息后在原 20 分钟内交付。10:27:56 至 10:28:46 UTC，仅独立校准器一次，原始等待为 0。采集器在移动框独立 UIA 读失败时停止，原始等待为 1。协调复核 74 项清单、245 条 Qt 日志、9 份精确窗口读回执及对应指定 Pi 的 read 调用、载荷与归档 PNG 摘要。未发输入、未开宿主。
+
+- 主窗自然成为前景，控制窗显示后系统前景转到控制窗。菜单阶段 49 个样本均保持控制窗前景。独立弹窗有自己的 HWND、无 owner、自为 root。精确读弹窗时命令索引为 1；同阶段读主窗，树中也列出该命令（索引 11），但主窗图未显示弹窗。可读取后台窗口不代表可以点击；两套索引不可互用。
+- 移动框拥有者是主窗。Qt 焦点为 ΔX；两份 Orca 树均见 ΔX、ΔY 的值为 0，但 9 份 Orca 回执的 `focusedElementId` 均为 null。放弃框阶段只有 Qt 自报：默认和焦点都是取消。不能把 Qt 对象名或对话框前景当作 UIA 字段焦点。
+- 两次同窗采样的 PNG 字节分别相同，9 份回执共 5 种图像内容，但 RPC 和快照编号都各有 9 个。从各自请求开始到核完，首份主窗图 1722.443 ms，其余 8 份为 393.902–468.240 ms。从首份请求开始到第二份核完，主窗、控制窗、菜单、移动框分别为 2150.206、853.253、843.184、907.940 ms。若连续取两代，第一份均已过 500 ms。不得重置时间或放松限制；单份索引配及时的独立身份复查仍待验证。
+
+**UIA 失败发生在解析脚本时。** 现场使用 Windows PowerShell 5.1.26100.10248（默认代码页 936），此前只以 PowerShell 7 预检。原 `bound_uia.ps1` 是无 BOM 的 UTF-8；5.1 解析器报告 5 处错误。用现场相同的解释器、路径与参数前缀，仅执行 `-Mode check` 即退出 1，标准输出为空，标准错误 2362 字节、SHA-256 `2224510961d4db2d96ebd31b410a1db1e866badbcf0bb3c44676b2a4b233b428`，与现场失败记录一致。独立副本只加 UTF-8 BOM 后解析错误为 0、同一命令退出 0、`query=false`，并未查询窗口。后续必须用正式采集同一解释器和脚本预检；这次失败不能用来判断 Qt 是否提供 UIA 焦点。
+
+子树 `ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-qt-calibration-foreground/` 保留原始记录与图片。协调树 `.local-analysis/acceptance-wave/h2-uia-precheck/` 含 `check.py`、`result.json` 和只加 BOM 的脚本（SHA-256 `9ab6ea7ffc9ca43c1ebe54822c79736fdd0846595517c93805f917127cd283a3`）。
+
+<a id="ex030-qt-focus"></a>
+
+### 两个模态框的焦点与跨来源时限
+
+2026-12-13 `task_f1a80ccb6d30/ctx_418de3e841af` 首轮工具前四次 502，原派发恢复后在原时限内结算。独立校准器 10:40:21–10:41:11 UTC 自然退场，校准器与采集器原等待均为 0。协调核对 56 个清单成员、245 条 Qt 记录、两次绑定查询和两次窗口读的原回执、两份 Pi 实读图片载荷与原图 SHA-256。无菜单 RPC、无输入、未启动宿主。Windows PowerShell 5.1 使用同一 BOM 脚本完成预检及真实绑定查询。
+
+| 独立窗口 | 本次能证实的初态 | UIA / Orca 单路核完（ms） | 整段（ms） |
+| --- | --- | ---: | ---: |
+| 移动 | `moveDeltaX` 的 `HasKeyboardFocus=true`，`moveDeltaY=false`，两个值均为 0 | 455.394 / 1463.023 | 1924.417 |
+| 放弃 | 「取消」有键盘焦点，「放弃更改」没有；Qt 另报默认按钮为取消 | 438.733 / 480.997 | 923.862 |
+
+两框的原生前景是各自顶层窗口，子控件 HWND 均为 0，Orca 的 `focusedElementId` 均为 null。单独绑定 UIA 补足了初始焦点证据，但从首路请求开始到第二路核完，即便去掉首尾开销也要 1920.583 / 921.698 ms，**均不能作为同一 500 ms 内的动作依据**。不允许从第二路返回重新计时。读图取证与实时索引核对用途不同；`--no-screenshot` 只读树不能替代任何要求的原图或读图授权。
+
+受保护的 `src/ui/MainWindow.cpp`（SHA-256 `304464ce…`）与校准器不同：两边都有 `moveDeltaX/Y`，但产品标签还标明整数与方向，移动按钮位于 `QDialogButtonBox`；放弃框按角色添加按钮，未设置校准器的 `discardButton`、`cancelButton` 对象名。不能搬用校准器的完整 AutomationId、索引或画面。字段切换、动作可达性、菜单前景与退出路径均未据此验证。
+
+执行树 `.local-analysis/isolated-acceptance/ex030-qt-calibration-focus/`；协调树 `.local-analysis/acceptance-wave/h2-uia-precheck/` 的 `check_focus.py`、`focus-result.json`。`timed_tree.py` 的 7 项离线检查通过，包含一份真实旧无图主窗树、此次两框字段及合成无图、时限和错误样本；尚不能由此判断并行读耗时。
+
+<a id="ex030-uia-preload"></a>
+
+### 两个模态的预热后单次采样在 500 ms 内，主窗首读过期
+
+2026-12-13 13:21:41–13:22:31 UTC，沿 Pi `01a26f73-5137-7130-a0e0-22526c8ba452`、`cyxbmw/gpt-6.2-sol/high`。复用同一独立校准器 `ef99cf40…`，各窗口只读一次，**不是操作许可或 H2 实测**。只改变 PowerShell 侧的准备方式：为每个模态分别预先创建单次进程，加载原 BOM 脚本与 UIA 程序集；就绪时没有给它目标 PID、出生时间或 HWND，回执为 `query=false`。每组从发布并发请求前统一计时，在此之后才通过管道一次性传入自有目标。Orca 仍按 PID 和窗口号读取无截图树。两路返回后交叉核对字段、焦点、前景、窗口与输入干扰，最后一次守卫和线程归队都在计时内。没有重置旧快照时间。
+
+| 阶段（ms） | 创建助手至就绪 | UIA / Orca 请求至返回 | 共同起点至核完 | 从创建助手至核完 |
+| --- | ---: | ---: | ---: | ---: |
+| 主窗首次读取 | — | — / 1229.352 | 1231.426（单路，过期） | — |
+| 移动 | 300.040 | 173.589 / 407.425 | **416.975** | 718.559 |
+| 放弃 | 286.745 | 139.794 / 381.595 | **390.362** | 678.714 |
+
+从发送身份及 Orca 创建返回两者中的较晚时点算起，至任一路先返回，分别重叠 167.644 和 133.542 ms。两组实际观察满足时限，但若等到需要用结果时才开始建助手，总成本均超限。与[上次并发结果](#ex030-qt-timing)相比只是各一个样本，不能据此推断稳定性；仍必须按每次原始请求时间判定，主窗首读不得用于动作。
+
+移动框 ΔX 有焦点、两值均为 0；放弃框取消有焦点且为默认按钮。三份 Orca 树焦点字段均为空，焦点来自绑定 UIA 及同阶段 Qt/线程记录。菜单阶段 50/50 条自报均为控制窗在前景、菜单无 owner，符合[Qt 弹窗约束](#ex030-popup-contract)。未向控制窗或菜单发送桌面查询，未做字段切换、键鼠输入、截图或可见 H2。校准器与采集器原等待 0/0；BOM 检查和五条读取命令均为 0，退出后无同名目标。Qt 自报 windows；本轮未取进程内插件路径。
+
+协调复核 `ex030-h2-current/warm-test/manifest.json` 66 项文件、9 个引用、245 条 Qt 日志、实际运行工具回执 `af36a31b/57194b57` 和各路原等待，按原始时钟重算，见 `check_prewarm.py`、`prewarm-result.json`。初版预热在此 Windows PowerShell 5.1 环境找不到 Get-FileHash，未就绪即退出 1，未查询窗口；新副本用 .NET SHA-256，关闭管道和非法请求均按预期退出 24。采集后审计的引号、关闭行计数和主窗时限断言偏差已在原报告中保留，只用同一批原始日志纠正，未补跑。
+
+<a id="ex030-qt-timing"></a>
+
+### 并行读取无截图树与 UIA：两个窗口均超过 500 ms
+
+2026-12-13 `task_226f1ce147b3/ctx_b01e922d8508` 首轮工具前四次 502，同一 Pi 收到一次恢复指令后在原时限内交付。10:55:27–10:56:17 UTC 只启动一次独立校准器。协调核 57 项清单、245 条 Qt 自报、3 份无截图树、2 份绑定 UIA、BOM 预检以及原始等待。校准器、采集器和各条命令原 wait 都为 0；未发输入、未截图、未启动产品或 H2。主窗首次读取从请求至核完 1472.611 ms，不能作为动作依据。
+
+两路各自复核 PID、创建时间、窗口号、前景、焦点所在顶层、owner、会话和输入干扰；移动框 ΔX 有焦点且两值均为 0，放弃框取消有焦点。各阶段下表单位为 ms；请求跨度从最早请求开始至较晚命令返回，含进程创建和等待。重叠按单调时钟区间交集计算，不代表 CPU 执行时间。
+
+| 阶段 | 起点至首请求 | UIA / Orca 请求耗时 | 重叠 | 请求跨度 | 较晚返回至结束 | 总计 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 移动 | 2.653 | 511.377 / 494.390 | 494.390 | 511.377 | 7.226 | 521.257 |
+| 放弃 | 4.130 | 530.269 / 553.119 | 517.058 | 566.330 | 6.681 | 577.141 |
+
+两组仅请求跨度就已超限。移动框 Orca 虽在 494.390 ms 返回，该路核完时已达 500.774 ms。不能把较快单路、重叠时长或进程正常退出当作动作条件成立。与串行截图试验相比，同时改变了并发与截图策略，且每框只有一次样本，不能单独归因或外推稳定性能。
+
+**无窗口对照。** 协调用相同 Windows PowerShell 5.1、同一 BOM 脚本，只运行 `-Mode check`（所有响应 `query=false`、字节摘要一致）。三次独立启动到校验并退出分别为 314.963、334.979、326.537 ms；另一进程首次加载至就绪 361.879 ms，此后在同一进程内按固定顺序经管道请求三次，读回并核验用时 13.897、6.238、5.192 ms，最后原等待为 0。后者不含首次加载与末次退出；没有查询窗口，不可直接从真实耗时扣减这段差值。下一步只考虑预加载程序集而不提前读目标的方案，保留原计时、身份和期限检查；放弃框 Orca 单路本身也超限，仍需独立解决。未改变方案前不重复窗口试验。后续另见[单次预热、双路实际时限](#ex030-uia-preload)。
+
+执行树 `.local-analysis/isolated-acceptance/ex030-qt-calibration-timing/`，协调树 `.local-analysis/acceptance-wave/h2-uia-precheck/` 中的 `check_timing.py`、`timing-result.json`、`check_cost.py`、`check-cost.json`。无图快照不用于图片验收。
+
+## 退场续段：风险已复现并修正，限定可见验收获准
+
+Task `task_257cd2dccc52/ctx_4bd98346e41d`在旧宿主派生探针中缩短截止并加独立救援，保留旧关闭逻辑，实际复现无人回答时同timer未触发期限、取消后closeBlocked持续等待。两个红测均由救援正常关闭、原wait1；不是产品崩溃。新宿主将close异步调度，使用独立单次watchdog，到期锁定失败码并只对本宿主拥有的合成脏板确认执行诊断失败收尾。新无人应答/取消后期限两项均wait1，正常放弃wait0，原十个offscreen场景重新通过。原1f13 EXE仍在原路径，源码/原final/build-4集合另以original.zip逐成员核验保留。
+
+新宿主760832字节、SHA `251b09655960538240cb057e639aa545afcf34ca3d5c11e8458550fd2faba6ba`，路径`build/ex030-reentry-host/green-build/ex030-host.exe`。父独立核243项历史/父/输入、归档成员、构建来源及原等待，回执`.local-analysis/acceptance-wave/ex030-host-shutdown-parent-check.json`。超时的wait1不记业务通过；480秒规则依赖健康事件循环和预期模态，对未知框/后台不排空不保证硬退出。父产品未变，尚无可见Windows结果。
+
+据此批准同一操作者在冻结新宿主上串行验证正对照、H1同步接管和H2模态失效；沿既定45分钟预算和原wait/实读图片约束。仅新建必要可见启动适配，不直接改offscreen启动器的平台；实机qwindows与HWND/owner仍须本轮核。新证据`ex030-reentry-host/live/`，不外推正式CLI自然竞争或原生另存。
+
+## 历史候选374b1d7：原现场记录
+
+本工作在 `verify/parallel-save-hardening` 独立分支，只修改本报告和自有 `.local-analysis/parallel-save-hardening-live/`，未修改根 CMake、`src/`、`tests/` 或其他工作树。父代理完成产品集成与正式全量测试，本报告不把父测试当作本代理新跑。
+
+## 固定候选与模型证据
+
+父冻结 manifest 为 `main-2/.local-analysis/parallel-development-20261103/candidate-freeze.json`。通过 `git archive` 导出指定提交后，355 项大小与 SHA-256 全部匹配；29 个历史 Python/文档文件的归档为 CRLF、父 manifest 为 LF，仅转换换行后匹配，逐项转换记录保留，`src/` 与 CMake 无此差异。实际宿主链接该快照真实 `pt_ui`，本树早期 `0655a00` 未作为候选。
+
+Release 配置和编译由原 Python owner 逐步记录真实 `wait=0`，耗时分别为 4.19 秒、30.01 秒，回执 `build-exit.json`。宿主 SHA-256 为 `72777cc666cbdfe93452b34cf61f9279636ff44318b2b3120b2e309993776181`。首次冻结 assert 失败后误启动的 build owner 仅因快照清单缺失而退出，未执行 CMake；最终候选实际配置/编译一次通过，该准备失败原记录保留。
+
+Pi 会话 `01a19fa1-5219-7342-9ee0-3e6eb23772b4` 的原始 model/thinking 事件为 `deng/gpt-6.1-sol`、`high`，具有相同模型 assistant 和 `isError=false` 成功工具记录。18 张原 PNG 均由本会话实际 read；最终审计逐张核对 RPC SHA、磁盘 PNG SHA、成功工具 image 块解码字节 SHA 完全一致，零缺失或摘要不符。截图主窗为 1722×1306，小于图像缩放阈值；菜单截图 225×213，不用缩图推定原图摘要。
+
+## 真实现场结果
+
+诊断宿主明确显示“产品新增未开放”，复用旧 `freeze_source.py`、`rpc.py`、`launch_owner.py` 和严格 reader 检查工具。全局线程池设为一个线程，两道 `QSemaphore` 控制真实读取顺序；按钮仅调用公开 `MainWindow` API 和产品 QAction，不触碰私有字段、不直接标记 dirty 或保存点。状态只读文档、修订、dirty、历史、动作以及真实 watcher/`boardLoadFinished`。
+
+| 实际检查 | 可观察结果及原图 | 结论 |
+| --- | --- | --- |
+| 载入 INPUT、已有 FT 移动 | `s01` 两条 FT、clean；实际移动后标题带星号、dirty、Undo 可用 | 通过 |
+| 读取排队期间继续编辑及历史 | `s03` A 阻塞、打开/另存禁用；`s04` 再移动；`s05` Undo 后 Redo 可用；`s06` Redo 回已编辑几何 | 通过 |
+| 后台读取失败保留 | `s07` 真实失败状态，watcher finished/destroyed=1、载入回调=1；INPUT、dirty 和 Undo 保留，打开/另存恢复 | 通过 |
+| 同步失败 inspect 使旧读取过期 | `s08` A 仍阻塞时同步 inspect MISSING 返回 false，原文档及历史保留，打开/另存立即恢复 | 通过 |
+| 旧回调不能解锁后续 busy | 固定顺序 A→旧 OTHER→B→后续 MISSING；`s09` A 已结束、B 阻塞、旧 watcher finished/destroyed=2，但业务回调仍1，打开/另存仍禁用；当前 INPUT 不变 | 通过 |
+| 后续读取正常结束 | `s10` 释放 B 后 finished/destroyed=3、回调=2，失败保留 dirty/历史，动作恢复 | 通过 |
+| 关闭取消及旧读取丢弃 | `s11` 真实放弃确认框；`s13` 点击取消后 INPUT dirty/历史保留，动作恢复；`s14` 释放旧读取，destroyed=4而业务回调仍2，当前文档不替换 | 通过 |
+| 真实主窗另存新文件 | `s15` 实际点击显式 API 按钮，发布全新 HARDENED-SAVED，clean、Undo 保留，来源仍 INPUT、最近输出单独记录 | 通过 |
+| 保存点 Undo/Redo | 菜单 Undo 已实际调用，`s18` 菜单关闭后读图 dirty=1、Redo=1；`s19` 通过诊断按钮触发真实产品 Redo QAction 后 clean、Undo=1 | 通过 |
+| 真实重开输出 | `s20` 点击重开，标题及来源 HARDENED-SAVED，clean、Undo=0/Redo=0，两条 FT；严格 reader 独立复核 Loaded 身份2/4及几何 | 通过 |
+
+本次起点为 `(100,100)→(400,500)` 的首条 FT，三次实际移动累计 `(75,90)`，最终为 `(175,190)→(475,590)`；第二条 FT 保持 `(600,100)→(900,100)`。原件未写回，工作历史在失败/取消路径保留，只有真实重开成功才建立新的 clean、无历史文档。
+
+## 文件字节与摘要
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| INPUT.PCB | 74 | `0d0bec3a1975a44182dbe8abf7071c6e1f3d2ce6a5859acaebdc28a4178c189e` |
+| OTHER.PCB | 39 | `f0a55abedfdc2e250a1136cc169d2d1f8a0189626e029622bd84a72b77676eab` |
+| HARDENED-SAVED.PCB | 74 | `51dbf589b06cc7b6fdd1d24b20f2c2b8b4a84fe4e95508b51466ee6474e786d3` |
+
+两份输入前后摘要不变。输出逐字节精确等于 INPUT 只将首 FT 的四坐标词替换为 `175 190 475 590`，第七字段 `42`、第二条 FT、混合 CRLF/LF、ENDPCB 及 DOS EOF 全部保留；没有新增记录。本次调用 `saveAsFileWithCreated` 时无 Created，真实 writer 回落既有图元写出路径，不宣称验证了新段编码。
+
+## 时段、正常退出与控制限制
+
+父消息 `msg_c75ebfdb31c1` 明确移交唯一桌面后，原申报时段为北京时间 12:33–13:18、13:11 起只正常收尾。输入桌面只读核对为 Default，未切换桌面；12:34:02 启动固定宿主，原 owner PID52952、目标 PID53680、birth FILETIME `134381540423538516`、原 HANDLE528、Popen identity `2930871613296`、HWND19270334。
+
+父在消息 `msg_379c94a27944`（05:10:55Z）追加有限 GO：只允许已生成输出重开、实际读图和正常关闭，13:14 起收尾、最终13:21，禁止其他新业务。该消息在13:12:52收件检查返回，13:13:54 ack，单独保存为 `GO-continuation.json`，未覆盖 owner 原 schedule。重开发生于13:10:51、未跨原13:11业务截止；重开原图 read 与正常关闭属于随后收尾，未重复重开或再启动。
+
+13:12:53 点击主窗 X 正常关闭后，原 owner 保存 `waitReturn=0`、`forcedDeadlineTermination=false`，早于原13:18和新增13:21最终截止。关闭 RPC 的后快照返回 `app_not_found`，该错误与原进程正常退出一致；不据错误重复点击、不强杀。父随后独立核对同一 Popen/HANDLE/birth/exe 摘要及 wait，桌面正式结束，之后无新窗口、截图或键鼠。
+
+控制异常均保留：`s02-pending` 因控件树重排后使用旧索引，实际第二次命中移动，不是排队证据；真正排队证据从 `s03` 开始。`s12` 取消索引过期报 `element_not_found`，按工具提示刷新后 `s13` 成功取消。菜单 Undo 后截图 `s16` 仍为 popup，不能单凭该图判 dirty；指定主 HWND 的 `s17` 返回 windowNotFound，先核对 capabilities/最新窗口后对同一 owned PID 发送 Escape，`s18` 才是主窗 dirty 实图，期间无权限/锁屏/失焦拒绝或换入口绕过门禁。
+
+## 未重演范围及证据位置
+
+按父 `msg_6e8211e37b4b` 和新增有限 GO，后半段优先当前实际编辑的保存点及重开，不重置为“一次移动”，不重跑旧 Created 闭环。以下明确不作为本次现场通过项：同步 inspect 成功替换、确认框内重入、关闭后清空再开、Created 新增/默认 writer 拒绝、Windows 原生另存框。相关正式自动化由父固定候选双配置各23/23通过；旧 Created/原生框现场见 [mainwindow-created-save-live.md](../../history/editing/mainwindow-created-save-live.md)，不能说本代理这次重新执行。
+
+普通产品单一新增能力门在本候选运行状态始终为 false，源码审查也确认未开放；默认 writer 拒绝 Created 的既有边界由正式测试和旧证据覆盖，本次仅看到 DEFAULT-REJECT 目标不存在，未点击其诊断按钮，不以“不存在”冒充本次拒绝测试。没有原 AUTOTRAX 兼容结论。
+
+本机证据根 `.local-analysis/parallel-save-hardening-live/` 包括固定快照和逐文件清单、父manifest、诊断源码/构建回执/exe摘要、原模型事件、所有 RPC/18原PNG及实际 image 回执审计、输入输出前后摘要、状态/事件历史、原Popen退出、原GO及追加GO。`final-audit.json` 记录355源码项零不符、18图零不符、两输入未变、输出精确匹配、原owner wait0；`output-inspected.json` 为真实严格 reader 输出。以上忽略目录、图像、软件及构建均不提交。

@@ -1,6 +1,6 @@
 """原文字对象创建 32 字符复制边界的推导模型与期望值计算。
 
-说明：本模块只包含从 PT.EXE（SHA-256 见 docs/legacy-text-copy-verification.md）
+说明：本模块只包含从 PT.EXE（SHA-256 见 docs/verification/legacy/legacy-text-copy-verification.md）
 静态推导的复制规则，用于在没有原二进制的环境下复现期望值并做独立测试；
 不含任何原程序字节。受控机器码执行脚本保存在本地
 `.local-analysis/text-object-copy/verify_create_copy.py`（被 Git 忽略），
