@@ -8,7 +8,7 @@
 
 ## 下一步
 
-1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-focus)：已辨认画布焦点。Orca 筛选树缺行且超时；先找同通道不依赖旧索引的完整快照方案。双路 500 ms、外部动作、原图实读及退场未核准前不启动。禁止强行激活或换通道。
+1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-latency)：焦点已辨认；预热后单读主窗首字节仍需 1131 ms。待同通道整树采集有实质优化后再校准，禁用旧索引。双路 500 ms、外部动作、原图实读及退场未核准前不启动。禁止强行激活或换通道。
 2. CLI 启动作废缺同次禁用证据，菜单缺项不等于禁用。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)须有可丢弃的 Windows 用户环境及不依赖 Qt 定时器的触发和收尾。
 
 ## 有效授权与限制
@@ -20,7 +20,7 @@
 
 ## 按需查证
 
-[文档导航](docs/README.md) · 本机 `.local-analysis/acceptance-wave/ex030-focus/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。现场前重新核准同批候选，不混用启动器。
+[文档导航](docs/README.md) · 本机 `.local-analysis/acceptance-wave/ex030-latency/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。现场前重新核准同批候选，不混用启动器。
 
 <a id="history"></a>
 
