@@ -375,7 +375,7 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：受阻；负责人：协调 Pi；分支：test/ex030-h2-latency；会话／证据：`01a270e5-8011-7418-89b0-e8922f3b7dc7`，`.local-analysis/acceptance-wave/ex030-latency/`。外部 H2 未启动，无在途现场。
+- 状态：研究中；负责人：协调 Pi；分支：test/ex030-h2-cache；会话／证据：`01a270e5-8011-7418-89b0-e8922f3b7dc7`，`.local-analysis/acceptance-wave/ex030-cache/`。独立校准批量 UIA 读取和文件菜单状态，不开现场。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
 - 已知：[Windows 主窗回归](verification/product/parallel-save-hardening-live.md#ex030-target-windows)与[离线 H2](verification/product/parallel-save-hardening-live.md#ex030-target-host)通过，不能替代外部 H2。已辨认画布焦点；[完整取树分段计时](verification/product/parallel-save-hardening-live.md#ex030-latency)中预热后单读主窗首字节仍超 500 ms。正式 CLI 正对照通过但未命中作废竞争；Qt 文件框不代表原生框。
