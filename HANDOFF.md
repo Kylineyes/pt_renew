@@ -1,8 +1,8 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前：EX-030 已核独立两框初始焦点，串行采集超时，待无图计时
+## 当前：EX-030 两框并行读仍超 500 ms，已停止窗口采集
 
-本轮协调 Pi `01a26eca-9966-75b3-9cf5-46c8d62fcddb`，分支 `test/ex030-h2-focus-review`。上轮协调会话只读，未恢复或修改。上次校准 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19` 已结算退出。本轮独立时段唯一操作者 Pi `01a26eea-61dc-704d-96fd-e4901ab545c3`，复用分支 `Kylineyes/ex030-h2-runner-resume`，已核本次派发、模型和强度 `cyxbmw/gpt-6.2-sol/high`。旧 `review-tools-20261210` 只读，不写入或重新派发。
+本轮协调 Pi `01a26eca-9966-75b3-9cf5-46c8d62fcddb`，分支 `test/ex030-h2-timing-review`。上轮协调会话只读，未恢复或修改。上次校准 Pi `01a268f8-b180-7150-9315-2b2b11fc2a19` 已结算退出。本轮独立时段唯一操作者 Pi `01a26eea-61dc-704d-96fd-e4901ab545c3`，复用分支 `Kylineyes/ex030-h2-runner-resume`，已核本次派发、模型和强度 `cyxbmw/gpt-6.2-sol/high`。旧 `review-tools-20261210` 只读，不写入或重新派发。
 
 fix3 `task_840e389e4df4/ctx_51e288cbdd14` 已结算交付（23 项通过）。独立核验仍有 4 个时间及回执反例，协调在单独副本修订后 26 项单测及 19 个独立用例通过。两轮 Windows 本地目录争用各仅一个胜者；短命 Python 目标及持有者原等待分别 0/0、17/17。启动器另核 69 项冻结材料并拒绝五类无效启动；真实宿主未启动。[详见复核结果与实际 H2 顺序](docs/parallel-save-hardening-live.md#ex030-h2-offline-review)。
 
@@ -16,7 +16,9 @@ fix3 `task_840e389e4df4/ctx_51e288cbdd14` 已结算交付（23 项通过）。�
 
 同一 Pi 的 `task_f1a80ccb6d30/ctx_418de3e841af` 经过首轮工具前 502 后已在原时限内结算。父核 56 项、245 条日志、两份实读图和双层原 wait 0。绑定 UIA 证实独立移动框初始键盘焦点为 ΔX、放弃框为取消，但两路整段 1924/924 ms 都超过 500 ms。见[焦点、时限及产品差异](docs/parallel-save-hardening-live.md#ex030-qt-focus)。
 
-同一操作者新派发 `task_226f1ce147b3/ctx_b01e922d8508` 仅在独立校准器做一次无截图的控件树与 UIA 并行计时，18 分钟含 5 分钟收尾，零输入。协调 `.local-analysis/acceptance-wave/spec-ex030-qt-timing.md`、`h2-uia-precheck/timed_tree.py`，子树预定 `.local-analysis/isolated-acceptance/ex030-qt-calibration-timing/`。待核原回执与完整时段；无图观测不代替实读图。
+同一操作者 `task_226f1ce147b3/ctx_b01e922d8508` 已结算。协调核 57 项、245 条日志、两级原 wait 0。主窗首读核完 1472.611 ms；移动框及放弃框两路确实重叠，但整段 521.257 / 577.141 ms，均过期。见[并行计时与无查询对照](docs/parallel-save-hardening-live.md#ex030-qt-timing)。无图观测不代替实读图。已停止窗口试验，无需用户继续为本轮保持桌面空闲。
+
+下一步先离线评估一次性预加载只读组件，禁止缓存窗口数据或改变原计时起点。仅 `-Mode check` 三次新建进程与三次预加载后调用中位数 326.537 / 6.238 ms，未测实际查询；放弃框 Orca 路本身也已超过 500 ms。须兼顾两路，保留超时拒绝、目标身份、前景、焦点、一次消费及原等待，不原样重试刷样本。协调证据 `.local-analysis/acceptance-wave/h2-uia-precheck/` 的 `timing-result.json` 和 `check-cost.json`。
 
 **H2 仍未验。** 真实移动后宿主自动请求 B，不再手动开 B；发布续行文件不等于 C 被拒。后续单操作者、仅一次 H2、新槽、单独 25 分钟预算、前 5 分钟准备硬门、预留末 7 分钟收尾。严格定址、焦点、读图及原等待条件不足即不启动；不重跑 control/H1，不外推正式 CLI 或原生另存。
 
