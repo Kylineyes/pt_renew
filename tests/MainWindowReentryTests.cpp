@@ -1,3 +1,4 @@
+#include "FileDialogTestEnvironment.h"
 #include "ui/BoardCanvas.h"
 #include "ui/MainWindow.h"
 #include "ui/NetlistBrowser.h"
@@ -10,6 +11,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QLibraryInfo>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -23,48 +25,7 @@
 #include <QTimer>
 #include <QtTest/QTest>
 
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#endif
-
 namespace {
-#ifdef Q_OS_WIN
-// Qt 的文件框显式使用 NativeFormat。只在本测试进程内把 HKCU 映射到新建的私有文件，
-// 不能依赖 TEMP 或 QSettings::setDefaultFormat 隔离 Windows 注册表。
-class TestRegistry final {
-public:
-    bool initialize() {
-        if (!directory.isValid()) return false;
-        const auto path = QDir::toNativeSeparators(directory.filePath("settings.hiv")).toStdWString();
-        if (RegLoadAppKeyW(path.c_str(), &hive, KEY_ALL_ACCESS, REG_PROCESS_APPKEY, 0) != ERROR_SUCCESS)
-            return false;
-        // 先在私有句柄下创建唯一空子键，再从进程映射读取；验证失败时不创建 QApplication。
-        const auto marker = QFileInfo(directory.path()).fileName().toStdWString();
-        HKEY key = nullptr;
-        if (RegCreateKeyExW(hive, marker.c_str(), 0, nullptr, 0, KEY_READ, nullptr, &key, nullptr) != ERROR_SUCCESS)
-            return false;
-        RegCloseKey(key);
-        redirected = RegOverridePredefKey(HKEY_CURRENT_USER, hive) == ERROR_SUCCESS;
-        if (!redirected || RegOpenKeyExW(HKEY_CURRENT_USER, marker.c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS)
-            return false;
-        RegCloseKey(key);
-        return true;
-    }
-    bool hasFileDialogSettings() const {
-        DWORD bytes = 0;
-        return RegGetValueW(hive, LR"(Software\QtProject\OrganizationDefaults\FileDialog)", L"lastVisited",
-                            RRF_RT_REG_SZ, nullptr, nullptr, &bytes) == ERROR_SUCCESS && bytes > 0;
-    }
-    ~TestRegistry() {
-        if (redirected) RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
-        if (hive) RegCloseKey(hive);
-    }
-private:
-    QTemporaryDir directory;
-    HKEY hive = nullptr;
-    bool redirected = false;
-};
-#endif
 const QByteArray board = "PCB FILE 4\r\nFT\r\n100 100 400 500 10 1\r\nFT\r\n600 100 900 100 12 6 42\r\nENDPCB\r\n";
 const QByteArray other = "PCB FILE 4\r\nFT\r\n10 10 20 20 10 1\r\nENDPCB\r\n";
 
@@ -140,16 +101,30 @@ void boundModal(QTimer& timer, pt::MainWindow& window) {
 
 class MainWindowReentryTests final : public QObject {
     Q_OBJECT
-#ifdef Q_OS_WIN
 public:
-    explicit MainWindowReentryTests(const TestRegistry& registry) : m_registry(registry) {}
+    explicit MainWindowReentryTests(const pt::test::FileDialogTestEnvironment& environment)
+        : m_environment(environment) {}
 private:
-    const TestRegistry& m_registry;
-#endif
+    const pt::test::FileDialogTestEnvironment& m_environment;
 private slots:
+    void initTestCase() {
+        QVERIFY(QApplication::testAttribute(Qt::AA_DontUseNativeDialogs));
+        qInfo() << "实际 Qt 平台：" << QApplication::platformName();
+#ifdef Q_OS_WIN
+        if (QApplication::platformName() == "windows") {
+            const auto plugin = GetModuleHandleW(QLibraryInfo::isDebugBuild() ? L"qwindowsd.dll" : L"qwindows.dll");
+            QVERIFY2(plugin, "未加载 Windows 平台插件");
+            wchar_t path[32768];
+            const auto length = GetModuleFileNameW(plugin, path, 32768);
+            QVERIFY(length > 0 && length < 32768);
+            qInfo().noquote() << "本进程 Windows 平台插件：" << QString::fromWCharArray(path, length);
+        }
+#endif
+    }
+
     void staleDiscardPreservesCheckpoint_data() {
         QTest::addColumn<QString>("operation");
-        for (const auto* name : {"inspect", "revision", "successor", "checkpoint"})
+        for (const auto* name : {"inspect", "revision", "successor", "checkpoint", "teardown"})
             QTest::newRow(name) << QString::fromLatin1(name);
     }
 
@@ -183,7 +158,7 @@ private slots:
         QSignalSpy boards(&window, &pt::MainWindow::boardLoadFinished);
         QSignalSpy nets(browser, &pt::NetlistBrowser::netlistLoaded);
         ReadGate gate;
-        bool handled = false, choseDiscard = false;
+        bool handled = false, choseDiscard = false, teardownEdited = false;
         QTimer timer;
         connect(&timer, &QTimer::timeout, &window, [&] {
             auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
@@ -207,6 +182,16 @@ private slots:
                 QVERIFY(session.revision() > revision);
                 current = session.document();
                 revision = session.revision();
+            } else if (operation == "teardown") {
+                // 点击后、确认框析构时仍可能发生同步通知，不能丢弃此时才加入的编辑。
+                connect(box, &QObject::destroyed, &window, [&] {
+                    action(window, "edit.undo")->trigger();
+                    action(window, "edit.redo")->trigger();
+                    QVERIFY(session.revision() > revision);
+                    current = session.document();
+                    revision = session.revision();
+                    teardownEdited = true;
+                });
             } else if (operation == "checkpoint") {
                 QVERIFY(window.saveAsFile(newer));
                 QVERIFY(!session.dirty());
@@ -236,6 +221,7 @@ private slots:
         QTRY_COMPARE(destroyed.size(), 1);
         timer.stop();
         QVERIFY(handled && choseDiscard);
+        QCOMPARE(teardownEdited, operation == "teardown");
         if (operation == "successor") {
             QCOMPARE(boards.size(), 0);
             QVERIFY(!action(window, "file.open")->isEnabled());
@@ -403,6 +389,251 @@ private slots:
         QVERIFY(window.close());
     }
 
+    void startupNetFollowsDockOwner_data() {
+        QTest::addColumn<QString>("operation");
+        for (const auto* name : {"net-control", "net-replace", "net-same-path", "net-close", "net-failed"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void startupNetFollowsDockOwner() {
+        QFETCH(QString, operation);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.PCB"), b = dir.filePath("B.PCB"), net = dir.filePath("A.NET");
+        QVERIFY(create(a, board)); QVERIFY(create(b, other));
+        QVERIFY(create(net, "[\nU1\nDIP\nValue\n\n\n\n]\n(\nGND\nU1-1\nU1-2\n)\n"));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        QVERIFY(browser);
+        browser->hide();
+        const auto& session = window.editSession();
+        QSignalSpy boards(&window, &pt::MainWindow::boardLoadFinished);
+        QSignalSpy networks(browser, &pt::NetlistBrowser::netlistLoaded);
+        bool entered = false;
+        const auto connection = connect(browser, &QDockWidget::visibilityChanged, &window, [&](bool visible) {
+            if (!visible || entered) return;
+            entered = true;
+            // 已完成 A 的主窗发布，但尚未把路径交给 NET 读取器。
+            QVERIFY(session.original());
+            QCOMPARE(session.original()->filePath, a);
+            QVERIFY(!browser->netlist() && browser->findChildren<QFutureWatcherBase*>().isEmpty());
+            QVERIFY(boards.isEmpty() && networks.isEmpty());
+            const auto original = session.original();
+            if (operation == "net-replace") QVERIFY(window.inspectFile(b));
+            if (operation == "net-same-path") {
+                QVERIFY(window.inspectFile(a));
+                QVERIFY(session.original() != original);
+            }
+            if (operation == "net-close") action(window, "file.close")->trigger();
+            if (operation == "net-failed") {
+                QVERIFY(!window.inspectFile(dir.filePath("MISSING.PCB")));
+                QCOMPARE(session.original(), original);
+            }
+        });
+        const auto disconnectOnExit = qScopeGuard([connection] { QObject::disconnect(connection); });
+        window.requestOpenFileWithNetlist(a, net);
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        QVERIFY(entered);
+        const bool control = operation == "net-control";
+        QCOMPARE(boards.size(), control ? 1 : 0);
+        QCOMPARE(networks.size(), control ? 1 : 0);
+        if (control) {
+            QVERIFY(boards.first().first().toBool() && networks.first().first().toBool());
+            QVERIFY(browser->netlist());
+            QCOMPARE(browser->netlist()->filePath, net);
+        } else QVERIFY(!browser->netlist());
+        if (operation == "net-close") QVERIFY(!session.original() && !session.document());
+        else {
+            QVERIFY(session.original());
+            QCOMPARE(session.original()->filePath, operation == "net-replace" ? b : a);
+        }
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        QVERIFY(action(window, "file.open")->isEnabled());
+        QCOMPARE(action(window, "file.save_as")->isEnabled(), operation != "net-close");
+        capture(window, "settled");
+        QVERIFY(window.close());
+    }
+
+    void openChooserKeepsNewerWork_data() {
+        QTest::addColumn<QString>("operation");
+        for (const auto* name : {"ordinary", "inspect", "async", "close", "checkpoint", "revision"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void openChooserKeepsNewerWork() {
+        QFETCH(QString, operation);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.PCB"), b = dir.filePath("B.PCB"), c = dir.filePath("C.PCB");
+        const auto saved = dir.filePath("SAVED.PCB");
+        QVERIFY(create(a, board)); QVERIFY(create(b, other)); QVERIFY(create(c, board));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(a));
+        const auto& session = window.editSession();
+        const auto revision = session.revision();
+        QSignalSpy boards(&window, &pt::MainWindow::boardLoadFinished);
+        bool entered = false, selected = false;
+        QString acceptedPath;
+        QTimer timer;
+        connect(&timer, &QTimer::timeout, &window, [&] {
+            auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            if (!dialog || selected) return;
+            if (!entered) {
+                entered = true;
+                QCOMPARE(dialog->parentWidget(), &window);
+                QCOMPARE(dialog->acceptMode(), QFileDialog::AcceptOpen);
+                connect(dialog, &QFileDialog::fileSelected, &timer, [&](const QString& file) { acceptedPath = file; });
+                dialog->setDirectory(dir.path());
+                if (operation == "inspect") QVERIFY(window.inspectFile(c));
+                if (operation == "async") window.requestOpenFile(c);
+                if (operation == "close") action(window, "file.close")->trigger();
+                if (operation == "checkpoint") {
+                    QVERIFY(window.saveAsFile(saved));
+                    QCOMPARE(session.revision(), revision);
+                }
+                if (operation == "revision") {
+                    QVERIFY(move(window, {12, 0}));
+                    action(window, "edit.undo")->trigger();
+                    QVERIFY(!session.dirty() && session.canRedo());
+                }
+                return;
+            }
+            if (operation == "async" && boards.isEmpty()) return;
+            auto* name = dialog->findChild<QLineEdit*>("fileNameEdit");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            QVERIFY(name && buttons && buttons->button(QDialogButtonBox::Open));
+            name->setText(QStringLiteral("B.PCB"));
+            QCOMPARE(dialog->selectedFiles(), QStringList{b});
+            if (!buttons->button(QDialogButtonBox::Open)->isEnabled()) return;
+            selected = true;
+            capture(*dialog, "open");
+            buttons->button(QDialogButtonBox::Open)->click();
+        });
+        boundModal(timer, window);
+        action(window, "file.open")->trigger();
+        timer.stop();
+        QVERIFY(entered && selected);
+        QCOMPARE(acceptedPath, b);
+#ifdef Q_OS_WIN
+        QVERIFY2(m_environment.hasFileDialogSettings(), "打开框设置没有写入私有注册表");
+#endif
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        const bool ordinary = operation == "ordinary", replaced = operation == "inspect" || operation == "async";
+        const bool closed = operation == "close";
+        if (closed) QVERIFY(!session.document() && !session.original());
+        else {
+            QVERIFY(session.original());
+            QCOMPARE(session.original()->filePath, ordinary ? b : replaced ? c : a);
+        }
+        QCOMPARE(boards.size(), (ordinary || operation == "async") ? 1 : 0);
+        if (!boards.isEmpty()) QVERIFY(boards.first().first().toBool());
+        QCOMPARE(session.canRedo(), operation == "revision");
+        QVERIFY(!session.dirty() && !session.canUndo());
+        QVERIFY(action(window, "file.open")->isEnabled());
+        QCOMPARE(action(window, "file.save_as")->isEnabled(), !closed);
+        if (operation == "checkpoint") {
+            QCOMPARE(bytesOf(saved), board);
+            auto* info = window.findChild<QPlainTextEdit*>("fileInfoText");
+            QVERIFY(info && info->toPlainText().contains(saved));
+        }
+        QCOMPARE(bytesOf(a), board); QCOMPARE(bytesOf(b), other); QCOMPARE(bytesOf(c), board);
+        capture(window, "after-open");
+        QVERIFY(window.close());
+    }
+
+    void publicationCannotRetitleOrClearSuccessor_data() {
+        QTest::addColumn<QString>("edge");
+        for (const auto* name : {"close-command", "clear-info", "load-info", "save-info", "canvas"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void publicationCannotRetitleOrClearSuccessor() {
+        QFETCH(QString, edge);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.PCB"), b = dir.filePath("B.PCB"), c = dir.filePath("C.PCB");
+        const auto saved = dir.filePath("SAVED.PCB");
+        QVERIFY(create(a, board)); QVERIFY(create(b, other)); QVERIFY(create(c, board));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(a));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* info = window.findChild<QPlainTextEdit*>("fileInfoText");
+        QVERIFY(canvas && info);
+        const auto& session = window.editSession();
+        // 固定旧来源寿命，使旧实现上的失败可由标题或状态断言稳定观测。
+        std::shared_ptr<const pt::BoardDocument> previous;
+        auto replace = [&] {
+            previous = session.original();
+            QVERIFY(window.inspectFile(c));
+        };
+        if (edge == "close-command")
+            connect(&window, &pt::MainWindow::commandInvoked, &window, replace, Qt::SingleShotConnection);
+        else if (edge == "canvas")
+            connect(canvas, &pt::BoardCanvas::interactionCancelRequested, &window, replace, Qt::SingleShotConnection);
+        else
+            connect(info, &QPlainTextEdit::textChanged, &window, replace, Qt::SingleShotConnection);
+        bool loaded = false;
+        if (edge == "close-command" || edge == "clear-info") action(window, "file.close")->trigger();
+        else if (edge == "save-info") {
+            QVERIFY(window.saveAsFile(saved));
+            QCOMPARE(bytesOf(saved), board);
+        } else loaded = window.inspectFile(b);
+        QVERIFY(session.original());
+        QCOMPARE(session.original()->filePath, c);
+        QCOMPARE(canvas->document(), session.document().get());
+        QVERIFY(window.windowTitle().startsWith("C.PCB"));
+        QVERIFY(info->toPlainText().contains(c) && !info->toPlainText().contains(saved));
+        QVERIFY(action(window, "file.close")->isEnabled() && action(window, "file.save_as")->isEnabled());
+        QVERIFY(window.statusBar()->currentMessage().contains("C.PCB"));
+        QVERIFY(!loaded);
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        capture(window, "retained");
+        QVERIFY(window.close());
+    }
+
+    void publicationCannotHidePendingRead_data() {
+        QTest::addColumn<bool>("success");
+        QTest::newRow("published") << true;
+        QTest::newRow("failed") << false;
+    }
+
+    void publicationCannotHidePendingRead() {
+        QFETCH(bool, success);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.PCB"), b = dir.filePath("B.PCB");
+        if (success) QVERIFY(create(a, board));
+        QVERIFY(create(b, other));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        ReadGate gate;
+        QVERIFY(gate.enter());
+        QSignalSpy boards(&window, &pt::MainWindow::boardLoadFinished);
+        auto* info = window.findChild<QPlainTextEdit*>("fileInfoText");
+        QVERIFY(info);
+        connect(info, &QPlainTextEdit::textChanged, &window, [&] { window.requestOpenFile(b); }, Qt::SingleShotConnection);
+        const bool loaded = window.inspectFile(a);
+        QVERIFY(!action(window, "file.open")->isEnabled() && !action(window, "file.save_as")->isEnabled());
+        QVERIFY(action(window, "file.close")->isEnabled());
+        QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("正在后台读取")));
+        QVERIFY(!loaded);
+        QCOMPARE(boards.size(), 0);
+        capture(window, "pending");
+        gate.release();
+        QTRY_COMPARE(boards.size(), 1);
+        QVERIFY(boards.first().first().toBool());
+        QVERIFY(window.editSession().original());
+        QCOMPARE(window.editSession().original()->filePath, b);
+        QVERIFY(window.close());
+    }
+
     void staleSaveCannotWriteReplacement_data() {
         QTest::addColumn<QString>("operation");
         for (const auto* name : {"synchronous", "asynchronous", "new-checkpoint"})
@@ -471,7 +702,7 @@ private slots:
         timer.stop();
         QVERIFY(requested && selected);
 #ifdef Q_OS_WIN
-        QVERIFY2(m_registry.hasFileDialogSettings(), "文件框设置没有写入私有注册表");
+        QVERIFY2(m_environment.hasFileDialogSettings(), "文件框设置没有写入私有注册表");
 #endif
         QVERIFY(!QFile::exists(stale));
         QCOMPARE(QDir(dir.path()).entryList(QDir::Files).size(), replace ? 3 : 4);
@@ -497,21 +728,9 @@ private slots:
 };
 
 int main(int argc, char** argv) {
-#ifdef Q_OS_WIN
-    TestRegistry registry;
-    if (!registry.initialize()) {
-        qCritical("无法隔离测试进程的用户设置，停止测试");
-        return 2;
-    }
-#endif
-    // 此测试特意使用 Qt 文件框，不能作为平台原生文件框事件分派证据。
-    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-    QApplication app(argc, argv);
-#ifdef Q_OS_WIN
-    MainWindowReentryTests tests(registry);
-#else
-    MainWindowReentryTests tests;
-#endif
+    pt::test::FileDialogTestEnvironment environment;
+    if (!environment.initialize(argc, argv)) return 2;
+    MainWindowReentryTests tests(environment);
     return QTest::qExec(&tests, argc, argv);
 }
 

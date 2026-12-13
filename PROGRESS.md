@@ -2,7 +2,7 @@
 
 **最新提示修复候选：** c0d58492…（`build/acceptance-reason`）已通过父Release全量25/25及[真实Windows定向验收](docs/track-placement-live-verification.md#visible-reason-live-result)：四负例完整可见原因、适用状态恢复、LIB redo隔离和返回后正式入口通过。原6f2c的保存/原软件及人工F3证据保持独立，其它F3上下文与加载中重入未外推。
 
-**加载重入验证：** [CLI 正常对照](docs/parallel-save-hardening-live.md#ex030-cli-live-result)通过，正式启动作废竞争未命中。独立诊断宿主已实现，外部桌控[两框并行采集仍超限](docs/parallel-save-hardening-live.md#ex030-qt-timing)。新候选修复载入动作通知、过期确认和另存保存点重入，[Release 全量 26 组](docs/mainwindow-load-lifecycle.md#reentrant-publication)与[隔离 Windows QtTest 14 个业务行](docs/parallel-save-hardening-live.md#ex030-reentry-windows-tests)分别通过；Qt 文件框不替代 Windows 原生文件框或外部 H2。
+**加载重入验证：** [CLI 正常对照](docs/parallel-save-hardening-live.md#ex030-cli-live-result)通过，正式启动作废竞争未命中。独立诊断宿主已实现，外部桌控[两框并行采集仍超限](docs/parallel-save-hardening-live.md#ex030-qt-timing)。新候选修复载入动作通知、过期确认和另存保存点重入，[Release 全量 26 组](docs/mainwindow-load-lifecycle.md#reentrant-publication)与[隔离 Windows QtTest 14 个业务行](docs/parallel-save-hardening-live.md#ex030-reentry-windows-tests)分别通过。后续[旧打开框、确认框销毁和文档分发](docs/parallel-save-hardening-live.md#ex030-publication-windows)与[启动 NET 面板重入](docs/parallel-save-hardening-live.md#ex030-startup-windows)分别通过 14、5 行 Windows 定向验收；最终候选离线重入 35 项、Release 全量 26 组通过。Qt 文件框不替代 Windows 原生文件框或外部 H2。
 
 **此前受限入口候选：** [EX-029受限新增入口](docs/track-placement-ui.md#restricted-product-candidate)已集成到工作区。父首次增量18/25的MSVC依赖乱码已修复，完整重编后25/25、真实增量回归8/8通过；当前父候选SHA为6f2c3351…，已通过[正式菜单、Windows另存、产品及AUTOTRAX双重重开](docs/track-placement-live-verification.md#restricted-product-live-result)的限定主路径；后续[小写p→t、参数字段真实IME、可见预览及成功换板](docs/track-placement-live-verification.md#input-followup-result)已父核通过；[画布F3及铜层字段焦点隔离](docs/track-placement-live-verification.md#manual-f3-result)后由用户人工确认通过；其它上下文仍待验，不称EX-029闭环或发布通过。此前候选和原失败保持独立。
 

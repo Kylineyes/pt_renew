@@ -1,3 +1,4 @@
+#include "FileDialogTestEnvironment.h"
 #include "application/CommandCatalog.h"
 #include "application/TrackCreationPolicy.h"
 #include "io/LegacyPcbReader.h"
@@ -441,5 +442,11 @@ private slots:
     }
 };
 
-QTEST_MAIN(ProductTrackCreationTests)
+int main(int argc, char** argv) {
+    pt::test::FileDialogTestEnvironment environment;
+    if (!environment.initialize(argc, argv)) return 2;
+    ProductTrackCreationTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
 #include "ProductTrackCreationTests.moc"

@@ -41,6 +41,8 @@
 
 文件框运行嵌套事件循环。选择路径前后核对文档、来源、修订、载入代次及保存代次；即使没有编辑，期间成功另存也会使旧选择失效。旧框不得创建目标或覆盖较新的保存记录。后台 PCB 载入期间禁用另存入口。见[主窗重入与保存点回归](mainwindow-load-lifecycle.md#reentrant-publication)。
 
+同样的约束用于打开 PCB：选框返回时若另一请求已接管、工作修订已变化或已成功另存，不再按旧选择发起读取。见[打开框与发布阶段回归](mainwindow-load-lifecycle.md#file-command-publication)。
+
 [探索 EX-030](exploration-backlog.md#ex-030)。
 
 <a id="windows-native-save-dispatch"></a>
@@ -52,6 +54,16 @@
 `MainWindowReentryTests` 故意使用 Qt 文件框，以 `QTimer` 在选择过程中调用同步／异步换板和另存，并用另一个定时器限制等待。直接去掉 `AA_DontUseNativeDialogs` 会同时失去有保证的触发方式和超时收尾，且原生框没有这些 Qt 子控件。不能据此试跑或把定时器未触发判为产品通过。
 
 原生验收前须另证用户设置和最近文件记录隔离、独立于 Qt 同线程定时器的有界收尾，以及在原生框仍可见且归属测试主窗期间可观测的回调。先用独立空白场景区分选框前、框内和返回后时序，再考虑合成 A／B 的替换；不得用工作线程直接调用 GUI。进程私有 HKCU 的 Qt 文件框验证不证明已隔离 Windows Shell 的所有副作用。此处只核了上游源码和本地调用点，未启动原生框。
+
+<a id="windows-native-save-history"></a>
+
+### 原生文件框与用户历史的隔离条件
+
+Qt 6.12.0 的 [QWindowsNativeFileDialogBase::setMode](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowsdialoghelpers.cpp#L919-L954) 组装标志并调用 `IFileDialog::SetOptions`。这里的 `DontConfirmOverwrite` 只影响覆盖提示，未设置 [FOS_DONTADDTORECENT](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/ne-shobjidl_core-_fileopendialogoptions)。微软说明，在某些情形下，Shell 会代通用文件框调用 [SHAddToRecentDocs](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shaddtorecentdocs)，可能更新最近项目，包括用户 Recent 文件夹中的快捷方式。此外，最近目录、框的位置及大小等[持久状态](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-setclientguid)通常与可执行文件名相关。更换程序名或 Client GUID 不等于禁用持久化。
+
+[RegOverridePredefKey](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regoverridepredefkey) 只影响调用进程。[Qt 测试的私有 HKCU](mainwindow-load-lifecycle.md#reentry-private-settings)不保证 Shell 的跨进程行为或最近项目文件也被重定向。即使产品最终因代次变化拒绝落盘，文件框仍可能已经接受了路径。以上是源码和接口约束，不是对本机用户历史发生变化的实测。
+
+本轮在 PATH 和 System32 中均未找到 WindowsSandbox.exe，也未取得其它一次性用户配置环境的证明。未启用系统功能、创建账号、修改用户历史或发起原生试跑。应先在可丢弃的独立 Windows 环境核对合成路径、Shell 历史和超时收尾，再验框内换板；不能以临时工作目录或事后删除用户历史代替隔离。
 
 ## 验证边界
 
