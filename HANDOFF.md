@@ -1,6 +1,16 @@
 # PT Renew 唯一交接：当前进度与下一步
 
-## 当前：EX-030 打开框、文档发布和启动 NET 归属
+## 当前：EX-030 同批宿主离线 H2 与独立窗口预热
+
+用户要求继续完成交付，沿本次协调 Pi `01a26f65-bcec-7130-a0e0-2251b4b39b0c`，分支 `test/ex030-h2-current`，从远端 `fae7201` 续办。既有单一窗口操作者 Pi `01a26f73-5137-7130-a0e0-22526c8ba452`（`cyxbmw/gpt-6.2-sol/high`）及自主推进覆盖继续适用。先前 Orca 协调会话只读，不恢复、不修改。
+
+本机新证据根 `.local-analysis/acceptance-wave/ex030-h2-current/`。按 [H2 新宿主回归](docs/parallel-save-hardening-live.md#ex030-current-host)核对构建时的 69 项输入、新 EXE `718e4cf2…` 及 21 个脚本；原位校验用 `python -B .local-analysis/acceptance-wave/ex030-h2-current/verify_checkout.py`，两个新审计文件按 `91b6798` 原始 LF blob 核对。只跑过一次 **offscreen** H2，原等待 0/0，修订 2→3、底层独立走线移动 20/15、嵌套 C 被拒、A 的几何与历史保持。本地桥接 64 项、仓库新增几何审计 7 项通过。保留离线槽与原失败；临时 host.obj 核对后删除 1,005,049 字节，归档 0、清理净减 1,005,049 字节（不抵扣新证据及候选）。
+
+独立[预热计时](docs/parallel-save-hardening-live.md#ex030-uia-preload)已结算，指定 Pi 单次校准，父核 `warm-test/` 66 项文件、9 项引用、245 条 Qt 日志、两级原等待 0/0。无图无输入；移动与放弃双路分别 416.975/390.362 ms，另计预热 300.040/286.745 ms；主窗首读 1231.426 ms 已过期。两框只是单次初始焦点，不是动作成功或稳定时限。`warm2.ps1` 只认独立校准器，不能直接指向 H2。
+
+**可见 H2 未启动，EX-030 仍受阻，无在途现场。** [菜单前景与归属](docs/parallel-save-hardening-live.md#ex030-popup-contract)不能按“Qt 对象 parent 即 Win32 owner”处理，也不能等待或强行激活来绕过。仍须核独立菜单、字段切换与值、双路 500 ms、原图实读授权及正常退场；只给一次可见 H2，新槽、单独 25 分钟预算、前 5 分钟准备硬门、末 7 分钟只收尾。移动后宿主自动请求 B，禁止手动开 B，不重跑 control/H1。旧启动器继续拒绝，严禁新旧混用。Windows 原生文件框缺可丢弃用户环境，正式 CLI 尚无同次动作禁用证据，未另开现场。
+
+## 历史：EX-030 打开框、文档发布和启动 NET 归属
 
 协调 Pi `01a26f65-bcec-7130-a0e0-2251b4b39b0c`，从远端 `f7f6b30` 续办，分支 `fix/ex030-publication`，旧协调会话只读，不恢复或修改。用户要求完成 EX-030，既有自主推进和单一 Pi 窗口验收操作者 `cyxbmw/gpt-6.2-sol/high` 的明确覆盖继续有效，旧时限不复用。协调证据根 `.local-analysis/acceptance-wave/ex030-publication/`。
 
