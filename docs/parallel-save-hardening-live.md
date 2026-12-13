@@ -6,9 +6,32 @@
 
 [探索 EX-030](exploration-backlog.md#ex-030)。
 
+## 后续候选：真实重入触发与证据边界
+
+<a id="ex030-reentry-windows-tests"></a>
+
+### 2026-12-13 新候选 Windows 主窗回归
+
+`1ff2a62` 修复[动作信号和保存点重入](mainwindow-load-lifecycle.md#reentrant-publication)。`7a51035` 增加[测试进程设置隔离](mainwindow-load-lifecycle.md#reentry-private-settings)。此处结论针对新构建的 `pt-mainwindow-reentry-tests.exe`，不是对旧宿主 H2 结果的补认。测试通过公开 API、真实 QAction 和本进程的 Qt 按钮控制确定的顺序，不向其它进程或系统发送输入。
+
+现场操作者在启动前提出用户设置持久化问题。协调未授权写入用户注册表，原 `b60b5c3c…` 未用于现场。仅运行隔离版 `84a307c6…` 一次。2026-12-13 11:56:14–11:56:16 UTC，Task `task_7796bc269a41/ctx_c6efe837adb1`，Pi `cyxbmw/gpt-6.2-sol/high`。QtTest 6.12.0 XML 的 14 个业务行及初始化、清理共 16 项全部通过。校验了 50 项文件清单、候选清单 10 项、测试程序和采集器的原创建身份及两层原 wait 0。79 次前景抽样中 60 次系统前景属本测试 PID，另 19 次未见自有可见顶层窗。无同名残留进程。
+
+| 触发 | 控件与状态证据 |
+| --- | --- |
+| B 的放弃确认内同步探测 C、撤销再重做、开启后继读、成功另存新保存点 | 4 行均未错误替换 A；默认取消，放弃后核坐标、修订、历史和新旧检查点字节；后继 busy 图显示加载提示，阻止另存。 |
+| 开始或结束加载、同步探测、关板时，动作通知触发后继请求 | 5 行分别核旧回调不得解锁或清除后继提示、旧探测和旧关闭不得覆盖或清空 C。 |
+| 保存信息通知内关闭当前板或请求新载入 | 2 行均保留已发布文件，关板时无旧标题，新读时加载提示仍在，失败后保存点可用。 |
+| Qt 另存框内同步或异步换 B、在 A 上另建保存点 | 3 行均有重新另存提示，拒绝创建旧目标；换板后 B 只有一条走线、无历史，另存后 A 两条线且保存点为新输出。 |
+
+20 张图由本轮指定 Pi 实际读取；协调逐一核对调用路径、消息身份、图片载荷和原 PNG 字节。`QWidget::grab` 是自有控件渲染，不是桌面截图，几何、历史、信号、文件存在性和原始等待以断言及日志为准。Windows 可见运行有前景和 Qt 运行记录，但没有活进程模块枚举或 `qwindows.dll` 加载行，不能以插件文件摘要代替加载证据。初次审计误将事务日志的 `regf` 文件头判为异常，保留失败；修正离线审计后退出 0，未再启动。私有 hive 和两份事务日志合计 69,632 字节，原位保存在证据清单内，未挂载或删除。
+
+父证据 `.local-analysis/acceptance-wave/ex030-contract/`：`isolated.json`、`check_windows.py`、`windows-verified.json`。子树 `ex030-h2-runner-resume/.local-analysis/isolated-acceptance/ex030-reentry-windows-tests/`：`run/qtest.xml`、`test.wait.json`、`collector.wait.json`、`image-read-audit.json`、`manifest.json`。Windows 原生 `#32770` 文件框事件派发、发行 EXE 的启动作废竞争、带外部输入和一次续行的 H2 仍无本轮通过证据。修订后的主窗类布局与旧候选不能混编。
+
+新测试源码在构建时为 LF；核对清单可用 `git cat-file blob 7a51035:tests/MainWindowReentryTests.cpp` 取得原字节（SHA-256 `4874395f…`），不要把 Windows 检出时的 CRLF 转换当成已验证的原始字节。
+
 <a id="ex030-reentry-plan"></a>
 
-## 后续候选：真实重入触发与证据边界
+### 2026-12-10 原诊断方案
 
 2026-12-10 对父c0d584候选（`c3db26c`产品源码，后续仅文档变更）补做方案核查。协调复核`MainWindow::requestBoardRead`、`applyReadResult`、`confirmDiscard`、`saveAsDialog`及`EditingTests`的启动NET五种归属、同步探测替换、确认框五种重入：这些有离线回归，不能据此补认真实Windows交错已通过。13项父源码/候选/库及9项旧材料摘要一致；本次方案研究没有启动产品或构建。
 
