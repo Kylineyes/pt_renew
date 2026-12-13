@@ -8,19 +8,19 @@
 
 ## 下一步
 
-1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-external-focus)：会话活动但两次独立校准均未取得系统前景。先约定用户协助置前校准窗，再重建基线。禁止强行激活、混用索引或换通道。归属、字段切换、双路 500 ms、原图实读及退场未核实前不启动。
+1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-route)：已自然取得前景，无需用户切窗。先优化 Orca 取树并解决主窗多焦点；外部动作、双路 500 ms、原图实读及退场未核准前不启动。禁止强行激活、混用索引或换通道。
 2. CLI 启动作废缺同次禁用证据，菜单缺项不等于禁用。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)须有可丢弃的 Windows 用户环境及不依赖 Qt 定时器的触发和收尾。
 
 ## 有效授权与限制
 
-- 已授权自主推进及本机隔离验收。子任务用 Pi `cyxbmw/gpt-6.2-sol`、high，最多 5 个互不冲突的子代理，仅一人操作桌面。旧 Orca 会话只读，旧批准和时限不复用。
+- 用户授权全权推进下一轮及本机隔离验收。子任务用 Pi `cyxbmw/gpt-6.2-sol`、high，最多 5 个互不冲突的子代理，仅一人操作桌面。旧 Orca 会话只读，旧批准和时限不复用。
 - 可见 H2 尚未启动，仅一次，新槽独立 25 分钟；前 5 分钟准备未通过即停，末 7 分钟只收尾。移动后自动请求 B，不手动开 B，不重跑 control/H1。
 
 <a id="evidence"></a>
 
 ## 按需查证
 
-[文档导航](docs/README.md) · 本机 `.local-analysis/acceptance-wave/ex030-external/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。现场前重新核准同批候选，不混用启动器。
+[文档导航](docs/README.md) · 本机 `.local-analysis/acceptance-wave/ex030-route/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。现场前重新核准同批候选，不混用启动器。
 
 <a id="history"></a>
 
