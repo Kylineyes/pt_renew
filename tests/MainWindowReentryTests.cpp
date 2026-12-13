@@ -13,6 +13,8 @@
 #include <QFutureWatcher>
 #include <QLibraryInfo>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -386,6 +388,150 @@ private slots:
         QVERIFY(action(window, "file.save_as")->isEnabled());
         QVERIFY(bytesOf(saved).contains("620 115 920 115 12 6 42"));
         QCOMPARE(bytesOf(input), board);
+        QVERIFY(window.close());
+    }
+
+    void moveMenuKeepsTarget_data() {
+        QTest::addColumn<QString>("operation");
+        for (const auto* name : {"move-ok", "move-pending", "move-reselect", "move-reload", "move-notify",
+                                 "delete-ok", "delete-notify", "delete-reload"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void moveMenuKeepsTarget() {
+        QFETCH(QString, operation);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.PCB");
+        QVERIFY(create(a, board));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(a));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        QVERIFY(canvas && canvas->focusPrimitive({pt::PrimitiveKind::Track, 1}));
+        const auto& session = window.editSession();
+        auto expected = session.document();
+        auto revision = session.revision();
+        const bool deleting = operation.startsWith("delete-");
+        const bool pending = operation == "move-pending";
+        const bool ordinary = operation.endsWith("-ok") || pending;
+        ReadGate gate;
+        QSignalSpy loads(&window, &pt::MainWindow::boardLoadFinished);
+        const bool duringCommand = operation.endsWith("-notify") || operation == "delete-reload";
+        auto* command = action(window, deleting ? "delete.track" : "move.track");
+        QVERIFY(command && command->isEnabled());
+        bool invoked = false, submitted = false;
+        const auto changeTarget = [&] {
+            if (operation.endsWith("-reload")) {
+                // 同一路径、同一索引，但已经是重新载入的工作副本。
+                QVERIFY(window.inspectFile(a));
+                QVERIFY(session.document() != expected);
+                expected = session.document();
+                revision = session.revision();
+                QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 1}));
+            } else {
+                QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 0}));
+                QCOMPARE(session.revision(), revision);
+            }
+        };
+        const auto connection = connect(&window, &pt::MainWindow::commandInvoked, &window, [&](const QString& id) {
+            if (id != command->objectName()) return;
+            QVERIFY(!invoked);
+            invoked = true;
+            if (duringCommand) changeTarget();
+        });
+        const auto disconnectOnExit = qScopeGuard([connection] { QObject::disconnect(connection); });
+        canvas->setFocus();
+        QTest::keyClick(canvas, deleting ? Qt::Key_D : Qt::Key_M);
+        auto* menu = window.findChild<QMenu*>(deleting ? "menu.D" : "menu.M");
+        QVERIFY(menu);
+        QTRY_COMPARE(QApplication::activePopupWidget(), menu);
+        QVERIFY(menu->isVisible() && menu->actions().count(command) == 1);
+        QCOMPARE(menu->parentWidget(), window.menuBar());
+        QVERIFY(window.menuBar()->actions().contains(menu->menuAction()));
+        if (operation == "move-ok") {
+            capture(*menu, "popup");
+#ifdef Q_OS_WIN
+            if (QApplication::platformName() == "windows") {
+                const auto popup = reinterpret_cast<HWND>(menu->internalWinId());
+                const auto main = reinterpret_cast<HWND>(window.internalWinId());
+                QVERIFY(main && popup && main != popup);
+                QCOMPARE(GetWindowThreadProcessId(popup, nullptr), GetCurrentThreadId());
+                QCOMPARE(GetWindowThreadProcessId(main, nullptr), GetCurrentThreadId());
+                qInfo() << "移动菜单原生关系：主窗前景、主窗焦点、弹窗无所有者、弹窗自根"
+                        << (GetForegroundWindow() == main) << (GetFocus() == main)
+                        << (GetWindow(popup, GW_OWNER) == nullptr) << (GetAncestor(popup, GA_ROOT) == popup);
+            }
+#endif
+        }
+        QTimer timer;
+        connect(&timer, &QTimer::timeout, &window, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            timer.stop();
+            auto reject = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+            QCOMPARE(dialog->objectName(), QStringLiteral("moveTrackDialog"));
+            QCOMPARE(dialog->parentWidget(), &window);
+            auto* dx = dialog->findChild<QLineEdit*>("moveDeltaX");
+            auto* dy = dialog->findChild<QLineEdit*>("moveDeltaY");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            QVERIFY(dx && dy && buttons && buttons->button(QDialogButtonBox::Ok));
+            QCOMPARE(QApplication::focusWidget(), dx);
+            dx->selectAll(); QTest::keyClicks(dx, "20");
+            QTest::keyClick(dx, Qt::Key_Tab);
+            QCOMPARE(QApplication::focusWidget(), dy);
+            dy->selectAll(); QTest::keyClicks(dy, "15");
+            QCOMPARE(dx->text(), QStringLiteral("20"));
+            QCOMPARE(dy->text(), QStringLiteral("15"));
+            if (pending) {
+                QVERIFY(gate.enter());
+                window.requestOpenFile(dir.filePath("MISSING.PCB"));
+                QVERIFY(!action(window, "file.open")->isEnabled());
+            } else if (!ordinary && !duringCommand) changeTarget();
+            capture(*dialog, "values");
+            buttons->button(QDialogButtonBox::Ok)->click();
+            submitted = true;
+            QCOMPARE(dialog->result(), ordinary ? QDialog::Accepted : QDialog::Rejected);
+        });
+        boundModal(timer, window);
+        QTest::keyClick(menu, Qt::Key_T);
+        timer.stop();
+        QVERIFY(invoked);
+        if (pending) {
+            QVERIFY(loads.isEmpty() && session.dirty());
+            QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("正在后台读取")));
+            gate.release();
+            QTRY_COMPARE(loads.size(), 1);
+            QVERIFY(!loads.first().first().toBool());
+            QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+            QVERIFY(action(window, "file.open")->isEnabled());
+        }
+        if (!ordinary && session.dirty()) {
+            for (const auto& track : session.document()->tracks)
+                qWarning() << "旧命令意外修改后：源行、起点、终点" << track.source.line << track.start << track.end;
+        }
+        QCOMPARE(submitted, !deleting && !duringCommand);
+        QCOMPARE(canvas->document(), session.document().get());
+        QCOMPARE(session.dirty(), ordinary);
+        QCOMPARE(session.canUndo(), ordinary);
+        QVERIFY(!session.canRedo());
+        if (ordinary) {
+            QVERIFY(session.revision() > revision);
+            QCOMPARE(session.document()->tracks.size(), deleting ? 1 : 2);
+            QCOMPARE(session.document()->tracks.first().start, QPointF(100, 100));
+            if (!deleting) {
+                QCOMPARE(session.document()->tracks.last().start, QPointF(620, 115));
+                QCOMPARE(session.document()->tracks.last().end, QPointF(920, 115));
+            }
+        } else {
+            QCOMPARE(session.document(), expected);
+            QCOMPARE(session.revision(), revision);
+        }
+        QCOMPARE(bytesOf(a), board);
+        capture(window, "settled");
+        if (ordinary) action(window, "edit.undo")->trigger();
+        QVERIFY(!session.dirty());
         QVERIFY(window.close());
     }
 
