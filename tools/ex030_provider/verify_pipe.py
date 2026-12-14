@@ -47,11 +47,17 @@ def exchange(child):
     return owner.value
 
 
-def verify(selection=False):
+def verify(selection=False, *, portable_tools=None):
     name = 'ex030-'+uuid4().hex
     with TemporaryDirectory(dir=WORK, prefix='test-') as tmp:
         root = Path(tmp)/name
-        files = overlay(selection)
+        if portable_tools is None:
+            files = overlay(selection)
+            bun, node = shutil.which('bun'), shutil.which('node')
+        else:
+            from pack_runtime import portable
+            files = portable()
+            bun, node = portable_tools/'bun.exe', portable_tools/'node.exe'
         transport = 'main/runtime/rpc/transports/unix-socket-transport.ts'
         files['src/'+transport] = source(transport).encode('utf-8')
         for part,digest in PARTS.items():
@@ -77,9 +83,11 @@ def verify(selection=False):
           await Bun.write(f, js);
         }
         """
-        sp.run([shutil.which('bun'),'-e',transform,*(s for s in files if s.endswith('.ts'))],
+        sp.run([bun,'-e',transform,*(s for s in files if s.endswith('.ts'))],
                cwd=root,env=env,timeout=12,check=True)
-        args = [shutil.which('node'),HERE/'pipe-test.mjs']
+        if portable_tools is not None:
+            env['EX030_PROBE_ONLY'] = '1'
+        args = [node,HERE/'pipe-test.mjs']
         with sp.Popen(args,env=env,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.PIPE,
                       creationflags=sp.CREATE_NO_WINDOW,cwd=root) as child, ThreadPoolExecutor(1) as pool:
             try:

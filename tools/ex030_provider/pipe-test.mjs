@@ -41,6 +41,14 @@ const policy = await load('main/orcad/host-runtime/pipe-policy')
 const { UnixSocketTransport } = await load('main/runtime/rpc/transports/unix-socket-transport')
 const { DesktopScriptRuntimeHost } = await load('main/computer/desktop-script/runtime-host/desktop-script-runtime-host')
 const { resolveDesktopScriptProviderPath } = await load('main/computer/desktop-script/desktop-script-provider-paths')
+const probeOnly = process.env.EX030_PROBE_ONLY === '1'
+if (probeOnly) {
+  assert.equal(policy.requireEnvironment(),join(root,'profile'))
+  process.env.EX030_SELECT = 'select-ft-once'
+  assert.throws(()=>policy.requireEnvironment())
+  delete process.env.EX030_SELECT
+  delete process.env.EX030_PROBE_ONLY
+}
 assert.throws(()=>policy.requireEnvironment()) // 未传任何目标身份
 // 仅检查临时目录布局，不把合成绑定交给宿主或提供方。
 process.env.EX030_TARGET_PID = '1'
@@ -53,6 +61,7 @@ for (const key of ['ORCA_ENVIRONMENT','ORCA_RUNTIME_SOURCE_ID','ORCA_TERMINAL_HA
 }
 delete process.env.EX030_TARGET_PID
 delete process.env.EX030_TARGET_BIRTH
+if (probeOnly) process.env.EX030_PROBE_ONLY = '1'
 assert.throws(()=>resolveDesktopScriptProviderPath('linux'))
 const script = resolveDesktopScriptProviderPath()
 assert.equal(script,join(root,'bin','runtime.ps1'))
@@ -100,7 +109,7 @@ try {
   assert.equal(caps.capabilities.supports.actions.click,false)
   const forbidden = await host.request({tool:'get_app_state',app:'pid:1',windowId:1,noScreenshot:true})
   assert.equal(forbidden.ok,false)
-  assert.match(forbidden.error,/缺少本次原创建者绑定/)
+  assert.match(forbidden.error,probeOnly ? /资格预检只允许握手/ : /缺少本次原创建者绑定/)
 } finally {host.dispose()}
 assert.deepEqual(await exit,[0,null])
 assert.equal(stderr,'')

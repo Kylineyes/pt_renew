@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -73,6 +73,32 @@ python -B tools/ex030_provider/verify_selection.py
 ~~~
 
 **仍不放行。** 本机未发现可用的 Windows Sandbox；独立目录不等于独立 Windows 用户。须先在合格环境完成独立全量构建、启动和退场，核准只用本槽、全进程树无新增网络监听、真实权限与路由。再做[只读 P1](#ex030-p1-contract)，达标后才在另一槽校准首次点击。当前探针并非正式宿主，不能直接换映像复用。后续仍受[完整动作门槛](#ex030-p2-readiness)限制。
+
+<a id="ex030-runtime-kit"></a>
+
+### 独立 Windows 构建包：输入已就绪，客体未就绪
+
+**本机不是独立客体。** Windows 11 ProfessionalWorkstation 10.0.26300，查询 `Win32_OptionalFeature` 得到 `Containers-DisposableClientVM`、`Microsoft-Hyper-V-All`、`HypervisorPlatform` 的 `InstallState` 均为 2（禁用）；没有找到现成虚拟化管理入口、Windows 安装介质或可用的一次性桌面。`HypervisorPresent=True` 和存在 `WinHvPlatform.dll` 均不能证明有可用客体。未启用系统功能、建账户、重启、调整执行策略或运行新的 Orca 服务。
+
+**已做。** [打包器](../../../tools/ex030_provider/pack_runtime.py)只面向[只读构建](#ex030-pipe-selection)。本机 `.local-analysis/acceptance-wave/ex030-orca/runtime-kit/payload/` 共 24 个文件、242,714,483 字节；只用于本机独立验证，不随仓库发布。Git 浅层包固定 `stablyai/orca@d02f63665294434d86853308bdff93e484b43ca2`，41,793 个对象；重新导入并全量检查，目录树 `7e99b95a7dbecff8988b326141fb0963a7ba8c85`，检出 37,356 个文件，逐字节核对 10 处改动、2 个新增入口，`pnpm-lock.yaml` 不变。脚本从客体槽而非主机路径绑定校准器；仅资格模式不创建虚假目标，RPC 限 `status.get`、`computer.capabilities`，PowerShell 仅握手。补齐上游打包过程中除 `--orcad-smoke-load-check` 之外的 `--orcad-structured-provider-load-check` 分支，不跳过加载检查。
+
+- [客体工具](../../../tools/ex030_provider/guest_runtime.py)按上游 Node 固定摘要、本版 `packageManager`、npm 原生包完整性和 Bun 官方发布摘要校验。Node 24.22.3（含单独的 headers、node.lib）、Bun 1.4.4、pnpm 12.18.0 均已取回；pnpm 的 npm 主包是启动器，另备 Windows x64 原生包。三个可执行文件均校验并实跑版本。用固定工具重跑原命名管道和常驻桥组件，提供方与持有者均退出 0。仅语法转换，不是 TS 类型检查、全量链接或服务运行。
+- [客体资格查询](../../../tools/ex030_provider/guest_probe.py)的目标是构建后以同槽 `orca.exe` 与 `orca-launcher.cfg` 走实际服务模式，核对管道服务 PID、原 CLI 能力回执、退出与作业剩余进程。不读取其它应用、导出鉴权材料或发布动作许可。**此链路尚未在客体执行**。断开网卡不证明没有短时监听；仍需独立见证全树监听事件、实际脚本、权限、侧车与提供方的原始等待。不得因能力查询成功直接放行 P1。
+- [六组回归](../../../tools/ex030_provider/test_guest.py)通过。实际 `build` 和 `probe` 在本机均因来源系统相同拒绝，未生成工作树。原始结果见 `runtime-kit/test-results.log`、`build-refusal.log`、`probe-refusal.log`。上游压缩包遇重置和直连超时，改用浅层 Git；首次直连超时退出，代理首试遇失效锁，核查原进程后只清本次临时下载，代理再次取得完整树。记录见 `source-fetch.log`、`source-proxy*.log`、`cleanup-*.json`。清理下载残片和冗余索引等净减 62,764,238 字节，无新增归档；只保留一份完整源码包。
+
+**后续执行条件。** 需要独立确认可丢弃、无主机资料映射的 Windows x64 客体，使用普通用户及本地交互桌面。构建时需要网络取锁定依赖，客体预装 Git、Python 3.12+ x64、MSVC x64 开发环境、Windows SDK、Rust/Cargo，另留至少 18 GiB。包不是可直接运行的二进制，也不包含 Windows 授权、这些系统工具或全部依赖缓存。把 `payload` 单独复制到客体短路径（如 `C:\Lab\payload`），勿共享工作站配置或挂载整个仓库。首次执行前从可信渠道比对启动脚本和清单摘要；机器指纹不同及命令行声明不能代替外部隔离审核。只用 `python -B`，避免把缓存写入已核验的输入包。
+
+~~~powershell
+# 此批摘要只适用于本机已生成的输入；重新打包须独立核验。
+$h = '42cffba6d3074958473dca0109ed86bf4347516c13f3afb9ea08748d30719c0e'
+if ((Get-FileHash .\guest_runtime.py).Hash -ine '8136ee10523604659f462a4cd36ad126be6b15a3021ae91955ab3c9f3171b9be') { throw '入口不符' }
+python -B guest_runtime.py verify --manifest $h
+if ($LASTEXITCODE) { throw '校验未过' }
+# 仅已核准客体，在普通权限的 x64 开发命令环境中执行。
+python -B guest_runtime.py build --manifest $h --disposable-guest
+~~~
+
+构建成功后先对 `work/build.json` 和制品独立审核，再由虚拟化环境断网并准备监听见证；使用 `probe --manifest $h --disposable-guest --build-hash <已核准摘要>`。失败保留拒绝、销毁客体，不对活动主机尝试。资格通过后[双路计时](#ex030-p1-contract)及[首次选线](#ex030-p2-readiness)另行立槽，不得挪用此包作为实机通过记录。
 
 <a id="ex030-p1-contract"></a>
 
