@@ -76,13 +76,13 @@ BEFORE = [[100,100,400,500,10,1,-1,2,-1,-1,2],[600,100,900,100,12,6,42,4,-1,-1,4
 AFTER = [BEFORE[0],[620,115,920,115,*BEFORE[1][4:]],BEFORE[2]]
 
 
-def check_state(audit,phase,state,ident,post):
+def check_state(audit,phase,state,ident,post,*,chain=False):
     qt = state['qt']
     main,dialog = int(qt['main']),int(qt['other'])
     need(phase==('moved' if post else 'values') and main>0 and dialog>0 and main!=dialog and
          state['hwnd']==(main if post else dialog) and state['dialog_exists'] is (not post) and
          audit.integer(qt['thread']) and state['threads']==[qt['thread']]*(1 if post else 2),'原框或线程变化')
-    expected = dict(mode='external-commit',platform='windows',pid=ident['pid'],ready=True,valid=True,error='',
+    expected = dict(mode='external-chain' if chain else 'external-commit',platform='windows',pid=ident['pid'],ready=True,valid=True,error='',
                     phase=phase,event='verified' if post else 'ready',focus='canvas' if post else 'y',
                     revision=3 if post else 2,dirty=post,undo=post,redo=False,selected=not post,pending=False,
                     move=not post,gone=post,down=False,commands=1,x='' if post else '20',y='' if post else '15',
@@ -96,15 +96,19 @@ def check_state(audit,phase,state,ident,post):
     need(audit.eq(state['windows'],windows),'提交前后主窗、所有权或移动框不符')
 
 
-def commit_binding(audit,before,ident,board,view,req,reply,raw):
-    check_state(audit,'values',before,ident,False)
-    audit.identity(ident,str(EXE),SHA)
+def commit_binding(audit,before,ident,board,view,req,reply,raw,*,chain=False):
+    check_state(audit,'values',before,ident,False,chain=chain)
+    if chain:
+        import chain_build
+        audit.identity(ident,str(chain_build.EXE),chain_build.SHA)
+    else:
+        audit.identity(ident,str(EXE),SHA)
     audit.native_request(req,ident,before['hwnd'])
-    need(req['requestId']==2 and req['restoreWindow'] is False and digest(board)==audit.BOARD_SHA,'读数代次或输入变化')
+    need(req['requestId']==(14 if chain else 2) and req['restoreWindow'] is False and digest(board)==audit.BOARD_SHA,'读数代次或输入变化')
     count = audit.focused('values',view,dict(before,target=ident),expected_board=board)
     snap,total = audit.result_tree(raw,view)
     native = audit.qualify_native(reply,req,snap,view)
-    need(count==total==13 and snap['app']['bundleId']==native['app']['bundleId']=='submit' and
+    need(count==total==13 and snap['app']['bundleId']==native['app']['bundleId']==('keys' if chain else 'submit') and
          snap['id']==native['snapshotId'],'提交读数映像或代次不符')
     button = move_button(audit,native,before['qt'])
     return (button['index'],int(before['qt']['main'])),dict(element=button)
@@ -118,7 +122,7 @@ def check_pair(audit,folder,snap,req,res,issued):
     need(audit.eq(audit.read(folder/'commit-pair.json'),expected),'提供方保存的原框代次对不符')
 
 
-def check_events(audit,records,item,folder):
+def check_events(audit,records,item,folder,*,chain=False):
     """所有时间取同一台机器的 QPC；不拿 CLI 等待结束时间代替提供方取得原树的时刻。"""
     first,last = item['before'],item['post']
     qt = first['qt']
@@ -135,14 +139,14 @@ def check_events(audit,records,item,folder):
         need(audit.integer(r['qpc']) and r['qpc']>=prior and r['ms']==r['qpc']//10000 and r['valid'] is True and
              r['error']=='' and r['pending'] is False and r['commands']==1 and
              all(audit.eq(r[k],qt[k]) for k in ('mode','platform','pid','thread','main','other')) and
-             r['mode']=='external-commit' and r['platform']=='windows','事件身份、来源或时间变化')
+             r['mode']==('external-chain' if chain else 'external-commit') and r['platform']=='windows','事件身份、来源或时间变化')
         prior = r['qpc']
         committed = r['event'] not in ('ready','button-focus','pressed','released')
         need(r['dirty'] is committed and r['undo'] is committed and r['redo'] is False and
              r['revision']==(3 if committed else 2) and r['selected'] is (not committed) and
              r['move'] is (not committed) and r['down'] is (r['event']=='pressed'),'按钮或文档状态变化次序不符')
         if r['event']=='ready':
-            check_state(audit,'values',dict(first,qt=r),dict(pid=qt['pid']),False)
+            check_state(audit,'values',dict(first,qt=r),dict(pid=qt['pid']),False,chain=chain)
         if r['event'] in ('button-focus','pressed','released','accepted','clicked'):
             need((r['x'],r['y'])==('20','15'),'动作期间位移变化')
     need(audit.eq(records[-1]['tracks'],AFTER) and records[-1]['phase']=='end' and records[-1]['ready'] is True,

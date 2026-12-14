@@ -22,6 +22,9 @@ from read_route import handshake,stage,tick
 
 
 def phases(mode):
+    if mode=='chain':
+        from chain_build import ROUTE
+        return ROUTE
     if mode=='commit':
         return [('commit','values',2)]
     if mode=='values':
@@ -32,8 +35,8 @@ def phases(mode):
 def caps(audit,mode,cli,native,runtime):
     if mode in ('select','commit'):
         confirm_selection_caps(audit,cli,native,runtime)
-    elif mode=='values':
-        confirm_caps(audit,cli,native,runtime,'values')
+    elif mode in ('values','chain'):
+        confirm_caps(audit,cli,native,runtime,mode)
     else:
         from p2_keys import confirm_key_caps
         confirm_key_caps(audit,cli,native,runtime)
@@ -77,7 +80,7 @@ class Owner:
             if self.mode=='select':
                 if row['selected'] is (phase=='selected'):
                     return
-            elif self.mode=='commit':
+            elif self.mode in ('commit','chain'):
                 need(row['valid'],'提交探针已拒绝')
                 if row['phase']==phase and row['ready']:
                     return
@@ -149,7 +152,9 @@ class Owner:
                             need(Path(self.ident['image'])==self.exe,'探针映像变化')
                             witness_member(record,job,'target',self.ident)
                             env.update(EX030_TARGET_PID=str(proc.pid),EX030_TARGET_BIRTH=str(self.ident['birth']))
-                            if self.mode=='commit':
+                            if self.mode=='chain':
+                                env['EX030_CHAIN'] = 'move-seven'
+                            elif self.mode=='commit':
                                 env['EX030_COMMIT'] = 'move-once'
                             elif self.mode=='select':
                                 env['EX030_SELECT'] = 'select-ft-once'
@@ -179,7 +184,10 @@ class Owner:
                 need(record['end_input']==record['post_input'] and inventory(dist)==data['slot'] and
                      digest(slot/'A.PCB')==self.audit.BOARD_SHA,'收尾输入或制品变化')
                 lifecycle(root,record['identities'],1+2*len(phases(self.mode)))
-                if self.mode=='commit':
+                if self.mode=='chain':
+                    from p2_chain import check_chain
+                    check_chain(self.audit,self.audit.marks(self.log.read_bytes()),slot,root/'trace')
+                elif self.mode=='commit':
                     from p2_commit import check_events
                     check_events(self.audit,self.audit.marks(self.log.read_bytes()),self.audit.read(slot/'values.json'),root/'trace')
                 record['passed'] = True

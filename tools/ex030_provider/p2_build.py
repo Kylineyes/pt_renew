@@ -14,7 +14,8 @@ SELECT = ROOT/'live-select-initial'
 KEYS = ROOT/'live-keys-modal'
 VALUES = ROOT/'live-values'
 COMMIT = ROOT/'live-commit-pair'
-MODES = {'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT}
+CHAIN = ROOT/'live-chain'
+MODES = {'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT}
 
 
 def cli():
@@ -29,7 +30,10 @@ if (require.main === module) {
 
 
 def selection_script():
-    source = provider_bytes(P2).decode('utf-8-sig')
+    return selection_checks(provider_bytes(P2).decode('utf-8-sig'))
+
+
+def selection_checks(source):
     anchor = '            [OrcaDesktopWin32]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)'
     source = replace_once(source,anchor,'''            $script:issued = [Diagnostics.Stopwatch]::GetTimestamp()
             if (![Ex030Foreground]::Fresh($start,$script:issued)) { throw '按下前已过期' }
@@ -45,7 +49,10 @@ def selection_script():
 
 def content(dest,clock):
     key,src = cli()
-    if dest==COMMIT:
+    if dest==CHAIN:
+        from chain_build import chain_content
+        script,changes,src = chain_content(clock,src)
+    elif dest==COMMIT:
         from commit_build import commit_content
         script,changes,src = commit_content(clock,src)
     elif dest in (KEYS,VALUES):
@@ -64,6 +71,9 @@ def content(dest,clock):
 
 
 def targets(dest):
+    if dest==CHAIN:
+        from chain_build import chain_targets
+        return chain_targets(dest)
     if dest==COMMIT:
         from commit_build import commit_targets
         return commit_targets(dest)
@@ -83,6 +93,10 @@ def build(dest):
     need(dest in MODES.values() and dest.resolve()==dest,'非独立 P2 目录')
     script,changes = content(dest,base['clock'])
     dest.mkdir()
+    if dest==CHAIN:
+        from chain_build import chain_reader
+        from p2_reader import compile_reader
+        compile_reader(dest,env,keys_source=chain_reader())
     if dest==KEYS:
         from p2_keys import compile_keys_reader
         compile_keys_reader(dest,env)

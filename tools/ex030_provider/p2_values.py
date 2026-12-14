@@ -37,9 +37,9 @@ def value_cli(src):
 """)
 
 
-def value_script():
+def value_script(image=EXE,sha=SHA):
     from p2_keys import key_script
-    text = key_script(EXE,SHA).decode('utf-8-sig')
+    text = key_script(image,sha).decode('utf-8-sig')
     for old,new in [
         ('if (key=="tab")','if (key=="tab" || key=="set-x" || key=="set-y")'),
         ("$env:EX030_KEYS -ceq 'm-t-tab')", """$env:EX030_KEYS -ceq 'values')
@@ -110,7 +110,7 @@ def fields(snap,qt):
 
 def check_continuity(previous,snap,qt):
     # 只跨代核对运行标识，不带入先前的元素索引。
-    if qt['phase'] not in ('x','filled','y'):
+    if qt['phase'] not in ('x','filled','y','values'):
         return None
     current = {axis:item['runtimeId'] for axis,item in fields(snap,qt).items()}
     need((previous is None if qt['phase']=='x' else current==previous),'移动框两个读数之间字段身份改变')
@@ -126,10 +126,10 @@ def binding(action,snap,qt):
     return (item['index'],value),dict(element=item,value=value),'computer.setValue'
 
 
-def check_transition(audit,action,snap,req,res,cli,runtime,before,post,n):
+def check_transition(audit,action,snap,req,res,cli,runtime,before,post,n,*,chain=False):
     from p2_keys import check_key_receipt,check_response
     a,b = before['qt'],post['qt']
-    need((action,a['phase'],n-1) in STEPS and b['phase']==NEXT[action],'字段动作或后验阶段不符')
+    need((action,a['phase'],n-1-(2 if chain else 0)) in STEPS and b['phase']==NEXT[action],'字段动作或后验阶段不符')
     if action in WRITES:
         _,extra,_ = binding(action,snap,a)
         need(audit.eq(req,dict(requestId=n,app='pid:'+str(a['pid']),tool='set_value',windowId=before['hwnd'],

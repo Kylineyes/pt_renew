@@ -35,8 +35,9 @@ def confirm_caps(audit,cli,native,runtime_id,action):
     path = ROOT/HELLO/'trace/response-1.raw'
     need(digest(path)==HELLO_SHA,'无窗握手原帧漂移')
     expected = audit.read(path)
-    need(action in ('click','pressKey','values'),'非校准动作')
-    for key in (('pressKey','setValue') if action=='values' else (action,)):
+    need(action in ('click','pressKey','values','chain'),'非校准动作')
+    groups = {'chain':('click','pressKey','setValue'),'values':('pressKey','setValue')}
+    for key in groups.get(action,(action,)):
         expected['capabilities']['supports']['actions'][key] = True
     need(audit.eq(native,expected),'专用提供方能力不符')
     caps = deepcopy(expected['capabilities'])
@@ -91,9 +92,13 @@ def qt_state(audit,row,pid,hwnd,selected):
     return rect
 
 
-def initial(audit,target,hwnd,board,qt,view,request,reply,cli):
+def initial(audit,target,hwnd,board,qt,view,request,reply,cli,*,chain=False):
     """只比对数据，返回窗口相对点；现场仍需另核原句柄、路由、时限与前后守卫。"""
-    audit.identity(target,str(PROBE),PROBE_SHA)
+    if chain:
+        from chain_build import EXE,SHA
+        audit.identity(target,str(EXE),SHA)
+    else:
+        audit.identity(target,str(PROBE),PROBE_SHA)
     pid = target['pid']
     need(audit.integer(hwnd) and digest(board)==audit.BOARD_SHA and board.name=='A.PCB','非指定主窗或校准板')
     x,y,w,h = qt_state(audit,qt,pid,hwnd,False)
@@ -118,7 +123,7 @@ def initial(audit,target,hwnd,board,qt,view,request,reply,cli):
     native = audit.qualify_native(reply,request,snap,view)
     # 未选中时面板短，无竖滚动容器及滚动条；选中后才有这两个节点。
     need(count==106 and not any((r['30011'] or '').startswith(PANEL+'.qt_scrollarea_vcontainer') for r in rows)
-         and snap['app']['bundleId']==native['app']['bundleId']=='probe'
+         and snap['app']['bundleId']==native['app']['bundleId']==('keys' if chain else 'probe')
          and snap['id']==native['snapshotId'] and audit.text(snap['id']) and native['windowTitle']==TITLE
          and rows[0]['30011']==ROOT_ID and rows[0]['30005']==TITLE and audit.eq(rows[0]['30020'],hwnd)
          and rows[0]['30010'] is True and rows[0]['30022'] is False,'不是同代探针完整主窗')
@@ -143,7 +148,7 @@ def initial(audit,target,hwnd,board,qt,view,request,reply,cli):
     return left+dx,top+dy
 
 
-def receipt(audit,before,xy,request,reply,cli,runtime_id,qt_before,qt_after):
+def receipt(audit,before,xy,request,reply,cli,runtime_id,qt_before,qt_after,*,chain=False):
     """比较第三帧的原请求、原生新树和 CLI 全树。synthetic_input 本身不是命中证明。"""
     pid,hwnd = before['app']['pid'],before['windowId']
     expected = dict(requestId=3,tool='click',app=f'pid:{pid}',windowId=hwnd,x=xy[0],y=xy[1],
@@ -161,7 +166,7 @@ def receipt(audit,before,xy,request,reply,cli,runtime_id,qt_before,qt_after):
     snap,after = result['snapshot'],reply['snapshot']
     need(audit.check_tree_coverage(snap)==len(after['elements'])==108 and 'treeDiff' not in snap
          and 'root' not in snap and snap['coordinateSpace']=='window' and audit.eq(snap['window']['id'],hwnd)
-         and audit.eq(snap['app']['pid'],pid) and snap['app']['bundleId']=='probe' and snap['window']['title']==TITLE
+         and audit.eq(snap['app']['pid'],pid) and snap['app']['bundleId']==('keys' if chain else 'probe') and snap['window']['title']==TITLE
          and snap['id']==after['snapshotId'] and snap['treeText'].splitlines()[3:]==after['treeLines']
          and audit.eq(snap['truncation'],after['truncation']),'CLI 与原生选线树不一致')
     postcondition(audit,before,after,qt_before,qt_after)

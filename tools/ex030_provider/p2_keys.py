@@ -127,7 +127,7 @@ def events(keys,values=False):
              '按键事件序列或来源错误')
 
 
-def check_key_state(audit,phase,state,ident,*,values=False):
+def check_key_state(audit,phase,state,ident,*,values=False,chain=False):
     qt = state['qt']
     hwnd,handles = windows(qt,phase,ident['pid'])
     modal = phase in ('x','filled','y','values')
@@ -144,6 +144,9 @@ def check_key_state(audit,phase,state,ident,*,values=False):
                     keyCount=n,preset=True,loaded=1,selected=True,revision='2',dirty=False,undo=False,redo=False,
                     pending=False,menu=phase=='menu',move=modal,fileMenu=False,close=False,open=True,save=True,
                     canClose=True,rejected=False,x=x,y=y)
+    if chain:
+        need(values,'串联必须核字段')
+        expected.update(mode='external-chain',preset=False,revision=2)
     need(all(audit.eq(qt[k],v) for k,v in expected.items()) and len(qt['keys'])==n and not qt['error'] and
          state['hwnd']==hwnd and state['threads']==[qt['thread']]*len(handles),'键盘业务、焦点或线程不符')
     events(qt['keys'],values)
@@ -155,12 +158,14 @@ def check_key_state(audit,phase,state,ident,*,values=False):
                                visible=True,enabled=h==hwnd or not modal)),'键盘窗口身份、可见性或所有权不符')
 
 
-def check_read(audit,phase,before,ident,board,view,req,reply,raw,n,*,values=False):
+def check_read(audit,phase,before,ident,board,view,req,reply,raw,n,*,values=False,chain=False):
     image,sha = EXE,SHA
     if values:
         import p2_values
         image,sha = p2_values.EXE,p2_values.SHA
-        need((phase,n) in [(p,f) for _,p,f in p2_values.STEPS] and view['stage']==phase,'非本次字段读数阶段')
+        if chain:
+            from chain_build import EXE as image,SHA as sha
+        need((phase,n-2 if chain else n) in [(p,f) for _,p,f in p2_values.STEPS] and view['stage']==phase,'非本次字段读数阶段')
     audit.identity(ident,str(image),sha)
     audit.native_request(req,ident,before['hwnd'])
     need(req['requestId']==n and req['restoreWindow'] is False and digest(board)==audit.BOARD_SHA,'读数代次或板图错误')

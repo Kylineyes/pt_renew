@@ -24,7 +24,9 @@ def budget(start,now,hz):
 
 
 def following(mode,action):
-    if mode=='values':
+    if mode=='chain' and action=='select':
+        return 'main'
+    if mode in ('chain','values') and action in NEXT:
         return NEXT[action]
     return {'select':'selected','m':'menu','t':'x','tab':'y','commit':'moved'}[action]
 
@@ -133,8 +135,7 @@ class Step:
         stamp = input_stamp()
         need(post or stamp==o.stamp,'前置输入标记变化')
         if self.action=='select':
-            hwnd = int(qt['hwnd'])
-            qt_state(self.audit,qt,o.proc.pid,hwnd,post)
+            hwnd = int(qt['main' if o.mode=='chain' else 'hwnd'])
             handles = [hwnd]
         elif self.action=='commit':
             main,dialog = int(qt['main']),int(qt['other'])
@@ -155,15 +156,18 @@ class Step:
         need(len(set(threads))==1 and o.native.foreground()==hwnd and o.native.focus(hwnd)==hwnd
              and input_stamp()==stamp,'守卫中窗口、焦点或输入改变')
         state = dict(hwnd=hwnd,threads=threads,windows=rows,qt=qt,stamp=stamp)
-        if self.action=='commit':
-            state['dialog_exists'] = bool(user.IsWindow(w.HWND(dialog)))
-            if not post:
-                need(0<=tick()-qt['qpc']<o.hz//5,'Qt 提交守卫过期')
+        if self.action=='commit' or (o.mode=='chain' and stage=='values'):
+            state['dialog_exists'] = bool(user.IsWindow(w.HWND(int(qt['other']))))
+        if not post and (o.mode=='chain' or self.action=='commit'):
+            need(0<=tick()-qt['qpc']<o.hz//5,'Qt 守卫过期')
         self.check_state(self.audit,self.action,stage,state,o.ident,post,mode=o.mode)
         return state
 
     @staticmethod
     def check_state(audit,action,stage,state,ident,post=False,*,mode):
+        if mode=='chain':
+            from p2_chain import check_guard
+            return check_guard(audit,stage,state,ident)
         if mode=='commit':
             from p2_commit import check_state
             return check_state(audit,stage,state,ident,post)
@@ -234,21 +238,23 @@ class Step:
         request,reply,raw = self.read_reply('cli',self.frame,'computer.getAppState')
         snap = reply['snapshot']
         board = o.slot/'A.PCB'
+        chain = o.mode=='chain'
         if self.action=='select':
-            xy = initial(self.audit,o.record['target'],hwnd,board,before['qt'],view,request,reply,raw)
+            qt = before['qt']['selection'] if chain else before['qt']
+            xy = initial(self.audit,o.record['target'],hwnd,board,qt,view,request,reply,raw,chain=chain)
             extra = dict(x=xy[0],y=xy[1])
             name,method = 'select','computer.click'
         elif self.action=='commit':
             from p2_commit import commit_binding
-            xy,extra = commit_binding(self.audit,before,o.record['target'],board,view,request,reply,raw)
+            xy,extra = commit_binding(self.audit,before,o.record['target'],board,view,request,reply,raw,chain=chain)
             name,method = 'commit','computer.click'
         else:
             from p2_keys import check_read
             check_read(self.audit,self.phase,before,o.record['target'],board,view,request,reply,raw,self.frame,
-                       values=o.mode=='values')
+                       values=chain or o.mode=='values',chain=chain)
             xy,extra,method = binding(self.action,snap,before['qt'])
             name = self.action+'-key'
-        if o.mode=='values':
+        if chain or o.mode=='values':
             o.fresh_snapshot(snap)
             o.field_ids = check_continuity(o.field_ids,snap,before['qt'])
             if o.previous:
@@ -278,9 +284,11 @@ class Step:
         need((o.root/(name+'.used')).read_bytes()==proof and self.audit.read(self.trace/(name+'.sent'))==guard,
              '许可或实际发送阶段变化')
         self.data['issued'] = issued
+        if chain:
+            o.fresh_snapshot(res['snapshot'])
         if self.action=='commit':
             from p2_commit import check_commit_frame,check_pair
-            check_commit_frame(self.audit,snap,before['qt'],req,res,out,o.ready['runtimeId'],3)
+            check_commit_frame(self.audit,snap,before['qt'],req,res,out,o.ready['runtimeId'],self.frame+1)
             check_pair(self.audit,self.trace,snap,req,res,issued)
         next_phase = following(o.mode,self.action)
         o.await_state(next_phase)
@@ -288,24 +296,36 @@ class Step:
         if self.action=='commit':
             need(state['stamp']==before['stamp'] and state['qt']['other']==before['qt']['other'] and
                  state['qt']['main']==before['qt']['main'],'提交后窗口身份或输入变化')
-        elif o.mode=='values':
-            o.fresh_snapshot(res['snapshot'])
-            check_transition(self.audit,self.action,snap,req,res,out,o.ready['runtimeId'],before,state,self.frame+1)
-            o.previous = state
         elif self.action=='select':
-            receipt(self.audit,snap,xy,req,res,out,o.ready['runtimeId'],before['qt'],state['qt'])
+            a,b = before['qt'],state['qt']
+            receipt(self.audit,snap,xy,req,res,out,o.ready['runtimeId'],
+                    a['selection'] if chain else a,b['selection'] if chain else b,chain=chain)
+        elif chain or o.mode=='values':
+            if not chain:
+                o.fresh_snapshot(res['snapshot'])
+            check_transition(self.audit,self.action,snap,req,res,out,o.ready['runtimeId'],before,state,self.frame+1,chain=chain)
         else:
             from p2_keys import check_key_receipt
             check_key_receipt(self.audit,self.action,snap,req,res,out,o.ready['runtimeId'],before,state,self.frame+1)
+        if chain or o.mode=='values':
+            o.previous = state
         o.stamp = state['stamp']
         self.mark('post')
+        if chain and self.action!='commit':
+            from p2_chain import check_cause
+            # 只取已写完的行；全量日志及完整尾行在退出后另核。
+            records = self.audit.marks(o.log.read_bytes().rsplit(b'\n',1)[0]+b'\n')
+            check_cause(self.data,records)
         print(self.phase,'双读核验毫秒',(self.marks['checked']-start)*1000/o.hz,'发出前毫秒',(issued-start)*1000/o.hz,flush=True)
 
 
 def stable(audit,before,*others):
     def fixed(s):
-        omit = ('ms','qpc') if s['qt'].get('mode')=='external-commit' else ('ms',)
-        return dict(s,qt={k:v for k,v in s['qt'].items() if k not in omit})
+        omit = ('ms','qpc') if s['qt'].get('mode') in ('external-commit','external-chain') else ('ms',)
+        qt = {k:v for k,v in s['qt'].items() if k not in omit}
+        if qt.get('mode')=='external-chain' and 'selection' in qt:
+            qt['selection'] = {k:v for k,v in qt['selection'].items() if k!='ms'}
+        return dict(s,qt=qt)
     last = before['qt']['ms']
     for item in others:
         need(audit.eq(fixed(before),fixed(item)) and item['qt']['ms']>=last,'双读期间业务或守卫变化')
