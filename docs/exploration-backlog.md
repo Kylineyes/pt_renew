@@ -375,7 +375,7 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：受阻；负责人：协调 Pi；分支：test/ex030-runtime-kit；会话／证据：`01a270e5-8011-7418-89b0-e8922f3b7dc7`，`.local-analysis/acceptance-wave/ex030-orca/runtime-kit/`。缺可丢弃 Windows 客体，未启动现场。
+- 状态：研究中；负责人：协调 Pi；分支：test/ex030-pve-build；会话／证据：`01a270e5-8011-7418-89b0-e8922f3b7dc7`，`.local-analysis/acceptance-wave/ex030-orca/pve/`。当前项目专用 PVE 客体内隔离构建，不启动 H2。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
 - 已知：[Windows 主窗回归](verification/product/parallel-save-hardening-live.md#ex030-target-windows)与[离线 H2](verification/product/parallel-save-hardening-live.md#ex030-target-host)通过，不能替代外部 H2。[只读候选](verification/product/parallel-save-hardening-live.md#ex030-p0-provider)离线回放通过，[管道与首次选线](verification/product/parallel-save-hardening-live.md#ex030-pipe-selection)仅组件及几何通过，[构建包](verification/product/parallel-save-hardening-live.md#ex030-runtime-kit)已核源码和工具，未全量构建，[计时](verification/product/parallel-save-hardening-live.md#ex030-p1-contract)与[动作](verification/product/parallel-save-hardening-live.md#ex030-p2-readiness)仅离线复核。受控展开已读到双禁用，正式 CLI 正对照通过但未命中作废竞争；Qt 文件框不代表原生框。
