@@ -94,10 +94,14 @@ def review_frames(name):
     marks.update(stamps)
     audit.native_request(audit.decode(req),record['target'],before['hwnd'])
     count = audit.focused('main',view,before,expected_board=slot/'A.PCB')
+    for guard in ('before','after','final'):
+        if guard in record:
+            audit.bound_guard('main',before,record[guard],record['target'],record['input_stamp'],rows(slot))
     snap,total = audit.result_tree(cli,view)
     audit.qualify_native(audit.decode(resp),audit.decode(req),snap,view)
     need(total==count==108,'整树数目不符')
     return dict(run=name,nodes=count,job_children=record['job_children'],p1_allowed=False,
+                fresh_profile=record['fresh_profile'],final_guard='final' in record,passed=record['passed'],
                 elapsed_ms={k:round(1000*(v-marks['start'])/record['qpc_hz'],3) for k,v in marks.items()})
 
 

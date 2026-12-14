@@ -11,6 +11,7 @@ from build import BASE, HERE, replace_once
 from read_build import BATCH, READ, ROOT, inputs, read_script
 from verify import PHASES, check_tree, load_samples, run as run_script
 from read_main import PIN, load_checks, run
+from pve_probe import cli_cache
 from read_route import stage, trace, verify_build
 
 
@@ -82,6 +83,20 @@ with TemporaryDirectory(dir=ROOT) as tmp, ExitStack() as stack:
 """
         subprocess.run([sys.executable,'-B','-c',code],cwd=Path(__file__).resolve().parent,
                        timeout=30,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+
+    def test_cache_scope(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+            root = Path(tmp)
+            (root/'cache').mkdir()
+            for inherited in ('NODE_OPTIONS','node_compile_cache'):
+                with self.assertRaisesRegex(ValueError,'继承'):
+                    cli_cache(root,{inherited:'extra'})
+            parent = {'EX030_READ':'1'}
+            child = cli_cache(root,parent)
+            self.assertNotIn('NODE_COMPILE_CACHE',parent)
+            self.assertEqual(Path(child['NODE_COMPILE_CACHE']),root/'cache/cli-compile')
+            with self.assertRaisesRegex(ValueError,'非新建'):
+                cli_cache(root,parent)
 
     def test_wrong_approval(self):
         with self.assertRaisesRegex(ValueError,'未核准'):

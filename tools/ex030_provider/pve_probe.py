@@ -175,9 +175,26 @@ def diagnostic_summary(diagnostic):
         source = next((s for s in ('computer-use','orcad-telemetry','runtime','orcad')
                        if body.startswith(('['+s+'] ').encode())), 'unknown')
         event = re.match(rb'^\[orcad-telemetry\] \{"event":"([a-z_]{1,64})"',body)
+        # 只记录诊断中可在上游复查的技术词，不落盘路径、请求内容或完整行。
+        terms = set('node experimentalwarning sqlite warning error cache timeout socket disconnect rpc request response '
+                    'server runtime computer sidecar telemetry event snapshot desktop windows getappstate json '
+                    'trace deprecated experimental future diagnostic shutdown profile metric cli provider '
+                    'local client took slow ms pid permission denied status invalid ipc session closed'.split())
+        words = re.findall('[a-z]+',body.decode('utf-8','replace').lower())
+        tag = re.match(rb'^\[([a-z-]{2,32})\] ',body)
         rows.append(dict(source=source,bytes=len(line),event=event[1].decode() if event else None,
+                         tag=tag[1].decode() if tag else None,terms=[word for word in words if word in terms],
                          profile=fresh_profile(line),digest=hashlib.sha256(body).hexdigest()))
     return rows
+
+
+def cli_cache(root,env):
+    # 仅 CLI 的两次原始启动使用同槽 Node 编译缓存，不向服务、侧车或提供方传递。
+    need(not any(k.upper().startswith('NODE_') for k in env),'不接受继承的 Node 选项')
+    folder = root/'cache/cli-compile'
+    need(folder.resolve()==folder and not folder.exists(),'编译缓存非新建或重定向')
+    folder.mkdir(mode=0o700)
+    return dict(env,NODE_COMPILE_CACHE=str(folder))
 
 
 def capabilities(launcher,root,env,job,record):
@@ -212,6 +229,8 @@ def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_re
             cli_env = dict(env,EX030_RUNTIME_PID=str(server.pid),EX030_PIPE=ready['endpoint'],
                            ORCA_RUNTIME_SOURCE_ID=ready['source'],ORCA_RUNTIME_SOURCE_INCARNATION=ready['runtimeId'],
                            ORCA_RUNTIME_SOURCE_PROFILE_PATH=str(root/'profile'))
+            if env.get('EX030_READ')=='1':
+                cli_env = cli_cache(root,cli_env)
             reply = capabilities(launcher,root,cli_env,job,record)
             record.update(cli_wait=reply.returncode,cli_stderr_bytes=len(reply.stderr))
             check_pipe(ready,server)
@@ -229,6 +248,13 @@ def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_re
                 check_pipe(ready,server)
                 check_ports(job_pids(job))
                 need(reply.returncode==0 and not reply.stderr,'CLI 未正常返回')
+                if 'NODE_COMPILE_CACHE' in cli_env:
+                    folder = Path(cli_env['NODE_COMPILE_CACHE'])
+                    files = inventory(folder)
+                    need(files and len(files)<=32,'能力查询未生成预期的编译缓存')
+                    for relative,sha in files.items():
+                        lock_file(handles,folder/relative,sha)
+                    record['cli_cache'] = files
                 observation_error = None
                 if on_ready is not None:
                     # 观察未通过仍核退出，禁止以清理成功覆盖原拒绝。
@@ -255,6 +281,8 @@ def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_re
             for reason in ('仍有在途请求','侧车退出异常','侧车退出超时','创建者提前断开','侧车断开或仍有在途请求','未分类'):
                 if ('隔离运行时未正常完成：'+reason).encode() in diagnostic:
                     record['reason'] = reason
+            if 'cli_cache' in record:
+                need(inventory(folder)==record['cli_cache'],'CLI 编译缓存变化')
             need(not server.stdout.read(1) and record['fresh_profile'] and not record['runtime_wait'],
                  '运行时有额外输出或退出异常')
             if observation_error is not None:
