@@ -26,16 +26,19 @@ def budget(start,now,hz):
 def following(mode,action):
     if mode=='values':
         return NEXT[action]
-    return {'select':'selected','m':'menu','t':'x','tab':'y'}[action]
+    return {'select':'selected','m':'menu','t':'x','tab':'y','commit':'moved'}[action]
 
 
 def arguments(action,pid,hwnd,xy=None):
-    cmd = 'get-app-state' if action is None else 'click' if action=='select' else 'press-key'
+    cmd = 'get-app-state' if action is None else 'click' if action in ('select','commit') else 'press-key'
     if action in WRITES:
         cmd = 'set-value'
     args = ['computer',cmd,'--environment','local','--app','pid:'+str(pid),'--window-id',str(hwnd),'--no-screenshot','--json']
     if action=='select':
         args.extend(['--full-tree','--x',str(xy[0]),'--y',str(xy[1]),'--mouse-button','left','--click-count','1'])
+    elif action=='commit':
+        need(xy and len(xy)==2 and all(type(v) is int and v>0 for v in xy),'提交索引或主窗非法')
+        args.extend(['--full-tree','--element-index',str(xy[0]),'--mouse-button','left','--click-count','1'])
     elif action in WRITES:
         need(xy and type(xy[0]) is int and xy[0]>0 and xy[1]==WRITES[action][1],'字段索引或值不符')
         args.extend(['--full-tree','--element-index',str(xy[0]),'--value',xy[1]])
@@ -47,7 +50,7 @@ def arguments(action,pid,hwnd,xy=None):
 
 def grant(name,snapshot,target,hwnd,xy,thread,start,stamp):
     fields = ['select-ft-once' if name=='select' else name,snapshot,target['pid'],target['birth'],hwnd]
-    if name=='select' or name in WRITES:
+    if name in ('select','commit') or name in WRITES:
         fields.extend(xy)
     return ':'.join(map(str,[*fields,thread,start,stamp])).encode('ascii')
 
@@ -133,6 +136,9 @@ class Step:
             hwnd = int(qt['hwnd'])
             qt_state(self.audit,qt,o.proc.pid,hwnd,post)
             handles = [hwnd]
+        elif self.action=='commit':
+            main,dialog = int(qt['main']),int(qt['other'])
+            hwnd,handles = (main,[main]) if post else (dialog,[main,dialog])
         else:
             from p2_keys import windows
             hwnd,handles = windows(qt,stage,o.proc.pid)
@@ -149,11 +155,18 @@ class Step:
         need(len(set(threads))==1 and o.native.foreground()==hwnd and o.native.focus(hwnd)==hwnd
              and input_stamp()==stamp,'守卫中窗口、焦点或输入改变')
         state = dict(hwnd=hwnd,threads=threads,windows=rows,qt=qt,stamp=stamp)
+        if self.action=='commit':
+            state['dialog_exists'] = bool(user.IsWindow(w.HWND(dialog)))
+            if not post:
+                need(0<=tick()-qt['qpc']<o.hz//5,'Qt 提交守卫过期')
         self.check_state(self.audit,self.action,stage,state,o.ident,post,mode=o.mode)
         return state
 
     @staticmethod
     def check_state(audit,action,stage,state,ident,post=False,*,mode):
+        if mode=='commit':
+            from p2_commit import check_state
+            return check_state(audit,stage,state,ident,post)
         if action!='select':
             from p2_keys import check_key_state
             return check_key_state(audit,stage,state,ident,values=mode=='values')
@@ -225,6 +238,10 @@ class Step:
             xy = initial(self.audit,o.record['target'],hwnd,board,before['qt'],view,request,reply,raw)
             extra = dict(x=xy[0],y=xy[1])
             name,method = 'select','computer.click'
+        elif self.action=='commit':
+            from p2_commit import commit_binding
+            xy,extra = commit_binding(self.audit,before,o.record['target'],board,view,request,reply,raw)
+            name,method = 'commit','computer.click'
         else:
             from p2_keys import check_read
             check_read(self.audit,self.phase,before,o.record['target'],board,view,request,reply,raw,self.frame,
@@ -261,10 +278,17 @@ class Step:
         need((o.root/(name+'.used')).read_bytes()==proof and self.audit.read(self.trace/(name+'.sent'))==guard,
              '许可或实际发送阶段变化')
         self.data['issued'] = issued
+        if self.action=='commit':
+            from p2_commit import check_commit_frame,check_pair
+            check_commit_frame(self.audit,snap,before['qt'],req,res,out,o.ready['runtimeId'],3)
+            check_pair(self.audit,self.trace,snap,req,res,issued)
         next_phase = following(o.mode,self.action)
         o.await_state(next_phase)
         state = self.data['post'] = self.guard(next_phase,post=True)
-        if o.mode=='values':
+        if self.action=='commit':
+            need(state['stamp']==before['stamp'] and state['qt']['other']==before['qt']['other'] and
+                 state['qt']['main']==before['qt']['main'],'提交后窗口身份或输入变化')
+        elif o.mode=='values':
             o.fresh_snapshot(res['snapshot'])
             check_transition(self.audit,self.action,snap,req,res,out,o.ready['runtimeId'],before,state,self.frame+1)
             o.previous = state
@@ -280,7 +304,8 @@ class Step:
 
 def stable(audit,before,*others):
     def fixed(s):
-        return dict(s,qt={k:v for k,v in s['qt'].items() if k!='ms'})
+        omit = ('ms','qpc') if s['qt'].get('mode')=='external-commit' else ('ms',)
+        return dict(s,qt={k:v for k,v in s['qt'].items() if k not in omit})
     last = before['qt']['ms']
     for item in others:
         need(audit.eq(fixed(before),fixed(item)) and item['qt']['ms']>=last,'双读期间业务或守卫变化')
