@@ -40,8 +40,8 @@ class TestLive(unittest.TestCase):
             with tempfile.TemporaryDirectory(dir=plans.BASE) as tmp:
                 root = Path(tmp)
                 env = dict(simple_env(root),EX030_ROOT=tmp,EX030_READ='1')
-                if mode=='continuation':
-                    env['EX030_DISCARD'] = 'continuation'
+                if mode in ('continuation','finish'):
+                    env['EX030_DISCARD'] = mode
                 launcher = root/'bin/orca.exe'
                 launcher.parent.mkdir()
                 shutil.copyfile(source/'orcad/bin/orca.exe',launcher)

@@ -13,7 +13,14 @@ from p2_plan import BASE,load_checks
 from read_route import tick
 
 IMAGES = {2:'before-image',4:'after-image',7:'exit-image'}
+FINISH_IMAGES = {2:'control-image',5:'exit-image'}
+CONTROL_JUDGMENT = '已读原图：诊断宿主非发行版，A 已修改可撤销，同步探测 B 禁用，正常收尾可见可用'
 JUDGMENT = '已读原图：放弃工作副本更改，未另存警告、放弃更改和取消均可见，默认取消'
+
+
+def judgment_for(phase):
+    need(phase in (*IMAGES.values(),*FINISH_IMAGES.values()),'非本批图像阶段')
+    return CONTROL_JUDGMENT if phase=='control-image' else JUDGMENT
 
 
 def proof(request,journal,raw):
@@ -52,7 +59,7 @@ def journal_path():
 
 
 def check_ack(audit,request,ack,journal,now):
-    need(ack['judgment']==JUDGMENT and ack['request']==request and audit.eq(ack['request'],request)
+    need(ack['judgment']==judgment_for(request['phase']) and ack['request']==request and audit.eq(ack['request'],request)
          and audit.integer(ack['length']) and ack['length']<=64*1024*1024
          and request['qpc']<ack['qpc']<=now<request['deadline'],'非本图意见、日志过大或已超期')
     with journal.open('rb') as stream:
@@ -64,16 +71,17 @@ def check_ack(audit,request,ack,journal,now):
          '实际读图载荷、原会话或时间不符')
 
 
-def accept_image(history,ack):
-    """逐图核完原会话后再比较三次取证。两个同名框可以逐像素相同，不能共用一次读取。"""
+def accept_image(history,ack,*,finish=False):
+    """逐图核完原会话后再比较取证。两个同名框可以逐像素相同，不能共用一次读取。"""
+    images = FINISH_IMAGES if finish else IMAGES
     index = len(history)
     request,evidence = ack['request'],ack['evidence']
-    need(index<len(IMAGES) and request['frame']==tuple(IMAGES)[index] and
-         request['phase']==IMAGES[request['frame']],'三图顺序不符或重复')
+    need(index<len(images) and request['frame']==tuple(images)[index] and
+         request['phase']==images[request['frame']],'原图顺序不符或重复')
     for old in history:
         prior = old['request']
         need(all(request[k]==prior[k] for k in ('session','journal','run','plan','pid','birth','expected')) and
-             (request['hwnd']==prior['hwnd'])==(index==1),'取证会话、声明或原框身份改变')
+             (request['hwnd']==prior['hwnd'])==(not finish and index==1),'取证会话、声明或原框身份改变')
         need(all(request[k]!=prior[k] for k in ('rpc','snapshot','path')) and
              all(evidence[k]!=old['evidence'][k] for k in ('call_id','result_id')) and
              ack['length']>old['length'] and request['qpc']>old['qpc'],'重复图像请求、读图回执或会话倒序')
@@ -81,7 +89,7 @@ def accept_image(history,ack):
 
 
 def review(run,phase,judgment):
-    need(re.fullmatch('ex030-[a-f0-9]{32}',run) and phase in IMAGES.values() and judgment==JUDGMENT,
+    need(re.fullmatch('ex030-[a-f0-9]{32}',run) and judgment==judgment_for(phase),
          '非本次读图意见')
     audit = load_checks()[0]
     slot = BASE/run
@@ -103,7 +111,7 @@ def review(run,phase,judgment):
 
 def next_request(run,phase):
     # 等已在运行的创建者发布下一个请求；不触发采集，也不代替操作者读图或确认。
-    next_phase = {'before-image':'after-image','after-image':'exit-image'}.get(phase)
+    next_phase = {'before-image':'after-image','after-image':'exit-image','control-image':'exit-image'}.get(phase)
     slot = BASE/run
     if not next_phase:
         return
@@ -120,7 +128,7 @@ def next_request(run,phase):
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run')
-    parser.add_argument('phase',choices=IMAGES.values())
+    parser.add_argument('phase',choices=sorted(set(IMAGES.values())|set(FINISH_IMAGES.values())))
     parser.add_argument('judgment')
     parser.add_argument('--wait-next',action='store_true',help='提交本图意见后只等下一张原图请求')
     args = parser.parse_args()

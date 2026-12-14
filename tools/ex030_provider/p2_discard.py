@@ -22,8 +22,8 @@ ACTIONS = {3:'discard-original',5:'discard-exit'}
 SIGNALS = ('pressed','released','clicked','finished','destroyed')
 
 
-def check_board(audit,q):
-    fixed = dict(mode='external-discard',platform='windows',selfTest=False,valid=True,error='',dirty=True,
+def check_board(audit,q,*,mode='external-discard'):
+    fixed = dict(mode=mode,platform='windows',selfTest=False,valid=True,error='',dirty=True,
                  undo=True,redo=False,revision=3,selected=False,pending=False,tracks=AFTER,sameOriginal=True,sameWorking=True)
     need(all(audit.eq(q[k],v) for k,v in fixed.items()) and audit.integer(q['qpc']) and q['ms']==q['qpc']//10000,
          '不是本批未保存 A、原文档、历史、几何或时钟改变')
@@ -101,7 +101,7 @@ def button(audit,snap):
     return next(e for e in buttons if e['name']=='放弃更改')
 
 
-def check_view(audit,view,ident,h,phase):
+def check_rows(audit,view,ident,h,phase):
     need(view['stage']==phase and view['mode']=='batch' and view['pid']==ident['pid'] and view['hwnd']==h and
          view['birth']==ident['birth'] and set(view['labels'])==audit.FIELDS and all(audit.text(v) for v in view['labels'].values()) and
          all(type(view[k]) in (float,int) and math.isfinite(view[k]) for k in ('built','walked')) and
@@ -116,6 +116,11 @@ def check_view(audit,view,ident,h,phase):
              '放弃树字段、进程、层次或运行身份异常')
         ids.add(rid)
         depth = r['depth']
+    return rows
+
+
+def check_view(audit,view,ident,h,phase):
+    rows = check_rows(audit,view,ident,h,phase)
     need([(r['depth'],r['30003'],r['30011']) for r in rows]==LAYOUT and rows[0]['30020']==h and
          rows[0]['30012']=='QMessageBox' and rows[0]['30005']==PROMPT and rows[0]['30045']==WARNING and
          rows[5]['30004']=='图像' and rows[5]['30012']==rows[6]['30012']=='QLabel' and rows[6]['30005']==WARNING and
@@ -127,13 +132,13 @@ def check_view(audit,view,ident,h,phase):
         need(b['30010'] is True and b['30022'] is False and b['30003']==50000 and b['depth']==2,'按钮不可用')
 
 
-def native_tree(audit,reply,req,snap,view,*,image=False):
+def native_tree(audit,reply,req,snap,view,*,image=False,title=PROMPT):
     # 冻结的 P1 校验器没有 Image，不能为通过而删掉图标或改写原树。
     # 仅在这个已核对布局的 QMessageBox 内增加精确角色，逐条比对全部十个节点。
     native = reply['snapshot']
     need(reply['ok'] is True and reply.get('error') is None and 'action' not in reply and
          audit.eq(reply['requestId'],req['requestId']) and native['app']['pid']==view['pid'] and
-         native['windowId']==view['hwnd'] and native['windowTitle']==snap['window']['title']==PROMPT and
+         native['windowId']==view['hwnd'] and native['windowTitle']==snap['window']['title']==title and
          native['coordinateSpace']=='window' and native['focusedElementId'] is None and 'treeDiff' not in native and
          (image or all(native[k] is None for k in ('screenshotBase64','screenshotFormat','screenshotWidth',
                                          'screenshotHeight','screenshotScale','screenshotError'))) and
@@ -148,7 +153,7 @@ def native_tree(audit,reply,req,snap,view,*,image=False):
             actions.append(('Expand','Collapse')[r['30070']])
         fields = dict(index=i,runtimeId=list(map(int,r['30000'].split(':'))),controlType='ControlType.'+roles[r['30003']],
                       localizedControlType=r['30004'],automationId=r['30011'],name=r['30005'] or '',className=r['30012'] or '',
-                      value=r['30045'] or '',isSelected=False,isDisabled=False,nativeWindowHandle=r['30020'] or 0)
+                      value=r['30045'] or '',isSelected=False,isDisabled=not r['30010'],nativeWindowHandle=r['30020'] or 0)
         need(all(audit.eq(e[k],v) for k,v in fields.items()) and not r['30079'] and r['30047'] is None and
              sorted(e['actions'])==sorted(actions),'放弃框节点属性或动作不符：'+str(i))
         l,t,right,bottom = r['30001']
@@ -178,15 +183,19 @@ def discard_binding(audit,before,target,board,view,req,reply,raw,n,*,continuatio
 
 
 def check_frame(audit,snap,req,res,cli,runtime,n,folder,issued,*,continuation=False):
-    e = button(audit,snap)
+    label = ({6:'discard-original',9:'discard-exit'} if continuation else ACTIONS)[n]
+    check_click(audit,snap,req,res,cli,runtime,n,folder,issued,button(audit,snap),label)
+
+
+def check_click(audit,snap,req,res,cli,runtime,n,folder,issued,e,label):
     need(audit.eq(req,dict(requestId=n,tool='click',app='pid:'+str(snap['app']['pid']),windowId=snap['windowId'],
          element=e,windowBounds=None,noScreenshot=True,restoreWindow=False,click_count=1,mouse_button='left')),
-         '不是本代原框唯一放弃按钮')
+         '不是本代原窗唯一目标按钮')
     meta = dict(path='accessibility',actionName='primaryAction',delivery='foreground',fallbackReason=None)
     normalized = dict(meta,verification=dict(state='unverified',reason='accessibility_action_unasserted'))
     check_response(audit,snap,res,cli,runtime,n,meta,normalized)
-    need(audit.eq(res['snapshot'],dict(snap,snapshotId=res['snapshot']['snapshotId'])),'回执不是原确认框的新完整树')
-    check_pair(audit,folder,snap,req,res,issued,label=({6:'discard-original',9:'discard-exit'} if continuation else ACTIONS)[n])
+    need(audit.eq(res['snapshot'],dict(snap,snapshotId=res['snapshot']['snapshotId'])),'回执不是原窗的新完整树')
+    check_pair(audit,folder,snap,req,res,issued,label=label)
 
 
 def check_step(audit,records,item,folder):

@@ -7,7 +7,7 @@ from pathlib import Path
 from guest_runtime import digest,need
 from p1_plan import lifecycle
 from p2_check import initial,receipt,qt_state
-from p2_live import caps,phases
+from p2_live import caps,frame_count,phases
 from p2_plan import BASE,BUILDS,load,load_checks,qualify
 from p2_port import Step,arguments,budget,grant,stable,following
 from p2_values import binding,check_continuity,check_transition
@@ -79,12 +79,17 @@ def review(mode,name,sha,*,creator=False):
     chain = mode=='chain'
     seq = phases(mode)
     continuation = mode=='continuation'
-    dual = mode=='discard' or continuation
-    if continuation:
+    finish = mode=='finish'
+    dual = mode=='discard' or continuation or finish
+    if continuation or finish:
         from p2_continuation import observations,review_observation
-        seq = observations(seq)
+        if finish:
+            from p2_finish import finish_sequence
+            seq = finish_sequence(seq)
+        else:
+            seq = observations(seq)
         reviewed,image_history = None,[]
-    closed = lifecycle(root,ids,9 if continuation else 1+2*len(seq))
+    closed = lifecycle(root,ids,frame_count(mode))
     order([report['target_start_ns'],report['runtime_start_ns'],closed['started']*100,closed['exited']*100,
            closed['closed']*100,report['runtime_wait_ns'],report['children_wait_ns'],report['target_wait_ns']])
     target = report['target']
@@ -104,12 +109,15 @@ def review(mode,name,sha,*,creator=False):
         m = item['marks']
         need(prior<m['start'] and m['post']<closed['exited'],'阶段重叠或桥过早退出')
         prior = m['post']
-        observation = continuation and n in (2,3,4,7)
-        stage = ('exit' if n==7 else 'business') if observation else phase
+        observation = (continuation and n in (2,3,4,7)) or (finish and n in (2,5))
+        stage = ('exit' if phase=='exit-image' else 'business') if observation else phase
         before,after,final = [item[k] for k in ('before','after','final')]
         stable(audit,before,after,final)
         need(before['stamp']==stamp,'阶段间有外部输入')
-        if dual:
+        if finish:
+            from p2_finish import check_previous
+            check_previous(audit,previous,before)
+        elif dual:
             from p2_discard import check_link
             check_link(previous,before)
         elif previous:
@@ -118,7 +126,7 @@ def review(mode,name,sha,*,creator=False):
             need(before['qt']['keys']==previous['qt']['keys'] and before['hwnd']==previous['hwnd'] and
                  before['windows']==previous['windows'] and before['threads']==previous['threads'] and
                  before['qt']['ms']>=previous['qt']['ms'],'两键之间窗口或身份跳变')
-        if continuation and n in (3,4,5,8):
+        if (continuation and n in (3,4,5,8)) or (finish and not observation):
             stable(audit,reviewed,before)
         states = [before,after,final]
         if not observation:
@@ -128,7 +136,7 @@ def review(mode,name,sha,*,creator=False):
         for state in states:
             is_post = not observation and state is post
             check_phase = following(mode,action) if is_post else stage
-            Step.check_state(audit,action,check_phase,state,target,is_post,mode=mode,waiting=observation and n in (2,3))
+            Step.check_state(audit,action,check_phase,state,target,is_post,mode=mode,waiting=continuation and observation and n in (2,3))
             need(state['qt'] in records,'缺同次 Qt 记录')
         for row in records:
             clock = 'qpc' if chain or dual else 'ms'
@@ -162,6 +170,8 @@ def review(mode,name,sha,*,creator=False):
             return audit.decode(q),audit.decode(r),cli
         pid = target['pid']
         common = dict(hwnd=hwnd,target=str(pid),provider=ids['provider']['pid'],sidecar=ids['sidecar']['pid'])
+        if finish:
+            common['main'] = int(before['qt']['main'])
         req,reply,cli = response('cli',n,'computer.getAppState',dict(common,phase=phase,frame=n))
         view = audit.decode(blob('reader.raw'))
         snap = reply['snapshot']
@@ -170,7 +180,11 @@ def review(mode,name,sha,*,creator=False):
                                                  snapshots,image_history)
             results.append(result)
             continue
-        if dual:
+        if finish:
+            from p2_finish import finish_binding,finish_frame
+            xy,extra = finish_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli,n)
+            label,method = action,'computer.click'
+        elif dual:
             from p2_discard import discard_binding,check_frame
             xy,extra = discard_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli,n,continuation=continuation)
             label,method = action,'computer.click'
@@ -202,7 +216,9 @@ def review(mode,name,sha,*,creator=False):
                 ident = native['snapshotId']
                 need(audit.text(ident) and ident not in snapshots,'跨阶段代次复用')
                 snapshots.add(ident)
-        if dual:
+        if finish:
+            finish_frame(audit,snap,req,res,out,runtime,n+1,folder,issued)
+        elif dual:
             check_frame(audit,snap,req,res,out,runtime,n+1,folder,issued,continuation=continuation)
         elif action=='select':
             a,b = before['qt'],post['qt']
@@ -224,7 +240,10 @@ def review(mode,name,sha,*,creator=False):
         results.append(dict(action=action,nodes=len(view['rows']),**timing(m,report['qpc_hz'],issued)))
     need(stamp==report['post_input'],'末次输入标记不符')
     if dual:
-        from p2_discard import check_log
+        if finish:
+            from p2_finish import check_log
+        else:
+            from p2_discard import check_log
         check_log(audit,records,slot,folder)
     if mode in ('keys','values'):
         from p2_keys import check_end

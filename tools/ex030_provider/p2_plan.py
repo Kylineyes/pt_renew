@@ -9,7 +9,7 @@ from uuid import uuid4
 from guest_runtime import digest,need
 from p1_live import idle_stamp
 from p1_plan import BASE as PRIOR,save,lifecycle
-from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,CHAIN,DISCARD,CONTINUATION,P2,verify
+from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,CHAIN,DISCARD,CONTINUATION,FINISH,P2,verify
 from p2_check import PROBE,HELLO_SHA
 from pve_build import check_machine
 from pve_witness import check_events
@@ -17,6 +17,7 @@ from read_main import load_checks,input_stamp
 
 BASE = PRIOR.parent/'p2'
 BUILDS = {
+    'finish':(FINISH,'90cc1195283eeb26d4d92448a4e11c1c8157d11f97f4f52450b589bed8b5b524','ex030-68c31c71959f49a98c9a4f3b31112977'),
     'continuation':(CONTINUATION,'9ab45316a3af2d64b72a8b7652f9f9ee1775b0446b2d12d73ab88b503f76fe64','ex030-016e6126a7424b9ba7092c9cc83ca4e3'),
     'discard':(DISCARD,'e48b9ea141ef65eccdca03dcdd9812b207b482495e089b27f29b63b9110824e3','ex030-cb87a47cc6f246f5b4728f69c500921d'),
     'chain':(CHAIN,'0b3c9c233f0fc50b9971f0e540c72fdba6f17df5cb719361761fcec394db7a9e','ex030-b92695fb6b05417f88a8e9f3117652a2'),
@@ -33,6 +34,9 @@ def idle(active):
 
 
 def target(mode):
+    if mode=='finish':
+        from finish_build import EXE
+        return EXE,FINISH/'keys-read.exe','--external-finish'
     if mode=='continuation':
         from continuation_build import EXE
         return EXE,CONTINUATION/'keys-read.exe','--external-continuation'
@@ -81,8 +85,9 @@ def plan(mode,name,owner,issued):
     actions = {'chain':[a for a,_,_ in ROUTE],'commit':['commit'],'select':['select'],'keys':['m','t','tab'],'values':[step[0] for step in STEPS]}
     actions['discard'] = ['discard-original','discard-exit']
     actions['continuation'] = ['before-image','authorize','after-image','discard-original','exit-image','discard-exit']
+    actions['finish'] = ['control-image','finish','exit-image','discard-exit']
     sources = {f.name:digest(f) for f in HERE.glob('*.py')}
-    if mode=='continuation':
+    if mode in ('continuation','finish'):
         for dep in ('async_product_client/core.py','async_product_client/review.py',
                     'audit_h2_tree.py','audit_h2_batch.py'):
             sources[dep] = digest(HERE.parent/dep)

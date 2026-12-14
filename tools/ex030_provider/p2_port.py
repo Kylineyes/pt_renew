@@ -27,6 +27,8 @@ def budget(start,now,hz):
 
 
 def following(mode,action):
+    if mode=='finish':
+        return {'finish':'exit','discard-exit':'closed'}[action]
     if mode in ('discard','continuation'):
         return {'discard-original':'retained','discard-exit':'closed'}[action]
     if mode=='chain' and action=='select':
@@ -37,7 +39,7 @@ def following(mode,action):
 
 
 def arguments(action,pid,hwnd,xy=None,*,image=False):
-    cmd = 'get-app-state' if action is None else 'click' if action in ('select','commit',*DISCARDS) else 'press-key'
+    cmd = 'get-app-state' if action is None else 'click' if action in ('select','commit','finish',*DISCARDS) else 'press-key'
     if action in WRITES:
         cmd = 'set-value'
     args = ['computer',cmd,'--environment','local','--app','pid:'+str(pid),'--window-id',str(hwnd),'--no-screenshot','--json']
@@ -46,7 +48,7 @@ def arguments(action,pid,hwnd,xy=None,*,image=False):
         args.remove('--no-screenshot')
     if action=='select':
         args.extend(['--full-tree','--x',str(xy[0]),'--y',str(xy[1]),'--mouse-button','left','--click-count','1'])
-    elif action in ('commit',*DISCARDS):
+    elif action in ('commit','finish',*DISCARDS):
         need(xy and len(xy)==2 and all(type(v) is int and v>0 for v in xy),'提交索引或主窗非法')
         args.extend(['--full-tree','--element-index',str(xy[0]),'--mouse-button','left','--click-count','1'])
     elif action in WRITES:
@@ -60,7 +62,7 @@ def arguments(action,pid,hwnd,xy=None,*,image=False):
 
 def grant(name,snapshot,target,hwnd,xy,thread,start,stamp):
     fields = ['select-ft-once' if name=='select' else name,snapshot,target['pid'],target['birth'],hwnd]
-    if name in ('select','commit',*DISCARDS) or name in WRITES:
+    if name in ('select','commit','finish',*DISCARDS) or name in WRITES:
         fields.extend(xy)
     return ':'.join(map(str,[*fields,thread,start,stamp])).encode('ascii')
 
@@ -109,7 +111,7 @@ class Step:
         o = self.o
         helper = key=='reader'
         args = [o.reader,self.phase,'batch'] if helper else [o.root/'bin/orca.exe','--p2-once']
-        if helper and o.mode in ('discard','continuation'):
+        if helper and o.mode in ('discard','continuation','finish'):
             from discard_sample import reader_args
             args = reader_args(o.reader,self.reader_phase)
         self.mark(key+'_launch')
@@ -146,7 +148,11 @@ class Step:
         qt = o.latest()
         stamp = input_stamp()
         need(post or stamp==o.stamp,'前置输入标记变化')
-        if self.action=='select':
+        if o.mode=='finish':
+            main,control,dialog = (int(qt[k]) for k in ('main','control','other'))
+            hwnd = {'business':control,'exit':dialog,'closed':main}[stage]
+            handles = [main,control]+([dialog] if stage=='exit' else [])
+        elif self.action=='select':
             hwnd = int(qt['main' if o.mode=='chain' else 'hwnd'])
             handles = [hwnd]
         elif self.action in ('commit',*DISCARDS):
@@ -156,10 +162,9 @@ class Step:
             from p2_keys import windows
             hwnd,handles = windows(qt,stage,o.proc.pid)
         user = o.native.load()
-        closed = o.mode in ('discard','continuation') and post and stage=='closed'
+        closed = o.mode in ('discard','continuation','finish') and post and stage=='closed'
         if closed:
-            if not user.IsWindow(w.HWND(hwnd)):
-                handles = []
+            handles = [h for h in handles if user.IsWindow(w.HWND(h))]
         else:
             need(o.native.foreground()==hwnd and o.native.focus(hwnd)==hwnd,'非自然前景或线程焦点')
         rows,threads = [],[]
@@ -176,14 +181,19 @@ class Step:
             need(o.native.foreground()==hwnd and o.native.focus(hwnd)==hwnd,'守卫中窗口或焦点改变')
         need((len(set(threads))==1 or (closed and not handles)) and input_stamp()==stamp,'线程或输入改变')
         state = dict(hwnd=hwnd,threads=threads,windows=rows,qt=qt,stamp=stamp)
-        if o.mode in ('discard','continuation'):
+        if o.mode=='finish':
+            state['visible'] = sorted(o.native.enumerate(o.proc.pid))
+            state['main_exists'] = bool(user.IsWindow(w.HWND(main)))
+            state['control_exists'] = bool(user.IsWindow(w.HWND(control)))
+            state['dialog_exists'] = bool(user.IsWindow(w.HWND(dialog)))
+        elif o.mode in ('discard','continuation'):
             state['main_exists'] = bool(user.IsWindow(w.HWND(int(qt['main']))))
             state['first_exists'] = bool(user.IsWindow(w.HWND(int(qt['firstOther']))))
             if closed:
                 state['visible'] = o.native.enumerate(o.proc.pid)
-        if self.action in ('commit',*DISCARDS) or (o.mode=='chain' and stage=='values'):
+        if o.mode!='finish' and (self.action in ('commit',*DISCARDS) or (o.mode=='chain' and stage=='values')):
             state['dialog_exists'] = bool(user.IsWindow(w.HWND(int(qt['other']))))
-        if not post and (o.mode in ('chain','discard','continuation') or self.action=='commit'):
+        if not post and (o.mode in ('chain','discard','continuation','finish') or self.action=='commit'):
             need(0<=tick()-qt['qpc']<o.hz//5,'Qt 守卫过期')
         self.check_state(self.audit,self.action,stage,state,o.ident,post,mode=o.mode,
                          waiting=(self.frame in (2,3) and o.mode=='continuation' and not post) if waiting is None else waiting)
@@ -191,6 +201,9 @@ class Step:
 
     @staticmethod
     def check_state(audit,action,stage,state,ident,post=False,*,mode,waiting=False):
+        if mode=='finish':
+            from p2_finish import check_guard
+            return check_guard(audit,stage,state,ident)
         if mode in ('discard','continuation'):
             from p2_discard import check_guard
             return check_guard(audit,stage,state,ident,waiting=waiting)
@@ -242,6 +255,8 @@ class Step:
         self.mark('guard')
         hwnd = before['hwnd']
         common = dict(target=str(o.proc.pid),hwnd=hwnd,provider=o.children_pid('provider'),sidecar=o.children_pid('sidecar'))
+        if o.mode=='finish':
+            common['main'] = int(before['qt']['main'])
         read_guard = dict(common,phase=self.phase,frame=self.frame)
         save(self.trace/(self.phase+'.guard'),read_guard)
         self.files['cli.args'] = arguments(None,o.proc.pid,hwnd,image=image)
@@ -267,7 +282,7 @@ class Step:
 
     def once(self,stack):
         o = self.o
-        if o.mode=='continuation':
+        if o.mode in ('continuation','finish'):
             from p2_continuation import check_review
             check_review(o,self.frame)
         cli,helper,sender = [self.warm(stack,k) for k in ('cli','reader','action')]
@@ -277,7 +292,14 @@ class Step:
         snap = reply['snapshot']
         board = o.slot/'A.PCB'
         chain = o.mode=='chain'
-        if o.mode in ('discard','continuation'):
+        if o.mode=='finish':
+            from p2_finish import check_previous,finish_binding
+            check_previous(self.audit,o.previous,before)
+            stable(self.audit,o.last_read,before)
+            o.fresh_snapshot(snap)
+            xy,extra = finish_binding(self.audit,before,o.record['target'],board,view,request,reply,raw,self.frame)
+            name,method = self.action,'computer.click'
+        elif o.mode in ('discard','continuation'):
             from p2_discard import discard_binding,check_link
             check_link(o.previous,before)
             if o.mode=='continuation':
@@ -320,7 +342,7 @@ class Step:
         self.left()
         need(o.api.inspect(sender)=={k:v for k,v in self.data['processes']['action'].items() if k!='argv'},
              '动作 CLI 原进程变化')
-        if o.mode=='continuation':
+        if o.mode in ('continuation','finish'):
             check_review(o,self.frame)
             need(tick()+o.hz//2<o.review[0]['deadline'],'实读意见剩余不足一个动作预算')
         self.mark('armed')
@@ -337,9 +359,12 @@ class Step:
         need((o.root/(name+'.used')).read_bytes()==proof and self.audit.read(self.trace/(name+'.sent'))==guard,
              '许可或实际发送阶段变化')
         self.data['issued'] = issued
-        if chain or o.mode in ('discard','continuation'):
+        if chain or o.mode in ('discard','continuation','finish'):
             o.fresh_snapshot(res['snapshot'])
-        if o.mode in ('discard','continuation'):
+        if o.mode=='finish':
+            from p2_finish import finish_frame
+            finish_frame(self.audit,snap,req,res,out,o.ready['runtimeId'],self.frame+1,self.trace,issued)
+        elif o.mode in ('discard','continuation'):
             from p2_discard import check_frame
             check_frame(self.audit,snap,req,res,out,o.ready['runtimeId'],self.frame+1,self.trace,issued,
                         continuation=o.mode=='continuation')
@@ -350,7 +375,10 @@ class Step:
         next_phase = following(o.mode,self.action)
         o.await_state(next_phase)
         state = self.data['post'] = self.guard(next_phase,post=True)
-        if self.action in ('commit',*DISCARDS):
+        if o.mode=='finish':
+            from p2_finish import check_transition as finish_transition
+            finish_transition(self.audit,self.action,before,state)
+        elif self.action in ('commit',*DISCARDS):
             need(state['stamp']==before['stamp'] and state['qt']['other']==before['qt']['other'] and
                  state['qt']['main']==before['qt']['main'],'提交后窗口身份或输入变化')
         elif self.action=='select':
@@ -364,12 +392,15 @@ class Step:
         else:
             from p2_keys import check_key_receipt
             check_key_receipt(self.audit,self.action,snap,req,res,out,o.ready['runtimeId'],before,state,self.frame+1)
-        if chain or o.mode in ('values','discard','continuation'):
+        if chain or o.mode in ('values','discard','continuation','finish'):
             o.previous = state
         o.stamp = state['stamp']
         self.mark('post')
-        if o.mode in ('discard','continuation'):
-            from p2_discard import check_step
+        if o.mode in ('discard','continuation','finish'):
+            if o.mode=='finish':
+                from p2_finish import check_step
+            else:
+                from p2_discard import check_step
             records = self.audit.marks(o.log.read_bytes().rsplit(b'\n',1)[0]+b'\n')
             check_step(self.audit,records,self.data,self.trace)
         if chain and self.action!='commit':
@@ -382,7 +413,7 @@ class Step:
 
 def stable(audit,before,*others):
     def fixed(s):
-        omit = ('ms','qpc') if s['qt'].get('mode') in ('external-commit','external-chain','external-discard') else ('ms',)
+        omit = ('ms','qpc') if s['qt'].get('mode') in ('external-commit','external-chain','external-discard','external-finish') else ('ms',)
         qt = {k:v for k,v in s['qt'].items() if k not in omit}
         if qt.get('mode')=='external-chain' and 'selection' in qt:
             qt['selection'] = {k:v for k,v in qt['selection'].items() if k!='ms'}

@@ -141,7 +141,7 @@ class Continuation(unittest.TestCase):
             arguments('discard-original',12,34,(1,2),image=True)
 
     def test_review_expires(self):
-        owner = SimpleNamespace(review=(self.request,{self.path:self.request['sha256']}))
+        owner = SimpleNamespace(mode='continuation',review=(self.request,{self.path:self.request['sha256']}))
         with patch('p2_continuation.tick',return_value=self.request['deadline']-1):
             check_review(owner,3)
             for frame in (5,8):
@@ -158,7 +158,7 @@ class Continuation(unittest.TestCase):
         a = self.audit
         state = a.read(BASE/OLD/'business.json')['before']
         stamp = state['stamp']
-        owner = SimpleNamespace(slot=self.slot,root=self.slot,audit=a,hz=10000000,stamp=stamp,record={'target':self.target},
+        owner = SimpleNamespace(mode='continuation',slot=self.slot,root=self.slot,audit=a,hz=10000000,stamp=stamp,record={'target':self.target},
                                 review=(dict(self.request,deadline=10**18),{self.path:self.request['sha256']}))
         obj = dict(pid=self.target['pid'],birth=str(self.target['birth']),scenario='p2-continuation',nonce='1'*32)
         token = json.dumps(obj).encode()
