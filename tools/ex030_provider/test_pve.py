@@ -75,6 +75,11 @@ class PveTests(unittest.TestCase):
                 b'"backend":"sqlite","classification":"neither","authority_mode":"sqlite-established",'
                 b'"runtime":"orcad","migrated":false}\n')
         self.assertTrue(probe.fresh_profile(line))
+        summary = probe.diagnostic_summary(line+b'[computer-use] ignored-detail')
+        self.assertEqual([item['profile'] for item in summary],[True,False])
+        self.assertEqual(summary[0]['event'],'profile_state_authority_selected')
+        self.assertEqual(summary[1]['source'],'computer-use')
+        self.assertNotIn('ignored-detail',str(summary))
         for bad in [b'',line+line,line.rstrip(),line+b'error',line.replace(b'false',b'true'),
                     line.replace(b'neither',b'both'),line.replace(b'sqlite-established',b'other')]:
             self.assertFalse(probe.fresh_profile(bad))

@@ -27,9 +27,4 @@ public sealed partial class Ex030Node {
             (role == 4 && Children.Count != 0)))) throw new InvalidOperationException("标题栏结构重复或缺少必要密码标志");
         foreach (var child in Children) child.CheckChrome(role,seen);
     }
-    static Ex030Node ReadCached(E root, int pid, int maxDepth, int maxNodes) {
-        var tree = Visit(root,pid,0,maxDepth,maxNodes,new HashSet<string>());
-        tree.CheckChrome();
-        return tree;
-    }
 }

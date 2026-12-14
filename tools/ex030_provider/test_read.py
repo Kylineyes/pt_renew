@@ -52,11 +52,15 @@ class ReadTests(unittest.TestCase):
             replay = replace_once(replay,'    $d[30048] = $true','    if ($d[30033]) { $d[30048] = $true }')
             replay = replace_once(replay,'    $result = Render-OrcaTree',
                                   '    $stack[0].CheckChrome()\n    $result = Render-OrcaTree')
+            replay = replace_once(replay,'    Write-OrcaJson ([pscustomobject]@{ phase=$phase; tree=$result })', '''
+    $fast = $stack[0].Render($frame.x,$frame.y)
+    Write-OrcaJson ([pscustomobject]@{ phase=$phase; tree=$result; fast=$fast })''')
             script = folder/'replay.ps1'
             script.write_bytes(replay.encode('utf-8-sig'))
             records = run_script(folder,script)
             for phase,record in zip(PHASES,records,strict=True):
                 check_tree(record,phase,samples)
+                self.assertEqual(record['fast'],record['tree'],phase)
 
     def test_fixture_events(self):
         # 用独立进程绑定匿名作业，以免测试运行器本身或其它用例成为其成员。

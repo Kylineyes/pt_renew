@@ -166,6 +166,20 @@ def fresh_profile(diagnostic):
     return re.fullmatch(stamp+re.escape(event),diagnostic) is not None
 
 
+def diagnostic_summary(diagnostic):
+    # 仅保留已知来源、行长、固定事件名及归一摘要。不能因识别了某一行而放行额外输出。
+    import hashlib
+    rows = []
+    for line in diagnostic.splitlines(keepends=True):
+        body = re.sub(rb'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z ',b'',line)
+        source = next((s for s in ('computer-use','orcad-telemetry','runtime','orcad')
+                       if body.startswith(('['+s+'] ').encode())), 'unknown')
+        event = re.match(rb'^\[orcad-telemetry\] \{"event":"([a-z_]{1,64})"',body)
+        rows.append(dict(source=source,bytes=len(line),event=event[1].decode() if event else None,
+                         profile=fresh_profile(line),digest=hashlib.sha256(body).hexdigest()))
+    return rows
+
+
 def capabilities(launcher,root,env,job,record):
     argv = [launcher,'computer','capabilities','--environment','local','--json']
     with sp.Popen(argv,cwd=root,env=env,stdout=sp.PIPE,stderr=sp.PIPE,stdin=sp.DEVNULL,
@@ -236,6 +250,8 @@ def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_re
             diagnostic = server.stderr.read()
             record['fresh_profile'] = fresh_profile(diagnostic)
             record['diagnostic_bytes'] = len(diagnostic)
+            if not record['fresh_profile']:
+                record['diagnostic_summary'] = diagnostic_summary(diagnostic)
             for reason in ('仍有在途请求','侧车退出异常','侧车退出超时','创建者提前断开','侧车断开或仍有在途请求','未分类'):
                 if ('隔离运行时未正常完成：'+reason).encode() in diagnostic:
                     record['reason'] = reason

@@ -26,6 +26,16 @@ function Assert-Chrome {
         if (!$rejected) { throw '异常标题栏节点未拒绝' }
     }
     $bar.Children.Clear()
+    foreach ($changes in @(@{30019=$true},@{30019=$false; 30005='verification code'},
+                           @{30019=$false; 30011='pin'},@{30019=$false; 30004='未知角色'})) {
+        $bad = $d.Clone()
+        $bad[30004]='按钮'; $bad[30043]=$true; $bad[30045]='合成值'
+        foreach ($k in $changes.Keys) { $bad[$k]=$changes[$k] }
+        $candidate=[Ex030Node]::FromFields($bad,7)
+        $rejected=$false
+        try { $null=$candidate.Render(0,0) } catch { $rejected=$true }
+        if (!$rejected) { throw '敏感或未知节点未拒绝' }
+    }
     $root.Children.Add($button)
     $rejected=$false
     try { $root.CheckChrome() } catch { $rejected=$true }
