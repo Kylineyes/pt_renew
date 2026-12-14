@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -116,7 +116,20 @@ python -B guest_runtime.py build --manifest $h --disposable-guest
 - 首次收尾 15 秒超时，后两次定位侧车仅断开 IPC 时超时；改由服务在资格查询后明确通知侧车，PowerShell 收 EOF 并 close 后回传确认，服务等侧车 close、清理结束才自行退出。两次额外诊断拒绝后，按上游源码确认只接受一条带时间戳的 `profile_state_authority_selected` 新建声明，旧配置、迁移或其它输出均拒绝。第六槽通过基础查询；追加常驻句柄检查后两次拒绝系统控制台宿主，现只另认 System32 下的 conhost，同样核原等待。
 - 最终 `probe9.log`：槽 `ex030-d9c8b3f3481e4cb89c2c03f0f19369b4`，服务 PID 10416；CLI、服务、侧车、PowerShell 及四个控制台宿主退出均为 0，作业余量 0。82 次 IPv4/IPv6 TCP 监听和 UDP 端点抽样未发现本作业监听。2.874 秒是含启动和退出的一次资格查询，**不是 P1 的窗口采集耗时**。证据见 `pve/` 下 `deps*.log`、`proc-tree*.log`、`build*.log`、`tc-*.log`、`probe*.log` 和 `cleanup.json`；清理错误布局产物及冗余缓存，按最后硬链接净减 800,013,045 字节，无新增归档。[六组非现场回归](../../../tools/ex030_provider/test_pve.py)通过。
 
-**仍待验证。** 快照抽样不排除瞬时监听，资格查询成功不证明拒绝路径；需补全树监听事件、权限与实际进程来源见证。显式退出握手仅用于资格模式，不能直接换成窗口读取。另核固定只读校准器、同代双路与请求时钟，才可进行[四阶段 P1](#ex030-p1-contract)。首次选线构建、原生另存和正式 H2 均未启动。
+**仍待验证。** 快照抽样不排除瞬时监听，资格查询成功不证明拒绝路径；后续[身份与权限见证](#ex030-pve-witness)已补实测进程来源，仍缺连续网络事件和实机读窗权限。显式退出握手仅用于资格模式，不能直接换成窗口读取。另核固定只读校准器、同代双路与请求时钟，才可进行[四阶段 P1](#ex030-p1-contract)。首次选线构建、原生另存和正式 H2 均未启动。
+
+<a id="ex030-pve-witness"></a>
+
+### P0-B 见证：身份链和退出实测通过，仍缺连续网络事件
+
+复用[项目客体制品](#ex030-pve) `0.1.0+f436959b25ca`，未重编或修改候选。`python -B tools/ex030_provider/pve_preflight.py --project-pve` 为[权限与事件条件预检](../../../tools/ex030_provider/pve_preflight.py)，不是操作许可。`pve_probe.py` 的 `passed` 只评价单次资格查询，`p1_allowed` 和 `dispatch_allowed` 均为 false。
+
+- **权限分两层。** [上游方法声明](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/runtime/rpc/methods/computer/computer.ts)中 `computer.capabilities` 只需 `workspace`，`computer.getAppState` 和 `computer.click` 要求 `desktop-control`。不能由查询成功推出有读窗权限。[源码测试](../../../tools/ex030_provider/pve_policy.js)用已核树及原调用者判定函数，验证未授桌控的配对方对后两者均被拒绝、有授权的对应正对照通过；仅比较方法声明，不执行读窗或点击。在内存合成受管团队禁止状态，原团队检查及能力入口均返回 `computer_use_disabled`。这四个拒绝是源码回归，非真实配对或在线权限拒绝证据。
+- **本机实测。** [身份见证](../../../tools/ex030_provider/pve_witness.py)以原句柄核对 CLI 启动器、服务、侧车及 PowerShell 的映像、出生 FILETIME、作业成员、同用户和会话 2、中完整性、未提升。[ACL 与 CIM 查询](../../../tools/ex030_provider/pve_witness.ps1)核私有根、bin、启动器、配置、提供方、profile 及元数据文件所有者和访问规则。仅按仍持有的三个常驻进程核父链、出生时间及完整参数，确认 `-NoLogo -NoProfile -NonInteractive -File <本槽脚本> -Serve`，无策略覆盖。SID 和命令行不入报告。不能据此推断同用户所有进程相互不可访问。
+- **作业及退场。** 首槽在取得常驻句柄时成员已变化，拒绝。后续资格槽在 CLI 原等待后固定给控制台宿主 150 ms 收尾，不重发查询，不适用于 P1。第二槽验证身份，第三槽接入作业完成端口；最终槽在 ACL 检查前同时开始端口抽样和作业事件记录。`build/pve30/ex030-9cc8e8231dac48f089033178006889a1/probe.json` 的 SHA-256 为 `5e92a524c9fccdca63982e54f1f9fcc49fea734473fbc65de4c7e570990c84de`。服务 10128、侧车 16848、提供方 11680、CLI 启动器 9980 和三名常驻控制台宿主原等待均为 0，剩余子进程 0。作业累计 17 个子进程（含见证工具），17 对创建和退出通知与内核计数相符。收到通知时的相对时刻不是内核创建时刻。149 次端口快照合计覆盖全部 17 个进程号，未见 TCP 监听或 UDP 端点；这不排除两帧间短暂监听。
+- **未过条件。** 普通权限 `StartTraceW` 尝试唯一空实时会话，返回 5（拒绝访问），未启用任何事件提供者。Security 日志元数据不可读，TCPIP 的 Operational 和 Diagnostic 通道均未启用。`preflight.log` 预期退出 2。未提权，未改系统审计、网卡、用户或执行策略。需要独立获准的 Windows 事件来源，在创建前至全部退场持续覆盖作业全树、IPv4/IPv6 TCP 监听和 UDP 绑定，并能核对无丢失及归属；只允许新开空会话也不足。不能用重复抽样代替。之后仍须另核实际只读权限、绑定、退出和[计时接口](#ex030-p1-contract)，不能直接复用资格模式。
+
+本机证据 `.local-analysis/acceptance-wave/ex030-orca/pve/witness/` 的 `identity1.log` 至 `identity4.log`、`log-status.txt`、`preflight.log`；[八组非现场回归](../../../tools/ex030_provider/test_pve.py)覆盖参数替换、身份错配、乱序及丢失。剩余现场见[探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 <a id="ex030-p1-contract"></a>
 

@@ -16,6 +16,7 @@ from uuid import uuid4
 from guest_probe import accept_ready, bind_job, check_pipe, configure, confirm_caps, count_processes
 from guest_runtime import COMMIT, TOOLS, digest, inventory, need, simple_env
 from pve_build import BASE, ROOT, check_machine, check_source, environment
+from pve_witness import SHELL, JobEvents, attest, identify, inspect
 
 DIST = ROOT/'dist'
 SLOT = DIST/'orcad'
@@ -67,7 +68,7 @@ def hold_children(stack,job,server):
     """CLI 返回后保留常驻子进程原句柄。退出后不按 PID 补查。"""
     api = ct.WinDLL('kernel32',use_last_error=True)
     api.OpenProcess.restype = w.HANDLE
-    expected = {'sidecar':NODE, 'provider':Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'}
+    expected = {'sidecar':NODE, 'provider':SHELL}
     found = {}
     members = job_pids(job)
     need(server in members,'运行时不属于本次作业')
@@ -120,6 +121,7 @@ def check_ports(pids):
 class Observer:
     """抽样不能证明两次检查之间没有短暂监听，结果不能用于正式放行。"""
     def __init__(self,job):
+        self.events = None
         self.job = job
         self.stop = Event()
         self.failure = None
@@ -130,6 +132,7 @@ class Observer:
     def observe(self):
         try:
             while not self.stop.is_set():
+                self.events.drain()
                 now = job_pids(self.job)
                 check_ports(now)
                 self.samples += 1
@@ -161,6 +164,21 @@ def fresh_profile(diagnostic):
     return re.fullmatch(stamp+re.escape(event),diagnostic) is not None
 
 
+def capabilities(launcher,root,env,job,record):
+    argv = [launcher,'computer','capabilities','--environment','local','--json']
+    with sp.Popen(argv,cwd=root,env=env,stdout=sp.PIPE,stderr=sp.PIPE,stdin=sp.DEVNULL,
+                  creationflags=sp.CREATE_NO_WINDOW) as child:
+        try:
+            record['launcher'] = identify(w.HANDLE(int(child._handle)),launcher,job)
+            stdout,stderr = child.communicate(timeout=35)
+            return sp.CompletedProcess(argv,child.returncode,stdout,stderr)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(5)
+                record['cli_forced'] = True
+
+
 def query(root,job,env,launcher,record):
     with ExitStack() as handles, sp.Popen([NODE,SLOT/'orcad-server.js'],cwd=root,env=env,stdin=sp.PIPE,stdout=sp.PIPE,
                   stderr=sp.PIPE,creationflags=sp.CREATE_NO_WINDOW) as server:
@@ -172,19 +190,27 @@ def query(root,job,env,launcher,record):
             need(not reader.is_alive() and lines and lines[0].endswith(b'\n'),'就绪超时或不完整')
             ready = accept_ready(lines[0],server.pid)
             check_pipe(ready,server)
+            initial = identify(w.HANDLE(int(server._handle)),NODE,job)
             record.update(server=server.pid,pipe_owner=True)
             check_ports(job_pids(job))
             cli_env = dict(env,EX030_RUNTIME_PID=str(server.pid),EX030_PIPE=ready['endpoint'],
                            ORCA_RUNTIME_SOURCE_ID=ready['source'],ORCA_RUNTIME_SOURCE_INCARNATION=ready['runtimeId'],
                            ORCA_RUNTIME_SOURCE_PROFILE_PATH=str(root/'profile'))
-            reply = sp.run([launcher,'computer','capabilities','--environment','local','--json'],cwd=root,env=cli_env,
-                           capture_output=True,stdin=sp.DEVNULL,timeout=35,creationflags=sp.CREATE_NO_WINDOW)
+            reply = capabilities(launcher,root,cli_env,job,record)
             record.update(cli_wait=reply.returncode,cli_stderr_bytes=len(reply.stderr))
             check_pipe(ready,server)
             try:
                 confirm_caps(reply.stdout,ready['runtimeId'])
                 record['caps'] = True
+                # 启动器已退出，给临时控制台宿主一次固定收尾时间；不重发请求，不重取失败身份。
+                # 仅用于资格查询，不得从 P1 计时中扣减。
+                need(ct.windll.kernel32.WaitForSingleObject(w.HANDLE(int(server._handle)),150)==258,
+                     '启动器退场期间运行时已退出')
                 children = hold_children(handles,job,server.pid)
+                identities = attest(root,env,job,server,children,NODE,SLOT)
+                need(identities['runtime']==initial,'运行时身份变化')
+                record.update(identities=identities,private_acl=True,command_chain=True)
+                check_pipe(ready,server)
                 check_ports(job_pids(job))
             finally:
                 server.stdin.write(b'stop\n')
@@ -226,7 +252,8 @@ def probe(approved):
     configure(root,NODE,SLOT/'out/cli/index.js')
     provider = binary/'runtime.ps1'
     shutil.copyfile(PROVIDER,provider)
-    record = dict(scope='capabilities-only',build=approved,dispatch_allowed=False,passed=False)
+    record = dict(scope='capabilities-only',build=approved,dispatch_allowed=False,passed=False,
+                  continuous_network_evidence=False,p1_allowed=False)
     observer = Observer(job)
     start = monotonic()
     try:
@@ -238,12 +265,21 @@ def probe(approved):
             lock_file(stack,provider,data['provider'])
             cfg = binary/'orca-launcher.cfg'
             lock_file(stack,cfg,digest(cfg))
+            observer.events = JobEvents(stack,job)
             check_ports(job_pids(job))
             observer.worker.start()
             try:
+                inspect(root,env)
+                need(count_processes(job)==1,'目录核验残留进程')
+                if observer.failure:
+                    raise observer.failure
                 query(root,job,env,launcher,record)
             finally:
                 observer.finish()
+            observer.events.finish(record)
+            members = {pid for code,pid,_ in observer.events.events if code==6}-{os.getpid()}
+            record['not_sampled'] = sorted(members-observer.seen)
+            need(observer.seen<=members,'抽样发现作业事件以外的进程')
             need(material()==data and record['server'] in observer.seen,'制品变更或未观察到运行时')
             record['passed'] = True
     finally:
@@ -251,7 +287,7 @@ def probe(approved):
                       elapsed=round(monotonic()-start,3))
         with (root/'probe.json').open('x',encoding='utf-8') as f:
             json.dump(record,f,indent=2)
-        print(record)
+        print({key:value for key,value in record.items() if key!='job_events'})
 
 
 if __name__=='__main__':
