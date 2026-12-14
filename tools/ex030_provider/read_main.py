@@ -208,6 +208,24 @@ def run(approved):
     execute(approved,data,ctx,'ex030-'+uuid4().hex,FOLDER)
 
 
+def finish_observation(observer,record,p1):
+    try:
+        # 四阶段齐备才记录真实结束标记。不让观察器或作业拒绝阻断原等待留证。
+        if p1 and p1.complete:
+            p1.retain_exit(record)
+    finally:
+        try:
+            observer.finish()
+        finally:
+            if p1 and not observer.worker.is_alive():
+                observer.events.collect(record)
+    if not p1 and count_processes(observer.job)==1 and 'identities' in record:
+        observer.events.finish(record)
+        starts = {pid for code,pid,_ in observer.events.events if code==6 and pid!=os.getpid()}
+        required = {record.get('reader',{}).get('pid'),record.get('read_pid')}
+        need({record['target']['pid'],*required}<=starts,'校准器、读取器或 CLI 未纳入作业事件')
+
+
 def execute(approved,data,ctx,name,folder,*,p1=None):
     audit,prepare,active,_,api = ctx
     job = bind_job()
@@ -263,19 +281,17 @@ def execute(approved,data,ctx,name,folder,*,p1=None):
                             record['target_wait'] = target.wait(5)
                             raise
             finally:
-                observer.finish()
-                if count_processes(job)==1 and 'identities' in record:
-                    observer.events.finish(record)
-                    starts = {pid for code,pid,_ in observer.events.events if code==6 and pid!=os.getpid()}
-                    required = p1.pids if p1 else {record.get('reader',{}).get('pid'),record.get('read_pid')}
-                    need({record['target']['pid'],*required}<=starts,'校准器、读取器或 CLI 未纳入作业事件')
+                finish_observation(observer,record,p1)
             need('job_children' in record and input_stamp()==record['input_stamp'] and record['target_wait']==0 and
                  inventory(dist)==data['slot'] and digest(slot/'A.PCB')==audit.BOARD_SHA,'退出时输入、目标或制品变化')
             if p1:
                 p1.finish(record)
+            need(count_processes(job)==1,'结算时仍有子进程')
             record['passed'] = True
         finally:
             record.update(samples=observer.samples,remaining=count_processes(job)-1)
+            if record['remaining']:
+                record['passed'] = False
             with (slot/'route.json').open('x',encoding='utf-8') as f:
                 json.dump(record,f,indent=2)
             print('只读结果：',record['passed'],'剩余子进程：',record['remaining'])

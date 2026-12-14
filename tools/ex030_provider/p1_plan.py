@@ -8,14 +8,16 @@ from uuid import uuid4
 
 from guest_runtime import digest, need
 from pve_build import ROOT, check_machine
-from pve_witness import SHELL
+from pve_witness import SHELL, check_events
 from pve_preflight import WAVE
-from read_build import HERE, NODE_REL, P1
+from read_build import GUARD, HERE, NODE_REL, P1
 from read_main import PIN, load_checks
 from read_route import verify_build
 
-BUILD = '275ad0ef85a62ca7e516623e8c208da4d2b02507c25390732cc28de73b61dd86'
-HELLO = 'ex030-8b6f25f369da484f93fbafad6f9321d4'
+GUARD_BUILD = '275ad0ef85a62ca7e516623e8c208da4d2b02507c25390732cc28de73b61dd86'
+GUARD_HELLO = 'ex030-8b6f25f369da484f93fbafad6f9321d4'
+BUILD = 'a469c13f5307419810830c3fabff54c5520382a16ae0ca2bcd26b332fbeb5824'
+HELLO = 'ex030-f713adc86b9f40ee9e7b7d3a54ba496d'
 BASE = WAVE/'ex030-orca/pve/p1'
 STAGES = ('main','menu','x','values')
 
@@ -26,27 +28,41 @@ def save(path,value):
         out.write(data)
 
 
-def lifecycle(root,ids,frames):
+def lifecycle(root,ids,frames,*,legacy=False):
     trace = root/'trace'
     start,end = [json.loads((trace/f'provider-{key}.json').read_bytes()) for key in ('start','exit')]
     need(start['providerPid']==ids['provider']['pid'] and start['sidecarPid']==ids['sidecar']['pid']
          and 0<start['started']<=start['created']<end['closed'] and end==dict(start,code=0,signal=None,
          closed=end['closed'],frames=frames) and not (trace/'provider.stderr').read_bytes(),
          '提供方原创建者、等待、帧数或错误流不符')
+    if not legacy:
+        exited = json.loads((trace/'provider-terminated.json').read_bytes())
+        need(type(exited['exited']) is int and start['created']<exited['exited']<=end['closed']
+             and type(exited['code']) is type(end['code']) is int
+             and exited==dict(start,code=0,signal=None,exited=exited['exited']),
+             '提供方原创建者退出与流关闭不符')
+        end['exited'] = exited['exited']
     return end
 
 
-def preflight():
-    old,data = verify_build(PIN),verify_build(BUILD,P1)
+def preflight(*,legacy=False):
+    build,source,name = (GUARD_BUILD,GUARD,GUARD_HELLO) if legacy else (BUILD,P1,HELLO)
+    old,data = verify_build(PIN),verify_build(build,source)
     need(all(old[k]==data[k] for k in ('script','node','batch','clock')) and old['slot'].keys()==data['slot'].keys()
          and {k for k in data['slot'] if old['slot'][k]!=data['slot'][k]}=={'.version','computer-sidecar.js'},
          '非第七批同提供方的见证构建')
-    hello = ROOT/HELLO
+    hello = ROOT/name
     report = json.loads((hello/'read.json').read_bytes())
-    need(report['build']==BUILD and report['scope']=='read-build-handshake-only' and report['passed'] is True
+    need(report['build']==build and report['scope']=='read-build-handshake-only' and report['passed'] is True
          and report['remaining']==0 and report['fresh_profile'] and report['pipe_owner'] and report['command_chain'],
          '无独立无窗资格记录')
-    lifecycle(hello,report['identities'],1)
+    if not legacy:
+        need(report['job_active']==1 and report['job_terminated']==0 and report['server_exit']==0
+             and all(report[key+'_wait']==0 for key in ('cli','runtime','provider','sidecar')),
+             '无窗握手未自然退出')
+        pids = {report['launcher']['pid'],*(item['pid'] for item in report['identities'].values())}
+        check_events(report['job_events'],report['job_children'],pids,report['job_owner'])
+    lifecycle(hello,report['identities'],1,legacy=legacy)
     need(digest(WAVE/'ex030-latency/segments.py')=='e0e9a2bd7da59d27156dec6f446be1e9ec1ba9bbbaf3f8cea6c710df0ee8ffec',
          '跨进程计时来源变化')
     return data

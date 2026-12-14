@@ -41,7 +41,7 @@ class JobEvents:
             self.events.append((code.value,member.value,perf_counter_ns()-self.origin))
         need(ct.get_last_error()==258,'读取完成端口失败')
 
-    def finish(self,record):
+    def collect(self,record):
         # JobObjectBasicAccountingInformation: 四个 LARGE_INTEGER 后是四个 DWORD。
         accounting = (ct.c_uint64*6)()
         need(self.api.QueryInformationJobObject(self.job,1,accounting,ct.sizeof(accounting),None),
@@ -49,28 +49,43 @@ class JobEvents:
         self.drain()
         record['job_events'] = self.events
         total = accounting[4]>>32
-        need(accounting[5]==1 and total>1,'作业仍有子进程或发生强制退出')
+        record.update(job_children=total-1,job_owner=os.getpid(),job_active=accounting[5]&0xffffffff,
+                      job_terminated=accounting[5]>>32)
+
+    def finish(self,record):
+        self.collect(record)
+        need(record['job_active']==1 and not record['job_terminated'],'作业仍有子进程或发生强制退出')
         pids = {record['launcher']['pid'],*(item['pid'] for item in record['identities'].values())}
-        record['job_children'] = total-1
-        record['job_owner'] = os.getpid()
-        check_events(self.events,total-1,pids,record['job_owner'])
+        check_events(self.events,record['job_children'],pids,record['job_owner'])
+
+
+def event_counts(events,total,owner):
+    """只核通知接收顺序和累计数。不能从 PID 推断进程身份，也不能替代原句柄等待。"""
+    need(type(total) is int and total>0 and type(owner) is int and owner>0,'作业累计数或所有者非法')
+    active,counts = set(),{}
+    previous = -1
+    for index,(code,pid,tick) in enumerate(events):
+        need(type(tick) is int and tick>=0 and tick>=previous and type(pid) is int and pid>0
+             and type(code) is int and code in (6,7),'非法事件、异常退出或时序逆转')
+        previous = tick
+        if pid==owner:
+            need(index==0 and code==6,'作业所有者事件异常')
+        elif code==6:
+            need(pid not in active,'同一进程号重叠创建')
+            active.add(pid)
+            counts[pid] = counts.get(pid,0)+1
+        else:
+            need(pid in active,'缺创建或重复退出')
+            active.remove(pid)
+    need(not active and sum(counts.values())==total,'进程未退场或累计数不符')
+    return counts
 
 
 def check_events(events,total,pids,owner):
-    seen,ended = set(),set()
-    previous = -1
-    for code,pid,tick in events:
-        need(type(pid) is int and pid>0 and type(tick) is int and 0<=tick and tick>=previous,'进程标识或事件时序无效')
-        previous = tick
-        if pid==owner and code==6 and len(seen)==0:
-            continue
-        if code==6:
-            need(pid not in seen,'进程号复用或重复通知')
-            seen.add(pid)
-        else:
-            need(code==7 and pid in seen and pid not in ended,'异常退出或缺少对应创建事件')
-            ended.add(pid)
-    need(len(seen)==total and seen==ended and len(pids)==4 and pids<=seen,'作业创建退出事件不全')
+    # 既有单阶段与资格查询保持原来的严格规则，不将 P1 的身份见证外推。
+    counts = event_counts(events,total,owner)
+    need(len(counts)==total,'进程号复用或重复通知')
+    need(len(pids)==4 and pids<=counts.keys(),'作业创建退出事件不全')
 
 
 def token_identity(handle):

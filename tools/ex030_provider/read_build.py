@@ -19,10 +19,11 @@ READ = ROOT/'read-store'
 NODE_REL = Path('runtimes')/('node-'+TOOLS['node'][3])/'node.exe'
 
 
-P1 = ROOT/'read-p1-guard'
+GUARD = ROOT/'read-p1-guard'
+P1 = ROOT/'read-p1-witness'
 
 
-def inputs(clock_hash,script_hash,*,p1=False):
+def inputs(clock_hash,script_hash,*,p1=False,legacy=False):
     """每处锚点必须唯一；只更改本次打包的内存输入。"""
     changes = {}
     def patch(name,before,after):
@@ -134,6 +135,13 @@ def inputs(clock_hash,script_hash,*,p1=False):
     readSave('provider-exit.json',JSON.stringify({...born,code,signal,closed:readTick(),frames:readFrames}))
   })
   return new DesktopScriptServeChannel(child, handlers)''')
+        if not legacy:
+            # 原创建者分别见证进程退出和流关闭；后者不能代替前者。
+            close = "  child.once('close',(code,signal) => {"
+            patch(channel,close,"""  child.once('exit',(code,signal) => {
+    readSave('provider-terminated.json',JSON.stringify({...born,code,signal,exited:readTick()}))
+  })
+"""+close)
     changes['src/main/'+channel+'.ts'] = stamp+'\nlet readFrames = 0, readReady = false\n'+changes['src/main/'+channel+'.ts']
     return changes
 

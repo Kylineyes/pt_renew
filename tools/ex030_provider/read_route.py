@@ -13,7 +13,7 @@ from pve_build import ROOT, check_machine
 from pve_preflight import check_read_inputs
 from pve_probe import CRITICAL, Observer, JobEvents, check_ports, job_pids, lock_file, query, verify_stage
 from pve_witness import inspect
-from read_build import BATCH, NODE_REL, P1, READ, inputs, read_script
+from read_build import BATCH, GUARD, NODE_REL, P1, READ, inputs, read_script
 
 
 def tick():
@@ -24,7 +24,7 @@ def tick():
 
 def verify_build(approved,source=READ):
     check_read_inputs()
-    need(source in (READ,P1),'未知只读构建目录')
+    need(source in (READ,GUARD,P1),'未知只读构建目录')
     manifest = source/'manifest.json'
     need(digest(manifest)==approved,'未核准的只读构建')
     data = json.loads(manifest.read_bytes())
@@ -32,7 +32,8 @@ def verify_build(approved,source=READ):
         need(digest(source/name)==data[key], '独立制品漂移：'+key)
     need((source/'runtime.ps1').read_bytes()==read_script(),'提供方与构建源不符')
     need(data['slot']==inventory(source/'orcad') and digest(BATCH)==data['batch'],'只读制品不符')
-    need(json.loads((source/'inputs.json').read_bytes())==inputs(data['clock'],data['script'],p1=source==P1),'打包覆盖与来源不符')
+    expected = inputs(data['clock'],data['script'],p1=source!=READ,legacy=source==GUARD)
+    need(json.loads((source/'inputs.json').read_bytes())==expected,'打包覆盖与来源不符')
     return data
 
 
