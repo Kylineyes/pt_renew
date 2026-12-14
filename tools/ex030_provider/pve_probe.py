@@ -204,7 +204,7 @@ def capabilities(launcher,root,env,job,record):
                 record['cli_forced'] = True
 
 
-def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_ready=None):
+def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_ready=None,p2=None):
     record['runtime_start_ns'] = perf_counter_ns()
     with ExitStack() as handles, sp.Popen([node,slot/'orcad-server.js'],cwd=root,env=env,stdin=sp.PIPE,stdout=sp.PIPE,
                   stderr=sp.PIPE,creationflags=sp.CREATE_NO_WINDOW) as server:
@@ -228,7 +228,11 @@ def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_re
             record.update(cli_wait=reply.returncode,cli_stderr_bytes=len(reply.stderr))
             check_pipe(ready,server)
             try:
-                confirm_caps(reply.stdout,ready['runtimeId'])
+                if p2 is None:
+                    confirm_caps(reply.stdout,ready['runtimeId'])
+                else:
+                    need(len(companions)==1 and on_ready and not env.get('EX030_PROBE_ONLY'),'非独立动作校准')
+                    p2.confirm(root,ready,reply.stdout)
                 record['caps'] = True
                 # 启动器已退出，给临时控制台宿主一次固定收尾时间；不重发请求，不重取失败身份。
                 # 仅用于资格查询，不得从 P1 计时中扣减。
@@ -263,8 +267,7 @@ def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_re
                 server.stdin.close()
                 record['runtime_wait'] = server.wait(15)
                 record['runtime_wait_ns'] = perf_counter_ns()
-            for process in companions:
-                need(process.wait(timeout=55)==0,'校准器未正常退场')
+            companion_codes = [process.wait(timeout=55) for process in companions]
             wait_children(children,record)
             record['children_wait_ns'] = perf_counter_ns()
             need(count_processes(job)==1,'仍有本槽后代')
@@ -289,6 +292,7 @@ def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_re
                  '运行时有额外输出或退出异常')
             if observation_error is not None:
                 raise observation_error
+            need(not any(companion_codes),'校准器未正常退场')
         finally:
             if server.poll() is None:
                 server.kill()

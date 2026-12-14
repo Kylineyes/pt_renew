@@ -11,7 +11,7 @@ const pending = new Set(Object.keys(edits))
 ORCAD_BUNDLE_PLUGINS.unshift({
   name: 'ex030-read-only',
   setup(build) {
-    build.onLoad({filter: /[\\/]src[\\/]main[\\/].*\.ts$/}, ({path}) => {
+    build.onLoad({filter: /[\\/]src[\\/](main|cli)[\\/].*\.ts$/}, ({path}) => {
       const key = relative(process.cwd(),path).split(sep).join('/')
       if (!Object.hasOwn(edits,key)) return
       pending.delete(key)

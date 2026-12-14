@@ -1,0 +1,100 @@
+"""仅对首选或按键独立探针签发单槽、一次、限时校准计划，不打开窗口。"""
+import argparse
+import ctypes as ct
+import os
+import re
+import time
+from uuid import uuid4
+
+from guest_runtime import digest,need
+from p1_live import idle_stamp
+from p1_plan import BASE as PRIOR,save,lifecycle
+from p2_build import HERE,ROOT,SELECT,KEYS,P2,verify
+from p2_check import PROBE,HELLO_SHA
+from pve_build import check_machine
+from pve_witness import check_events
+from read_main import load_checks,input_stamp
+
+BASE = PRIOR.parent/'p2'
+BUILDS = {
+    'select':(SELECT,'24bfbaf7efb5046ffb3eb1606dc52b755244422777107fd3c7d59a8c91441c4a','ex030-5ffb6bd4243741f6b47d14071316bb28'),
+}
+
+
+def idle(active):
+    active(2)
+    return idle_stamp(ct.windll.kernel32.GetTickCount(),input_stamp())
+
+
+def target(mode):
+    if mode=='select':
+        return PROBE,P2/'select-read.exe','--external-selection'
+    from p2_keys import EXE
+    return EXE,KEYS/'keys-read.exe','--external-keys'
+
+
+def qualify(mode):
+    source,build,hello = BUILDS[mode]
+    data = verify(source,build)
+    root = ROOT/hello
+    audit = load_checks()[0]
+    record = audit.read(root/'read.json')
+    need(record['build']==build and record['passed'] is True and record['scope']=='read-build-handshake-only'
+         and record['remaining']==record['job_terminated']==0 and record['job_active']==1 and record['fresh_profile']
+         and record['pipe_owner'] and record['command_chain'] and record['private_acl']
+         and digest(root/'trace/response-1.raw')==HELLO_SHA and all(audit.preflight().values()),'缺无窗资格或输入变化')
+    ids = record['identities']
+    check_events(record['job_events'],record['job_children'],{record['launcher']['pid'],*(v['pid'] for v in ids.values())},record['job_owner'])
+    lifecycle(root,ids,1)
+    exe,reader,_ = target(mode)
+    need(digest(reader)==data['reader'] and digest(exe)==data['probe'],'校准器或独立读数映像不符')
+    return data
+
+
+def plan(mode,name,owner,issued):
+    need(re.fullmatch('ex030-[0-9a-f]{32}',name) and owner and type(issued) is int and issued>0,'无效计划参数')
+    need(BASE.resolve()==BASE and ROOT.resolve()==ROOT and BASE.is_dir(),'证据根变化')
+    exe,reader,arg = target(mode)
+    return dict(mode=mode,run=name,owner=owner,issued=issued,session=2,build=BUILDS[mode][1],
+                root=str(ROOT/name),slot=str(BASE/name),argv=[str(exe),arg],reader=str(reader),
+                actions=['select'] if mode=='select' else ['m','t','tab'],board=load_checks()[0].BOARD_SHA,
+                sources={f.name:digest(f) for f in HERE.glob('*.py')})
+
+
+def fresh(permit):
+    name = permit['run']
+    need(not any(p.exists() for p in (BASE/name,ROOT/name,BASE/(permit['build']+'.once'),
+                                      BASE/(name+'.refused.json'))),'已有计划拒绝、消费或旧槽，禁止重发')
+
+
+def reserve(mode):
+    qualify(mode)
+    idle(load_checks()[2])
+    permit = plan(mode,'ex030-'+uuid4().hex,os.environ['PI_SESSION_ID'],time.perf_counter_ns())
+    fresh(permit)
+    path = BASE/(permit['run']+'.plan.json')
+    save(path,permit)
+    print(permit['run'],digest(path))
+
+
+def load(mode,name,sha):
+    need(re.fullmatch('ex030-[0-9a-f]{32}',name),'无效槽名')
+    path = BASE/(name+'.plan.json')
+    need(digest(path)==sha,'非父级原计划')
+    audit = load_checks()[0]
+    permit = audit.read(path)
+    need(digest(path)==sha and audit.eq(permit,plan(mode,name,permit['owner'],permit['issued'])),'计划或源码漂移')
+    return permit
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--project-pve',action='store_true')
+    parser.add_argument('--mode',choices=BUILDS,required=True)
+    parser.add_argument('--reserve',action='store_true')
+    args = parser.parse_args()
+    check_machine(args.project_pve)
+    if args.reserve:
+        reserve(args.mode)
+    else:
+        print('未签发，仅重核制品：',len(qualify(args.mode)['slot']))

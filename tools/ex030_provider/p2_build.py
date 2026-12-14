@@ -1,0 +1,103 @@
+"""独立 P2 构建：空参预热不查询，保留原 CLI main、传输、权限与全链路时钟。"""
+import argparse
+import json
+import shutil
+
+from build import replace_once
+from guest_runtime import digest,inventory,need
+from p2_check import preflight
+from pve_build import ROOT,check_machine,check_source,environment
+from read_build import HERE,REPO,P2,NODE_REL,bundle,inputs,provider_bytes,target_hashes
+from read_route import handshake_only
+
+SELECT = ROOT/'live-select'
+KEYS = ROOT/'live-keys'
+
+
+def cli():
+    path = 'src/cli/index.ts'
+    text = (REPO/path).read_text('utf-8')
+    text = replace_once(text,'if (require.main === module) {\n  void main(process.argv.slice(2),',
+                        (HERE/'p2-cli.ts').read_text('utf-8')+'''
+if (require.main === module) {
+  void p2Arguments().then(args => main(args,''')
+    return path,replace_once(text,'  }).finally(closeAdmittedEnvironmentStore)',
+                             '  })).finally(closeAdmittedEnvironmentStore)')
+
+
+def selection_script():
+    source = provider_bytes(P2).decode('utf-8-sig')
+    anchor = '            [OrcaDesktopWin32]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)'
+    source = replace_once(source,anchor,'''            $script:issued = [Diagnostics.Stopwatch]::GetTimestamp()
+            if (![Ex030Foreground]::Fresh($start,$script:issued)) { throw '按下前已过期' }
+'''+anchor)
+    source = replace_once(source,"    Assert-SelectedTrack $s $after",'''    Assert-SelectedTrack $s $after
+    [IO.File]::WriteAllText([IO.Path]::Combine($dir,'trace','select.qpc'),$script:issued.ToString())''')
+    return source.encode('utf-8-sig')
+
+
+def content(dest,clock):
+    if dest==KEYS:
+        from p2_keys import key_content
+        script,changes = key_content(clock)
+    else:
+        need(dest==SELECT,'未核定的 P2 构建')
+        script = selection_script()
+        from hashlib import sha256
+        changes = inputs(clock,sha256(script).hexdigest(),p1=True,selection=True)
+    key,src = cli()
+    changes[key] = src
+    return script,changes
+
+
+def targets(dest):
+    if dest==KEYS:
+        from p2_keys import key_targets
+        return key_targets(dest)
+    return target_hashes(P2)
+
+
+def build(dest):
+    base = preflight()
+    env = environment(ROOT)
+    check_source(REPO,env)
+    need(dest in (SELECT,KEYS) and dest.resolve()==dest,'非独立 P2 目录')
+    script,changes = content(dest,base['clock'])
+    dest.mkdir()
+    if dest==KEYS:
+        from p2_keys import compile_keys_reader
+        compile_keys_reader(dest,env)
+    clock = dest/'read-clock.node'
+    shutil.copyfile(P2/clock.name,clock)
+    need(digest(clock)==base['clock'],'时钟漂移')
+    file = dest/'runtime.ps1'
+    file.write_bytes(script)
+    bundle(dest,env,clock,file,changes,targets(dest))
+
+
+def verify(dest,approved):
+    base = preflight()
+    need(dest in (SELECT,KEYS) and digest(dest/'manifest.json')==approved,'非核定的 P2 清单')
+    data = json.loads((dest/'manifest.json').read_bytes())
+    for key,path in [('node',NODE_REL),('clock','read-clock.node'),('inputs','inputs.json'),('script','runtime.ps1')]:
+        need(digest(dest/path)==data[key],'制品变化：'+key)
+    script,edits = content(dest,base['clock'])
+    need((dest/'runtime.ps1').read_bytes()==script and json.loads((dest/'inputs.json').read_bytes())==edits
+         and all(data[k]==base[k] for k in ('clock','node')) and targets(dest).items()<=data.items()
+         and data['slot']==inventory(dest/'orcad') and data['slot'].keys()==base['slot'].keys()
+         and data['slot']['bin/orca.exe']==base['slot']['bin/orca.exe'],'P2 与打包来源不符')
+    return data
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--project-pve',action='store_true')
+    parser.add_argument('--mode',choices=('select','keys'),required=True)
+    parser.add_argument('--hello',help='只核指定清单的无窗握手')
+    args = parser.parse_args()
+    check_machine(args.project_pve)
+    dest = SELECT if args.mode=='select' else KEYS
+    if args.hello:
+        handshake_only(args.hello,dest,verify(dest,args.hello))
+    else:
+        build(dest)

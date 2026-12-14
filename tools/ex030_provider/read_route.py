@@ -96,6 +96,10 @@ def handshake(root,record,ready,stdout,begin):
 
 def qualify(approved,source=READ):
     data = verify_build(approved,source)
+    handshake_only(approved,source,data)
+
+
+def handshake_only(approved,source,data):
     job = bind_job()
     root = ROOT/('ex030-'+uuid4().hex)
     record = dict(scope='read-build-handshake-only',build=approved,passed=False,p1_allowed=False,dispatch_allowed=False)
