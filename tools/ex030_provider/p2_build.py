@@ -15,7 +15,7 @@ KEYS = ROOT/'live-keys-modal'
 VALUES = ROOT/'live-values'
 COMMIT = ROOT/'live-commit-pair'
 CHAIN = ROOT/'live-chain'
-DISCARD = ROOT/'live-discard-host'
+DISCARD = ROOT/'live-discard-sha'
 MODES = {'discard':DISCARD,'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT}
 
 
@@ -104,7 +104,7 @@ def build(dest):
         from discard_sample import context_source,host_source
         from p2_reader import compile_reader
         compile_reader(dest,env,keys_source=context_source('shell'))
-        (dest/'discard-reader.ps1').write_bytes(host_source())
+        (dest/'discard-reader.ps1').write_bytes(host_source(dest))
     if dest==CHAIN:
         from chain_build import chain_reader
         from p2_reader import compile_reader

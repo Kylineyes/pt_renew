@@ -79,10 +79,15 @@ class Discard(unittest.TestCase):
         self.assertEqual(a['start'],b['start'])
         self.assertEqual([i for i,(x,y) in enumerate(zip(a['rows'],b['rows'],strict=True)) if x!=y],[1,2,3])
         for phase in ('business','exit'):
-            p = sp.run(reader_args(DISCARD/'keys-read.exe',phase),input=b'',capture_output=True,
-                       creationflags=sp.CREATE_NO_WINDOW,timeout=6)
-            self.assertEqual((p.returncode,p.stderr),(24,b''))
-            self.assertIn(b'query=false',p.stdout)
+            from read_main import preload
+            args = reader_args(DISCARD/'keys-read.exe',phase)
+            with sp.Popen(args,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.PIPE,bufsize=0,
+                          creationflags=sp.CREATE_NO_WINDOW) as p:
+                self.assertIn(b'query=false',preload(p,phase))
+                actual = load_checks()[-1].inspect(p)['image']
+                self.assertEqual(p.communicate(timeout=6),(b'',b''))
+                self.assertEqual(p.returncode,24)
+                self.assertEqual(actual,str(args[0]))
 
     def test_frame(self):
         script = """

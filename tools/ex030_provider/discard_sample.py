@@ -28,20 +28,24 @@ def discard_reader():
                         '{"business","exit"}').encode()
 
 
-def host_source():
-    return (HERE/'discard-reader.ps1').read_text('utf-8').encode('ascii')
+def host_source(dest):
+    return replace_once((HERE/'discard-reader.ps1').read_text('utf-8'),'@READER_SHA@',
+                        digest(dest/'keys-read.exe')).encode('ascii')
 
 
 def reader_args(reader,phase):
     from pve_witness import SHELL
     need(phase in ('business','exit'),'非放弃框阶段')
-    return [SHELL,'-NoLogo','-NoProfile','-NonInteractive','-File',reader.with_name('discard-reader.ps1'),phase]
+    # SystemRoot 常为全大写，启动前解析到磁盘实际大小写，仍逐字核对原句柄映像。
+    shell = SHELL.resolve(strict=True)
+    need(shell==SHELL and not SHELL.is_symlink(),'系统宿主路径改变')
+    return [shell,'-NoLogo','-NoProfile','-NonInteractive','-File',reader.with_name('discard-reader.ps1'),phase]
 
 
 def targets(dest):
     host = dest/'discard-reader.ps1'
     need(digest(EXE)==SHA and (dest/'KeyReader.cs').read_bytes()==context_source('shell') and
-         host.read_bytes()==host_source(),'放弃框探针、读取器或宿主改变')
+         host.read_bytes()==host_source(dest),'放弃框探针、读取器或宿主改变')
     return dict(probe=SHA,reader=digest(dest/'keys-read.exe'),reader_source=digest(dest/'KeyReader.cs'),
                 reader_host=digest(host))
 
