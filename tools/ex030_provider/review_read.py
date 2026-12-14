@@ -1,10 +1,11 @@
-"""只读校准失败复核：缺属性时不猜测布尔值，不接入现场，不修改候选。"""
+"""离线复核拒绝记录和新槽原帧。不接入现场，不将迟到或缺守卫的回执追认为通过。"""
 from collections import Counter
 import json
 from guest_runtime import digest, need
 from pve_preflight import check_read_inputs
 from read_main import FOLDER, load_checks, rows
-from read_route import ROOT
+from read_route import ROOT, trace
+from pve_witness import check_events
 
 
 def classify(row):
@@ -67,6 +68,37 @@ def review(name):
              '不是已知 RPC 拒绝')
     result['elapsed_ms'] = {k:round(1000*(v-marks['start'])/record['qpc_hz'],3) for k,v in marks.items()}
     return result
+
+
+def review_frames(name):
+    """只核对已落盘的整树、进程事件与计时点，不补录事后守卫。"""
+    slot = FOLDER/name
+    root = ROOT/name
+    audit,*_ = load_checks()
+    record = json.loads((slot/'route.json').read_bytes())
+    need(record['scope']=='main-read-only' and not record['dispatch_allowed'] and not record['p1_allowed'],
+         '非主窗资格校准')
+    need(all(record[k]==0 for k in ('target_wait','provider_wait','sidecar_wait','runtime_wait','remaining',
+                                    'read_wait','reader_wait')) and not record.get('target_forced'), '退出异常')
+    events = record['job_events']
+    pids = {record['launcher']['pid'],*(item['pid'] for item in record['identities'].values())}
+    check_events(events,record['job_children'],pids,record['job_owner'])
+    need({record['target']['pid'],record['reader']['pid'],record['read_pid']}<=
+         {pid for code,pid,_ in events if code==6 and pid!=record['job_owner']}, '采集进程事件缺失')
+    need(digest(slot/'A.PCB')==audit.BOARD_SHA,'板图变化')
+    before = record['before']
+    view = audit.decode((slot/'reader.raw').read_bytes())
+    cli = audit.decode((slot/'cli.raw').read_bytes())
+    marks = record['qpc'].copy()
+    stamps,req,resp = trace(root,2,record,cli,'computer.getAppState',marks['cli_publish'],marks['cli_first'])
+    marks.update(stamps)
+    audit.native_request(audit.decode(req),record['target'],before['hwnd'])
+    count = audit.focused('main',view,before,expected_board=slot/'A.PCB')
+    snap,total = audit.result_tree(cli,view)
+    audit.qualify_native(audit.decode(resp),audit.decode(req),snap,view)
+    need(total==count==108,'整树数目不符')
+    return dict(run=name,nodes=count,job_children=record['job_children'],p1_allowed=False,
+                elapsed_ms={k:round(1000*(v-marks['start'])/record['qpc_hz'],3) for k,v in marks.items()})
 
 
 if __name__=='__main__':

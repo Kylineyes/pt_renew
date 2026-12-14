@@ -15,7 +15,7 @@ from pve_probe import PROVIDER, CRITICAL
 HERE = Path(__file__).resolve().parent
 REPO = ROOT/'src'
 BATCH = PROJECT/'build/ex030-cache/batch.exe'
-READ = ROOT/'read-profile'
+READ = ROOT/'read-chrome'
 NODE_REL = Path('runtimes')/('node-'+TOOLS['node'][3])/'node.exe'
 
 
@@ -129,6 +129,10 @@ def read_script():
     node = replace_once(original, 'public sealed class Ex030Node', 'public sealed partial class Ex030Node')
     node = replace_once(node,'E.IsPasswordProperty, E.IsInvokePatternAvailableProperty',
                         'E.IsPasswordProperty, E.IsTextPatternAvailableProperty, E.IsInvokePatternAvailableProperty')
+    node = replace_once(node,'public bool IsEnabled, IsPassword;', 'public bool IsEnabled; public bool? IsPassword;')
+    node = replace_once(node,'IsPassword = Required<bool>(data, E.IsPasswordProperty)', 'IsPassword = ReadPassword(data)')
+    source = replace_once(source,'    $value = Get-OrcaValueText $Element',
+                          '    $value = if ($null -eq $Element.IsPassword) { "" } else { Get-OrcaValueText $Element }')
     node = replace_once(node, 'return Visit(root.GetUpdatedCache(request), pid, 0, maxDepth, maxNodes, new HashSet<string>());',
                         'return ReadCached(root.GetUpdatedCache(request), pid, maxDepth, maxNodes);')
     node += '\n'+(HERE/'ReadCache.cs').read_text('utf-8')

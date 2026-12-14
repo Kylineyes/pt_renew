@@ -24,7 +24,7 @@ from read_route import handshake, stage, tick, trace, verify_build
 
 READER = BATCH.with_name('cache-read.exe')
 FOLDER = WAVE/'ex030-orca/pve/read'
-PIN = '39bcf46d963362182a1d4173180978e29620dacb0b10164ac5ce9494ac5faf77'
+PIN = '193d10885d5c8a490a038b37647a4f0d6d922c7304eb99869765bf98a131ee53'
 
 
 def load_checks():

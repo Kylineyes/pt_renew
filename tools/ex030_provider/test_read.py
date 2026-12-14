@@ -7,7 +7,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from read_build import BATCH, READ, ROOT, inputs
+from build import BASE, HERE, replace_once
+from read_build import BATCH, READ, ROOT, inputs, read_script
+from verify import PHASES, check_tree, load_samples, run as run_script
 from read_main import PIN, load_checks, run
 from read_route import stage, trace, verify_build
 
@@ -33,6 +35,28 @@ class ReadTests(unittest.TestCase):
         self.assertNotIn('projectGroup.list',admission)
         self.assertNotIn('repo.list',admission)
         self.assertTrue(all(load_checks()[0].preflight().values()))
+
+    def test_chrome(self):
+        samples = load_samples()
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp:
+            root = Path(tmp)
+            (root/'runtime.ps1').write_bytes(read_script())
+            folder = root/'offline'
+            folder.mkdir()
+            replay = (HERE/'replay.ps1').read_text('utf8')
+            replay = replace_once(replay,'function Assert-Synthetic {',
+                                  (HERE/'test-chrome.ps1').read_text('utf8')+'function Assert-Synthetic {')
+            replay = replace_once(replay,'    $d[30019] = $false', '''    if ($d[30011] -cnotin @('TitleBar','SystemMenuBar','Item 1','Close','Minimize','Maximize')) {
+        $d[30019] = $false
+    }''')
+            replay = replace_once(replay,'    $d[30048] = $true','    if ($d[30033]) { $d[30048] = $true }')
+            replay = replace_once(replay,'    $result = Render-OrcaTree',
+                                  '    $stack[0].CheckChrome()\n    $result = Render-OrcaTree')
+            script = folder/'replay.ps1'
+            script.write_bytes(replay.encode('utf-8-sig'))
+            records = run_script(folder,script)
+            for phase,record in zip(PHASES,records,strict=True):
+                check_tree(record,phase,samples)
 
     def test_fixture_events(self):
         # 用独立进程绑定匿名作业，以免测试运行器本身或其它用例成为其成员。
