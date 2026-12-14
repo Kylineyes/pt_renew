@@ -24,7 +24,7 @@ from read_route import handshake, stage, tick, trace, verify_build
 
 READER = BATCH.with_name('cache-read.exe')
 FOLDER = WAVE/'ex030-orca/pve/read'
-PIN = '1810c02940f416074095af38215ad65bfefac54c2eb50996f8c320c3f850b365'
+PIN = '39bcf46d963362182a1d4173180978e29620dacb0b10164ac5ce9494ac5faf77'
 
 
 def load_checks():
@@ -150,6 +150,7 @@ def measure(ctx,root,slot,record,target,env,identity,reader_env,server,children,
                 with sp.Popen(argv,cwd=root,env=env,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.PIPE,
                               creationflags=sp.CREATE_NO_WINDOW,bufsize=0) as cli:
                     marks['cli_created'] = tick()
+                    record['read_pid'] = cli.pid
                     task = pool.submit(drain,cli,'cli',blobs,marks)
                     budget()
                     marks['reader_publish'] = tick()
@@ -211,6 +212,8 @@ def run(approved):
     record = dict(scope='main-read-only',session=os.environ['PI_SESSION_ID'],build=approved,
                   dispatch_allowed=False,p1_allowed=False,passed=False)
     with ExitStack() as stack:
+        # 夹具校验会创建 Git 子进程。作业累计计数始于绑定，必须在准备前关联端口。
+        observer.events = JobEvents(stack,job)
         dist,node,launcher = stage(root,data,stack)
         lock_file(stack,BATCH,audit.BATCH)
         lock_file(stack,READER,audit.READER)
@@ -221,7 +224,8 @@ def run(approved):
         target_env.update(QT_QPA_PLATFORM='windows',QT_PLUGIN_PATH=qt['QT_PLUGIN_PATH'],
                           PATH=qt['PATH'].split(os.pathsep)[0]+os.pathsep+target_env['PATH'])
         reader_env = dict(env)
-        observer.events = JobEvents(stack,job)
+        observer.events.drain()
+        record['preparation_children'] = sum(code==6 and pid!=os.getpid() for code,pid,_ in observer.events.events)
         try:
             observer.worker.start()
             try:
@@ -253,6 +257,9 @@ def run(approved):
                 observer.finish()
                 if count_processes(job)==1 and 'identities' in record:
                     observer.events.finish(record)
+                    starts = {pid for code,pid,_ in observer.events.events if code==6 and pid!=os.getpid()}
+                    need({record['target']['pid'],record.get('reader',{}).get('pid'),record.get('read_pid')}<=starts,
+                         '目标、独立读取器或只读 CLI 未纳入作业事件')
             need('job_children' in record and input_stamp()==record['input_stamp'] and record['target_wait']==0 and
                  inventory(dist)==data['slot'] and digest(slot/'A.PCB')==audit.BOARD_SHA,'退出时输入、目标或制品变化')
             record['passed'] = True

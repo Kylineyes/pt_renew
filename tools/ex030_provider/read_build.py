@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess as sp
 
+from build import replace_once
 from guest_runtime import COMMIT, TOOLS, digest, inventory, need
 from pve_build import ROOT, PROJECT, check_machine, check_source, environment
 from pve_preflight import check_read_inputs
@@ -14,7 +15,7 @@ from pve_probe import PROVIDER, CRITICAL
 HERE = Path(__file__).resolve().parent
 REPO = ROOT/'src'
 BATCH = PROJECT/'build/ex030-cache/batch.exe'
-READ = ROOT/'read-catalog'
+READ = ROOT/'read-profile'
 NODE_REL = Path('runtimes')/('node-'+TOOLS['node'][3])/'node.exe'
 
 
@@ -119,6 +120,21 @@ def make_clock(dest,env):
     return clock
 
 
+def read_script():
+    # 原版、已验资格版及其离线回放均不变；只有本候选附带缓存诊断。
+    source = PROVIDER.read_text('utf-8-sig')
+    source = replace_once(source,"[IO.Path]::Combine($PSScriptRoot,'target','batch.exe')",
+                          "'"+str(BATCH).replace("'","''")+"'")
+    original = (HERE/'Node.cs').read_text('utf-8')
+    node = replace_once(original, 'public sealed class Ex030Node', 'public sealed partial class Ex030Node')
+    node = replace_once(node,'E.IsPasswordProperty, E.IsInvokePatternAvailableProperty',
+                        'E.IsPasswordProperty, E.IsTextPatternAvailableProperty, E.IsInvokePatternAvailableProperty')
+    node = replace_once(node, 'return Visit(root.GetUpdatedCache(request), pid, 0, maxDepth, maxNodes, new HashSet<string>());',
+                        'return ReadCached(root.GetUpdatedCache(request), pid, maxDepth, maxNodes);')
+    node += '\n'+(HERE/'ReadCache.cs').read_text('utf-8')
+    return replace_once(source,original,node).encode('utf-8-sig')
+
+
 def build(dest):
     check_read_inputs()
     env = environment(ROOT)
@@ -127,10 +143,7 @@ def build(dest):
     dest.mkdir(mode=0o700)
     clock = make_clock(dest,env)
     script = dest/'runtime.ps1'
-    anchor = b"[IO.Path]::Combine($PSScriptRoot,'target','batch.exe')"
-    raw = PROVIDER.read_bytes()
-    need(raw.count(anchor)==1,'不是已知校准入口')
-    script.write_bytes(raw.replace(anchor,("'"+str(BATCH).replace("'","''")+"'").encode()))
+    script.write_bytes(read_script())
     changes = inputs(digest(clock),digest(script))
     files = dest/'inputs.json'
     files.write_text(json.dumps(changes,sort_keys=True),encoding='utf-8')
