@@ -14,8 +14,8 @@ from read_build import HERE, NODE_REL, P1
 from read_main import PIN, load_checks
 from read_route import verify_build
 
-BUILD = 'e946e72018462159d037bd6eaf0040a3dbaf2b2299a706a8d4e5fe9e91a34dd1'
-HELLO = 'ex030-8cad31ac02314b3a80b26bb47748841c'
+BUILD = '275ad0ef85a62ca7e516623e8c208da4d2b02507c25390732cc28de73b61dd86'
+HELLO = 'ex030-8b6f25f369da484f93fbafad6f9321d4'
 BASE = WAVE/'ex030-orca/pve/p1'
 STAGES = ('main','menu','x','values')
 
@@ -81,8 +81,10 @@ def reserve():
 def load_plan(run,sha):
     need(re.fullmatch('ex030-[0-9a-f]{32}',run),'非本批槽名')
     path = BASE/(run+'.plan.json')
+    need(not (BASE/(run+'.refused.json')).exists(),'本计划已拒绝，不能重新消费')
     raw = path.read_bytes()
-    need(digest(path)==sha,'槽外授权摘要不符')
+    from hashlib import sha256
+    need(digest(path)==sha==sha256(raw).hexdigest(),'槽外授权摘要不符')
     permit = json.loads(raw)
     need(permit==plan(run,permit['owner'],permit['issued']) and permit['owner']!=os.environ['PI_SESSION_ID']
          and 0<time.perf_counter_ns()-permit['issued']<300_000_000_000,'计划漂移、自批或预备已超时')

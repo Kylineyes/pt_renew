@@ -11,7 +11,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import p1_plan as plans
-from p1_live import bind_policy,run
+from p1_live import bind_policy,idle_stamp,run
 from p1_port import Port,correlation,drain,pending
 from read_main import load_checks
 
@@ -42,6 +42,9 @@ class Tests(unittest.TestCase):
                         plans.load_plan(name,sha)
             with patch.dict(os.environ,PI_SESSION_ID='offline'),self.assertRaises(ValueError):
                 plans.load_plan(name,sha)
+            plans.save(Path(tmp)/(name+'.refused.json'),{'consumed':False})
+            with self.assertRaisesRegex(ValueError,'本计划已拒绝'):
+                plans.load_plan(name,sha)
             with self.assertRaises(FileExistsError):
                 plans.save(file,permit)
             with self.assertRaises(ValueError):
@@ -66,6 +69,22 @@ class Tests(unittest.TestCase):
             self.assertEqual(joined,original)
             replay.execute(session,n,(record,blobs))
         self.assertFalse(session.close(end)['dispatch_allowed'])
+
+    def test_failed_stage(self):
+        import review_p1
+        with tempfile.TemporaryDirectory(dir=plans.BASE) as tmp,patch.object(review_p1,'BASE',Path(tmp)):
+            name = 'ex030-'+uuid4().hex
+            path = Path(tmp)/(name+'.plan.json')
+            plans.save(path,{'run':name})
+            with self.assertRaisesRegex(ValueError,'非原计划'):
+                review_p1.review(name,'0'*64)
+
+    def test_idle(self):
+        for now,last in [(10,11),(100,100),(15999,1000),(0x80000000,0)]:
+            with self.assertRaises(ValueError):
+                idle_stamp(now,last)
+        self.assertEqual(idle_stamp(16000,1000),1000)
+        self.assertEqual(idle_stamp(5000,0xffffffff-10000),0xffffffff-10000)
 
     def test_no_repeat(self):
         port = object.__new__(Port)

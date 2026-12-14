@@ -1,6 +1,6 @@
 """消费槽外单次计划，运行固定四阶段只读校准。无按键、激活、截图或动作入口。"""
 import argparse
-import json
+import ctypes as ct
 import os
 from pathlib import Path
 import time
@@ -113,6 +113,13 @@ class Owner:
         save(self.slot/'audit.json',result)
 
 
+def idle_stamp(now_ms,last):
+    # GetLastInputInfo 提供 32 位毫秒计数；按同源低位处理回卷，异常的未来时间也拒绝。
+    elapsed = (now_ms-last) & 0xffffffff
+    need(15_000<=elapsed<0x80000000,'桌面空闲不足 15 秒或时间无效，不消费本次计划')
+    return last
+
+
 def run(run_id,plan_hash):
     need(os.environ.get('PI_MODEL')=='gpt-6.2-sol' and os.environ.get('PI_REASONING_LEVEL')=='high'
          and os.environ.get('PI_SESSION_ID'),'非指定操作者')
@@ -124,7 +131,14 @@ def run(run_id,plan_hash):
     need(Path(capture.__file__)==WAVE/'ex030-orca/timing/capture.py' and all(audit.preflight().values()),
          '非冻结计时器或校准输入变化')
     owner = Owner(permit,plan_hash,capture)
-    active(2)
+    try:
+        active(2)
+        stamp = input_stamp()
+        owner.initial = idle_stamp(ct.windll.kernel32.GetTickCount(),stamp)
+    except Exception as error:
+        save(BASE/(run_id+'.refused.json'),dict(run=run_id,plan=plan_hash,reason=str(error),consumed=False,
+                                               session=os.environ['PI_SESSION_ID'],dispatch_allowed=False))
+        raise
     save(BASE/(BUILD+'.once'),dict(run=run_id,plan_hash=plan_hash,session=os.environ['PI_SESSION_ID']))
     execute(BUILD,data,ctx,run_id,BASE,p1=owner)
 

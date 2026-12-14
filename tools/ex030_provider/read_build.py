@@ -19,7 +19,7 @@ READ = ROOT/'read-store'
 NODE_REL = Path('runtimes')/('node-'+TOOLS['node'][3])/'node.exe'
 
 
-P1 = ROOT/'read-p1'
+P1 = ROOT/'read-p1-guard'
 
 
 def inputs(clock_hash,script_hash,*,p1=False):
@@ -105,6 +105,22 @@ def inputs(clock_hash,script_hash,*,p1=False):
         }
         this.handlers.onLine(line)""")
     if p1:
+        # 在提供方写入之前核对本次守卫绑定的阶段、窗口和目标，独占登记，绝不重发。
+        patch(channel,'    const sent = readTick()', '''    const operation = JSON.parse(payload)
+    if (operation.requestId !== readFrames) throw new Error('请求代次错误')
+    if (readFrames === 1) {
+      if (operation.tool !== 'handshake') throw new Error('首帧非握手')
+    } else {
+      const phase = ['main','menu','x','values'][readFrames-2]
+      const guard = JSON.parse(readBytes(readJoin(process.cwd(),'trace',phase+'.guard'),'utf8'))
+      if (guard.phase !== phase || guard.frame !== readFrames || guard.provider !== this.child.pid ||
+          guard.sidecar !== process.pid || guard.target !== process.env.EX030_TARGET_PID ||
+          operation.app !== 'pid:'+guard.target || operation.tool !== 'get_app_state' ||
+          operation.windowId !== guard.hwnd || operation.noScreenshot !== true || operation.restoreWindow !== false ||
+          operation.root != null || operation.windowIndex != null) throw new Error('未绑定本阶段只读请求')
+      readSave(phase+'.sent', JSON.stringify(guard))
+    }
+    const sent = readTick()''')
         # 保留原 ChildProcess 的创建和 close 时刻，复制真正的 stderr，直至两管道关闭。
         patch(channel,'  return new DesktopScriptServeChannel(spawn(spec), handlers)', '''  const started = readTick()
   const child = spawn(spec)

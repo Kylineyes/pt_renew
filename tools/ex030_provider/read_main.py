@@ -238,6 +238,8 @@ def execute(approved,data,ctx,name,folder,*,p1=None):
                 need(not observer.failure and count_processes(job)==1,'校准前作业或观察器异常')
                 check_ports(job_pids(job))
                 record['input_stamp'] = input_stamp()
+                if p1:
+                    need(record['input_stamp']==p1.initial,'准备期间输入变化，不启动校准器')
                 record['target_start_ns'] = time.perf_counter_ns()
                 with (slot/'target.log').open('xb') as log, sp.Popen([BATCH,'--observe-only'],env=target_env,
                         cwd=slot,stdin=sp.DEVNULL,stdout=log,stderr=log,creationflags=sp.CREATE_NO_WINDOW) as target:

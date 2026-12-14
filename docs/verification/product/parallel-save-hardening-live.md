@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -173,6 +173,19 @@ python -B guest_runtime.py build --manifest $h --disposable-guest
 
 - 先在独立环境证明指定 CLI、实际运行时与 Windows 提供方、原始请求和回执的关联，保留三个运行时计时点、进程身份和退出见证。直接向 `-Serve` 请求只测提供方，不能用于 P1；不能让隔离 CLI 回落到现用 Orca。
 - 依次核主窗选中 FT、主窗展开 M、移动框 X 初值 0/0、Y 焦点 20/15。每阶段从首次守卫前开始，同一单调时钟核双路完整返回、身份、焦点、业务字段与最后守卫，到模拟调用边界必须 **小于 500 ms**。恰好 500 ms 也拒绝；主窗首字节已过期即停，不能重置。同一槽拒绝后不可重启，模拟边界无投递能力。四阶段均通过也只代表该批只读校准，另须满足 [P2 条件](#ex030-p2-readiness)。
+
+<a id="ex030-p1-live"></a>
+
+### P1 实机四阶段只读校准
+
+- **任务边界。** 仅 `batch.exe --observe-only`、207 字节合成板副本和 `cache-read.exe`。窗口由校准器自身依次展示；不投递输入、不截图、不置前、不从旧树取索引。M 展开仍读主窗，移动框才读弹窗；只在主窗、M、X 初值、Y 焦点四个状态各允许一次双读。校准器自行取消，不证明外部动作可达。
+- **来源。** [构建器](../../../tools/ex030_provider/read_build.py)的 `--p1` 使用第七版脚本和时钟，301 项中仅 `.version` 和 `computer-sidecar.js` 改变。侧车保留原 ChildProcess 创建及 close 的 PID、QPC、退出码、信号、帧计数和实际 stderr；Windows 作业同时从握手起持有同一见证句柄至退出，不事后按 PID 重开。独立无窗握手 `ex030-8cad31ac02314b3a80b26bb47748841c` 一帧，17 对进程、零残留。运行时只在启动时接受原新建声明，保留原字节；各阶段读错误管道和提供方原 stderr，尾流另核。
+- **约束。** [父级计划](../../../tools/ex030_provider/p1_plan.py)先锁新槽、构建、工具源码、四个制品、模式、会话及 300 秒准备期。不同 Pi 操作者核摘要，一次消费；[原创建者](../../../tools/ex030_provider/p1_live.py)在握手及身份验证后、取样前才将动态端点、代次和证据摘要按计划绑定到槽外 JSON。[端口](../../../tools/ex030_provider/p1_port.py)接入未改动的 `capture.sample` 和 `audit_p1.Run`；时限覆盖首次守卫、双路启动与原等待、树和业务核验、最后守卫及模拟边界。只允许预热无查询助手，失败保全不续行。
+- **原始现场与版本。** Pi `01a27543-13a6-754f-b963-a67c0f316088`（`cyxbmw/gpt-6.2-sol/high`）独占桌面，证据在 `.local-analysis/acceptance-wave/ex030-orca/pve/p1/`；运行时原帧在 `build/pve30/<槽号>/trace/`。会话 2 先为断开，恢复活动并确认 Default 后才开始。首版 `d313966`、`read-p1`（`0.1.0+5d0439984348`）槽 `ex030-db2c6ffdaf3248feb726048d968b4d17` 在主窗 ready 前拒绝。只有握手一帧，`main.json` 的计时和等待集为空，冻结审计缺 `main.cli.raw` 退出 2。运行时在目标创建后约 5.47 秒已退出，早于主窗阶段 16.312 秒和 21 秒上限；目标约 42.65 秒正常结束，观察器正常，25 对作业事件、余量 0。按合并条件排除超时、早退和观察器失败后指向输入标记变化，未记录当时新标记，不能归因于具体用户或输入设备。没有成绩，不复用槽或批准。
+- **阶段绑定版。** `read-p1-guard`（`0.1.0+7be2d2d380f1`，清单 `275ad0ef85a62ca7e516623e8c208da4d2b02507c25390732cc28de73b61dd86`）无窗握手 `ex030-8b6f25f369da484f93fbafad6f9321d4`。消费前要求同一桌面空闲至少 15 秒，开窗前复查；准备中分开记录超时、退出、观察器、输入变化。每次只读在第一守卫后发布阶段记录，侧车写入前核对本次进程、窗口、阶段及唯一帧次，独占留证。拒绝不得重发。
+  计划 `ex030-df7209e21ec54fbbbf76f786fc8e0a9e` 在 `idle_stamp` 拒绝（空闲不足 15 秒或时间无效）。之前协调侧的空闲读数不能代替消费时的检查。父级核实无占用文件、无运行槽、无采样槽、无动态批准，按实际退出 1 另存 `.refused.json` 并作废计划。后续同类拒绝由入口自动留证。**没有进行四阶段读窗，P1 未通过，禁止据此启动 P2 或 H2。**
+
+- **复用与验证。** `python -B tools/ex030_provider/p1_plan.py --project-pve` 仅核制品与无窗口握手。[端口回归](../../../tools/ex030_provider/test_p1.py) 8 项及冻结计时核心 9 组回放（42 个反例）通过，不代表现场通过。旧槽与计划均不得重试。下一次须先确认用户已留出空闲时间、会话 2 活动且 Default 可核，由父级另行 `--reserve`，交唯一操作者按新编号和摘要单次执行。若四阶段完整，父级以[独立复核](../../../tools/ex030_provider/review_p1.py) `--run <新槽> --plan-hash <父级原摘要>` 核原始来源和冻结审计；校准成功也不授权投递。`cleanup.json`、`cleanup-guard.json` 记录三处退出后与独立构建逐文件集合、长度和 SHA-256 匹配的重复制品，删除及净减 520,002,256 字节，新增归档 0；原证据保留。剩余见[探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 <a id="ex030-p2-readiness"></a>
 

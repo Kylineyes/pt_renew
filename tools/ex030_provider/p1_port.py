@@ -80,8 +80,14 @@ class Port:
         self.phase = stage
         end = time.monotonic()+21
         while True:
-            need(time.monotonic()<end and self.target.poll() is None and not self.observer.failure
-                 and input_stamp()==self.record['input_stamp'],'阶段未出现、目标退出、观察异常或用户输入改变')
+            state = dict(phase=stage,at=time.perf_counter_ns(),target_exit=self.target.poll(),
+                         observer_failed=self.observer.failure is not None,input_changed=input_stamp()!=self.record['input_stamp'],
+                         expired=time.monotonic()>=end)
+            self.record['ready_check'] = state
+            need(not state['expired'],'等待校准阶段超时')
+            need(state['target_exit'] is None,'校准器提前退出')
+            need(not state['observer_failed'],'作业观察器拒绝')
+            need(not state['input_changed'],'校准阶段前输入标记改变')
             log = rows(self.slot)
             if log and log[-1]['phase']==stage:
                 break
@@ -136,6 +142,11 @@ class Port:
         reader = self.waits['reader']
         reader['line'] = plan.reader_line.decode('ascii')
         need(self.api.inspect(self.helper)=={k:v for k,v in self.reader.items() if k!='sha256'},'助手进程改变')
+        folder = self.root/'trace'
+        guard = dict(phase=plan.stage,frame=self.next+1,provider=self.session.provider['pid'],
+                     sidecar=self.record['identities']['sidecar']['pid'],target=str(self.target.pid),
+                     hwnd=int(plan.reader_line.decode().split(':')[-1]))
+        save(folder/(plan.stage+'.guard'),guard)
         origin = self.clock()
         mark('cli_publish')
         with sp.Popen(plan.argv,cwd=self.root,env=self.cli_env,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.PIPE,
@@ -153,7 +164,7 @@ class Port:
                 first.result(remaining()/1e9)
                 second.result(remaining()/1e9)
         self.blobs['runtime.stderr'] = pending(self.server.stderr)
-        folder = self.root/'trace'
+        need(self.audit.read(folder/(plan.stage+'.sent'))==guard,'侧车未确认同一阶段的唯一读窗')
         self.blobs['provider.stderr'] = (folder/'provider.stderr').read_bytes()
         raw = self.audit.decode(self.blobs['cli.raw'])
         qpc,req,resp = trace(self.root,self.next+1,self.record,raw,'computer.getAppState',origin[1],self.clock()[2])
