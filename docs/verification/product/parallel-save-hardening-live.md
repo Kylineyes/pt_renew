@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -46,7 +46,7 @@ python -B tools/ex030_provider/verify.py
 
 #### 管道专用入口
 
-[覆盖层生成器](../../../tools/ex030_provider/pipe_overlay.py)从 `d02f63665294434d86853308bdff93e484b43ca2`（Orca 1.4.284）已核对的源码生成 `read/`、`select/`。按 SHA-256 和 Git blob 拒绝基线漂移；新文件或锚点不符不就地修补。以后只在**可丢弃的 Windows 用户和桌面**，将其中一套 `src/` 叠到同提交的全新源码副本。以[官方构建入口](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/config/scripts/orcad-distribution/server-bundle/orcad-entry-build.mjs)生成本槽 orcad、CLI、同目录 computer-sidecar 及原生依赖，另核 Windows CLI 启动器。不能把片段覆盖到现用进程或仅凭 `node` 转译通过宣称构建成功。
+[覆盖层生成器](../../../tools/ex030_provider/pipe_overlay.py)从 `d02f63665294434d86853308bdff93e484b43ca2`（Orca 1.4.284）已核对的源码生成 `read/`、`select/`。按 SHA-256 和 Git blob 拒绝基线漂移；新文件或锚点不符不就地修补。原方案要求可丢弃的 Windows 用户和桌面（本机改按[项目 PVE 方案](#ex030-pve)），将其中一套 `src/` 叠到同提交的全新源码副本。以[官方构建入口](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/config/scripts/orcad-distribution/server-bundle/orcad-entry-build.mjs)生成本槽 orcad、CLI、同目录 computer-sidecar 及原生依赖，另核 Windows CLI 启动器。不能把片段覆盖到现用进程或仅凭 `node` 转译通过宣称构建成功。
 
 - [专用入口](../../../tools/ex030_provider/pipe-entry.ts)走 Node 版 `OrcaRuntimeService` 与 `OrcaRuntimeRpcServer`，不进入普通 serve 的浏览器、SSH、推送、更新与自动化流程。保留实例锁、配置占用、原团队权限、原鉴权、原派发和侧车。只允许命名管道，先生成并发布独立来源；鉴权后限 `status.get`、`computer.capabilities`、`computer.getAppState`，仅第二套另准 `computer.click`。CLI 在读元数据前约束目录，发送前再核 PID、运行时代次、唯一管道和来源。Node 版时延不能推算 Electron 版。
 - [本槽策略](../../../tools/ex030_provider/pipe-policy.ts)要求独立空配置、已绑定目标和专用目录，脚本固定为本槽 `bin/runtime.ps1`，检查真实路径、单链接和构建摘要。不会回落安装版、单次桥或执行策略重试，常驻桥和侧车只建一次。关停由原创建者通过标准输入发起；停止受理、断开 IPC、结束标准输入并核子进程退出。不能把握手等同实际脚本身份；文件占用防替换、Windows SID、ACL、原始创建和退出记录仍由未来独立持有者验证。
@@ -76,9 +76,9 @@ python -B tools/ex030_provider/verify_selection.py
 
 <a id="ex030-runtime-kit"></a>
 
-### 独立 Windows 构建包：输入已就绪，客体未就绪
+### 独立 Windows 构建包：初版跨机器方案
 
-**本机不是独立客体。** Windows 11 ProfessionalWorkstation 10.0.26300，查询 `Win32_OptionalFeature` 得到 `Containers-DisposableClientVM`、`Microsoft-Hyper-V-All`、`HypervisorPlatform` 的 `InstallState` 均为 2（禁用）；没有找到现成虚拟化管理入口、Windows 安装介质或可用的一次性桌面。`HypervisorPresent=True` 和存在 `WinHvPlatform.dll` 均不能证明有可用客体。未启用系统功能、建账户、重启、调整执行策略或运行新的 Orca 服务。
+**旧方案未另建客体，当前使用[现有 PVE 客体](#ex030-pve)。** Windows 11 ProfessionalWorkstation 10.0.26300，查询 `Win32_OptionalFeature` 得到 `Containers-DisposableClientVM`、`Microsoft-Hyper-V-All`、`HypervisorPlatform` 的 `InstallState` 均为 2（禁用）；没有找到现成虚拟化管理入口、Windows 安装介质或可用的一次性桌面。`HypervisorPresent=True` 和存在 `WinHvPlatform.dll` 均不能证明有可用客体。未启用系统功能、建账户、重启、调整执行策略或运行新的 Orca 服务。
 
 **已做。** [打包器](../../../tools/ex030_provider/pack_runtime.py)只面向[只读构建](#ex030-pipe-selection)。本机 `.local-analysis/acceptance-wave/ex030-orca/runtime-kit/payload/` 共 24 个文件、242,714,483 字节；只用于本机独立验证，不随仓库发布。Git 浅层包固定 `stablyai/orca@d02f63665294434d86853308bdff93e484b43ca2`，41,793 个对象；重新导入并全量检查，目录树 `7e99b95a7dbecff8988b326141fb0963a7ba8c85`，检出 37,356 个文件，逐字节核对 10 处改动、2 个新增入口，`pnpm-lock.yaml` 不变。脚本从客体槽而非主机路径绑定校准器；仅资格模式不创建虚假目标，RPC 限 `status.get`、`computer.capabilities`，PowerShell 仅握手。补齐上游打包过程中除 `--orcad-smoke-load-check` 之外的 `--orcad-structured-provider-load-check` 分支，不跳过加载检查。
 
@@ -86,7 +86,7 @@ python -B tools/ex030_provider/verify_selection.py
 - [客体资格查询](../../../tools/ex030_provider/guest_probe.py)的目标是构建后以同槽 `orca.exe` 与 `orca-launcher.cfg` 走实际服务模式，核对管道服务 PID、原 CLI 能力回执、退出与作业剩余进程。不读取其它应用、导出鉴权材料或发布动作许可。**此链路尚未在客体执行**。断开网卡不证明没有短时监听；仍需独立见证全树监听事件、实际脚本、权限、侧车与提供方的原始等待。不得因能力查询成功直接放行 P1。
 - [六组回归](../../../tools/ex030_provider/test_guest.py)通过。实际 `build` 和 `probe` 在本机均因来源系统相同拒绝，未生成工作树。原始结果见 `runtime-kit/test-results.log`、`build-refusal.log`、`probe-refusal.log`。上游压缩包遇重置和直连超时，改用浅层 Git；首次直连超时退出，代理首试遇失效锁，核查原进程后只清本次临时下载，代理再次取得完整树。记录见 `source-fetch.log`、`source-proxy*.log`、`cleanup-*.json`。清理下载残片和冗余索引等净减 62,764,238 字节，无新增归档；只保留一份完整源码包。
 
-**后续执行条件。** 需要独立确认可丢弃、无主机资料映射的 Windows x64 客体，使用普通用户及本地交互桌面。构建时需要网络取锁定依赖，客体预装 Git、Python 3.12+ x64、MSVC x64 开发环境、Windows SDK、Rust/Cargo，另留至少 18 GiB。包不是可直接运行的二进制，也不包含 Windows 授权、这些系统工具或全部依赖缓存。把 `payload` 单独复制到客体短路径（如 `C:\Lab\payload`），勿共享工作站配置或挂载整个仓库。首次执行前从可信渠道比对启动脚本和清单摘要；机器指纹不同及命令行声明不能代替外部隔离审核。只用 `python -B`，避免把缓存写入已核验的输入包。
+**旧版跨机器方案的执行条件（非本机现行步骤）。** 需要独立确认可丢弃、无主机资料映射的 Windows x64 客体，使用普通用户及本地交互桌面。构建时需要网络取锁定依赖，客体预装 Git、Python 3.12+ x64、MSVC x64 开发环境、Windows SDK、Rust/Cargo，另留至少 18 GiB。包不是可直接运行的二进制，也不包含 Windows 授权、这些系统工具或全部依赖缓存。把 `payload` 单独复制到客体短路径（如 `C:\Lab\payload`），勿共享工作站配置或挂载整个仓库。首次执行前从可信渠道比对启动脚本和清单摘要；机器指纹不同及命令行声明不能代替外部隔离审核。只用 `python -B`，避免把缓存写入已核验的输入包。
 
 ~~~powershell
 # 此批摘要只适用于本机已生成的输入；重新打包须独立核验。
@@ -99,6 +99,24 @@ python -B guest_runtime.py build --manifest $h --disposable-guest
 ~~~
 
 构建成功后先对 `work/build.json` 和制品独立审核，再由虚拟化环境断网并准备监听见证；使用 `probe --manifest $h --disposable-guest --build-hash <已核准摘要>`。失败保留拒绝、销毁客体，不对活动主机尝试。资格通过后[双路计时](#ex030-p1-contract)及[首次选线](#ex030-p2-readiness)另行立槽，不得挪用此包作为实机通过记录。
+
+<a id="ex030-pve"></a>
+
+### P0-B 实测：项目专用 PVE 客体已构建并完成真实 CLI 能力查询
+
+**适用范围。** 用户确认当前 Windows 专用于项目并同意在此隔离开发。实查 QEMU Q35、Proxmox distribution of EDK II；不要求 PVE 回滚、额外 Windows 客体、嵌套虚拟化或整机断网。保留活动 Orca、原安装、配置、系统策略及冻结输入。采用普通用户、独立构建树、每次全新用户数据目录和匿名作业；不是独立安全主体，也不证明 Windows 原生另存框的用户级历史隔离。以下替代[早期构建包](#ex030-runtime-kit)对本机的部署前提，不改写当时的拒绝，也不放宽现场条件。
+
+**构建。** [构建器](../../../tools/ex030_provider/pve_build.py)在 `build/pve30` 创建独立源码、依赖、缓存和工具目录，按旧输入清单和来源机器核验，不改 `payload`。复用 Git、Python 3.15.3、VS 2022 Build Tools 和 SDK。Rust 1.100.1 的 `cargo`、`rustc`、`rust-std` 三个 Windows MSVC x64 组件来自 `static.rust-lang.org/dist/2026-11-27/`，保留 `.local-analysis/acceptance-wave/ex030-orca/pve/` 下同名 `.tar.xz` 与官方清单，按固定摘要只解出 bin/lib。新树首次顺序：`python -B tools/ex030_provider/pve_build.py <步骤> --project-pve`，依次 `init → rust → deps → bun → build:packages → mobile → build:mobile-web → process-tree → tc:node → tc:cli → build:orcad`。已有树不要重做初始化；不要覆盖已核准制品。分阶段修正后得到 13 个源码差异，主项目和 mobile 锁均未改变。复现依赖上述本地包及官方依赖源，不是离线全量镜像。
+
+- 根目录普通安装触发 Electron 下载超时，改按上游 Node CI 的 `--frozen-lockfile --ignore-scripts`，另构建必要组件。一次过早类型检查引发重复安装，停止该子树并固定同一 store。Windows 进程模块首次全编出现 FTK1011，仅该次重编流程关闭 MSBuild 增量文件跟踪，未改系统长路径。首次 Rust 版本探测 10 秒超时，60 秒内复核成功。默认 Bun 启动文件未就绪，原生 tsc 两次占用过大而中止；单独重建锁定 Bun，改用上游 Bun 单线程检查并修正两个未读属性。最终 Node 17,823、CLI 5,259 文件无类型错误；mobile-web 校验 213 个资源。
+- 初次构建缺进程树模块，补跑上游原生构建。打包器还会调用 `--orcad-profile-state-preflight`，已接回原配置及原生预检。输出在 `src/out` 时上级 npm 模块的 `getProcessCreationTime` 为 undefined，同目录模块为 function。改用源码树外 `dist/orcad` 后，上游加载、原生与 worker 检查通过；不是跳过预检。最终 `0.1.0+f436959b25ca`，12,033 个模块，配套 Node 24.22.3；`dist/build-0.1.0+f436959b25ca.json` 覆盖 301 个文件及脚本、Node，SHA-256 `eccc26475b64923f900f57424fc9910960ee572daccf1c6b82450ad33a79acd5`。仅本批有效。`pve_probe.py seal --project-pve` 独占写出新清单，不代替独立审查。
+
+**真实资格槽。** [探针](../../../tools/ex030_provider/pve_probe.py)只运行 `probe --project-pve --build-hash <核准摘要>`，新建私有根、锁住关键文件、限定 `EX030_PROBE_ONLY`，使用同批 Rust 启动器、CLI、只管道服务、侧车和 PowerShell 握手。保留原 RPC 鉴权和团队权限逻辑，复核自然产生的运行时代次、独立管道持有 PID、新建 SQLite 配置、能力回执与动作全禁用。未导出鉴权数据或查询应用。
+
+- 首次收尾 15 秒超时，后两次定位侧车仅断开 IPC 时超时；改由服务在资格查询后明确通知侧车，PowerShell 收 EOF 并 close 后回传确认，服务等侧车 close、清理结束才自行退出。两次额外诊断拒绝后，按上游源码确认只接受一条带时间戳的 `profile_state_authority_selected` 新建声明，旧配置、迁移或其它输出均拒绝。第六槽通过基础查询；追加常驻句柄检查后两次拒绝系统控制台宿主，现只另认 System32 下的 conhost，同样核原等待。
+- 最终 `probe9.log`：槽 `ex030-d9c8b3f3481e4cb89c2c03f0f19369b4`，服务 PID 10416；CLI、服务、侧车、PowerShell 及四个控制台宿主退出均为 0，作业余量 0。82 次 IPv4/IPv6 TCP 监听和 UDP 端点抽样未发现本作业监听。2.874 秒是含启动和退出的一次资格查询，**不是 P1 的窗口采集耗时**。证据见 `pve/` 下 `deps*.log`、`proc-tree*.log`、`build*.log`、`tc-*.log`、`probe*.log` 和 `cleanup.json`；清理错误布局产物及冗余缓存，按最后硬链接净减 800,013,045 字节，无新增归档。[六组非现场回归](../../../tools/ex030_provider/test_pve.py)通过。
+
+**仍待验证。** 快照抽样不排除瞬时监听，资格查询成功不证明拒绝路径；需补全树监听事件、权限与实际进程来源见证。显式退出握手仅用于资格模式，不能直接换成窗口读取。另核固定只读校准器、同代双路与请求时钟，才可进行[四阶段 P1](#ex030-p1-contract)。首次选线构建、原生另存和正式 H2 均未启动。
 
 <a id="ex030-p1-contract"></a>
 

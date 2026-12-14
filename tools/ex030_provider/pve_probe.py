@@ -1,0 +1,267 @@
+"""项目 PVE 客体的只读资格查询。仅允许新槽，不能用于真实窗口采样。"""
+import argparse
+from contextlib import ExitStack
+import ctypes as ct
+from ctypes import wintypes as w
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess as sp
+from threading import Event, Thread
+from time import monotonic
+from uuid import uuid4
+
+from guest_probe import accept_ready, bind_job, check_pipe, configure, confirm_caps, count_processes
+from guest_runtime import COMMIT, TOOLS, digest, inventory, need, simple_env
+from pve_build import BASE, ROOT, check_machine, check_source, environment
+
+DIST = ROOT/'dist'
+SLOT = DIST/'orcad'
+NODE = DIST/'runtimes'/('node-'+TOOLS['node'][3])/'node.exe'
+PROVIDER = BASE/'overlay/bin/runtime.ps1'
+CRITICAL = ['bin/orca.exe','out/cli/index.js','orcad-server.js','computer-sidecar.js','windows-security.node',
+            'windows-process-tree.node','.runtime-node','.server-target','.version','out/package.json']
+
+
+def material():
+    data = inventory(SLOT)
+    need(set(CRITICAL)<=data.keys() and 'bin/orca-launcher.cfg' not in data,'制品入口不全或带有配置')
+    need((SLOT/'.server-target').read_text().strip()=='win32-x64','制品平台不符')
+    need((SLOT/'.runtime-node').read_text().strip()==digest(NODE)==TOOLS['node'][3],'Node 引用不符')
+    package = json.loads((SLOT/'out/package.json').read_bytes())
+    need(package['version']=='1.4.284' and package['commit']==COMMIT,'来源版本不符')
+    return {'slot':data,'provider':digest(PROVIDER),'node':digest(NODE)}
+
+
+def seal():
+    check_source(ROOT/'src',environment(ROOT))
+    data = material()
+    path = DIST/('build-'+(SLOT/'.version').read_text().strip()+'.json')
+    with path.open('x',encoding='utf-8') as f:
+        json.dump(data,f,sort_keys=True,indent=2)
+    print(path.name,len(data['slot']),digest(path))
+
+
+def lock_file(stack,path,expected):
+    api = ct.WinDLL('kernel32',use_last_error=True)
+    api.CreateFileW.restype = w.HANDLE
+    api.CreateFileW.argtypes = [w.LPCWSTR,w.DWORD,w.DWORD,ct.c_void_p,w.DWORD,w.DWORD,w.HANDLE]
+    h = api.CreateFileW(str(path),0x80000000,1,None,3,0,None)
+    need(h!=w.HANDLE(-1).value,'不能占用文件：'+path.name)
+    stack.callback(api.CloseHandle,w.HANDLE(h))
+    need(digest(path)==expected,'占用时文件内容变化')
+
+
+def job_pids(job):
+    # 只保留本作业的进程号，不收集系统中其它进程的身份或连接。仅限 x64。
+    buf = (ct.c_uint64*65)()
+    ok = ct.windll.kernel32.QueryInformationJobObject(w.HANDLE(job),3,ct.byref(buf),ct.sizeof(buf),None)
+    count = buf[0]>>32
+    need(ok and 1<=count<=64 and count==buf[0]&0xffffffff,'作业成员清单不全')
+    return set(buf[1:count+1])-{os.getpid()}
+
+
+def hold_children(stack,job,server):
+    """CLI 返回后保留常驻子进程原句柄。退出后不按 PID 补查。"""
+    api = ct.WinDLL('kernel32',use_last_error=True)
+    api.OpenProcess.restype = w.HANDLE
+    expected = {'sidecar':NODE, 'provider':Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'}
+    found = {}
+    members = job_pids(job)
+    need(server in members,'运行时不属于本次作业')
+    for pid in members-{server}:
+        handle = w.HANDLE(api.OpenProcess(0x101000,False,pid))  # 同步与有限查询
+        need(handle.value,'无法持有作业进程')
+        stack.callback(api.CloseHandle,handle)
+        path = ct.create_unicode_buffer(32768)
+        length = w.DWORD(len(path))
+        belongs = w.BOOL()
+        need(api.IsProcessInJob(handle,w.HANDLE(job),ct.byref(belongs)) and belongs.value and
+             api.QueryFullProcessImageNameW(handle,0,path,ct.byref(length)) and
+             api.WaitForSingleObject(handle,0)==258,'作业进程身份已变化')
+        # Windows 可能为隐藏的控制台进程附带系统控制台宿主；同样保留句柄并检查退出。
+        if Path(path.value)==Path(os.environ['SystemRoot'])/'System32/conhost.exe':
+            found['console'+str(len(found))] = handle
+            continue
+        for label,exe in expected.items():
+            if Path(path.value)==exe:
+                need(label not in found,'常驻实例重复：'+label)
+                found[label] = handle
+                break
+        else:
+            raise ValueError('能力查询完成后有未识别的常驻进程：'+Path(path.value).name)
+    need(expected.keys()<=found.keys() and members==job_pids(job),'常驻进程不全或变化')
+    return found
+
+
+def wait_children(children,record):
+    api = ct.windll.kernel32
+    for label,handle in children.items():
+        code = w.DWORD()
+        need(api.WaitForSingleObject(handle,0)==0 and api.GetExitCodeProcess(handle,ct.byref(code)),
+             '子进程尚未退出：'+label)
+        record[label+'_wait'] = code.value
+        need(code.value==0,'子进程退出异常：'+label)
+
+
+def check_ports(pids):
+    api = ct.windll.iphlpapi
+    for af,width,func,kind in [(2,6,api.GetExtendedTcpTable,3),(23,14,api.GetExtendedTcpTable,3),
+                               (2,3,api.GetExtendedUdpTable,1),(23,7,api.GetExtendedUdpTable,1)]:
+        buf = (w.DWORD*32768)()
+        size = w.DWORD(ct.sizeof(buf))
+        result = func(ct.byref(buf),ct.byref(size),False,af,kind,0)
+        need(not result and (1+width*buf[0])*4<=size.value,'端口快照不完整')
+        need(not any(buf[i*width] in pids for i in range(1,buf[0]+1)),'候选作业出现网络监听或 UDP 端点')
+
+
+class Observer:
+    """抽样不能证明两次检查之间没有短暂监听，结果不能用于正式放行。"""
+    def __init__(self,job):
+        self.job = job
+        self.stop = Event()
+        self.failure = None
+        self.samples = 0
+        self.seen = set()
+        self.worker = Thread(target=self.observe,daemon=True)
+
+    def observe(self):
+        try:
+            while not self.stop.is_set():
+                now = job_pids(self.job)
+                check_ports(now)
+                self.samples += 1
+                self.seen |= now
+                self.stop.wait(.02)
+        except Exception as error:
+            self.failure = error
+
+    def finish(self):
+        self.stop.set()
+        self.worker.join(2)
+        need(not self.worker.is_alive() and self.samples,'无完整作业抽样')
+        if self.failure:
+            raise self.failure
+
+
+def verify_stage(env,root):
+    need(not any(k.startswith(('NODE_','ELECTRON_','ORCAD_','PS')) for k in env),'存在非本槽启动参数')
+    for k in ('HOME','APPDATA','USERPROFILE','LOCALAPPDATA','ORCA_USER_DATA','ORCA_USER_DATA_PATH','TEMP','TMP'):
+        need(os.path.commonpath([root,env[k]])==str(root),'存在外部工作路径')
+    need(env.get('EX030_PROBE_ONLY')=='1' and not any(k.startswith('EX030_TARGET') for k in env),'资格范围不符')
+
+
+def fresh_profile(diagnostic):
+    # 上游 serve-stdout-boundary 的时间戳与 orcad-profile-state-telemetry 的唯一新建声明。
+    stamp = rb'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z '
+    event = (b'[orcad-telemetry] {"event":"profile_state_authority_selected","backend":"sqlite",'
+             b'"classification":"neither","authority_mode":"sqlite-established","runtime":"orcad","migrated":false}\n')
+    return re.fullmatch(stamp+re.escape(event),diagnostic) is not None
+
+
+def query(root,job,env,launcher,record):
+    with ExitStack() as handles, sp.Popen([NODE,SLOT/'orcad-server.js'],cwd=root,env=env,stdin=sp.PIPE,stdout=sp.PIPE,
+                  stderr=sp.PIPE,creationflags=sp.CREATE_NO_WINDOW) as server:
+        try:
+            lines = []
+            reader = Thread(target=lambda:lines.append(server.stdout.readline(4097)),daemon=True)
+            reader.start()
+            reader.join(35)
+            need(not reader.is_alive() and lines and lines[0].endswith(b'\n'),'就绪超时或不完整')
+            ready = accept_ready(lines[0],server.pid)
+            check_pipe(ready,server)
+            record.update(server=server.pid,pipe_owner=True)
+            check_ports(job_pids(job))
+            cli_env = dict(env,EX030_RUNTIME_PID=str(server.pid),EX030_PIPE=ready['endpoint'],
+                           ORCA_RUNTIME_SOURCE_ID=ready['source'],ORCA_RUNTIME_SOURCE_INCARNATION=ready['runtimeId'],
+                           ORCA_RUNTIME_SOURCE_PROFILE_PATH=str(root/'profile'))
+            reply = sp.run([launcher,'computer','capabilities','--environment','local','--json'],cwd=root,env=cli_env,
+                           capture_output=True,stdin=sp.DEVNULL,timeout=35,creationflags=sp.CREATE_NO_WINDOW)
+            record.update(cli_wait=reply.returncode,cli_stderr_bytes=len(reply.stderr))
+            check_pipe(ready,server)
+            try:
+                confirm_caps(reply.stdout,ready['runtimeId'])
+                record['caps'] = True
+                children = hold_children(handles,job,server.pid)
+                check_ports(job_pids(job))
+            finally:
+                server.stdin.write(b'stop\n')
+                server.stdin.close()
+                record['runtime_wait'] = server.wait(15)
+            wait_children(children,record)
+            need(count_processes(job)==1,'仍有本槽后代')
+            diagnostic = server.stderr.read()
+            record['fresh_profile'] = fresh_profile(diagnostic)
+            record['diagnostic_bytes'] = len(diagnostic)
+            for reason in ('仍有在途请求','侧车退出异常','侧车退出超时','创建者提前断开','侧车断开或仍有在途请求','未分类'):
+                if ('隔离运行时未正常完成：'+reason).encode() in diagnostic:
+                    record['reason'] = reason
+            need(not server.stdout.read(1) and record['fresh_profile'] and not record['runtime_wait'],
+                 '运行时有额外输出或退出异常')
+            need(reply.returncode==0 and not reply.stderr,'CLI 未正常返回')
+        finally:
+            if server.poll() is None:
+                server.kill()
+                server.wait(5)
+                record['forced'] = True
+            record['server_exit'] = server.returncode
+
+
+def probe(approved):
+    data = material()
+    manifest = DIST/('build-'+(SLOT/'.version').read_text().strip()+'.json')
+    need(digest(manifest)==approved and json.loads(manifest.read_bytes())==data,'无本批构建核准')
+    job = bind_job()
+    root = ROOT/('ex030-'+uuid4().hex)
+    root.mkdir(mode=0o700)
+    print('资格槽：',root,flush=True)
+    binary = root/'bin'
+    binary.mkdir()
+    env = dict(simple_env(root),EX030_ROOT=str(root),EX030_PROBE_ONLY='1')
+    verify_stage(env,root)
+    launcher = binary/'orca.exe'
+    shutil.copyfile(SLOT/'bin/orca.exe',launcher)
+    configure(root,NODE,SLOT/'out/cli/index.js')
+    provider = binary/'runtime.ps1'
+    shutil.copyfile(PROVIDER,provider)
+    record = dict(scope='capabilities-only',build=approved,dispatch_allowed=False,passed=False)
+    observer = Observer(job)
+    start = monotonic()
+    try:
+        with ExitStack() as stack:
+            for name in CRITICAL:
+                lock_file(stack,SLOT/name,data['slot'][name])
+            lock_file(stack,launcher,data['slot']['bin/orca.exe'])
+            lock_file(stack,NODE,data['node'])
+            lock_file(stack,provider,data['provider'])
+            cfg = binary/'orca-launcher.cfg'
+            lock_file(stack,cfg,digest(cfg))
+            check_ports(job_pids(job))
+            observer.worker.start()
+            try:
+                query(root,job,env,launcher,record)
+            finally:
+                observer.finish()
+            need(material()==data and record['server'] in observer.seen,'制品变更或未观察到运行时')
+            record['passed'] = True
+    finally:
+        record.update(samples=observer.samples,observed_processes=len(observer.seen),remaining=count_processes(job)-1,
+                      elapsed=round(monotonic()-start,3))
+        with (root/'probe.json').open('x',encoding='utf-8') as f:
+            json.dump(record,f,indent=2)
+        print(record)
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('step',choices=['seal','probe'])
+    parser.add_argument('--project-pve',action='store_true')
+    parser.add_argument('--build-hash')
+    args = parser.parse_args()
+    check_machine(args.project_pve)
+    if args.step=='seal':
+        seal()
+    else:
+        probe(args.build_hash)
