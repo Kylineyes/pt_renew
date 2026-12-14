@@ -83,7 +83,7 @@ def review(mode,name,sha,*,creator=False):
     if continuation:
         from p2_continuation import observations,review_observation
         seq = observations(seq)
-        reviewed = None
+        reviewed,image_history = None,[]
     closed = lifecycle(root,ids,9 if continuation else 1+2*len(seq))
     order([report['target_start_ns'],report['runtime_start_ns'],closed['started']*100,closed['exited']*100,
            closed['closed']*100,report['runtime_wait_ns'],report['children_wait_ns'],report['target_wait_ns']])
@@ -166,7 +166,8 @@ def review(mode,name,sha,*,creator=False):
         view = audit.decode(blob('reader.raw'))
         snap = reply['snapshot']
         if observation:
-            reviewed,result = review_observation(audit,root,slot,report,item,view,req,reply,cli,records,snapshots)
+            reviewed,result = review_observation(audit,root,slot,report,item,view,req,reply,cli,records,
+                                                 snapshots,image_history)
             results.append(result)
             continue
         if dual:

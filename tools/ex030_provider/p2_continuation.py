@@ -5,7 +5,7 @@ import re
 import struct
 import time
 
-from continuation_review import IMAGES,check_ack,journal_path
+from continuation_review import IMAGES,accept_image,check_ack,journal_path
 from guest_runtime import digest,need
 from p1_plan import save
 from p2_discard import button,check_guard,check_link,check_view,discard_binding,native_tree
@@ -159,6 +159,7 @@ class Observation(Step):
         ack = a.read(regular(ack_file))
         need(a.eq(a.read(regular(request_file)),request) and a.file_bytes(regular(path))==data,'原图或请求被改写')
         check_ack(a,request,ack,journal_path(),self.mark('received'))
+        accept_image(o.image_history,ack)
         o.last_read = self.data['approved'] = self.guard(self.reader_phase)
         stable(a,self.data['before'],o.last_read)
         need(tick()<request['deadline'] and token==declaration(a,o.slot,o.record['target']),'审核过期或声明改变')
@@ -191,6 +192,7 @@ def same_box(audit,before,after):
 
 def observe(o,frame):
     if frame==5:
+        o.image_history = []
         o.await_state('await-continuation')
         Observation(o,2).run()
         Observation(o,3).run()
@@ -208,7 +210,7 @@ def observations(steps):
             (last[0],IMAGES[7],7),last]
 
 
-def review_observation(audit,root,slot,report,item,view,req,reply,cli,records,snapshots):
+def review_observation(audit,root,slot,report,item,view,req,reply,cli,records,snapshots,image_history):
     from review_p2 import order
     from p2_port import arguments
     target = report['target']
@@ -250,6 +252,7 @@ def review_observation(audit,root,slot,report,item,view,req,reply,cli,records,sn
     need(audit.eq(audit.read(regular(slot/(phase+'.request.json'))),request),'原图请求漂移')
     ack = audit.read(regular(slot/(phase+'.ack.json')))
     check_ack(audit,request,ack,regular(Path(report['journal'])),m['received'])
+    accept_image(image_history,ack)
     order([m['checked'],m['request'],m['received'],m['post'],request['deadline']])
     next_item = audit.read(slot/({2:'authorize',4:'business',7:'exit'}[n]+'.json'))
     issued = next_item['marks']['publish'] if n==2 else next_item['issued']

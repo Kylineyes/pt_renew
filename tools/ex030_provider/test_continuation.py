@@ -10,13 +10,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import zlib
 
-from continuation_review import check_ack,JUDGMENT,proof
+from continuation_review import IMAGES,JUDGMENT,accept_image,check_ack,proof
 from p2_continuation import Observation,ROUTE,check_review,consumed,declaration,image_binding,observations,same_box
 from p2_discard import check_guard,discard_binding
 from p2_plan import BASE,ROOT,load_checks
 from p2_port import arguments
 
 OLD = 'ex030-5777ed996c484da2bc34d61ffb4ccd9a'
+LIVE = 'ex030-000294b37a7c4db48dd83069c97a8fd2'
 
 
 def png(w,h):
@@ -53,6 +54,37 @@ class Continuation(unittest.TestCase):
 
     def journal_bytes(self,rows):
         return b''.join(json.dumps(row).encode()+b'\n' for row in rows)
+
+    def test_identical_images_distinct_reads(self):
+        slot = BASE/LIVE
+        history = []
+        for phase in IMAGES.values():
+            ack = self.audit.read(slot/(phase+'.ack.json'))
+            req = self.audit.read(slot/(phase+'.request.json'))
+            item = self.audit.read(slot/(phase+'.json'))
+            check_ack(self.audit,req,ack,Path(req['journal']),item['marks']['received'])
+            accept_image(history,ack)
+        self.assertEqual(len({a['request']['sha256'] for a in history}),1)
+        # 同一 PNG 摘要不能替代本阶段实际读图；把首图回执移给后两张必须拒绝。
+        for current in history[1:]:
+            req = current['request']
+            with self.assertRaises(ValueError):
+                check_ack(self.audit,req,dict(history[0],request=req),Path(req['journal']),current['qpc'])
+
+    def test_reused_image_identity(self):
+        first,second,last = [self.audit.read(BASE/LIVE/(p+'.ack.json')) for p in IMAGES.values()]
+        for group,fields in [('request',('rpc','snapshot','path','hwnd')),('evidence',('call_id','result_id'))]:
+            for field in fields:
+                wrong = deepcopy(last)
+                wrong[group][field] = first[group][field]
+                with self.subTest(field=field),self.assertRaises(ValueError):
+                    accept_image([first,second],wrong)
+        for wrong in (dict(last,length=second['length']),dict(last,request=dict(last['request'],qpc=second['qpc'])),
+                      dict(last,request=dict(last['request'],run='old')),second):
+            with self.assertRaises(ValueError):
+                accept_image([first,second],wrong)
+        with self.assertRaises(ValueError):
+            accept_image([first,second,last],last)
 
     def test_approval(self):
         data = self.journal_bytes(self.rows)
