@@ -64,6 +64,22 @@ def check_ack(audit,request,ack,journal,now):
          '实际读图载荷、原会话或时间不符')
 
 
+def accept_image(history,ack):
+    """逐图核完原会话后再比较三次取证。两个同名框可以逐像素相同，不能共用一次读取。"""
+    index = len(history)
+    request,evidence = ack['request'],ack['evidence']
+    need(index<len(IMAGES) and request['frame']==tuple(IMAGES)[index] and
+         request['phase']==IMAGES[request['frame']],'三图顺序不符或重复')
+    for old in history:
+        prior = old['request']
+        need(all(request[k]==prior[k] for k in ('session','journal','run','plan','pid','birth','expected')) and
+             (request['hwnd']==prior['hwnd'])==(index==1),'取证会话、声明或原框身份改变')
+        need(all(request[k]!=prior[k] for k in ('rpc','snapshot','path')) and
+             all(evidence[k]!=old['evidence'][k] for k in ('call_id','result_id')) and
+             ack['length']>old['length'] and request['qpc']>old['qpc'],'重复图像请求、读图回执或会话倒序')
+    history.append(ack)
+
+
 def review(run,phase,judgment):
     need(re.fullmatch('ex030-[a-f0-9]{32}',run) and phase in IMAGES.values() and judgment==JUDGMENT,
          '非本次读图意见')
