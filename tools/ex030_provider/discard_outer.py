@@ -11,7 +11,7 @@ from discard_sample import holder_image
 
 
 def command(name,sha,mode='discard'):
-    need(mode in ('discard','continuation'),'非双框校准')
+    need(mode in ('discard','continuation','finish'),'非双框校准')
     return [str(holder_image()),'-B',str(HERE/'p2_live.py'),'--project-pve','--mode',mode,'--run',name,'--plan-hash',sha]
 
 
@@ -33,7 +33,7 @@ def outer(name,sha,mode='discard'):
             need(ident['image']==start['argv'][0] and digest(Path(ident['image']))==start['image_sha'],
                  '原持有者映像或摘要改变')
         finally:
-            code = holder.wait(300 if mode=='continuation' else 100)
+            code = holder.wait({'continuation':300,'finish':180}.get(mode,100))
             end = time.perf_counter_ns()
     result = dict(start_hash=digest(launch),holder=ident,holder_wait=code,holder_wait_ns=end)
     save(BASE/(name+'.wait.json'),result)
@@ -62,7 +62,7 @@ if __name__=='__main__':
     parser.add_argument('--project-pve',action='store_true')
     parser.add_argument('--run',required=True)
     parser.add_argument('--plan-hash',required=True)
-    parser.add_argument('--mode',choices=('discard','continuation'),default='discard')
+    parser.add_argument('--mode',choices=('discard','continuation','finish'),default='discard')
     args = parser.parse_args()
     check_machine(args.project_pve)
     outer(args.run,args.plan_hash,args.mode)

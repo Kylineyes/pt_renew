@@ -17,8 +17,9 @@ COMMIT = ROOT/'live-commit-pair'
 CHAIN = ROOT/'live-chain'
 DISCARD = ROOT/'live-discard-wait'
 CONTINUATION = ROOT/'live-continuation'
+FINISH = ROOT/'live-finish'
 MODES = {'discard':DISCARD,'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT,
-         'continuation':CONTINUATION}
+         'continuation':CONTINUATION,'finish':FINISH}
 
 
 def cli():
@@ -58,6 +59,9 @@ def content(dest,clock):
     elif dest==CONTINUATION:
         from continuation_build import continuation_content
         script,changes,src = continuation_content(clock,src)
+    elif dest==FINISH:
+        from finish_build import finish_content
+        script,changes,src = finish_content(clock,src)
     elif dest==CHAIN:
         from chain_build import chain_content
         script,changes,src = chain_content(clock,src)
@@ -86,6 +90,9 @@ def targets(dest):
     if dest==CONTINUATION:
         from continuation_build import continuation_targets
         return continuation_targets(dest)
+    if dest==FINISH:
+        from finish_build import finish_targets
+        return finish_targets(dest)
     if dest==CHAIN:
         from chain_build import chain_targets
         return chain_targets(dest)
@@ -109,9 +116,12 @@ def build(dest):
     if dest==CONTINUATION:
         from continuation_build import continuation_reader
         reader = continuation_reader()
+    elif dest==FINISH:
+        from finish_build import finish_reader
+        reader = finish_reader()
     script,changes = content(dest,base['clock'])
     dest.mkdir()
-    if dest in (DISCARD,CONTINUATION):
+    if dest in (DISCARD,CONTINUATION,FINISH):
         from discard_sample import context_source,host_source
         from p2_reader import compile_reader
         compile_reader(dest,env,keys_source=context_source('shell') if dest==DISCARD else reader)

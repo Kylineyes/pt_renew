@@ -1,7 +1,8 @@
-// EX-030 P2：同一 A.PCB 上校准业务重入与退场的两个产品放弃框。
+// EX-030 P2：校准产品放弃框与独立的外部正常收尾。
 #include <QApplication>
 #include <qt_windows.h>
 #include "CommitFixture.h"
+#include "FinishControl.h"
 #include "ui/BoardCanvas.h"
 #include "ui/MainWindow.h"
 
@@ -15,6 +16,7 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
+#include <QThreadPool>
 #include <QTimer>
 #include <QWindow>
 #include <QtTest/QTest>
@@ -44,12 +46,15 @@ constexpr int ContinuationHardMs = 240'000;
 constexpr int ContinuationSoftMs = 239'000;
 constexpr int ContinuationWaitMs = 120'000;
 constexpr int ContinuationClickMs = 50'000;
+constexpr int FinishHardMs = 125'000;
+constexpr int FinishSoftMs = 124'000;
+constexpr int FinishWaitMs = 55'000;
 constexpr auto Expected = L"expected-continuation.json";
 constexpr auto Continue = L"continue.json";
 constexpr auto Consumed = L"continuation-consumed.json";
 const pt::PrimitiveId Target{pt::PrimitiveKind::Track, 1};
-enum class Phase { Business, Retained, Exit, Closed, End };
-constexpr std::array PhaseNames{"business", "retained", "exit", "closed", "end"};
+enum class Phase { Business, Retained, Exit, Closed, End, Control };
+constexpr std::array PhaseNames{"business", "retained", "exit", "closed", "end", "control"};
 
 qint64 ticks() {
     LARGE_INTEGER qpc{};
@@ -157,14 +162,22 @@ struct Prompt {
 
 class Probe final : public QObject {
 public:
-    Probe(pt::MainWindow& w, QFile& log, bool dry, bool sampleOnly, bool continuation, qint64 startedAt, QByteArray testCase)
+    Probe(pt::MainWindow& w, QFile& log, bool dry, bool sampleOnly, bool continuation, bool finish,
+          qint64 startedAt, QByteArray testCase)
         : w(w), log(log), dry(dry), sampleOnly(sampleOnly), continuation(continuation),
-          continuationSoftAt(startedAt + ContinuationSoftMs), testCase(std::move(testCase)) {}
+          continuationSoftAt(startedAt + ContinuationSoftMs), finishSoftAt(startedAt + FinishSoftMs),
+          testCase(std::move(testCase)) {
+        if (finish) { finishControl.emplace(); phase = Phase::Control; }
+    }
+    ~Probe() override { finishing = true; qApp->removeEventFilter(this); }
 
     bool initialize() {
         canvas = w.findChild<pt::BoardCanvas*>("boardCanvas");
         if (!canvas) return false;
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* next) {
+            if (finishing || !error.isEmpty()) return;
+            if (finishControl && phase == Phase::Control && finishControl->readyAt && old != next &&
+                next != finishControl->finish) fail("控制窗就绪后正常收尾按钮失去焦点");
             auto& p = prompt();
             if (waitingContinuation() && old != next && next != p.cancel) fail("续行前默认取消按钮失去焦点");
             if (finishing || sampleCancelling || !error.isEmpty() || !p.readyAt || p.finished || p.released || !p.box) return;
@@ -193,25 +206,37 @@ public:
         }
         geometry = tracks(*working);
         if (!boardState() || !fixture()) { fail("修订 3 起点不符"); record("failed"); return false; }
+        if (finishControl) {
+            transitionAt = ms();
+            bindFinishControl();
+            finishControl->window.show();
+            control = handle(&finishControl->window);
+            if (!control || control == main) fail("控制窗没有独立句柄");
+        }
         record("prepared");
-        transitionAt = ms();
+        if (!finishControl) transitionAt = ms();
+        else if (dry && testCase == "early-finish") finishControl->finish->click();
         sample.setTimerType(Qt::PreciseTimer);
         connect(&sample, &QTimer::timeout, this, [this] { tick(); });
         sample.start(SampleMs);
         soft.setSingleShot(true);
         soft.setTimerType(Qt::PreciseTimer);
         connect(&soft, &QTimer::timeout, this, [this] { fail("等待放弃验证超时"); stop(false, "timeout"); });
-        soft.start(continuation ? int(qMax(qint64(1), continuationSoftAt - ms())) : SoftMs);
+        soft.start(finishControl ? int(qMax(qint64(1), finishSoftAt - ms())) :
+                   continuation ? int(qMax(qint64(1), continuationSoftAt - ms())) : SoftMs);
         return true;
     }
 
 private:
-    Prompt& prompt() { return prompts[sampleOnly || phase < Phase::Exit ? 0 : 1]; }
+    Prompt& prompt() { return prompts[!finishControl && (sampleOnly || phase < Phase::Exit) ? 0 : 1]; }
     bool waitingContinuation() const {
         return continuation && !finishing && phase == Phase::Business && prompts[0].shown && !innerResult.has_value();
     }
     void fail(const QString& why) { if (error.isEmpty()) error = why; }
-    bool pending() const { return !w.findChildren<QFutureWatcherBase*>().isEmpty(); }
+    bool pending() const {
+        return !w.findChildren<QFutureWatcherBase*>().isEmpty() ||
+            (finishControl && QThreadPool::globalInstance()->activeThreadCount() != 0);
+    }
     bool boardState() const {
         const auto& s = w.editSession();
         return working && s.document() == working && s.original() == original && canvas->document() == working.get() &&
@@ -219,6 +244,27 @@ private:
             !canvas->selection() && !pending();
     }
     bool mainLive() const { return handle(&w) == main && (dry || sameThread(main)); }
+    bool controlGone() const {
+        return finishControl && control && (dry ? !finishControl->window.windowHandle() ||
+            !finishControl->window.windowHandle()->handle() : !IsWindow(control));
+    }
+    bool controlVisible() const { return finishControl && finishControl->window.isVisible(); }
+    bool controlLive() const {
+        if (!finishControl || !control || control == main) return false;
+        const auto& c = *finishControl;
+        return c.shows == 1 && !c.window.parentWidget() && c.window.isWindow() && c.window.size() == QSize(500, 250) &&
+            handle(&c.window) == control && controlVisible() && c.proceed->isVisible() && !c.proceed->isEnabled() &&
+            c.finish->isVisible() && c.finish->isEnabled() && (dry ||
+                (sameThread(control) && IsWindowVisible(control) && !GetWindow(control, GW_OWNER)));
+    }
+    bool controlState() const {
+        if (!controlLive() || !boardState() || !mainLive() || !w.isVisible() || QApplication::activeModalWidget() ||
+            !knownWindows()) return false;
+        const auto& c = *finishControl;
+        return c.window.isActiveWindow() && c.window.focusWidget() == c.finish && QApplication::focusWidget() == c.finish &&
+            (dry || (IsWindowVisible(main) && IsWindowEnabled(main) && !GetWindow(main, GW_OWNER) &&
+                IsWindowEnabled(control) && GetForegroundWindow() == control && GetFocus() == control));
+    }
     bool mainGone() const {
         return dry ? !w.windowHandle() || !w.windowHandle()->handle() : !IsWindow(main);
     }
@@ -228,13 +274,14 @@ private:
     bool knownWindows(const Prompt* p = nullptr) const {
         if (QApplication::activePopupWidget()) return false;
         for (auto* top : QApplication::topLevelWidgets())
-            if (top->isVisible() && top != &w && (!p || top != p->box)) return false;
+            if (top->isVisible() && top != &w && (!p || top != p->box) &&
+                (!finishControl || top != &finishControl->window)) return false;
         if (dry) return true;
-        struct Allowed { HWND main, other; bool unexpected = false; } allowed{main, p ? p->hwnd : nullptr};
+        struct Allowed { HWND main, other, control; bool unexpected = false; } allowed{main, p ? p->hwnd : nullptr, control};
         // 回调只枚举本 GUI 线程。正常关闭后也允许无线程窗口。
         EnumThreadWindows(GetCurrentThreadId(), [](HWND hwnd, LPARAM data) -> BOOL {
             auto& a = *reinterpret_cast<Allowed*>(data);
-            a.unexpected = IsWindowVisible(hwnd) && hwnd != a.main && hwnd != a.other;
+            a.unexpected = IsWindowVisible(hwnd) && hwnd != a.main && hwnd != a.other && hwnd != a.control;
             return !a.unexpected;
         }, reinterpret_cast<LPARAM>(&allowed));
         return !allowed.unexpected;
@@ -246,7 +293,8 @@ private:
                 GetForegroundWindow() == main && GetFocus() == main));
     }
     bool modalState(const Prompt& p) const {
-        return boardState() && mainLive() && w.isVisible() && p.box && p.box->parentWidget() == &w && p.box->isVisible() &&
+        return boardState() && mainLive() && w.isVisible() && (!finishControl || controlLive()) &&
+            p.box && p.box->parentWidget() == &w && p.box->isVisible() &&
             p.box->isModal() && QApplication::activeModalWidget() == p.box && p.hwnd && p.hwnd == handle(p.box) &&
             p.discard && p.cancel && p.box->defaultButton() == p.cancel && p.box->escapeButton() == p.cancel &&
             p.discard->isVisible() && p.discard->isEnabled() && p.cancel->isVisible() && p.cancel->isEnabled() &&
@@ -260,8 +308,17 @@ private:
     bool actionState(const Prompt& p) const {
         return modalState(p) && (p.shifts ? focusAt(p, p.discard) : focusAt(p, p.cancel) && p.cancel->isDefault());
     }
-    bool continuationClick(const Prompt& p, qint64 now) {
-        if (!continuation) return true;
+    bool finishTime(qint64 now, bool externalWait = true) {
+        if (now <= 0 || now < lastQpc / 10000 || now < transitionAt) { fail("收尾时钟不可用或倒退"); return false; }
+        if (now >= finishSoftAt) { fail("正常收尾总期限已到"); return false; }
+        if (externalWait && (phase == Phase::Control || phase == Phase::Exit) && now - transitionAt >= FinishWaitMs) {
+            fail(phase == Phase::Control ? "等待外部正常收尾超时" : "等待退场框外部放弃超时");
+            return false;
+        }
+        return true;
+    }
+    bool promptClickTime(const Prompt& p, qint64 now) {
+        if (!continuation) return !finishControl || finishTime(now);
         if (now >= continuationSoftAt || (p.readyAt && now - p.readyAt >= ContinuationClickMs)) {
             fail("等待外部点击放弃按钮超时"); return false;
         }
@@ -271,12 +328,20 @@ private:
         return p.shown && p.readyAt && p.pressed == 1 && p.released == 1 && p.clicked == 1 && p.finished == 1 &&
             p.choice == "discard" && gone(p);
     }
-    bool closedState() const {
+    bool mainClosedState() const {
         // Qt 6.12 正常关闭可释放原生表面；保留隐藏的产品对象，不重建 HWND。
         const auto current = handle(&w);
         return boardState() && w.isHidden() && !QApplication::activeModalWidget() && knownWindows() &&
-            gone(prompts[0]) && discarded(prompts[1]) && (!current || current == main) &&
+            (finishControl ? lifetimes == 1 : gone(prompts[0])) && discarded(prompts[1]) && (!current || current == main) &&
             (mainGone() || (mainLive() && (dry || !IsWindowVisible(main))));
+    }
+    bool closedState() const {
+        if (!mainClosedState()) return false;
+        if (!finishControl) return true;
+        const auto& c = *finishControl;
+        const auto current = handle(&c.window);
+        return c.closeEvents == 1 && c.window.isHidden() && (!current || current == control) &&
+            (controlGone() || (current == control && (dry || !IsWindowVisible(control))));
     }
     static QJsonValue result(std::optional<bool> value) {
         return value.has_value() ? QJsonValue(*value) : QJsonValue(QJsonValue::Null);
@@ -288,12 +353,15 @@ private:
         const auto& p = prompt();
         const auto& s = w.editSession();
         const auto* f = QApplication::focusWidget();
-        const char* focus = !f ? "none" : f == p.cancel ? "cancel" : f == p.discard ? "discard" :
-            f == canvas ? "canvas" : "none";
+        const char* focus = !f ? "none" : finishControl && f == finishControl->finish ? "finish" :
+            f == p.cancel ? "cancel" : f == p.discard ? "discard" : f == canvas ? "canvas" : "none";
         const auto category = [this, &p](HWND hwnd) {
-            return !hwnd ? "none" : hwnd == main ? "main" : hwnd == p.hwnd ? "other" : "outside";
+            return !hwnd ? "none" : hwnd == main ? "main" : hwnd == control ? "control" : hwnd == p.hwnd ? "other" : "outside";
         };
-        QJsonObject row{{"mode",sampleOnly && !dry ? "sample-discard" : "external-discard"},
+        // 离屏收尾使用 Qt 逻辑激活和焦点，不查询桌面前景或本地 HWND 焦点。
+        const auto front = dry ? (finishControl ? handle(QApplication::activeWindow()) : nullptr) : GetForegroundWindow();
+        const auto local = dry ? (finishControl && f ? handle(f->window()) : nullptr) : GetFocus();
+        QJsonObject row{{"mode",finishControl ? "external-finish" : sampleOnly && !dry ? "sample-discard" : "external-discard"},
             {"platform",QApplication::platformName()},{"selfTest",dry},{"pid",QCoreApplication::applicationPid()},
             {"thread",qint64(GetCurrentThreadId())},{"main",id(main)},{"other",id(p.hwnd)},{"qpc",now},{"ms",now/10000},
             {"phase",PhaseNames[size_t(phase)]},{"event",event},{"ready",ready && error.isEmpty()},
@@ -301,7 +369,7 @@ private:
             {"redo",s.canRedo()},{"revision",qint64(s.revision())},{"selected",canvas->selection().has_value()},
             {"pending",pending()},{"tracks",s.document() ? tracks(*s.document()) : QJsonArray{}},
             {"gone",gone(p)},{"down",p.discard && p.discard->isDown()},
-            {"front",category(dry ? nullptr : GetForegroundWindow())},{"local",category(dry ? nullptr : GetFocus())},
+            {"front",category(front)},{"local",category(local)},
             {"mainVisible",w.isVisible()},{"mainGone",mainGone()},{"mainCurrent",id(handle(&w))},
             {"modal",p.box && QApplication::activeModalWidget() == p.box && p.box->isVisible()},
             {"default",p.box && p.cancel && p.box->defaultButton() == p.cancel ? "cancel" : "none"},
@@ -313,9 +381,53 @@ private:
             {"innerResult",result(innerResult)},{"outerResult",result(outerResult)},{"closeResult",result(closeResult)},
             {"innerCalls",innerCalls},{"outerCalls",outerCalls},{"closeCalls",closeCalls},
             {"sameOriginal",original && s.original() == original},{"sameWorking",working && s.document() == working}};
+        if (finishControl) {
+            const auto& c = *finishControl;
+            row.insert("control", id(control));
+            row.insert("controlCurrent", id(handle(&c.window)));
+            row.insert("controlVisible", controlVisible());
+            row.insert("controlGone", controlGone());
+            row.insert("finishPressed", c.pressed);
+            row.insert("finishReleased", c.released);
+            row.insert("finishClicked", c.clicked);
+            row.insert("drained", c.drained);
+            row.insert("state", phase == Phase::Control && !c.readyAt && !ready ? "preparing" :
+                phase == Phase::Control ? "verified" : PhaseNames[size_t(phase)]);
+            row.insert("reason", QByteArrayView(event) == "stop" ? "user-stop" : "");
+        }
         const auto line = QJsonDocument(row).toJson(QJsonDocument::Compact) + '\n';
         if (log.write(line) != line.size() || !log.flush()) fail("无法写入或刷新 Qt 记录");
         return now / 10000;
+    }
+
+    void bindFinishControl() {
+        auto& c = *finishControl;
+        const auto check = [this, &c](const char* event, bool sequence) {
+            if (!error.isEmpty() || phase != Phase::Control || !c.readyAt || c.userStop || !sequence ||
+                !finishTime(ms()) || !controlState()) fail("正常收尾按钮的阶段、次序或焦点不符");
+            record(event);
+            if (!error.isEmpty()) c.finish->blockSignals(true);
+        };
+        connect(c.proceed, &QPushButton::pressed, this, [this] { fail("错误的控制窗按钮"); record("unexpected-control"); });
+        connect(c.proceed, &QPushButton::released, this, [this] { fail("错误的控制窗按钮"); record("unexpected-control"); });
+        connect(c.proceed, &QPushButton::clicked, this, [this] { fail("错误的控制窗按钮"); record("unexpected-control"); });
+        connect(c.finish, &QPushButton::pressed, this, [&c, check] {
+            ++c.pressed;
+            check("finish-pressed", c.pressed == 1 && !c.released && !c.clicked && c.finish->isDown());
+        });
+        connect(c.finish, &QPushButton::released, this, [&c, check] {
+            ++c.released;
+            check("finish-released", c.pressed == 1 && c.released == 1 && !c.clicked && !c.finish->isDown());
+        });
+        connect(c.finish, &QPushButton::clicked, this, [this, &c, check] {
+            ++c.clicked;
+            check("finish-clicked", c.pressed == 1 && c.released == 1 && c.clicked == 1 && !c.finish->isDown());
+            if (!error.isEmpty()) return;
+            c.userStop = true;
+            record("stop");
+            // 不在 Invoke 的信号栈上关闭；下一轮再次验证焦点、在途和夹具。
+            QTimer::singleShot(0, this, [this] { runClose(); });
+        });
     }
 
     void bind(QMessageBox* box, Prompt& p) {
@@ -340,7 +452,7 @@ private:
         connect(p.discard, &QPushButton::pressed, this, [this, &p] {
             ++p.pressed;
             if (!error.isEmpty() || sampleOnly || !p.readyAt || p.pressed != 1 || !actionState(p) || !p.discard->isDown() ||
-                !continuationClick(p, ms()) || (continuation && !continuationArtifacts())) {
+                !promptClickTime(p, ms()) || (continuation && !continuationArtifacts())) {
                 p.discard->blockSignals(true);
                 fail("放弃按钮按下的阶段、原框或焦点不符");
             }
@@ -350,7 +462,7 @@ private:
         connect(p.discard, &QPushButton::released, this, [this, &p] {
             ++p.released;
             if (!error.isEmpty() || p.pressed != 1 || p.released != 1 || !actionState(p) || p.discard->isDown() ||
-                !continuationClick(p, ms()) || (continuation && !continuationArtifacts())) {
+                !promptClickTime(p, ms()) || (continuation && !continuationArtifacts())) {
                 p.discard->blockSignals(true);
                 fail("放弃按钮释放的次序、原框或焦点不符");
             }
@@ -378,7 +490,49 @@ private:
         });
     }
 
+    bool guardFinishWindow(QObject* receiver, QEvent* e) {
+        auto& c = *finishControl;
+        const auto& p = prompt();
+        const bool atControl = receiver == &c.window || receiver == c.window.windowHandle();
+        const bool atMain = receiver == &w || receiver == w.windowHandle();
+        const bool atBox = p.box && (receiver == p.box || receiver == p.box->windowHandle());
+        switch (e->type()) {
+        case QEvent::Show:
+            if (receiver == &c.window && (++c.shows != 1 || phase != Phase::Control)) fail("控制窗重复或乱序显示");
+            if (receiver == &w && (++c.mainShows != 1 || phase != Phase::Control)) fail("主窗重复或乱序显示");
+            break;
+        case QEvent::WinIdChange: {
+            const auto replace = [](HWND saved, HWND current, bool allowLoss) {
+                return saved && current != saved && (current || !allowLoss);
+            };
+            if ((receiver == &c.window && replace(control, handle(&c.window), c.closeEvents == 1)) ||
+                (receiver == &w && replace(main, handle(&w), closeEvents == 1 && p.released == 1)) ||
+                (p.box && receiver == p.box && replace(p.hwnd, handle(p.box), p.released == 1)))
+                fail("收尾窗口的原生句柄消失或换代");
+            break;
+        }
+        case QEvent::Hide:
+            if ((atControl && !c.closeEvents) || (atMain && !(closeEvents == 1 && p.released == 1)) ||
+                (atBox && !p.released)) fail("收尾窗口提前隐藏");
+            break;
+        case QEvent::WindowDeactivate:
+            if ((atControl && phase == Phase::Control && c.readyAt) || (atBox && p.readyAt && !p.released))
+                fail("原收尾窗口失去活动状态");
+            break;
+        case QEvent::Close:
+            if (!atControl) break;
+            if (c.closeInFlight && !c.closeEvents && receiver == c.window.windowHandle() && !c.windowCloseEvents)
+                ++c.windowCloseEvents;
+            else if (c.closeInFlight && !c.closeEvents && receiver == &c.window) ++c.closeEvents;
+            else { e->ignore(); fail("计划外的控制窗关闭"); return true; }
+            break;
+        default: break;
+        }
+        return false;
+    }
+
     bool eventFilter(QObject* receiver, QEvent* event) override {
+        if (finishControl && !finishing && guardFinishWindow(receiver, event)) return true;
         switch (event->type()) {
         case QEvent::MouseMove:
             if (!static_cast<QMouseEvent*>(event)->buttons()) break;
@@ -395,7 +549,8 @@ private:
             fail("不允许输入法改写"); return true;
         }
         case QEvent::Show:
-            if (auto* widget = qobject_cast<QWidget*>(receiver); widget && widget != &w && widget->isWindow()) {
+            if (auto* widget = qobject_cast<QWidget*>(receiver); widget && widget != &w && widget->isWindow() &&
+                (!finishControl || widget != &finishControl->window)) {
                 auto* box = qobject_cast<QMessageBox*>(widget);
                 if (box && ((phase == Phase::Business && outerInFlight) || (phase == Phase::Exit && closeInFlight)))
                     bind(box, prompt());
@@ -411,7 +566,8 @@ private:
         case QEvent::ApplicationStateChange:
             if (!dry && !finishing && (waitingContinuation() ||
                 (prompt().readyAt && prompt().box && !prompt().released && !sampleCancelling) ||
-                (phase == Phase::Retained && retainedAt)) && QApplication::applicationState() != Qt::ApplicationActive)
+                (phase == Phase::Retained && retainedAt) || (finishControl && phase == Phase::Control && finishControl->readyAt)) &&
+                QApplication::applicationState() != Qt::ApplicationActive)
                 fail("审计阶段失去前台应用");
             break;
         case QEvent::Close: {
@@ -460,7 +616,14 @@ private:
     }
     void runClose() {
         if (finishing || !error.isEmpty()) return;
-        if (sampleOnly || !retainedAt || !mainState() || !boardState() || !gone(prompts[0]) || !fixture()) {
+        if (finishControl) {
+            auto& c = *finishControl;
+            if (!c.userStop || phase != Phase::Control || closeCalls || c.pressed != 1 || c.released != 1 || c.clicked != 1 ||
+                !finishTime(ms()) || !controlState() || !fixture() || !QThreadPool::globalInstance()->waitForDone(0) || pending()) {
+                fail("正常收尾排空或关窗前置条件不符"); return;
+            }
+            c.drained = true;
+        } else if (sampleOnly || !retainedAt || !mainState() || !boardState() || !gone(prompts[0]) || !fixture()) {
             fail("正常退场的前置条件不符"); return;
         }
         phase = Phase::Exit;
@@ -468,10 +631,25 @@ private:
         closeInFlight = true;
         transitionAt = ms();
         record("close-start");
+        if (finishControl && !error.isEmpty()) { closeInFlight = false; return; }
         closeResult = w.close();
         closeInFlight = false;
-        if (!*closeResult || closeEvents != 1 || lifetimes != 2 || !closedState() || !fixture()) fail("正常关闭结果不符");
+        if (finishControl && finishing) return; // 失败退出会令模态循环退栈，不再执行任何关闭。
+        if (!*closeResult || closeEvents != 1 || lifetimes != (finishControl ? 1 : 2) || !mainClosedState() || !fixture())
+            fail("正常关闭结果不符");
         record("close-result");
+        if (!error.isEmpty()) return;
+        if (finishControl) {
+            auto& c = *finishControl;
+            if (!controlLive() || !finishTime(ms(), false)) { fail("主窗关闭后未保留原控制窗"); return; }
+            record("control-close-start");
+            if (!error.isEmpty()) return;
+            c.closeInFlight = true;
+            const bool closed = c.window.close();
+            c.closeInFlight = false;
+            if (!closed || !closedState()) fail("控制窗没有正常关闭");
+            record("control-close-result");
+        }
         if (error.isEmpty()) phase = Phase::Closed;
     }
     void inspectInner(Prompt& p) {
@@ -579,7 +757,7 @@ private:
     void inspectPrompt(Prompt& p, qint64 now) {
         if (!p.shown) {
             if (p.box && !p.hwnd) p.hwnd = handle(p.box);
-            if (p.hwnd && (p.hwnd == main || (phase == Phase::Exit && p.hwnd == prompts[0].hwnd))) {
+            if (p.hwnd && (p.hwnd == main || p.hwnd == control || (phase == Phase::Exit && p.hwnd == prompts[0].hwnd))) {
                 fail("对话框复用了主窗或首框句柄"); return;
             }
             if (!p.hwnd || !modalState(p) || !focusAt(p, p.cancel) || !p.cancel->isDefault()) {
@@ -599,8 +777,10 @@ private:
             else inspectInner(p);
             if (!innerResult.has_value()) return;
         }
-        if (!error.isEmpty() || p.released || p.finished || (continuation && !continuationClick(p, now))) return;
-        if (!actionState(p) || p.discard->isDown() != (p.pressed == 1) || (phase == Phase::Exit && !gone(prompts[0]))) {
+        // 上面的 shown 已记新 QPC；收尾守卫不能拿本次 tick 开头的旧值与它比较。
+        if (!error.isEmpty() || p.released || p.finished || !promptClickTime(p, finishControl ? ms() : now)) return;
+        if (!actionState(p) || p.discard->isDown() != (p.pressed == 1) ||
+            (!finishControl && phase == Phase::Exit && !gone(prompts[0]))) {
             fail("原放弃框、默认按钮、焦点或按键状态变化"); return;
         }
         if (!p.pressed && !p.shifts) {
@@ -620,34 +800,80 @@ private:
         if (!dry || QApplication::platformName() != "offscreen" || !error.isEmpty() || finishing) return;
         auto& p = prompt();
         if (!p.readyAt || !actionState(p)) { fail("离屏自检失去原就绪框"); return; }
+        if (finishControl) {
+            if (testCase == "exit-timeout") return;
+            if (testCase == "early-box-close") { p.box->close(); return; }
+            invokeSelfTest(testCase == "cancel-exit" ? p.cancel.data() : p.discard.data());
+            return;
+        }
         if (testCase == "extra-input" && phase == Phase::Business) { QTest::keyClick(p.box, Qt::Key_Return); return; }
         const bool cancel = (testCase == "cancel-business" && phase == Phase::Business) ||
             (testCase == "cancel-exit" && phase == Phase::Exit);
         if (!cancel && testCase != "no-button-focus") p.discard->setFocus(Qt::OtherFocusReason);
-        auto* iface = QAccessible::queryAccessibleInterface(cancel ? p.cancel.data() : p.discard.data());
+        invokeSelfTest(cancel ? p.cancel.data() : p.discard.data());
+    }
+    void invokeSelfTest(QPushButton* b) {
+        if (!dry || QApplication::platformName() != "offscreen") return;
+        auto* iface = QAccessible::queryAccessibleInterface(b);
         auto* act = iface ? iface->actionInterface() : nullptr;
         if (act) act->doAction(QAccessibleActionInterface::pressAction());
         else fail("没有离屏按钮自检接口");
     }
+    void inspectFinishControl(qint64 now) {
+        auto& c = *finishControl;
+        if (!controlState()) {
+            if (c.readyAt || now - transitionAt >= SettleMs) fail("控制窗未自然就绪或原控制窗状态变化");
+            return;
+        }
+        if (c.finish->isDown() != (c.pressed == 1 && !c.released)) { fail("控制窗按钮状态变化"); return; }
+        if (c.pressed) { record("sample"); return; }
+        const auto at = record("ready", true);
+        if (!c.readyAt) c.readyAt = at;
+        if (dry && !c.driven) {
+            c.driven = true;
+            QTimer::singleShot(0, this, [this] { driveFinishControl(); });
+        }
+    }
+    void driveFinishControl() {
+        if (!dry || QApplication::platformName() != "offscreen" || !error.isEmpty() || finishing) return;
+        auto& c = *finishControl;
+        if (!c.readyAt || !controlState()) { fail("离屏自检失去原控制窗"); return; }
+        if (testCase == "control-timeout") return;
+        if (testCase == "extra-input") { QTest::keyClick(c.finish, Qt::Key_Return); return; }
+        if (testCase == "early-control-close") { c.window.close(); return; }
+        if (testCase == "early-main-close") { w.close(); return; }
+        if (testCase == "control-focus-loss") { c.finish->clearFocus(); return; }
+        if (testCase == "early-control-hide") { c.window.hide(); return; }
+        if (testCase == "wrong-button") {
+            QMetaObject::invokeMethod(c.proceed, "clicked", Qt::DirectConnection, Q_ARG(bool, false));
+            return;
+        }
+        if (testCase == "duplicate-finish") { c.finish->click(); c.finish->click(); return; }
+        invokeSelfTest(c.finish);
+    }
+
     void stop(bool success, const char* event) {
         finishing = true;
         sample.stop(); soft.stop();
         if (success) phase = Phase::End;
         record(event, success);
-        // 失败或超时时只退自己的已识别原框，不作放弃；未知窗口不发送任何动作。
-        if (!success && prompt().box && QApplication::activeModalWidget() == prompt().box) prompt().box->reject();
+        // 收尾专项失败只以非零码退栈，不替用户操作按钮，也不重试关闭。
+        // 旧模式保留只退自己的已识别原框的行为。
+        if (!finishControl && !success && prompt().box && QApplication::activeModalWidget() == prompt().box) prompt().box->reject();
         qApp->exit(success && error.isEmpty() ? 0 : 10);
     }
     void tick() {
         if (finishing) return;
         const auto now = ms();
         if (error.isEmpty() && !boardState()) fail("工作副本、历史或挂起状态变化");
+        if (error.isEmpty() && finishControl) finishTime(now);
         if (error.isEmpty() && continuation) {
             if (expectedBytes.isEmpty()) continuationFilesClear();
             else continuationArtifacts();
         }
         if (error.isEmpty()) {
             switch (phase) {
+            case Phase::Control: inspectFinishControl(now); break;
             case Phase::Business:
                 if (!outerQueued && mainState()) {
                     outerQueued = true;
@@ -688,7 +914,7 @@ private:
     pt::MainWindow& w;
     QFile& log;
     const bool dry, sampleOnly, continuation;
-    const qint64 continuationSoftAt;
+    const qint64 continuationSoftAt, finishSoftAt;
     const QByteArray testCase;
     QByteArray expectedBytes;
     std::optional<BY_HANDLE_FILE_INFORMATION> expectedFile, consumedFile;
@@ -698,7 +924,8 @@ private:
     QJsonArray geometry;
     std::array<Prompt, 2> prompts;
     Phase phase = Phase::Business;
-    HWND main = nullptr;
+    HWND main = nullptr, control = nullptr;
+    std::optional<FinishControl> finishControl;
     QTimer sample, soft;
     QString error;
     std::optional<bool> innerResult, outerResult, closeResult;
@@ -712,18 +939,26 @@ private:
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     const QByteArray mode(argv[1]);
-    const bool dry = mode == "--self-test" || mode == "--self-test-continuation";
+    const bool finish = mode == "--external-finish" || mode == "--self-test-finish";
+    const bool dry = mode == "--self-test" || mode == "--self-test-continuation" || mode == "--self-test-finish";
     const bool continuation = mode == "--external-continuation" || mode == "--self-test-continuation";
     const QByteArray platform = dry ? "offscreen" : "windows";
     // 创建任何窗口前即严格分开现场、取样、离屏自检入口。
-    if ((!dry && !continuation && mode != "--sample-discard" && mode != "--external-discard") ||
+    if ((!dry && !continuation && !finish && mode != "--sample-discard" && mode != "--external-discard") ||
         qgetenv("QT_QPA_PLATFORM") != platform) return 2;
-    const auto testCase = qgetenv("EX030_DISCARD_SELFTEST_CASE");
-    if (!testCase.isEmpty() && (!dry || (continuation ? testCase != "continuation-focus-loss" :
+    const auto legacyCase = qgetenv("EX030_DISCARD_SELFTEST_CASE");
+    const auto finishCase = qgetenv("EX030_FINISH_SELFTEST_CASE");
+    if (finish ? !legacyCase.isEmpty() : !finishCase.isEmpty()) return 2;
+    const auto testCase = finish ? finishCase : legacyCase;
+    if (!testCase.isEmpty() && (!dry || (finish ?
+        (testCase != "early-finish" && testCase != "duplicate-finish" && testCase != "control-focus-loss" &&
+         testCase != "early-control-close" && testCase != "early-main-close" && testCase != "early-box-close" &&
+         testCase != "early-control-hide" && testCase != "wrong-button" && testCase != "extra-input" && testCase != "cancel-exit" &&
+         testCase != "control-timeout" && testCase != "exit-timeout") : continuation ? testCase != "continuation-focus-loss" :
         (testCase != "no-button-focus" && testCase != "cancel-business" && testCase != "cancel-exit" &&
          testCase != "extra-input" && testCase != "sample-auto-cancel")))) return 2;
     const bool sampleOnly = mode == "--sample-discard" || (dry && testCase == "sample-auto-cancel");
-    const Deadline deadline(continuation ? ContinuationHardMs : HardMs);
+    const Deadline deadline(finish ? FinishHardMs : continuation ? ContinuationHardMs : HardMs);
     LARGE_INTEGER hz{};
     if (!QueryPerformanceFrequency(&hz) || hz.QuadPart != 10000000 || ticks() <= 0) return 3;
     const auto startedAt = ms();
@@ -736,6 +971,6 @@ int main(int argc, char** argv) {
     app.setApplicationName("discard");
     app.setQuitOnLastWindowClosed(false);
     pt::MainWindow w;
-    Probe probe(w, log, dry, sampleOnly, continuation, startedAt, testCase);
+    Probe probe(w, log, dry, sampleOnly, continuation, finish, startedAt, testCase);
     return probe.initialize() ? app.exec() : 6;
 }
