@@ -72,7 +72,7 @@ python -B tools/ex030_provider/verify_pipe.py
 python -B tools/ex030_provider/verify_selection.py
 ~~~
 
-**仍不放行。** 本机未发现可用的 Windows Sandbox；独立目录不等于独立 Windows 用户。须先在合格环境完成独立全量构建、启动和退场，核准只用本槽、全进程树无新增网络监听、真实权限与路由。再做[只读 P1](#ex030-p1-contract)，达标后才在另一槽校准首次点击。当前探针并非正式宿主，不能直接换映像复用。后续仍受[完整动作门槛](#ex030-p2-readiness)限制。
+**本节仅组件验证。** 后续[项目客体构建](#ex030-pve)及[身份见证](#ex030-pve-witness)已补能力查询，不代替读窗。须确保只用本槽，不新增网络监听，另核实际权限与路由。再做[只读 P1](#ex030-p1-contract)，达标后才在另一槽校准首次点击。当前探针并非正式宿主，不能直接换映像复用。后续仍受[完整动作门槛](#ex030-p2-readiness)限制。
 
 <a id="ex030-runtime-kit"></a>
 
@@ -116,24 +116,26 @@ python -B guest_runtime.py build --manifest $h --disposable-guest
 - 首次收尾 15 秒超时，后两次定位侧车仅断开 IPC 时超时；改由服务在资格查询后明确通知侧车，PowerShell 收 EOF 并 close 后回传确认，服务等侧车 close、清理结束才自行退出。两次额外诊断拒绝后，按上游源码确认只接受一条带时间戳的 `profile_state_authority_selected` 新建声明，旧配置、迁移或其它输出均拒绝。第六槽通过基础查询；追加常驻句柄检查后两次拒绝系统控制台宿主，现只另认 System32 下的 conhost，同样核原等待。
 - 最终 `probe9.log`：槽 `ex030-d9c8b3f3481e4cb89c2c03f0f19369b4`，服务 PID 10416；CLI、服务、侧车、PowerShell 及四个控制台宿主退出均为 0，作业余量 0。82 次 IPv4/IPv6 TCP 监听和 UDP 端点抽样未发现本作业监听。2.874 秒是含启动和退出的一次资格查询，**不是 P1 的窗口采集耗时**。证据见 `pve/` 下 `deps*.log`、`proc-tree*.log`、`build*.log`、`tc-*.log`、`probe*.log` 和 `cleanup.json`；清理错误布局产物及冗余缓存，按最后硬链接净减 800,013,045 字节，无新增归档。[六组非现场回归](../../../tools/ex030_provider/test_pve.py)通过。
 
-**仍待验证。** 快照抽样不排除瞬时监听，资格查询成功不证明拒绝路径；后续[身份与权限见证](#ex030-pve-witness)已补实测进程来源，仍缺连续网络事件和实机读窗权限。显式退出握手仅用于资格模式，不能直接换成窗口读取。另核固定只读校准器、同代双路与请求时钟，才可进行[四阶段 P1](#ex030-p1-contract)。首次选线构建、原生另存和正式 H2 均未启动。
+**仍待验证。** 快照抽样不排除瞬时监听，资格查询成功不证明拒绝路径；后续[身份与权限见证](#ex030-pve-witness)已补实测进程来源。连续网络事件仅作可选诊断，仍缺实机读窗权限核验。显式退出握手仅用于资格模式，不能直接换成窗口读取。另核固定只读校准器、同代双路与请求时钟，才可进行[四阶段 P1](#ex030-p1-contract)。首次选线构建、原生另存和正式 H2 均未启动。
 
 <a id="ex030-pve-witness"></a>
 
-### P0-B 见证：身份链和退出实测通过，仍缺连续网络事件
+### P0-B 见证：身份链和退出实测通过，连续网络事件仅作可选诊断
 
-复用[项目客体制品](#ex030-pve) `0.1.0+f436959b25ca`，未重编或修改候选。`python -B tools/ex030_provider/pve_preflight.py --project-pve` 为[权限与事件条件预检](../../../tools/ex030_provider/pve_preflight.py)，不是操作许可。`pve_probe.py` 的 `passed` 只评价单次资格查询，`p1_allowed` 和 `dispatch_allowed` 均为 false。
+复用[项目客体制品](#ex030-pve) `0.1.0+f436959b25ca`，未重编或修改候选。`python -B tools/ex030_provider/pve_preflight.py --project-pve` 为[只读输入及源码权限预检](../../../tools/ex030_provider/pve_preflight.py)，不是操作许可。`pve_probe.py` 的 `passed` 只评价单次资格查询，`p1_allowed` 和 `dispatch_allowed` 均为 false。
 
 - **权限分两层。** [上游方法声明](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/runtime/rpc/methods/computer/computer.ts)中 `computer.capabilities` 只需 `workspace`，`computer.getAppState` 和 `computer.click` 要求 `desktop-control`。不能由查询成功推出有读窗权限。[源码测试](../../../tools/ex030_provider/pve_policy.js)用已核树及原调用者判定函数，验证未授桌控的配对方对后两者均被拒绝、有授权的对应正对照通过；仅比较方法声明，不执行读窗或点击。在内存合成受管团队禁止状态，原团队检查及能力入口均返回 `computer_use_disabled`。这四个拒绝是源码回归，非真实配对或在线权限拒绝证据。
 - **本机实测。** [身份见证](../../../tools/ex030_provider/pve_witness.py)以原句柄核对 CLI 启动器、服务、侧车及 PowerShell 的映像、出生 FILETIME、作业成员、同用户和会话 2、中完整性、未提升。[ACL 与 CIM 查询](../../../tools/ex030_provider/pve_witness.ps1)核私有根、bin、启动器、配置、提供方、profile 及元数据文件所有者和访问规则。仅按仍持有的三个常驻进程核父链、出生时间及完整参数，确认 `-NoLogo -NoProfile -NonInteractive -File <本槽脚本> -Serve`，无策略覆盖。SID 和命令行不入报告。不能据此推断同用户所有进程相互不可访问。
 - **作业及退场。** 首槽在取得常驻句柄时成员已变化，拒绝。后续资格槽在 CLI 原等待后固定给控制台宿主 150 ms 收尾，不重发查询，不适用于 P1。第二槽验证身份，第三槽接入作业完成端口；最终槽在 ACL 检查前同时开始端口抽样和作业事件记录。`build/pve30/ex030-9cc8e8231dac48f089033178006889a1/probe.json` 的 SHA-256 为 `5e92a524c9fccdca63982e54f1f9fcc49fea734473fbc65de4c7e570990c84de`。服务 10128、侧车 16848、提供方 11680、CLI 启动器 9980 和三名常驻控制台宿主原等待均为 0，剩余子进程 0。作业累计 17 个子进程（含见证工具），17 对创建和退出通知与内核计数相符。收到通知时的相对时刻不是内核创建时刻。149 次端口快照合计覆盖全部 17 个进程号，未见 TCP 监听或 UDP 端点；这不排除两帧间短暂监听。
-- **未过条件。** 普通权限 `StartTraceW` 尝试唯一空实时会话，返回 5（拒绝访问），未启用任何事件提供者。Security 日志元数据不可读，TCPIP 的 Operational 和 Diagnostic 通道均未启用。`preflight.log` 预期退出 2。未提权，未改系统审计、网卡、用户或执行策略。需要独立获准的 Windows 事件来源，在创建前至全部退场持续覆盖作业全树、IPv4/IPv6 TCP 监听和 UDP 绑定，并能核对无丢失及归属；只允许新开空会话也不足。不能用重复抽样代替。之后仍须另核实际只读权限、绑定、退出和[计时接口](#ex030-p1-contract)，不能直接复用资格模式。
+- **历史诊断。** 普通权限 `StartTraceW` 尝试唯一空实时会话，返回 5（拒绝访问），未启用任何事件提供者。Security 日志元数据不可读，TCPIP 的 Operational 和 Diagnostic 通道均未启用。`preflight.log` 预期退出 2。未提权，未改系统审计、网卡、用户或执行策略。现行约束仍是专用管道、不新增监听、保留进程树与端口抽样，发现异常即停；不要求用连续事件证明瞬时状态。用户批准必要时为独立监测进程单独请求管理员权限，不适用于 Orca、采集器、构建器或更改系统策略。默认预检不请求提权也不创建 ETW 会话；显式 `--trace-access` 只诊断普通用户能否创建空会话，不能证明已采集网络事件。
 
-本机证据 `.local-analysis/acceptance-wave/ex030-orca/pve/witness/` 的 `identity1.log` 至 `identity4.log`、`log-status.txt`、`preflight.log`；[八组非现场回归](../../../tools/ex030_provider/test_pve.py)覆盖参数替换、身份错配、乱序及丢失。剩余现场见[探索 EX-030](../../exploration-backlog.md#ex-030)。
+本机证据 `.local-analysis/acceptance-wave/ex030-orca/pve/witness/` 的 `identity1.log` 至 `identity4.log`、`log-status.txt`、旧 `preflight.log` 和新 `inputs-only.log`；[十组非现场回归](../../../tools/ex030_provider/test_pve.py)覆盖参数替换、身份错配、事件丢失、输入漂移及可选监测与默认预检分离。剩余现场见[探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 <a id="ex030-p1-contract"></a>
 
 ### P1 计时约定：离线回放不代表端到端通过
+
+**只读接入检查。** 普通权限默认预检退出 0 仅表示上述 301 份资格制品与清单相符，另核过 `batch.exe`、`cache-read.exe`、207 字节 `A.PCB`、`audit_p1.py` 和 `capture.py` 的固定摘要及源码权限反例。不签发实机许可。`EX030_PROBE_ONLY` 在 RPC 入口拒绝读窗，PowerShell 也仅允许握手；直接移除该标记又会失去已验的侧车收尾握手。下一槽须在不覆盖资格制品的情况下接入只读模式的同等退出检查，核实 `desktop-control` 和实际目标。按 `validate_policy`，除系统 PowerShell 外，CLI、运行时映像及脚本须同属新槽；不能沿用槽外 `dist/runtimes` 的 Node 路径。按提供方的 `Assert-CalibrationProcess`，固定校准器应在脚本旁的 `target/batch.exe`。还须接入真实计时点，不能从旧资格查询倒算。
 
 本机 `.local-analysis/acceptance-wave/ex030-orca/timing/`，Pi `01a27126-dbea-76d4-9f82-183c95c55972`。`capture.py` 只有只读端口约定与计时核心，没有运行时启动器。它与 `audit_p1.py`、`replay.py`、`contract.md` 四份交付的摘要与 `verification.log` 相符。9 组回放通过，42 个同槽反例均拒绝；历史回放和缺槽外核准的入口各退出 2，符合预期。未产生新窗口时延，不能将[历史单路耗时](#ex030-latency)与[批量助手耗时](#ex030-cache)相减或拼成新样本。
 

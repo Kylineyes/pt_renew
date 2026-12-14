@@ -1,4 +1,5 @@
 """PVE 构建及资格查询的非现场回归；不启动候选，不创建监听。"""
+import json
 from pathlib import Path
 import subprocess as sp
 import tempfile
@@ -6,11 +7,38 @@ import unittest
 from unittest.mock import patch
 
 import pve_build as build
+import pve_preflight as preflight
 import pve_probe as probe
 from pve_witness import check_events, verify_chain
 
 
 class PveTests(unittest.TestCase):
+    def test_preflight_scope(self):
+        with (patch.object(preflight,'check_machine') as machine,
+              patch.object(preflight,'check_read_inputs',return_value={}) as inputs,
+              patch.object(preflight,'check_policy',return_value={}) as policy,
+              patch.object(preflight,'trace_access',return_value=5) as trace,
+              patch('builtins.print') as output):
+            self.assertEqual(preflight.main(['--project-pve']),0)
+            machine.assert_called_once_with(True)
+            trace.assert_not_called()
+            report = json.loads(output.call_args.args[0])
+            self.assertEqual(report['scope'],'inputs-only')
+            self.assertFalse(report['p1_allowed'] or report['dispatch_allowed'] or report['network_events'])
+            for status in (5,0):
+                trace.return_value = status
+                self.assertEqual(preflight.main(['--project-pve','--trace-access']),2 if status else 0)
+                report = json.loads(output.call_args.args[0])
+                self.assertEqual(report['scope'],'trace-access-only')
+                self.assertFalse(report['p1_allowed'] or report['network_events'])
+            inputs.assert_called_once()
+            policy.assert_called_once()
+
+    def test_input_drift(self):
+        with patch.object(preflight,'READ_INPUTS',{build.ROOT/'bin/node.exe':'0'*64}):
+            with self.assertRaisesRegex(ValueError,'只读输入已变化'):
+                preflight.check_read_inputs()
+
     def test_scope(self):
         with self.assertRaisesRegex(ValueError,'用户确认'):
             build.check_machine(False)
