@@ -19,7 +19,10 @@ READ = ROOT/'read-store'
 NODE_REL = Path('runtimes')/('node-'+TOOLS['node'][3])/'node.exe'
 
 
-def inputs(clock_hash,script_hash):
+P1 = ROOT/'read-p1-guard'
+
+
+def inputs(clock_hash,script_hash,*,p1=False):
     """每处锚点必须唯一；只更改本次打包的内存输入。"""
     changes = {}
     def patch(name,before,after):
@@ -101,6 +104,36 @@ def inputs(clock_hash,script_hash):
             providerPid:this.child.pid,sidecarPid:process.pid}))
         }
         this.handlers.onLine(line)""")
+    if p1:
+        # 在提供方写入之前核对本次守卫绑定的阶段、窗口和目标，独占登记，绝不重发。
+        patch(channel,'    const sent = readTick()', '''    const operation = JSON.parse(payload)
+    if (operation.requestId !== readFrames) throw new Error('请求代次错误')
+    if (readFrames === 1) {
+      if (operation.tool !== 'handshake') throw new Error('首帧非握手')
+    } else {
+      const phase = ['main','menu','x','values'][readFrames-2]
+      const guard = JSON.parse(readBytes(readJoin(process.cwd(),'trace',phase+'.guard'),'utf8'))
+      if (guard.phase !== phase || guard.frame !== readFrames || guard.provider !== this.child.pid ||
+          guard.sidecar !== process.pid || guard.target !== process.env.EX030_TARGET_PID ||
+          operation.app !== 'pid:'+guard.target || operation.tool !== 'get_app_state' ||
+          operation.windowId !== guard.hwnd || operation.noScreenshot !== true || operation.restoreWindow !== false ||
+          operation.root != null || operation.windowIndex != null) throw new Error('未绑定本阶段只读请求')
+      readSave(phase+'.sent', JSON.stringify(guard))
+    }
+    const sent = readTick()''')
+        # 保留原 ChildProcess 的创建和 close 时刻，复制真正的 stderr，直至两管道关闭。
+        patch(channel,'  return new DesktopScriptServeChannel(spawn(spec), handlers)', '''  const started = readTick()
+  const child = spawn(spec)
+  const born = {providerPid:child.pid,sidecarPid:process.pid,started,created:readTick()}
+  readSave('provider-start.json',JSON.stringify(born))
+  readSave('provider.stderr','')
+  child.stderr.on('data', (chunk: Buffer | string) => {
+    saveBytes(readJoin(process.cwd(),'trace','provider.stderr'),chunk,{flag:'a'})
+  })
+  child.once('close',(code,signal) => {
+    readSave('provider-exit.json',JSON.stringify({...born,code,signal,closed:readTick(),frames:readFrames}))
+  })
+  return new DesktopScriptServeChannel(child, handlers)''')
     changes['src/main/'+channel+'.ts'] = stamp+'\nlet readFrames = 0, readReady = false\n'+changes['src/main/'+channel+'.ts']
     return changes
 
@@ -168,10 +201,14 @@ def build(dest):
     check_source(REPO,env)
     need(dest.resolve()==dest and dest.parent==ROOT,'拒绝重定向或其它构建目录')
     dest.mkdir(mode=0o700)
-    clock = make_clock(dest,env)
+    if dest==P1:
+        clock = dest/'read-clock.node'
+        shutil.copyfile(READ/clock.name,clock)
+    else:
+        clock = make_clock(dest,env)
     script = dest/'runtime.ps1'
     script.write_bytes(read_script())
-    changes = inputs(digest(clock),digest(script))
+    changes = inputs(digest(clock),digest(script),p1=dest==P1)
     files = dest/'inputs.json'
     files.write_text(json.dumps(changes,sort_keys=True),encoding='utf-8')
     node = dest/NODE_REL
@@ -198,5 +235,7 @@ def build(dest):
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-pve',action='store_true')
-    check_machine(parser.parse_args().project_pve)
-    build(READ)
+    parser.add_argument('--p1',action='store_true',help='保持提供方不变，增加原错误流和创建者见证')
+    args = parser.parse_args()
+    check_machine(args.project_pve)
+    build(P1 if args.p1 else READ)

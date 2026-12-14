@@ -10,7 +10,7 @@ import re
 import shutil
 import subprocess as sp
 from threading import Event, Thread
-from time import monotonic
+from time import monotonic, perf_counter_ns
 from uuid import uuid4
 
 from guest_probe import accept_ready, bind_job, check_pipe, configure, confirm_caps, count_processes
@@ -205,6 +205,7 @@ def capabilities(launcher,root,env,job,record):
 
 
 def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_ready=None):
+    record['runtime_start_ns'] = perf_counter_ns()
     with ExitStack() as handles, sp.Popen([node,slot/'orcad-server.js'],cwd=root,env=env,stdin=sp.PIPE,stdout=sp.PIPE,
                   stderr=sp.PIPE,creationflags=sp.CREATE_NO_WINDOW) as server:
         try:
@@ -261,11 +262,20 @@ def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_re
                 server.stdin.write(b'stop\n')
                 server.stdin.close()
                 record['runtime_wait'] = server.wait(15)
+                record['runtime_wait_ns'] = perf_counter_ns()
             for process in companions:
                 need(process.wait(timeout=55)==0,'校准器未正常退场')
             wait_children(children,record)
+            record['children_wait_ns'] = perf_counter_ns()
             need(count_processes(job)==1,'仍有本槽后代')
             diagnostic = server.stderr.read()
+            if 'startup_stderr' in record:
+                startup = (root/'trace/runtime-start.stderr').read_bytes()
+                need(fresh_profile(startup) and digest(root/'trace/runtime-start.stderr')==record['startup_stderr'],
+                     '运行时启动诊断变化')
+                with (root/'trace/runtime-tail.stderr').open('xb') as out:
+                    out.write(diagnostic)
+                diagnostic = startup + diagnostic
             record['fresh_profile'] = fresh_profile(diagnostic)
             record['diagnostic_bytes'] = len(diagnostic)
             if not record['fresh_profile']:
