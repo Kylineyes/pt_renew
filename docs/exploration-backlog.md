@@ -375,7 +375,7 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：受阻；负责人：协调 Pi；分支：test/ex030-p1-witness-live；会话／证据：`01a2757d-8333-772a-95f4-7223b7ea4f90`，`.local-analysis/acceptance-wave/ex030-orca/pve/p1/`。P1 新批通过，无在途；P2 首次选线与回执待另槽校准，禁重发、H2。
+- 状态：研究中；负责人：协调 Pi；分支：feat/ex030-p2-selection；会话／证据：`01a2757d-8333-772a-95f4-7223b7ea4f90`，`.local-analysis/acceptance-wave/ex030-orca/pve/p2/`。P2 首次选线同通道预检，禁复用 P1、投递与 H2。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
 - 已知：[Windows 主窗回归](verification/product/parallel-save-hardening-live.md#ex030-target-windows)与[离线 H2](verification/product/parallel-save-hardening-live.md#ex030-target-host)通过，不能替代外部 H2。[只读候选](verification/product/parallel-save-hardening-live.md#ex030-p0-provider)离线回放通过，[管道与首次选线](verification/product/parallel-save-hardening-live.md#ex030-pipe-selection)仅组件及几何通过，[本机 PVE](verification/product/parallel-save-hardening-live.md#ex030-pve)完成只读构建与真实 CLI 能力查询，[身份链与退出](verification/product/parallel-save-hardening-live.md#ex030-pve-witness)通过，[主窗完整树](verification/product/parallel-save-hardening-live.md#ex030-read-cache)第七批 108 节点、402.674 ms 通过只读资格，[P1 新批](verification/product/parallel-save-hardening-live.md#ex030-p1-live)四阶段 247 节点、最慢 415.5299 ms，退出及父级复核通过，旧批不追认；[动作](verification/product/parallel-save-hardening-live.md#ex030-p2-readiness)仅离线复核。受控展开已读到双禁用，正式 CLI 正对照通过但未命中作废竞争；Qt 文件框不代表原生框。
