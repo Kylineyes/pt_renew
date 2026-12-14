@@ -84,6 +84,15 @@ class PveTests(unittest.TestCase):
                     line.replace(b'neither',b'both'),line.replace(b'sqlite-established',b'other')]:
             self.assertFalse(probe.fresh_profile(bad))
 
+    def test_cohort_warning(self):
+        warning = (b"2026-12-14T04:20:00.001Z [telemetry-cohort] classifier returned undefined "
+                   b"{ reason: 'store not initialized' }\n")
+        self.assertFalse(probe.fresh_profile(warning))
+        row, = probe.diagnostic_summary(warning)
+        self.assertEqual(row['source'],'telemetry-cohort')
+        self.assertEqual(row['bytes'],110)
+        self.assertEqual(row['digest'],'30b0e3ec2261757b96803b9f4eb5c03c0c52f0ed3fe46450caa3cdb2f2b01fcb')
+
     def test_no_grant(self):
         with patch.object(probe,'bind_job',side_effect=AssertionError('不应启动')):
             with self.assertRaisesRegex(ValueError,'无本批'):

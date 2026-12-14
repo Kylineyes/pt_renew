@@ -1,4 +1,5 @@
 """离线复核拒绝记录和新槽原帧。不接入现场，不将迟到或缺守卫的回执追认为通过。"""
+import argparse
 from collections import Counter
 import json
 from guest_runtime import digest, need
@@ -106,5 +107,14 @@ def review_frames(name):
 
 
 if __name__=='__main__':
-    for name in ('ex030-ac8cff4ef8a340ed96ce295f6828228c','ex030-bb7f9aa4dc9c420b980dbfd9eced39dc'):
-        print(json.dumps(review(name)))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--frames',help='仅复核已有主窗槽的完整树，不授予许可')
+    args = parser.parse_args()
+    if args.frames:
+        import re
+        need(re.fullmatch(r'ex030-[0-9a-f]{32}',args.frames),'不是本机校准槽名')
+        print(json.dumps(review_frames(args.frames)))
+    else:
+        for name in ('ex030-ac8cff4ef8a340ed96ce295f6828228c','ex030-bb7f9aa4dc9c420b980dbfd9eced39dc',
+                     'ex030-dc30573ada124ea4aadc8cbe3a2842d8'):
+            print(json.dumps(review(name)))

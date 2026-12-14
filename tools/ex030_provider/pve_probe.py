@@ -172,18 +172,10 @@ def diagnostic_summary(diagnostic):
     rows = []
     for line in diagnostic.splitlines(keepends=True):
         body = re.sub(rb'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z ',b'',line)
-        source = next((s for s in ('computer-use','orcad-telemetry','runtime','orcad')
+        source = next((s for s in ('computer-use','orcad-telemetry','telemetry-cohort','runtime','orcad')
                        if body.startswith(('['+s+'] ').encode())), 'unknown')
         event = re.match(rb'^\[orcad-telemetry\] \{"event":"([a-z_]{1,64})"',body)
-        # 只记录诊断中可在上游复查的技术词，不落盘路径、请求内容或完整行。
-        terms = set('node experimentalwarning sqlite warning error cache timeout socket disconnect rpc request response '
-                    'server runtime computer sidecar telemetry event snapshot desktop windows getappstate json '
-                    'trace deprecated experimental future diagnostic shutdown profile metric cli provider '
-                    'local client took slow ms pid permission denied status invalid ipc session closed'.split())
-        words = re.findall('[a-z]+',body.decode('utf-8','replace').lower())
-        tag = re.match(rb'^\[([a-z-]{2,32})\] ',body)
         rows.append(dict(source=source,bytes=len(line),event=event[1].decode() if event else None,
-                         tag=tag[1].decode() if tag else None,terms=[word for word in words if word in terms],
                          profile=fresh_profile(line),digest=hashlib.sha256(body).hexdigest()))
     return rows
 

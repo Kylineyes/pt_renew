@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [主窗只读校准](#ex030-read-route) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -133,7 +133,7 @@ python -B guest_runtime.py build --manifest $h --disposable-guest
 
 <a id="ex030-read-route"></a>
 
-### 独立主窗只读校准：已到达提供方，未取得有效 Orca 树
+### 前两批独立主窗只读校准：已到达提供方，未取得有效 Orca 树
 
 **结论。** 此处为 P0-B 只读资格校准，非 P1 四阶段或 H2。两版各用一个新槽，均失败且已结算，禁止重发。首版发现本地 CLI 读窗前还要读取工作目录；第二版实际通过原 RPC、权限及侧车到达指定 PowerShell，但缓存缺 `IsPasswordProperty`，按缺关键属性拒绝。独立读取器两次各核 108 节点，不能代替 Orca 原路成功。
 
@@ -141,9 +141,27 @@ python -B guest_runtime.py build --manifest $h --disposable-guest
 - **时钟。** [Node 原生读数](../../../tools/ex030_provider/ReadClock.cpp)与父进程使用同机 QPC；[采样钩子](../../../tools/ex030_provider/read-clock.ts)在运行时收到请求、侧车向提供方写请求前、完整响应帧可用时取样。仅对鉴权成功的指定方法保存方法、ID 和时刻，不落盘 RPC 鉴权正文。按本槽独占文件保留原始提供方帧，不用旧时间、墙钟或从最终响应反推。
 - **第一批。** `build/pve30/read-build/`，`0.1.0+c720d8580cf2`，清单 `613c8638877c96b5d90aa594fb7e1cbe9a64c177f7c792dd5b6ab732eca9ff1e`，现场 `ex030-ac8cff4ef8a340ed96ce295f6828228c`。`bad_request`、CLI 退出 1，没有第二个提供方请求。上游 [getComputerCommandTarget](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/cli/computer/computer-command-target.ts)在固定参数下会经 `getBrowserWorktreeSelector` 读取工作树与文件夹目录，旧白名单不含两者。首批未保存被拒绝的方法名，不能断定并发两请求的先后。
 - **第二批。** `build/pve30/read-catalog/`，`0.1.0+94fdfa2052ec`，清单 `1810c02940f416074095af38215ad65bfefac54c2eb50996f8c320c3f850b365`，现场 `ex030-bb7f9aa4dc9c420b980dbfd9eced39dc`。仅在绑定目标的本地所有者请求下，经原派发器允许精确形状的 `worktree.list`、`folderWorkspace.list`，实测两者均空。未借用现用目录或改 CLI 参数。请求 2 的 PID、HWND、无图、无恢复、方法、请求 ID、侧车与提供方进程及 QPC 关联已核。首次守卫前起算：独立读取器等待 115.581 ms，运行时收到读窗 190.176 ms，向提供方发送 193.716 ms，收到错误帧 385.625 ms，CLI 首字节 390.150 ms，两路汇合 453.841 ms。**这是错误路径，不是 500 ms 达标成绩。** CLI 1、读取器 0；目标、提供方、侧车、服务均退出 0，无残留。收到 24 对作业通知，内核累计 30 个子进程，对账失败，不以余量 0 追认。
-- **下一步。** 不把缺失的密码属性当作 false。独立样本不含 30019，复核有 6 个编辑、3 个范围、1 个其它非空值和 98 个未见值的节点；错误原帧不含节点位置，不能推定哪一类缺属性。新版本应先做仅记录缺失类型及计数、不导出未知值的诊断，另查作业通知差额；两项均通过后才考虑[四阶段计时](#ex030-p1-contract)。
+- **当时的限制**（后续见[主窗完整树](#ex030-read-cache)）。不把缺失的密码属性当作 false。独立样本不含 30019，复核有 6 个编辑、3 个范围、1 个其它非空值和 98 个未见值的节点；错误原帧不含节点位置，不能推定哪一类缺属性。新版本应先做仅记录缺失类型及计数、不导出未知值的诊断，另查作业通知差额；两项均通过后才考虑[四阶段计时](#ex030-p1-contract)。
 
 [主窗入口](../../../tools/ex030_provider/read_main.py)由唯一桌面操作者 Pi `01a27529-a53d-7550-b927-50eb45d9d819`（`cyxbmw/gpt-6.2-sol/high`）执行，无外部输入、截图或强行激活。证据根 `.local-analysis/acceptance-wave/ex030-orca/pve/read/`，每槽 `route.json`、`qt.jsonl`、两路原始输出对应 `build/pve30/<同名槽>/trace/`。用 [review_read.py](../../../tools/ex030_provider/review_read.py) 只读复核拒绝记录；[test_read.py](../../../tools/ex030_provider/test_read.py) 仅离线。`cleanup.json` 记录四槽已退出且逐文件与保留构建相同的冗余运行时副本，净减 693,331,452 字节，无新增归档。剩余现场见[探索 EX-030](../../exploration-backlog.md#ex-030)。
+
+<a id="ex030-read-cache"></a>
+
+### 主窗系统标题栏兼容与完整树校准
+
+**第七批通过 P0-B 主窗只读校准，最终核验 402.674 ms。** 不是 P1 四阶段、P2 或 H2。操作者 Pi `01a27543-13a6-754f-b963-a67c0f316088`（`cyxbmw/gpt-6.2-sol/high`），各构建先独立新槽跑无窗口握手，再用不同新槽各一次读窗。原始证据仍按[前两批](#ex030-read-route)双目录布局；`build3.log` 至 `build7.log`、`hello3.log` 至 `hello7.log` 和各槽 `route.json`、同名构建目录的 `trace/` 对应。只读入口按清单独占消费，无截图、输入、恢复或重发。
+
+- **作业差额。** 旧顺序为绑定作业 → 准备夹具 → 关联完成端口。夹具的 `baseline.qualify()` 会运行两次 diff、一次 ls-files 和三次 rev-parse。独立无窗口复核：准备前后作业累计进程从 1 到 7，活动均为 1。[入口](../../../tools/ex030_provider/read_main.py)改为绑定后、任何准备前关联，准备后排空，另核目标、独立读取器和读窗 CLI 也有创建记录。未扣除这 6 项或放宽数量检查，旧批不追认。
+- **第三批，仅诊断**（`4693831`，`read-profile`，`ex030-dc30573ada124ea4aadc8cbe3a2842d8`）。缺失 30019：50037×1、50010×1、50011×1、50000×3，均未声明 Value、RangeValue、Text。只回报类型、计数和模式，不返回树；与独立 108 节点对照，符合系统标题栏、菜单栏、菜单项和三个按钮。30 对作业事件与内核一致。
+- **第四批，保留上游渲染**（`1b7a032`，`read-chrome`，`ex030-f8b32ea7b9574aab8bc61543db0b7d88`）。[缓存检查](../../../tools/ex030_provider/ReadCache.cs)保留未知为 null，只在已知窗口下按标题栏路径、角色、AutomationId 及无取值模式、值、原生句柄或类名放行。编辑器、应用同名按钮和类型错误仍拒绝。提供方首次返回整树；[离线复核](../../../tools/ex030_provider/review_read.py)的 `review_frames` 经原审计器核 108 节点、文本、矩形、属性、动作及焦点，30 对进程完整。首次守卫起，发至提供方 201.202 ms、收到原帧 842.339 ms、CLI 首字节 847.731 ms、汇合 920.685 ms。超时未取后守卫；进程退出均为 0，但服务诊断 317 字节未匹配唯一新建声明，未留正文、不可推断原因。两项均拒绝。
+- **第五批，限定中文夹具**（`7365cb0`，`read-projection`，`0.1.0+07f1a8e977e3`，清单 `27d6815e331c36ab6a7be3426a9da00687dbe50b1806f47b96d373944444b752`）。[只读构建](../../../tools/ex030_provider/read_build.py)将逐节点 PowerShell 渲染换为[缓存投影](../../../tools/ex030_provider/ReadProjection.cs)，保留原读窗路由、窗口身份、现场全新缓存、快照封装与权限。启动时仅渲染一个合成内存节点。只接受已校准的 22 对中文角色，敏感节点整树拒绝，不作通用 Orca 渲染器。拒绝的诊断输出只记行长、来源类别、事件名及摘要。[离线回归](../../../tools/ex030_provider/test_read.py)在 7 份历史样本上合成标题栏缺标志，567 节点两种渲染的整树 JSON 解码后相同；历史样本缺少的标志并非真实观测。
+  现场 `ex030-361e7adc15924899908ca5e94217bb23`：108 节点、30 对进程均核对一致。提供方耗时从 641.137 降至 215.172 ms，CLI 首字节 420.658 ms，两路汇合 496.140 ms，最终核验 511.781 ms，仍超时。服务诊断 207 字节新建声明后另有未识别的 110 字节，仍拒绝。第四批虽同为 317 字节，不能推定正文一致。
+- **第六批，独立编译缓存**（`baa9458`，`read-compile`，`ex030-d222471cd8d54e688d418f50e69249ad`）。仅 CLI 两次启动使用新建 `cache/cli-compile`；能力查询后核摘要并锁定，退出复核。不继承 NODE 选项，不传至服务和提供方。只预构造空 CacheRequest，仍在请求内新建真实缓存。首次守卫至读窗 RPC 131.834 ms、提供方 135.357～328.367 ms、CLI 首字节 333.429 ms、汇合 397.879 ms、最终核验 410.534 ms。108 节点及 30 对进程完整，但日志拒绝，不能追认通过。
+- **诊断根因。** 第五、六批额外行去掉时间前缀后 SHA-256 均为 `30b0e3ec2261757b96803b9f4eb5c03c0c52f0ed3fe46450caa3cdb2f2b01fcb`；第六批标签 `telemetry-cohort`。由[上游分类器](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/telemetry/cohort-classifier.ts)复算 `[telemetry-cohort] classifier returned undefined { reason: 'store not initialized' }` 加 LF 恰为 85 字节且同摘要。专用入口创建了 Store 但未像[桌面入口](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/main/core-desktop/desktop-core-composition.ts)那样初始化仓库计数分类器。第七批仅在 RPC 启动前传入新槽 Store，不启动桌面版服务，不屏蔽诊断，不放宽唯一声明检查。
+
+- **第七批，独立初始化通过。** `build/pve30/read-store/`，`0.1.0+9034fdf189a6`，清单 `99482acbb6dbfe0147db4d264d32a539b90d0851c88441ba21c0603b99a27157`；主窗槽 `ex030-3a3a9e0eefea4d148c6065012fbf244b`。首次守卫前开始，独立读取器等待完成 111.985 ms，RPC 收到 119.754 ms，桥向提供方发送 123.697 ms、收到原帧 318.535 ms，CLI 首字节 324.165 ms，两路读完并等待进程 388.918 ms，全部语义及最后守卫完成 **402.674 ms**。108 节点一致；唯一 207 字节新建声明，全部 30 对子进程事件与累计计数相符，目标、两路读取、提供方、侧车和服务均退出 0，余量 0。不是四阶段连续成绩，不外推稳定性。
+
+只读复核：`python -B tools/ex030_provider/review_read.py --frames ex030-3a3a9e0eefea4d148c6065012fbf244b`。十槽退出后核对保留构建的文件集合、长度与 SHA-256，移除同内容的 `orcad/` 和 `runtimes/` 副本；`cleanup-cache.json` 记录删除及净减 1,733,332,468 字节，新增归档 0。原始输出和失败材料保留。后续[四阶段计时](#ex030-p1-contract)须新槽、槽外核准、同一候选、完整双路时钟及退出记录；不能使用本槽旧回执或再次执行已消费的主窗命令。见[探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 <a id="ex030-p1-contract"></a>
 

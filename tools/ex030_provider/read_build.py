@@ -15,7 +15,7 @@ from pve_probe import PROVIDER, CRITICAL
 HERE = Path(__file__).resolve().parent
 REPO = ROOT/'src'
 BATCH = PROJECT/'build/ex030-cache/batch.exe'
-READ = ROOT/'read-compile'
+READ = ROOT/'read-store'
 NODE_REL = Path('runtimes')/('node-'+TOOLS['node'][3])/'node.exe'
 
 
@@ -28,6 +28,11 @@ def inputs(clock_hash,script_hash):
         need(source.count(before)==1, '只读改动锚点漂移：'+name)
         changes[key] = source.replace(before,after)
 
+    # 只传入本槽的原始 Store；不要引入桌面版其余启动流程，也不屏蔽任何诊断。
+    store = '  const { store } = await createOrcadProfileStateStartup(profile)'
+    patch('orcad/host-runtime/pipe-entry',store,store+'''
+  const { initCohortClassifier } = await import('../../telemetry/cohort-classifier')
+  initCohortClassifier(store)''')
     policy = 'orcad/host-runtime/pipe-policy'
     patch(policy,digest(PROVIDER),script_hash)
     patch(policy,"  if (process.env.EX030_PROBE_ONLY === '1') {", """  if (process.env.EX030_SELECT || process.env.EX030_READ !== '1') throw new Error('不是只读槽')

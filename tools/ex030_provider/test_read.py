@@ -21,7 +21,11 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(len(data['slot']),301)
         self.assertIn(str(BATCH),(READ/'runtime.ps1').read_text('utf-8-sig'))
         changes = inputs(data['clock'],data['script'])
-        self.assertEqual(len(changes),5)
+        self.assertEqual(len(changes),6)
+        entry = changes['src/main/orcad/host-runtime/pipe-entry.ts']
+        self.assertLess(entry.index('createOrcadProfileStateStartup(profile)'),entry.index('initCohortClassifier(store)'))
+        self.assertLess(entry.index('initCohortClassifier(store)'),entry.index('await rpc.start()'))
+        self.assertIn('enableWebSocket:false',entry)
         side = changes['src/main/computer/sidecar-transport/sidecar-client.ts']
         self.assertIn("receipt === 'provider-closed\\n'",side)
         self.assertNotIn('EX030_PROBE_ONLY',side)
