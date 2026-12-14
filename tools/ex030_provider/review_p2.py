@@ -35,7 +35,7 @@ def timing(m,hz,issued):
 
 def review(mode,name,sha,*,creator=False):
     data = qualify(mode)
-    plan = load(mode,name,sha)
+    plan = load(mode,name,sha,review=not creator)
     root,slot = Path(plan['root']),Path(plan['slot'])
     folder = root/'trace'
     audit = load_checks()[0]

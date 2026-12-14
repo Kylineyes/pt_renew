@@ -17,6 +17,7 @@ from read_main import load_checks,input_stamp
 
 BASE = PRIOR.parent/'p2'
 BUILDS = {
+    'keys':(KEYS,'d1dd6cb936074d33e45284836be6c42de149ff9a4369ff1a7b9d0e2a416ab4bf','ex030-4b723050cc1a48f59f2c3a7765b895f0'),
     'select':(SELECT,'5988b6d1484c9ae1ff8c562237e903cfb80ae7a9cbb5eb444f62c576748ef674','ex030-5db71b9de43c45aaa48096aa95867b10'),
 }
 
@@ -77,13 +78,17 @@ def reserve(mode):
     print(permit['run'],digest(path))
 
 
-def load(mode,name,sha):
+def load(mode,name,sha,*,review=False):
     need(re.fullmatch('ex030-[0-9a-f]{32}',name),'无效槽名')
     path = BASE/(name+'.plan.json')
     need(digest(path)==sha,'非父级原计划')
     audit = load_checks()[0]
     permit = audit.read(path)
-    need(digest(path)==sha and audit.eq(permit,plan(mode,name,permit['owner'],permit['issued'])),'计划或源码漂移')
+    expected = plan(mode,name,permit['owner'],permit['issued'])
+    if review:
+        # 事后复核绑定父级持有的原摘要，绝不按今天的源码重新签发。
+        expected['sources'] = permit['sources']
+    need(digest(path)==sha and audit.eq(permit,expected),'计划或源码漂移')
     return permit
 
 

@@ -27,16 +27,21 @@ HELLO_SHA = 'f194ceccc5c4de292e9acfae46083db79112300936cac0a85bc37d7720a11368'
 
 
 def confirm_selection_caps(audit,cli,native,runtime_id):
-    """只验专用握手。与无窗原帧相比仅原生 click 变化，侧车另标注 treeDiff 能力。"""
+    confirm_caps(audit,cli,native,runtime_id,'click')
+
+
+def confirm_caps(audit,cli,native,runtime_id,action):
+    """只验专用握手。与无窗原帧相比仅单一动作变化，侧车另标注 treeDiff 能力。"""
     path = ROOT/HELLO/'trace/response-1.raw'
     need(digest(path)==HELLO_SHA,'无窗握手原帧漂移')
     expected = audit.read(path)
-    expected['capabilities']['supports']['actions']['click'] = True
+    need(action in ('click','pressKey'),'非校准动作')
+    expected['capabilities']['supports']['actions'][action] = True
     need(audit.eq(native,expected),'专用提供方能力不符')
     caps = deepcopy(expected['capabilities'])
     caps['supports']['observation']['treeDiff'] = True
     need(audit.text(runtime_id) and cli['ok'] is True and cli.get('error') is None
-         and cli['_meta']['runtimeId']==runtime_id and audit.eq(cli['result'],caps),'选线 CLI 能力或代次不符')
+         and cli['_meta']['runtimeId']==runtime_id and audit.eq(cli['result'],caps),'校准 CLI 能力或代次不符')
 
 
 def preflight():
