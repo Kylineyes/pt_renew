@@ -17,11 +17,11 @@ from read_main import preload,rows
 EXE = ROOT/'build/ex030-p2-discard/discard.exe'
 SHA = 'dbea237c847e5f5c57c19c210057e50f3109511f9d3eac5774d92f1404f879a9'
 FOLDER = BASE/'discard-probe'
-SLOT = FOLDER/'sample-context'
-PLAN = FOLDER/'sample-context-plan.json'
+SLOT = FOLDER/'sample-host'
+PLAN = FOLDER/'sample-host-plan.json'
 MANIFEST = HERE/'discard-reader.manifest'
-BIN = FOLDER/'context'
-CASES = ('reader','sta','dpi','v2','styles','framework','focus')
+BIN = FOLDER/'host'
+CASES = ('reader','root','shape','shell','shell-root','shell-shape')
 
 
 def discard_reader():
@@ -37,27 +37,25 @@ def targets(dest):
 
 def context_source(key):
     text = discard_reader().decode()
-    if key=='sta':
-        text = replace_once(text,'[MTAThread]','[STAThread]')
-    if key in ('dpi','v2'):
-        text = replace_once(text,'class Reader {','''class Reader {
-    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);''')
-        mode = -2 if key=='dpi' else -4
-        text = replace_once(text,'cached=args[1]',f'Check(SetThreadDpiAwarenessContext(new IntPtr({mode}))!=IntPtr.Zero);cached=args[1]')
-    if key=='styles':
-        text = replace_once(text,'cached=args[1]',
-            'Type.GetType("System.Windows.Forms.Application, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089",true).GetMethod("EnableVisualStyles").Invoke(null,null);cached=args[1]')
-    if key=='framework':
-        text = replace_once(text,'class Reader {','[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]\nclass Reader {')
-    if key=='focus':
-        text = replace_once(text,'Identity();var root=E.FromHandle(hwnd);','Identity();Check(Focus()!="not-front");var root=E.FromHandle(hwnd);')
+    if key.startswith('shell'):
+        text = replace_once(text,'class Reader {','public class Reader {')
+        text = replace_once(text,'static int Main','public static int Main')
+    if key.endswith(('root','shape')):
+        text = replace_once(text,'var start=Focus();','var start="diagnostic";')
+        text = replace_once(text,'Identity();var root=E.FromHandle(hwnd);',
+            'Identity();var root=E.FromHandle(hwnd);Check(root.Current.AutomationId=="QApplication.discardChangesDialog" && root.Current.ClassName=="QMessageBox");')
+    if key.endswith('shape'):
+        # 仅对照属性选择，不能作为动作证据。先查原根再采集，结束仍核同一焦点。
+        fields = (HERE/'Node.cs').read_text('utf8').split('Fields = {',1)[1].split('};',1)[0]
+        fields = fields.replace('E.IsPasswordProperty,','E.IsPasswordProperty,E.IsTextPatternAvailableProperty,')
+        text = text[:text.index('fields=new[]')]+'fields=new[]{'+fields+'};\n    '+text[text.index('static List<'):]
     return text.encode()
 
 
 def sample_artifacts():
     for k in CASES:
         need((BIN/k/'KeyReader.cs').read_bytes()==context_source(k),'对照源码变化')
-    return dict(probe=digest(EXE),readers={k:digest(BIN/k/'keys-read.exe') for k in CASES})
+    return dict(probe=digest(EXE),shell_script=digest(HERE/'discard-host.ps1'),readers={k:digest(BIN/k/'keys-read.exe') for k in CASES})
 
 
 def plan(owner,issued):
@@ -109,7 +107,12 @@ def execute(sha):
                     need(qt['mode']=='sample-discard' and qt['phase']=='business' and qt['valid'] and
                          qt['focus']=='cancel' and qt['pid']==target.pid and h>0,'不是专用只读首框')
                     for key in CASES:
-                        with sp.Popen([BIN/key/'keys-read.exe','business','batch'],env=simple_env(SLOT),cwd=SLOT,stdin=sp.PIPE,
+                        reader = BIN/key/'keys-read.exe'
+                        argv = [reader,'business','batch']
+                        if key.startswith('shell'):
+                            from pve_witness import SHELL
+                            argv = [SHELL,'-NoLogo','-NoProfile','-NonInteractive','-File',HERE/'discard-host.ps1',key]
+                        with sp.Popen(argv,env=simple_env(SLOT),cwd=SLOT,stdin=sp.PIPE,
                                       stdout=sp.PIPE,stderr=sp.PIPE,bufsize=0,creationflags=sp.CREATE_NO_WINDOW) as helper:
                             try:
                                 record[key] = api.inspect(helper)
