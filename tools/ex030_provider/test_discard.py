@@ -151,6 +151,60 @@ for(const n of [3,5]) {
         self.assertNotIn('QApplication.moveTrackDialog',code)
         self.assertNotIn('QApplication.mainWindow',code)
 
+    def test_live_signals(self):
+        from p2_plan import ROOT
+        from p2_discard import check_log,check_step,check_guard
+        slot = BASE/'ex030-5777ed996c484da2bc34d61ffb4ccd9a'
+        folder = ROOT/slot.name/'trace'
+        records = self.audit.marks((slot/'qt.jsonl').read_bytes())
+        check_log(self.audit,records,slot,folder)
+        target = self.audit.read(slot/'route.json')['target']
+        for _,phase,_ in phases('discard'):
+            item = self.audit.read(slot/(phase+'.json'))
+            for key in ('pressed','released','clicked','finished','destroyed'):
+                pos = next(i for i,r in enumerate(records) if r['event']==key and r['phase']==phase)
+                with self.assertRaises(ValueError):
+                    check_step(self.audit,records[:pos]+records[pos+1:],item,folder)
+            for change in (dict(focus='discard'),dict(default='discard'),dict(undo=False),dict(tracks=[]),
+                           dict(innerResult=True),dict(sameOriginal=False),dict(sameWorking=False),dict(lifetime=3)):
+                with patch.dict(item['before']['qt'],change),self.assertRaises(ValueError):
+                    check_guard(self.audit,phase,item['before'],target)
+            with patch.dict(item['post'],dialog_exists=True),self.assertRaises(ValueError):
+                check_step(self.audit,records,item,folder)
+
+    def test_live_frame(self):
+        from p2_plan import ROOT
+        from p2_discard import check_frame
+        slot = BASE/'ex030-5777ed996c484da2bc34d61ffb4ccd9a'
+        folder = ROOT/slot.name/'trace'
+        read = self.audit.read
+        for _,phase,n in phases('discard'):
+            snap = read(folder/f'response-{n}.raw')['snapshot']
+            req = read(folder/f'request-{n+1}.raw')
+            res = read(folder/f'response-{n+1}.raw')
+            cli = read(slot/(phase+'.action.raw'))
+            item = read(slot/(phase+'.json'))
+            def check():
+                check_frame(self.audit,snap,req,res,cli,cli['_meta']['runtimeId'],n+1,folder,item['issued'])
+            check()
+            for obj,change in [(req,dict(element=next(e for e in snap['elements'] if e['name']=='取消'))),
+                               (req,dict(requestId=7-n)),(res['snapshot'],dict(snapshotId=snap['snapshotId'])),
+                               (res['snapshot'],dict(windowId=int(item['before']['qt']['main']))),
+                               (cli['result']['action'],dict(targetWindowId=1))]:
+                with patch.dict(obj,change),self.assertRaises(ValueError):
+                    check()
+
+    def test_two_waits(self):
+        from discard_outer import verify_outer
+        name = 'ex030-5777ed996c484da2bc34d61ffb4ccd9a'
+        sha = 'bbb202ea2ad09906c5fc51b722cca94325184e53d848e8125066ccdcd104c1b3'
+        report = self.audit.read(BASE/name/'route.json')
+        verify_outer(self.audit,name,sha,report)
+        for obj,bad in [(report,dict(target_wait=1)),(report,dict(outer_pid=2)),(report['holder'],dict(birth=1)),
+                        (report,dict(target_wait_ns=1)),(report,dict(job_owner=3))]:
+            with patch.dict(obj,bad),self.assertRaises(ValueError):
+                verify_outer(self.audit,name,sha,report)
+
     def test_provider(self):
         script = r'''$ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'runtime.ps1') -Serve
