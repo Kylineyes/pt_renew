@@ -181,10 +181,13 @@ def check_key_receipt(audit,key,snap,req,res,cli,runtime,before,post,n):
     need(a['main']==b['main'] and a['thread']==b['thread'] and a['ms']<b['ms'] and
          b['keys'][:-2]==a['keys'] and b['keys'][-1]['key'].lower()==key and
          (key!='tab' or a['other']==b['other']),'缺指定按键的独立 Qt 转场')
+    need(len(native['elements'])=={'m':113,'t':121,'tab':13}[key],'按键后的整窗节点数变化')
     if key=='t':
         dialogs = [v for v in native['elements'] if v['automationId']=='QApplication.moveTrackDialog']
-        need(len(dialogs)<=1 and all(v['nativeWindowHandle']==int(b['other']) and v['className']=='QDialog'
-                                     for v in dialogs),'T 后原窗回执内移动框与 Qt 不同')
+        need(len(dialogs)==1 and dialogs[0]['nativeWindowHandle']==int(b['other']) and dialogs[0]['className']=='QDialog'
+             and dialogs[0]['name']=='移动所选自由走线' and dialogs[0]['isDisabled'] is False
+             and native['treeLines'][dialogs[0]['index']].startswith('\t'+str(dialogs[0]['index'])+' '),
+             'T 后原窗回执内移动框与 Qt 不同')
     if key=='m':
         menus = [v for v in native['elements'] if v['automationId']=='QApplication.mainWindow.QMenuBar.QAction.menu.M']
         need(len(menus)==1 and menus[0]['nativeWindowHandle']==int(b['other']),'菜单不属于新回执')

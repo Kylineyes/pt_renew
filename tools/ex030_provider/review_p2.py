@@ -64,17 +64,30 @@ def review(mode,name,sha,*,creator=False):
          and ready['endpoint']==rf"\\.\pipe\orca-{ready['pid']}-{runtime[:4]}"
          and ids['sidecar']['image']==data['node'] and report['launcher']['image']==data['slot']['bin/orca.exe'],
          '实例、管道或映像变化')
-    caps(audit,mode,read(slot/'hello.raw'),read(folder/'response-1.raw'),runtime)
+    hello = read(slot/'hello.raw')
+    caps(audit,mode,hello,read(folder/'response-1.raw'),runtime)
+    need(audit.eq(read(folder/'request-1.raw'),dict(tool='handshake',requestId=1)) and
+         (folder/'provider-ready.raw').read_bytes().strip()==b'{"ready":true}' and
+         report['qpc_hz']==10_000_000 and digest(root/'bin/runtime.ps1')==data['script'] and
+         digest(root/'bin/read-clock.node')==data['clock'] and digest(root/'bin/orca.exe')==data['slot']['bin/orca.exe'],
+         '原握手、时钟或本槽文件有变')
+    low = report['runtime_start_ns']//100
+    high = report['runtime_wait_ns']//100
+    hello_qpc,_,_ = trace(root,1,report,hello,'computer.capabilities',low,high)
+    need(audit.eq(hello_qpc,report['handshake_qpc']),'原握手时钟不符')
     seq = phases(mode)
     closed = lifecycle(root,ids,1+2*len(seq))
+    order([report['target_start_ns'],report['runtime_start_ns'],closed['started']*100,closed['exited']*100,
+           closed['closed']*100,report['runtime_wait_ns'],report['children_wait_ns'],report['target_wait_ns']])
     target = report['target']
-    need(target['original_handle'] is True and target['image']==plan['argv'][0] and
+    need(target['sha256']==data['probe'] and target['original_handle'] is True and target['image']==plan['argv'][0] and
          all(audit.integer(target[k]) for k in ('pid','birth','handle')),'原目标身份不符')
     records = audit.marks((slot/('selection.jsonl' if mode=='select' else 'qt.jsonl')).read_bytes())
     order([r['ms']+1 for r in records])
     members = {'target':target}
     stamp,prior = report['input_stamp'],0
     results = []
+    previous = None
     for action,phase,n in seq:
         item = read(slot/(phase+'.json'))
         need((action,phase,n)==(item['action'],item['phase'],item['frame']),'阶段顺序错误')
@@ -84,6 +97,11 @@ def review(mode,name,sha,*,creator=False):
         before,after,final,post = [item[k] for k in ('before','after','final','post')]
         stable(audit,before,after,final)
         need(before['stamp']==stamp,'阶段间有外部输入')
+        if previous:
+            need(before['qt']['keys']==previous['qt']['keys'] and before['hwnd']==previous['hwnd'] and
+                 before['windows']==previous['windows'] and before['threads']==previous['threads'] and
+                 before['qt']['ms']>=previous['qt']['ms'],'两键之间窗口或身份跳变')
+        previous = post
         stamp = post['stamp']
         for state in (before,after,final,post):
             is_post = state is post
@@ -142,6 +160,7 @@ def review(mode,name,sha,*,creator=False):
         else:
             check_key_receipt(audit,action,snap,req,res,out,runtime,before,post,n+1)
         results.append(dict(action=action,nodes=len(view['rows']),**timing(m,report['qpc_hz'],issued)))
+    need(stamp==report['post_input'],'末次输入标记不符')
     if mode=='keys':
         from p2_keys import check_end
         check_end(records)

@@ -1,6 +1,5 @@
 """键盘校准离线反例。无可见窗口或实际投递；自检证据不能充当 Windows 事件。"""
 from copy import deepcopy
-import json
 import os
 from pathlib import Path
 import subprocess as sp
@@ -8,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from p2_keys import confirm_key_caps,check_end,events,windows,check_key_state,check_read,EXE,SHA
+from p2_keys import confirm_key_caps,check_end,events,windows,check_key_state,check_read,check_key_receipt,EXE,SHA
 from p2_plan import KEYS,BASE,PRIOR,load_checks,HERE
 from read_build import NODE_REL
 from verify import run
@@ -122,6 +121,29 @@ for(const [i,key] of ['m','t','tab'].entries()) {
                 bad[i].update(changes)
                 with self.assertRaises(ValueError):
                     events(bad)
+
+    def test_original_t_receipt(self):
+        from p2_plan import ROOT
+        a = self.audit
+        slot = BASE/'ex030-ed945e7f5c3c4a5ea3c7d5221cbfbf96'
+        trace = ROOT/slot.name/'trace'
+        item = a.read(slot/'menu.json')
+        before = a.read(trace/'response-4.raw')['snapshot']
+        req = a.read(trace/'request-5.raw')
+        res = a.read(trace/'response-5.raw')
+        cli = a.read(slot/'menu.action.raw')
+        runtime = a.read(slot/'route.json')['ready']['runtimeId']
+        def check(response,post):
+            check_key_receipt(a,'t',before,req,response,cli,runtime,item['before'],post,5)
+        check(res,item['post'])
+        bad = deepcopy(res)
+        bad['snapshot']['elements'][1]['nativeWindowHandle'] += 1
+        with self.assertRaises(ValueError):
+            check(bad,item['post'])
+        with self.assertRaises(ValueError):
+            check(res,item['before'])
+        with self.assertRaises(ValueError):
+            check(a.read(ROOT/'ex030-30306f05f50047a79449cb17db5a3261/trace/response-5.raw'),item['post'])
 
     def test_read(self):
         a = self.audit
