@@ -1,0 +1,69 @@
+"""只读构建的非现场回归，不启动 GUI、运行时、命令行客户端或提供方。"""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from read_build import BATCH, READ, ROOT, inputs
+from read_main import PIN, load_checks, run
+from read_route import stage, trace, verify_build
+
+
+class ReadTests(unittest.TestCase):
+    def test_artifacts(self):
+        data = verify_build(PIN)
+        self.assertEqual(len(data['slot']),301)
+        self.assertIn(str(BATCH),(READ/'runtime.ps1').read_text('utf-8-sig'))
+        changes = inputs(data['clock'],data['script'])
+        self.assertEqual(len(changes),5)
+        side = changes['src/main/computer/sidecar-transport/sidecar-client.ts']
+        self.assertIn("receipt === 'provider-closed\\n'",side)
+        self.assertNotIn('EX030_PROBE_ONLY',side)
+        admission = changes['src/main/runtime/rpc/server/runtime-rpc-request-admission.ts']
+        self.assertIn('EX030_PROBE_ONLY',admission)
+        self.assertNotIn('computer.click',admission)
+        self.assertIn('computer.getAppState',admission)
+        self.assertIn("request.method === 'worktree.list'",admission)
+        self.assertIn("request.method === 'folderWorkspace.list'",admission)
+        self.assertIn('rows.length !== 0',admission)
+        self.assertIn("callerScope.kind !== 'owner'",admission)
+        self.assertNotIn('projectGroup.list',admission)
+        self.assertNotIn('repo.list',admission)
+        self.assertTrue(all(load_checks()[0].preflight().values()))
+
+    def test_wrong_approval(self):
+        with self.assertRaisesRegex(ValueError,'未核准'):
+            verify_build('0'*64)
+        with self.assertRaisesRegex(ValueError,'非全新'):
+            stage(READ,{},None)
+        with patch.dict('os.environ',{'PI_MODEL':'unapproved'}), self.assertRaisesRegex(ValueError,'操作者'):
+            run(PIN)
+
+    def test_frames(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temp:
+            root = Path(temp)
+            folder = root/'trace'
+            folder.mkdir()
+            record = dict(server=5,identities={'provider':{'pid':7},'sidecar':{'pid':6}})
+            cli = {'id':'id-1'}
+            rpc = dict(runtimePid=5,cliId='id-1',method='computer.getAppState',runtime_received=20)
+            sent = dict(providerPid=7,sidecarPid=6,provider_sent=35)
+            recv = dict(providerPid=7,sidecarPid=6,provider_received=55)
+            def check(a=rpc,b=sent,c=recv,req=1,ok=True):
+                for name,row in [('rpc',a),('sent',b),('received',c)]:
+                    (folder/f'{name}-2.json').write_text(json.dumps(row))
+                (folder/'request-2.raw').write_text(json.dumps(dict(requestId=1)))
+                (folder/'response-2.raw').write_text(json.dumps(dict(requestId=req,ok=ok)))
+                return trace(root,2,record,cli,'computer.getAppState',10,60)
+            self.assertEqual(list(check()[0].values()),[20,35,55])
+            for change in [dict(a=rpc|dict(cliId='old')),dict(a=rpc|dict(runtimePid=99)),
+                           dict(a=rpc|dict(method='computer.capabilities')),dict(b=sent|dict(providerPid=9)),
+                           dict(c=recv|dict(sidecarPid=9)),dict(c=recv|dict(provider_received=61)),
+                           dict(b=sent|dict(provider_sent=18)),dict(req=0),dict(ok=False)]:
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    check(**change)
+
+
+if __name__=='__main__':
+    unittest.main()
