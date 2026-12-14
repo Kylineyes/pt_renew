@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -38,6 +38,42 @@ python -B tools/ex030_provider/verify.py
 
 本机 `.local-analysis/acceptance-wave/ex030-orca/isolation/`，Pi `01a27126-db89-7594-8c65-198127925c8b`。复核 `source-lock.json` 的 116 份源码摘要，109 份有公开树或目录条目校核。`preflight.py` 退出 3 表示证据有效但原版不通过；7 个预检反例拒绝、安装清单检查退出 0。`build-checklist.md` 是待验方案而非启动许可。
 
+<a id="ex030-pipe-selection"></a>
+
+### 隔离构建与首次选线：组件已验证，未放行现场
+
+原版限制见[隔离预检](#ex030-p0-isolation)与[首次选线](#ex030-p2-readiness)。以下是两个**不能互换**的源码候选，既未修改安装、产品和冻结宿主，也不以新探针代替 H2。
+
+#### 管道专用入口
+
+[覆盖层生成器](../../../tools/ex030_provider/pipe_overlay.py)从 `d02f63665294434d86853308bdff93e484b43ca2`（Orca 1.4.284）已核对的源码生成 `read/`、`select/`。按 SHA-256 和 Git blob 拒绝基线漂移；新文件或锚点不符不就地修补。以后只在**可丢弃的 Windows 用户和桌面**，将其中一套 `src/` 叠到同提交的全新源码副本。以[官方构建入口](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/config/scripts/orcad-distribution/server-bundle/orcad-entry-build.mjs)生成本槽 orcad、CLI、同目录 computer-sidecar 及原生依赖，另核 Windows CLI 启动器。不能把片段覆盖到现用进程或仅凭 `node` 转译通过宣称构建成功。
+
+- [专用入口](../../../tools/ex030_provider/pipe-entry.ts)走 Node 版 `OrcaRuntimeService` 与 `OrcaRuntimeRpcServer`，不进入普通 serve 的浏览器、SSH、推送、更新与自动化流程。保留实例锁、配置占用、原团队权限、原鉴权、原派发和侧车。只允许命名管道，先生成并发布独立来源；鉴权后限 `status.get`、`computer.capabilities`、`computer.getAppState`，仅第二套另准 `computer.click`。CLI 在读元数据前约束目录，发送前再核 PID、运行时代次、唯一管道和来源。Node 版时延不能推算 Electron 版。
+- [本槽策略](../../../tools/ex030_provider/pipe-policy.ts)要求独立空配置、已绑定目标和专用目录，脚本固定为本槽 `bin/runtime.ps1`，检查真实路径、单链接和构建摘要。不会回落安装版、单次桥或执行策略重试，常驻桥和侧车只建一次。关停由原创建者通过标准输入发起；停止受理、断开 IPC、结束标准输入并核子进程退出。不能把握手等同实际脚本身份；文件占用防替换、Windows SID、ACL、原始创建和退出记录仍由未来独立持有者验证。
+- [组件回归](../../../tools/ex030_provider/verify_pipe.py)在 Windows 用 Bun 1.4.5 做独立语法转换、Node 26.15.0 [加载实际模块](../../../tools/ex030_provider/pipe-test.mjs)，**不是**固定 Node 24 的全量编译、类型检查或运行时。两套均由原始子进程持有原 `UnixSocketTransport` 的 Windows 命名管道，父级用 `GetNamedPipeServerProcessId` 核对后仅交换随机挑战。另经宿主注入点启动一次真实 PowerShell 5.1 常驻桥；就绪、握手、缺绑定拒绝、退出均正常，提供方及 Node 均为 0。模拟拒绝启动后再请求，仍仅一次启动尝试。脚本缺失/损坏、继承环境、错误端点均拒绝。两个组件未用自制 RPC 串接，无用户配置、应用查询或窗口输入。
+
+#### 从未选择的 A 开始
+
+[独立探针](../../../tools/ex030_provider/SelectionProbe.cpp)链接同批产品库，仅接收 207 字节 A。可见分支不调用 `focusPrimitive`、QTest 或置前函数，30 秒后只认一次画布按下、释放、选中第二条自由 FT、移动命令启用及文档、修订、历史保持。它没有 B/C 和续行。离屏分支不点鼠标；用实际画布反变换和产品 `BoardHitTester` 对照 49 种尺寸，每个中点及周围 8 点共 441 个位置均只命中走线索引 1，缩放、平移和隐藏底层均拒绝。这是**几何验证**，不是选中证据。
+
+[选线构建](../../../tools/ex030_provider/selection.py)锁定 `build/ex030-selection/probe.exe`（`5285f30623e94bb18f7301b1f98baa1234cf21c7a7879c7e07901fd56a343721`）。[专用动作](../../../tools/ex030_provider/selection.ps1)以原 `computer.click` 路由、原进程许可与原鼠标发送函数，另要求显式单次授权；不使用 `restoreWindow`，也不对通用应用开放坐标点击。请求限独立进程、明确 HWND、无图、完整树、左键一次，不带索引或修饰键。只有刚读到未选中主窗、96 DPI 及初始视图时才允许目标板点 (750,100)；取画布局部整点后再加窗口内偏移。
+
+- 原持有者须先独立核对同代双路完整树、活动 Qt 记录、夹具和业务守卫，才可独占发布本槽 `select.once`。许可绑定快照、PID、出生时间、窗口、点位、线程、首次守卫 QPC 和输入标记。请求先记一次、许可原子改名消费；不得用许可签发时间重置读数起点。此处**不提供自签入口**。
+- [最后守卫](../../../tools/ex030_provider/Foreground.cs)在定位前和按下前查真前景、窗口归属、线程焦点、遮挡、指针、输入和严格小于 500 ms；不能排除检查与系统投递之间的竞争。后验要求原 HWND、新快照和完整属性面板摘要（底层 6、源行 4、12 mil、附加 42）。[合成测试](../../../tools/ex030_provider/test-selection.ps1)核 49 处坐标与产品一致、16 类错误请求与后续重试、过期/重置、错框/旧代次和错误属性均拒绝。真实前景与输入送达、独立 Qt 后验、原等待仍未验；失败或未知不补发。
+
+#### 复核及下一门槛
+
+本机 `.local-analysis/acceptance-wave/ex030-orca/pipe-selection/`：两套 `manifest.json`（读 `07b756c4…`、选 `ff6d6b5b…`）、`pipe-results.jsonl`、`geometry-result.txt`；两份提供方 SHA-256 分别为 `59f6db31…`、`0e7a0ca9…`。复核需要本机已锁上游、`verify_pipe.py` 所列五个同提交原始模块、`main/orcad/main.ts`、固定探针和先前样本。初版 Node 26 不再支持 TS transform，改用已有 Bun；增补许可测试时发生未加载判定函数错误，修正后复核。首次构建脚本 [build-selection.ps1](../../../tools/ex030_provider/build-selection.ps1) 不覆盖旧映像，重建摘要不符须另核。
+
+~~~powershell
+python -B tools/ex030_provider/pipe_overlay.py
+python -B tools/ex030_provider/selection.py
+python -B tools/ex030_provider/verify_pipe.py
+python -B tools/ex030_provider/verify_selection.py
+~~~
+
+**仍不放行。** 本机未发现可用的 Windows Sandbox；独立目录不等于独立 Windows 用户。须先在合格环境完成独立全量构建、启动和退场，核准只用本槽、全进程树无新增网络监听、真实权限与路由。再做[只读 P1](#ex030-p1-contract)，达标后才在另一槽校准首次点击。当前探针并非正式宿主，不能直接换映像复用。后续仍受[完整动作门槛](#ex030-p2-readiness)限制。
+
 <a id="ex030-p1-contract"></a>
 
 ### P1 计时约定：离线回放不代表端到端通过
@@ -53,7 +89,7 @@ python -B tools/ex030_provider/verify.py
 
 **不启动现场。** [批量采样](#ex030-cache)的 `main` 阶段是校准器已用进程内接口选好 FT 的状态。冻结宿主 `beginH2()` 只在 offscreen 调用 `focusPrimitive`，可见模式从未选线的 A 开始。须另外验证以下两端：
 
-- **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。尚无经校准的同通道首选路径。后续主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
+- **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。[独立选线候选](#ex030-pipe-selection)已验证几何，尚无经现场校准的同通道首选路径。后续主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
 - **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。提交、业务放弃、退场放弃均须验证原动作目标及同窗回执。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
 
 本机 `.local-analysis/acceptance-wave/ex030-orca/gates/`，Pi `01a27126-dc0e-745c-a2e1-1119cbd095b8`。核验 32 项清单，`model-run-4` 的 21 项离线测试通过，覆盖 12 个模拟动作位置的 108 个调用前拒绝与 72 个调用后未知不重发子例；仅限单一合成所有者，不证明运行时或 OS 恰好送达一次。`audit-run-4` 复核 69 项历史输入、22 项脚本及清单；`legacy-candidate` 仍退出 1，未放宽候选条件。旧失败及原始日志留在同目录。
