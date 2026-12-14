@@ -17,7 +17,8 @@ from read_main import preload,rows
 EXE = ROOT/'build/ex030-p2-discard/discard.exe'
 SHA = 'dbea237c847e5f5c57c19c210057e50f3109511f9d3eac5774d92f1404f879a9'
 FOLDER = BASE/'discard-probe'
-SLOT = FOLDER/'sample'
+SLOT = FOLDER/'sample-witness'
+PLAN = FOLDER/'sample-witness-plan.json'
 READER = FOLDER/'keys-read.exe'
 
 
@@ -39,7 +40,7 @@ def plan(owner,issued):
 
 def execute(sha):
     audit,prepare,active,native,api = load_checks()
-    path = FOLDER/'sample-plan.json'
+    path = PLAN
     need(digest(path)==sha,'采样计划改变')
     permit = audit.read(path)
     need(os.environ['PI_MODEL']=='gpt-6.2-sol' and os.environ['PI_REASONING_LEVEL']=='high' and
@@ -47,15 +48,17 @@ def execute(sha):
          and 0<time.perf_counter_ns()-permit['issued']<300_000_000_000,'非核准采样者或已超时')
     stamp = idle(active)
     job = bind_job()
-    qt = prepare(SLOT,'windows')
-    env = simple_env(SLOT)
-    env.update(QT_QPA_PLATFORM='windows',QT_PLUGIN_PATH=qt['QT_PLUGIN_PATH'],
-               PATH=qt['PATH'].split(os.pathsep)[0]+os.pathsep+env['PATH'])
     record = dict(session=os.environ['PI_SESSION_ID'],input_stamp=stamp,plan=sha,passed=False)
     with ExitStack() as stack:
+        # 准备夹具会启动 Git 子进程，先挂作业端口才能与累计数对账。
+        events = JobEvents(stack,job)
+        qt = prepare(SLOT,'windows')
+        events.drain()
+        env = simple_env(SLOT)
+        env.update(QT_QPA_PLATFORM='windows',QT_PLUGIN_PATH=qt['QT_PLUGIN_PATH'],
+                   PATH=qt['PATH'].split(os.pathsep)[0]+os.pathsep+env['PATH'])
         for file,h in [(EXE,SHA),(READER,permit['artifacts']['reader']),(SLOT/'A.PCB',audit.BOARD_SHA)]:
             lock_file(stack,file,h)
-        events = JobEvents(stack,job)
         log = stack.enter_context((SLOT/'target.log').open('xb'))
         try:
             need(idle(active)==stamp,'输入变化')
@@ -122,7 +125,7 @@ if __name__=='__main__':
         if not READER.exists():
             compile_reader(FOLDER,os.environ,keys_source=discard_reader())
         idle(load_checks()[2])
-        file = FOLDER/'sample-plan.json'
+        file = PLAN
         save(file,plan(os.environ['PI_SESSION_ID'],time.perf_counter_ns()))
         print(digest(file))
     else:
