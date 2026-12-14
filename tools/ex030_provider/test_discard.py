@@ -87,6 +87,21 @@ for(const n of [3,5]) {
                creationflags=sp.CREATE_NO_WINDOW,stdin=sp.DEVNULL,
                env=dict(SystemRoot=os.environ['SystemRoot'],EX030_DISCARD='two-dialogs'))
 
+    def test_root_rejection(self):
+        from p2_plan import ROOT
+        slot = BASE/'ex030-8154f7923d3442bd9edddc58a3c896cc'
+        trace = ROOT/slot.name/'trace'
+        report = self.audit.read(slot/'route.json')
+        self.assertFalse(report['passed'])
+        self.assertEqual(report['remaining'],0)
+        self.assertEqual(self.audit.read(trace/'response-2.raw')['error'],'不是校准窗口')
+        self.assertFalse((trace/'request-3.raw').exists())
+        self.assertFalse((slot/'business.action.args').exists())
+        code = discard_script().decode('utf-8-sig')
+        self.assertIn("$path -cne 'QApplication.discardChangesDialog' -or $root.Current.ClassName -cne 'QMessageBox'",code)
+        self.assertNotIn('QApplication.moveTrackDialog',code)
+        self.assertNotIn('QApplication.mainWindow',code)
+
     def test_provider(self):
         script = r'''$ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'runtime.ps1') -Serve

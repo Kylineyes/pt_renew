@@ -10,7 +10,9 @@ from read_build import inputs,read_script
 def discard_script():
     text = replace_once(read_script().decode('utf-8-sig'),str(TARGET),str(EXE))
     text = replace_once(text,TARGET_SHA,SHA)
-    # 只承认本探针的 QMessageBox 根；标题栏白名单和敏感字段拒绝沿用原检查。
+    # 实时根和缓存根都只认本探针的 QMessageBox；标题栏和敏感字段拒绝不变。
+    text = replace_once(text,"$path -cnotin @('QApplication.mainWindow','QApplication.moveTrackDialog')",
+                        "$path -cne 'QApplication.discardChangesDialog' -or $root.Current.ClassName -cne 'QMessageBox'")
     text = replace_once(text,'(AutomationId == "QApplication.mainWindow" || AutomationId == "QApplication.moveTrackDialog")',
                         '(AutomationId == "QApplication.discardChangesDialog" && ClassName == "QMessageBox")')
     anchor = 'public sealed partial class Ex030Node {\n    // 仅声明上游'

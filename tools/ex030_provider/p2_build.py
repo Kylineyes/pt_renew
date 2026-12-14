@@ -15,7 +15,7 @@ KEYS = ROOT/'live-keys-modal'
 VALUES = ROOT/'live-values'
 COMMIT = ROOT/'live-commit-pair'
 CHAIN = ROOT/'live-chain'
-DISCARD = ROOT/'live-discard'
+DISCARD = ROOT/'live-discard-root'
 MODES = {'discard':DISCARD,'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT}
 
 
