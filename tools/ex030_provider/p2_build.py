@@ -13,7 +13,7 @@ from read_route import handshake_only
 SELECT = ROOT/'live-select-initial'
 KEYS = ROOT/'live-keys-modal'
 VALUES = ROOT/'live-values'
-COMMIT = ROOT/'live-commit-focus'
+COMMIT = ROOT/'live-commit-pair'
 MODES = {'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT}
 
 

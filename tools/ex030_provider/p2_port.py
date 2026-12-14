@@ -279,8 +279,9 @@ class Step:
              '许可或实际发送阶段变化')
         self.data['issued'] = issued
         if self.action=='commit':
-            from p2_commit import check_commit_frame
+            from p2_commit import check_commit_frame,check_pair
             check_commit_frame(self.audit,snap,before['qt'],req,res,out,o.ready['runtimeId'],3)
+            check_pair(self.audit,self.trace,snap,req,res,issued)
         next_phase = following(o.mode,self.action)
         o.await_state(next_phase)
         state = self.data['post'] = self.guard(next_phase,post=True)

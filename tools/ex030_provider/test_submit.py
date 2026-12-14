@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from commit_build import EXE,SHA
-from p2_commit import check_events,check_state,commit_binding
+from p2_commit import AFTER,check_commit_frame,check_events,check_state,commit_binding
 from p2_live import caps,phases
 from p2_plan import BASE,ROOT,COMMIT,HERE,load_checks
 from p2_port import arguments,grant
@@ -115,6 +115,23 @@ class Submit(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_events(self.a,[rows[0],*rows[2:]],item,folder)
 
+    def test_pair(self):
+        from p2_commit import check_pair
+        snap = dict(windowId=17,app=dict(pid=1),snapshotId='before')
+        res = dict(snapshot=dict(snapshotId='after'))
+        req = dict(element=dict(index=2),requestId=3)
+        pair = dict(pid=1,window=17,before='before',after='after',index=2,request=3,issued=20,returned=25,observed=30)
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp:
+            folder = Path(tmp)
+            (folder/'commit.observe').write_text('25,30',encoding='ascii')
+            path = folder/'commit-pair.json'
+            path.write_bytes(json.dumps(pair).encode())
+            check_pair(self.a,folder,snap,req,res,20)
+            for key in pair:
+                path.write_bytes(json.dumps(dict(pair,**{key:None})).encode())
+                with self.assertRaises(ValueError):
+                    check_pair(self.a,folder,snap,req,res,20)
+
     def test_initial_refusal(self):
         slot = BASE/'ex030-a2c58b9f24064c1c92a430f5b3fbe010'
         trace = ROOT/slot.name/'trace'
@@ -127,6 +144,26 @@ class Submit(unittest.TestCase):
         self.assertIn('0x8000FFFF',self.a.read(trace/'response-3.raw')['error'])
         self.assertLess(int((trace/'commit.qpc').read_bytes()),rows[-3]['qpc'])
         self.assertLess(rows[-2]['qpc'],self.a.read(trace/'received-3.json')['provider_received'])
+
+    def test_normalized_receipt_not_whole_run(self):
+        # 原始外部提交已送达，但旧校验器在独立主窗守卫前停止；只能复核原帧，不补 post。
+        slot = BASE/'ex030-310d2abce28e4ca9976d62370f075691'
+        trace = ROOT/slot.name/'trace'
+        read = self.a.read
+        item,report = read(slot/'values.json'),read(slot/'route.json')
+        self.assertFalse(report['passed'])
+        self.assertNotIn('post',item)
+        self.assertEqual((report['remaining'],report['target_wait']),(0,0))
+        check_commit_frame(self.a,read(trace/'response-2.raw')['snapshot'],item['before']['qt'],
+                           read(trace/'request-3.raw'),read(trace/'response-3.raw'),read(slot/'values.action.raw'),
+                           report['ready']['runtimeId'],3)
+        rows = self.a.marks((slot/'qt.jsonl').read_bytes())
+        self.assertEqual([r['event'] for r in rows[-8:]],['button-focus','pressed','released','accepted','clicked',
+                                                         'destroyed','verified','end'])
+        returned,observed = map(int,(trace/'commit.observe').read_text('ascii').split(','))
+        self.assertTrue(item['issued']<=rows[-8]['qpc']<=rows[-7]['qpc']<=returned<=observed<rows[-6]['qpc'])
+        self.assertTrue(rows[-1]['gone'])
+        self.assertEqual(rows[-1]['tracks'],AFTER)
 
     def test_provider(self):
         source = r'''$ErrorActionPreference='Stop'

@@ -60,11 +60,13 @@ def check_commit_frame(audit,snap,qt,req,res,cli,runtime,n):
          windowId=snap['windowId'],element=button,windowBounds=None,noScreenshot=True,restoreWindow=False,
          click_count=1,mouse_button='left')),'不是原框移动按钮的一次语义点击')
     meta = dict(path='accessibility',actionName='primaryAction',delivery='foreground',fallbackReason=None)
-    check_response(audit,snap,res,cli,runtime,n,meta,meta)
+    # 上游 normalizeComputerActionResult 为未声明业务断言的无障碍动作补此固定标记。
+    # 原生帧不得伪造成功证明；按键、值写入、窗口回落或其它原因均不接受。
+    normalized = dict(meta,verification=dict(state='unverified',reason='accessibility_action_unasserted'))
+    check_response(audit,snap,res,cli,runtime,n,meta,normalized)
     refreshed = res['snapshot']
     need(audit.eq(move_button(audit,refreshed,qt),button) and
-         audit.eq(snap['windowBounds'],refreshed['windowBounds']) and
-         audit.eq(snap['elements'],refreshed['elements']) and snap['treeLines']==refreshed['treeLines'],
+         audit.eq(refreshed,dict(snap,snapshotId=refreshed['snapshotId'])),
          '原框或字段在动作回执期间变化')
 
 
@@ -78,7 +80,7 @@ def check_state(audit,phase,state,ident,post):
     qt = state['qt']
     main,dialog = int(qt['main']),int(qt['other'])
     need(phase==('moved' if post else 'values') and main>0 and dialog>0 and main!=dialog and
-         state['hwnd']==(main if post else dialog) and state['dialog_exists'] is not post and
+         state['hwnd']==(main if post else dialog) and state['dialog_exists'] is (not post) and
          audit.integer(qt['thread']) and state['threads']==[qt['thread']]*(1 if post else 2),'原框或线程变化')
     expected = dict(mode='external-commit',platform='windows',pid=ident['pid'],ready=True,valid=True,error='',
                     phase=phase,event='verified' if post else 'ready',focus='canvas' if post else 'y',
@@ -108,6 +110,14 @@ def commit_binding(audit,before,ident,board,view,req,reply,raw):
     return (button['index'],int(before['qt']['main'])),dict(element=button)
 
 
+def check_pair(audit,folder,snap,req,res,issued):
+    returned,observed = map(int,(folder/'commit.observe').read_text('ascii').split(','))
+    expected = dict(pid=snap['app']['pid'],window=snap['windowId'],before=snap['snapshotId'],
+                    after=res['snapshot']['snapshotId'],index=req['element']['index'],request=req['requestId'],
+                    issued=issued,returned=returned,observed=observed)
+    need(audit.eq(audit.read(folder/'commit-pair.json'),expected),'提供方保存的原框代次对不符')
+
+
 def check_events(audit,records,item,folder):
     """所有时间取同一台机器的 QPC；不拿 CLI 等待结束时间代替提供方取得原树的时刻。"""
     first,last = item['before'],item['post']
@@ -129,8 +139,8 @@ def check_events(audit,records,item,folder):
         prior = r['qpc']
         committed = r['event'] not in ('ready','button-focus','pressed','released')
         need(r['dirty'] is committed and r['undo'] is committed and r['redo'] is False and
-             r['revision']==(3 if committed else 2) and r['selected'] is not committed and
-             r['move'] is not committed and r['down'] is (r['event']=='pressed'),'按钮或文档状态变化次序不符')
+             r['revision']==(3 if committed else 2) and r['selected'] is (not committed) and
+             r['move'] is (not committed) and r['down'] is (r['event']=='pressed'),'按钮或文档状态变化次序不符')
         if r['event']=='ready':
             check_state(audit,'values',dict(first,qt=r),dict(pid=qt['pid']),False)
         if r['event'] in ('button-focus','pressed','released','accepted','clicked'):

@@ -87,6 +87,14 @@ function Invoke-Commit($op) {
         [IO.File]::WriteAllText([IO.Path]::Combine($dir,'trace','commit.qpc'),$issued.ToString())
         [IO.File]::WriteAllText([IO.Path]::Combine($dir,'trace','commit.observe'),"$returned,$observed")
     }
+    # 另记实际取得的原框代次对；CLI 端的默认 verification 不等于已核业务。
+    $pair = [pscustomobject]@{pid=$target.Id; window=$op.windowId; before=$s.snapshotId; after=$after.snapshotId;
+        index=$op.element.index; request=$op.requestId; issued=$issued; returned=$returned; observed=$observed}
+    $pairFile = [IO.File]::Open([IO.Path]::Combine($dir,'trace','commit-pair.json'),[IO.FileMode]::CreateNew)
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $pair -Compress))
+        $pairFile.Write($bytes,0,$bytes.Length)
+    } finally { $pairFile.Dispose() }
     [pscustomobject]@{ok=$true; snapshot=$after; action=[pscustomobject]@{
         path='accessibility'; actionName='primaryAction'; fallbackReason=$null; delivery='foreground'
     }}

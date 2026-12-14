@@ -59,12 +59,17 @@ class Commit(unittest.TestCase):
         res = dict(ok=True,requestId=13,snapshot=deepcopy(snap),action=meta)
         cli = self.cli
         cli['_meta']['runtimeId'] = 'offline'
-        cli['result']['action'] = dict(meta,targetWindowId=snap['windowId'],targetWindowIndex=None)
+        cli['result']['action'] = dict(meta,targetWindowId=snap['windowId'],targetWindowIndex=None,
+                                       verification=dict(state='unverified',reason='accessibility_action_unasserted'))
         tree = cli['result']['snapshot']
         tree['id'] = res['snapshot']['snapshotId'] = 'synthetic-new'
         def check():
             check_commit_frame(self.a,snap,self.qt,req,res,cli,'offline',13)
         check()
+        for reason in [None,dict(state='verified'),dict(state='unverified',reason='window_changed'),
+                       dict(state='unverified',reason='synthetic_input')]:
+            with patch.dict(cli['result']['action'],verification=reason),self.assertRaises(ValueError):
+                check()
         for bad in [dict(click_count=2),dict(mouse_button='right'),dict(restoreWindow=True),dict(key='enter'),
                     dict(windowId=int(self.qt['main'])),dict(element=snap['elements'][-1])]:
             with patch.dict(req,bad),self.assertRaises(ValueError):

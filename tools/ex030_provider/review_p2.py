@@ -148,7 +148,7 @@ def review(mode,name,sha,*,creator=False):
             xy = initial(audit,target,hwnd,slot/'A.PCB',before['qt'],view,req,reply,cli)
             label,method,extra = 'select','computer.click',dict(x=xy[0],y=xy[1])
         elif mode=='commit':
-            from p2_commit import commit_binding,check_commit_frame,check_events
+            from p2_commit import commit_binding,check_commit_frame,check_events,check_pair
             xy,extra = commit_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli)
             label,method = 'commit','computer.click'
         else:
@@ -169,6 +169,7 @@ def review(mode,name,sha,*,creator=False):
             qt_state(audit,records[-1],pid,hwnd,True)
         elif mode=='commit':
             check_commit_frame(audit,snap,before['qt'],req,res,out,runtime,3)
+            check_pair(audit,folder,snap,req,res,issued)
             check_events(audit,records,item,folder)
         elif mode=='values':
             field_ids = check_continuity(field_ids,snap,before['qt'])
