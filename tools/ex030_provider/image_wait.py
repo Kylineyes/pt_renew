@@ -63,7 +63,7 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',choices=('start','worker','end'))
     parser.add_argument('--project-pve',action='store_true')
-    parser.add_argument('--mode',choices=('continuation','finish'))
+    parser.add_argument('--mode',choices=('continuation','finish','transition'))
     parser.add_argument('--run',required=True)
     parser.add_argument('--plan-hash')
     args = parser.parse_args()

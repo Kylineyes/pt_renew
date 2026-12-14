@@ -9,7 +9,7 @@ from uuid import uuid4
 from guest_runtime import digest,need
 from p1_live import idle_stamp
 from p1_plan import BASE as PRIOR,save,lifecycle
-from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,CHAIN,DISCARD,CONTINUATION,FINISH,P2,verify
+from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,CHAIN,DISCARD,CONTINUATION,FINISH,TRANSITION,P2,verify
 from p2_check import PROBE,HELLO_SHA
 from pve_build import check_machine
 from pve_witness import check_events
@@ -17,6 +17,7 @@ from read_main import load_checks,input_stamp
 
 BASE = PRIOR.parent/'p2'
 BUILDS = {
+    'transition':(TRANSITION,'e89b5f11cbb0fc46dddeff4f67a4a52a72b7ada5bdfdba0951d5ed7fe0f28634','ex030-0547fa3775e045e68f658f4a063fa5bc'),
     'finish':(FINISH,'90cc1195283eeb26d4d92448a4e11c1c8157d11f97f4f52450b589bed8b5b524','ex030-68c31c71959f49a98c9a4f3b31112977'),
     'continuation':(CONTINUATION,'9ab45316a3af2d64b72a8b7652f9f9ee1775b0446b2d12d73ab88b503f76fe64','ex030-016e6126a7424b9ba7092c9cc83ca4e3'),
     'discard':(DISCARD,'e48b9ea141ef65eccdca03dcdd9812b207b482495e089b27f29b63b9110824e3','ex030-cb87a47cc6f246f5b4728f69c500921d'),
@@ -34,6 +35,9 @@ def idle(active):
 
 
 def target(mode):
+    if mode=='transition':
+        from transition_build import EXE
+        return EXE,TRANSITION/'keys-read.exe','--external-transition'
     if mode=='finish':
         from finish_build import EXE
         return EXE,FINISH/'keys-read.exe','--external-finish'
@@ -61,6 +65,9 @@ def target(mode):
 def qualify(mode):
     source,build,hello = BUILDS[mode]
     data = verify(source,build)
+    if mode=='transition':
+        from p2_transition import check_cohort
+        check_cohort(data['probe'])
     root = ROOT/hello
     audit = load_checks()[0]
     record = audit.read(root/'read.json')
@@ -68,6 +75,12 @@ def qualify(mode):
          and record['remaining']==record['job_terminated']==0 and record['job_active']==1 and record['fresh_profile']
          and record['pipe_owner'] and record['command_chain'] and record['private_acl']
          and digest(root/'trace/response-1.raw')==HELLO_SHA and all(audit.preflight().values()),'缺无窗资格或输入变化')
+    if mode=='transition':
+        need(record['dispatch_allowed'] is False and record['server_exit']==0 and
+             all(record[k+'_wait']==0 for k in ('cli','runtime','provider','sidecar')) and
+             {p.name for p in (root/'trace').glob('*.raw')}=={'request-1.raw','response-1.raw','provider-ready.raw'} and
+             audit.eq(audit.read(root/'trace/request-1.raw'),dict(tool='handshake',requestId=1)),
+             '连续收尾资格槽不止无窗握手或原等待异常')
     ids = record['identities']
     check_events(record['job_events'],record['job_children'],{record['launcher']['pid'],*(v['pid'] for v in ids.values())},record['job_owner'])
     lifecycle(root,ids,1)
@@ -86,8 +99,9 @@ def plan(mode,name,owner,issued):
     actions['discard'] = ['discard-original','discard-exit']
     actions['continuation'] = ['before-image','authorize','after-image','discard-original','exit-image','discard-exit']
     actions['finish'] = ['control-image','finish','exit-image','discard-exit']
+    actions['transition'] = actions['continuation'][:4]+actions['finish']
     sources = {f.name:digest(f) for f in HERE.glob('*.py')}
-    if mode in ('continuation','finish'):
+    if mode in ('continuation','finish','transition'):
         for dep in ('async_product_client/core.py','async_product_client/review.py',
                     'audit_h2_tree.py','audit_h2_batch.py'):
             sources[dep] = digest(HERE.parent/dep)

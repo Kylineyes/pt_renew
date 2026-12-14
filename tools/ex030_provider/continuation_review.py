@@ -14,6 +14,8 @@ from read_route import tick
 
 IMAGES = {2:'before-image',4:'after-image',7:'exit-image'}
 FINISH_IMAGES = {2:'control-image',5:'exit-image'}
+TRANSITION_IMAGES = {2:'before-image',4:'after-image',7:'control-image',10:'exit-image'}
+IMAGE_MODES = {'finish':FINISH_IMAGES,'continuation':IMAGES,'transition':TRANSITION_IMAGES}
 CONTROL_JUDGMENT = '已读原图：诊断宿主非发行版，A 已修改可撤销，同步探测 B 禁用，正常收尾可见可用'
 JUDGMENT = '已读原图：放弃工作副本更改，未另存警告、放弃更改和取消均可见，默认取消'
 
@@ -71,9 +73,10 @@ def check_ack(audit,request,ack,journal,now):
          '实际读图载荷、原会话或时间不符')
 
 
-def accept_image(history,ack,*,finish=False):
+def accept_image(history,ack,*,finish=False,transition=False):
     """逐图核完原会话后再比较取证。两个同名框可以逐像素相同，不能共用一次读取。"""
-    images = FINISH_IMAGES if finish else IMAGES
+    need(not (finish and transition),'取证模式冲突')
+    images = TRANSITION_IMAGES if transition else FINISH_IMAGES if finish else IMAGES
     index = len(history)
     request,evidence = ack['request'],ack['evidence']
     need(index<len(images) and request['frame']==tuple(images)[index] and
@@ -115,6 +118,10 @@ def next_request(run,phase):
     slot = BASE/run
     if not next_phase:
         return
+    if phase=='after-image':
+        plan = load_checks()[0].read(BASE/(run+'.plan.json'))
+        if plan['mode']=='transition':
+            next_phase = 'control-image'
     path = slot/(next_phase+'.request.json')
     end = time.monotonic()+12
     while not path.exists():

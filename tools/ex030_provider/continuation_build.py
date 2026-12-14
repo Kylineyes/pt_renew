@@ -10,10 +10,10 @@ EXE = ROOT/'build/ex030-p2-continuation/discard.exe'
 SHA = '39c27a8efd6794f65f2fa8909f9df609aeffa92931c76eff08e6cb7fe16295f6'
 
 
-def shell_reader(exe,sha):
-    # 与 discard_sample.context_source('shell') 相同；只换已核的探针映像和摘要。
+def shell_reader(exe,sha,*,stages='{"business","exit"}'):
+    # 与 discard_sample.context_source('shell') 共用同一探针绑定与管道入口。
     text = reader_source(exe,sha,keys=True).decode('utf-8')
-    for old,new in [('{"main","menu","x"}','{"business","exit"}'),
+    for old,new in [('{"main","menu","x"}',stages),
                     ('class Reader {','public class Reader {'),('static int Main','public static int Main')]:
         text = replace_once(text,old,new)
     return text.encode('utf-8')
@@ -28,9 +28,9 @@ def continuation_targets(dest):
     return shell_targets(dest,SHA,continuation_reader())
 
 
-def shell_targets(dest,sha,expected):
+def shell_targets(dest,sha,expected,*,host_factory=host_source):
     host = dest/'discard-reader.ps1'
-    need((dest/'KeyReader.cs').read_bytes()==expected and host.read_bytes()==host_source(dest),
+    need((dest/'KeyReader.cs').read_bytes()==expected and host.read_bytes()==host_factory(dest),
          '读取器或宿主改变')
     holder = holder_image()
     return dict(probe=sha,reader=digest(dest/'keys-read.exe'),reader_source=digest(dest/'KeyReader.cs'),
@@ -42,7 +42,7 @@ def continuation_script():
 
 
 def image_bridge_script(exe,sha,*,mode='continuation'):
-    need(mode in ('continuation','finish'),'非本批原图桥')
+    need(mode in ('continuation','finish','transition'),'非本批原图桥')
     text = discard_script(exe,sha).decode('utf-8-sig')
     start = text.index('function Invoke-DiscardRead($Operation) {')
     end = text.index('function Invoke-OrcaServeLoop {', start)
@@ -50,13 +50,14 @@ def image_bridge_script(exe,sha,*,mode='continuation'):
     start = text.index('# 本次操作只有一个入口')
     end = text.index('function Assert-DiscardRequest(', start)
     state = (HERE/(mode+'.ps1')).read_text('utf-8')
-    if mode=='finish':
+    if mode in ('finish','transition'):
         # PNG 编码、像素矩形和上游截图器与续行严格共用。
         shared = (HERE/'continuation.ps1').read_text('utf-8')
         state += '\n'+shared[shared.index('function Get-ContinuationRect'):]
-    first,last = (6,9) if mode=='continuation' else (4,7)
+    clicks = {'continuation':(6,9),'finish':(4,7),'transition':(6,9,12)}[mode]
+    first = clicks[0]
     text = replace_once(text,text[start:end],state+'\n')
-    text = replace_once(text,'$n -notin @(3,5)',f'$n -notin @({first},{last})')
+    text = replace_once(text,'$n -notin @(3,5)',f'$n -notin @({",".join(map(str,clicks))})')
     text = replace_once(text,"$key = if ($n -eq 3)",f"$key = if ($n -eq {first})")
     text = replace_once(text,'if ($n -eq 3) { $script:firstMain = $main }',f'if ($n -eq {first}) {{ $script:firstMain = $main }}')
     if mode=='continuation':
@@ -97,8 +98,8 @@ def image_bridge_script(exe,sha,*,mode='continuation'):
         return main;
     }
 '''
-    if mode=='finish':
-        guard = (HERE/'finish-guard.cs').read_text('utf-8')
+    if mode in ('finish','transition'):
+        guard = (HERE/(mode+'-guard.cs')).read_text('utf-8')
     text = replace_once(text,anchor,guard+anchor)
     # 保留上游的 PrintWindow 原窗捕获和原生 PNG 编码；任何尺寸不符或失败均拒绝。
     start = text.index('            if (renderedWidth == width && renderedHeight == height) {')
@@ -128,7 +129,7 @@ def image_bridge_script(exe,sha,*,mode='continuation'):
 }
 
 '''
-    if mode=='finish':
+    if mode in ('finish','transition'):
         screenshot = screenshot.replace('[Ex030KeyGuard]::ContinuationOwner($WindowHandle,$Process.Id)',
                                         '(Get-FinishThread $Process $WindowHandle)')
     text = replace_once(text,text[start:end],screenshot)
@@ -152,15 +153,16 @@ def image_bridge_content(clock,src,script,*,mode='continuation'):
         changes[path] = replace_once(changes[path],old,new)
 
     rpc = 'runtime-rpc-request-admission'
-    limit = 9 if mode=='continuation' else 7
+    limit = {'continuation':9,'finish':7,'transition':12}[mode]
+    label = {'continuation':'续行桥','finish':'收尾桥','transition':'转场桥'}[mode]
     for name in ('pipe-policy',rpc):
         patch(name,"process.env.EX030_DISCARD !== 'two-dialogs'",f"process.env.EX030_DISCARD !== '{mode}'")
     path, = [k for k in changes if k.endswith('/'+rpc+'.ts')]
     patch(rpc,"request.method !== ['computer.capabilities','computer.getAppState','computer.click','computer.getAppState','computer.click'][readCalls++]",
           f'!{mode}Rpc(request.method,request.params,++readCalls)')
     patch(rpc,'readCalls = 6',f'readCalls = {limit+1}')
-    patch(rpc,'双放弃请求乱序或重复',('续行桥' if mode=='continuation' else '收尾桥')+'请求参数错误、乱序或重复')
-    rpc_text = (HERE/'continuation-rpc.ts').read_text('utf-8')
+    patch(rpc,'双放弃请求乱序或重复',label+'请求参数错误、乱序或重复')
+    rpc_text = (HERE/('transition-rpc.ts' if mode=='transition' else 'continuation-rpc.ts')).read_text('utf-8')
     if mode=='finish':
         rpc_text = replace_once(rpc_text,'continuationRpc','finishRpc')
         rpc_text = replace_once(rpc_text,"'computer.getAppState','computer.getAppState','computer.click','computer.getAppState',",
@@ -187,8 +189,8 @@ def continuation_cli(src,*,mode='continuation'):
     if (JSON.stringify(args) === '["computer","capabilities","--environment","local","--json"]') return args
     throw new Error('续行桥只允许预热入口或原能力查询')
   }''')
-    if mode=='finish':
-        src = replace_once(src,'续行桥只允许预热入口','收尾桥只允许预热入口')
+    if mode in ('finish','transition'):
+        src = replace_once(src,'续行桥只允许预热入口',('收尾桥' if mode=='finish' else '转场桥')+'只允许预热入口')
     src = replace_once(src,"process.env.EX030_READ !== '1') {",'''process.env.EX030_READ !== '1' ||
       process.env.EX030_DISCARD !== '@MODE@' || process.env.EX030_CHAIN || process.env.EX030_KEYS ||
       process.env.EX030_SELECT || process.env.EX030_COMMIT || process.env.ORCA_COMPUTER_SCREENSHOT_TMPDIR !== undefined) {'''.replace('@MODE@',mode))

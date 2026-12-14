@@ -35,9 +35,9 @@ def host_source(dest):
                         digest(dest/'keys-read.exe')).encode('ascii')
 
 
-def reader_args(reader,phase):
+def reader_args(reader,phase,*,transition=False):
     from pve_witness import SHELL
-    need(phase in ('business','exit'),'非放弃框阶段')
+    need(phase in ('business','exit') or (transition and phase=='control'),'非放弃框或连续收尾阶段')
     # SystemRoot 常为全大写，启动前解析到磁盘实际大小写，仍逐字核对原句柄映像。
     shell = SHELL.resolve(strict=True)
     need(shell==SHELL and not SHELL.is_symlink(),'系统宿主路径改变')

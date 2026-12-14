@@ -25,6 +25,8 @@ struct FinishControl {
         layout->addWidget(finish);
     }
 
+    bool initialShowsComplete() const { return shows == 1 && mainShows == 1; }
+
     QWidget window;
     const QString status;
     QPushButton* proceed = nullptr;
