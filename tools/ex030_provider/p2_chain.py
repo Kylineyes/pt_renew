@@ -55,7 +55,16 @@ def check_chain(audit,records,slot,folder):
     events(last['keys'],True)
     need(len(last['keys'])==6,'按键不完整')
     previous = 0
+    downs = ups = keys = writes = 0
     for row in records:
+        event = row['event']
+        downs += event=='select-down'
+        ups += event=='select-up'
+        keys += event=='key'
+        writes += event=='write'
+        need((downs,ups,keys,writes)==(row['downs'],row['ups'],row['keyCount'],len(row['writes'])) and
+             row['preset'] is False and row['loaded']==1 and row['rejected'] is False,
+             '原始点击、按键、写入信号或加载次数不符')
         need(row['mode']=='external-chain' and row['platform']=='windows' and row['valid'] is True and
              not row['error'] and not row['selfTest'] and 'badInput' not in row and row['qpc']>=previous and row['ms']==row['qpc']//10000 and
              all(row[k]==first[k] for k in ('pid','thread','main')) and row['pending'] is False and

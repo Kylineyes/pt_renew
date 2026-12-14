@@ -155,6 +155,24 @@ Write-OrcaJson ([pscustomobject]@{ok=$true;requestId=1;capabilities=$hello.capab
                 with self.assertRaises(ValueError):
                     check_cause(item,bad)
 
+    def test_live_record(self):
+        from p2_chain import check_chain,check_guard
+        slot = BASE/'ex030-32a87d7f00d44039b58271c1b7b4d578'
+        folder = ROOT/slot.name/'trace'
+        records = self.audit.marks((slot/'qt.jsonl').read_bytes())
+        check_chain(self.audit,records,slot,folder)
+        for event in ('select-down','select-up','key','write','pressed','destroyed'):
+            index = next(i for i,r in enumerate(records) if r['event']==event)
+            with self.assertRaises(ValueError):
+                check_chain(self.audit,records[:index]+records[index+1:],slot,folder)
+        target = self.audit.read(slot/'route.json')['target']
+        for _,phase,_ in ROUTE:
+            state = self.audit.read(slot/(phase+'.json'))['before']
+            check_guard(self.audit,phase,state,target)
+            for bad in (dict(selfTest=True),dict(preset=True),dict(changes=3),dict(pid=1)):
+                with patch.dict(state['qt'],bad),self.assertRaises(ValueError):
+                    check_guard(self.audit,phase,state,target)
+
     def test_dialog_identity(self):
         state = self.audit.read(self.values/'y.json')['post']
         snap = deepcopy(self.frames[11]['snap'])
