@@ -13,7 +13,7 @@ from pve_build import ROOT, check_machine
 from pve_preflight import check_read_inputs
 from pve_probe import CRITICAL, Observer, JobEvents, check_ports, job_pids, lock_file, query, verify_stage
 from pve_witness import inspect
-from read_build import BATCH, GUARD, NODE_REL, P1, READ, inputs, read_script
+from read_build import GUARD, NODE_REL, P1, P2, READ, inputs, provider_bytes, target_hashes
 
 
 def tick():
@@ -24,15 +24,15 @@ def tick():
 
 def verify_build(approved,source=READ):
     check_read_inputs()
-    need(source in (READ,GUARD,P1),'未知只读构建目录')
+    need(source in (READ,GUARD,P1,P2),'未知校准构建目录')
     manifest = source/'manifest.json'
-    need(digest(manifest)==approved,'未核准的只读构建')
+    need(digest(manifest)==approved,'未核准的校准构建')
     data = json.loads(manifest.read_bytes())
     for key,name in [('script','runtime.ps1'),('clock','read-clock.node'),('inputs','inputs.json'),('node',NODE_REL)]:
         need(digest(source/name)==data[key], '独立制品漂移：'+key)
-    need((source/'runtime.ps1').read_bytes()==read_script(),'提供方与构建源不符')
-    need(data['slot']==inventory(source/'orcad') and digest(BATCH)==data['batch'],'只读制品不符')
-    expected = inputs(data['clock'],data['script'],p1=source!=READ,legacy=source==GUARD)
+    need((source/'runtime.ps1').read_bytes()==provider_bytes(source),'提供方与构建源不符')
+    need(data['slot']==inventory(source/'orcad') and target_hashes(source).items()<=data.items(),'校准制品不符')
+    expected = inputs(data['clock'],data['script'],p1=source!=READ,legacy=source==GUARD,selection=source==P2)
     need(json.loads((source/'inputs.json').read_bytes())==expected,'打包覆盖与来源不符')
     return data
 
@@ -133,7 +133,9 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-pve',action='store_true')
     parser.add_argument('--build-hash',required=True)
-    parser.add_argument('--p1',action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--p1',action='store_true')
+    mode.add_argument('--p2',action='store_true',help='仅核选线版无窗握手，不读窗或投递')
     args = parser.parse_args()
     check_machine(args.project_pve)
-    qualify(args.build_hash,P1 if args.p1 else READ)
+    qualify(args.build_hash,P2 if args.p2 else P1 if args.p1 else READ)

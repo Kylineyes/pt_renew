@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -72,7 +72,7 @@ python -B tools/ex030_provider/verify_pipe.py
 python -B tools/ex030_provider/verify_selection.py
 ~~~
 
-**本节仅组件验证。** 后续[项目客体构建](#ex030-pve)及[身份见证](#ex030-pve-witness)已补能力查询，不代替读窗。须确保只用本槽，不新增网络监听，另核实际权限与路由。再做[只读 P1](#ex030-p1-contract)，达标后才在另一槽校准首次点击。当前探针并非正式宿主，不能直接换映像复用。后续仍受[完整动作门槛](#ex030-p2-readiness)限制。
+**本节仅组件验证。** 后续[项目客体构建](#ex030-pve)及[身份见证](#ex030-pve-witness)已补能力查询，不代替读窗。须确保只用本槽，不新增网络监听，另核实际权限与路由。后续[只读 P1](#ex030-p1-live)已达标，[首选独立构建](#ex030-p2-selection)仅通过无窗握手。当前探针并非正式宿主，不能直接换映像复用。后续仍受[完整动作门槛](#ex030-p2-readiness)限制。
 
 <a id="ex030-runtime-kit"></a>
 
@@ -225,13 +225,25 @@ python -B tools/ex030_provider/review_p1.py --run ex030-fa4a01cd5d9d403ea28e636c
 - **先留证、后判定。** [收尾](../../../tools/ex030_provider/read_main.py)在四阶段齐备后先记结束输入，有原等待才独占写 `exit.json`，随后核观察器与作业；[现场与父级](../../../tools/ex030_provider/p1_live.py)均对照路由、原等待、阶段记录、提供方退出与关闭 QPC，再核冻结审计。只有退出文件不算通过。离线覆盖同号分段、真句柄作业归属、身份或等待错配、观察器与累计数拒绝后仍保留退出，不能外推本批四阶段时限。旧批限 `--diagnose`，不沿用其现场批准。
 - **复用与验证。** `python -B tools/ex030_provider/p1_plan.py --project-pve` 仅核制品与无窗口握手。[端口回归](../../../tools/ex030_provider/test_p1.py) 12 项及冻结计时核心 9 组回放（42 个反例）通过，不代表现场通过。旧槽与计划均不得重试。现场须确认用户留出空闲时间、会话 2 活动且 Default 可核，再由父级另行 `--reserve`，交唯一操作者按新编号和摘要单次执行。若四阶段完整，父级以[独立复核](../../../tools/ex030_provider/review_p1.py) `--run <新槽> --plan-hash <父级原摘要>` 核原始来源和冻结审计；校准成功也不授权投递。`cleanup.json`、`cleanup-guard.json` 记录三处退出后与独立构建逐文件集合、长度和 SHA-256 匹配的重复制品，删除及净减 520,002,256 字节，新增归档 0；原证据保留。剩余见[探索 EX-030](../../exploration-backlog.md#ex-030)。
 
+<a id="ex030-p2-selection"></a>
+
+### P2 首次选线：独立构建与无窗握手通过，尚无点击证据
+
+**适用范围。** [P1](#ex030-p1-live) 已完成，不能直接复用其动作入口。原 `cache-read.exe` 校验同目录 `batch.exe` 及其摘要，冻结校验器的 `main` 要求自由走线已经选中；[首选探针](#ex030-pipe-selection)则必须从未选中状态开始。新批没有沿用旧槽、换名伪装、修改 P1 的固定映像或开始 H2。
+
+- **构建。** [独立构建器](../../../tools/ex030_provider/read_build.py) 的 `--p2` 使用相同 Node、时钟、投影和退出见证，单独生成 `build/pve30/select-p2/`（`0.1.0+fce0ef5a6b52`，清单 SHA-256 `ed555288ff54efa296efcf4d2f65c4183ce24e5d30ca4a8815310185c2653df7`）。比对 P1 的 301 个运行时文件，仅版本、`orcad.js`、服务和侧车有差异。槽外[专用读取器](../../../tools/ex030_provider/p2_reader.py)从固定摘要的 `Reader.cs` 派生，仅接受 `initial batch`，读取器和[提供方](../../../tools/ex030_provider/selection.py)都绑定原 `probe.exe` 路径和摘要。预热传入 EOF，实录无查询退出 24，旧阶段或逐项参数退出 2。
+- **同通道边界。** 本机所有者的电脑请求限定为 `computer.capabilities → computer.getAppState → computer.click`，各一次。[侧车](../../../tools/ex030_provider/selection-frame.ts)对照初始和选线守卫，拒绝错框、旧代次、额外字段、索引、修饰、强激活、截图、非单次左击及点位变化。第三帧仍须通过原提供方的进程、焦点、命中点、截止和独立单次许可检查。无窗资格模式只有握手，不能用作读窗或点击模式。
+- **实测与合成分列。** 独立 CLI 无窗槽 `ex030-044c9879a0064cdd892c2960b739fa4f`，握手 1 帧，所有动作能力关闭，17 对作业事件、原等待 0、余量 0。另起无目标 PowerShell 仅核选线握手，原生动作仅 `click` 为真；CLI 侧车的 `treeDiff` 能力按源码合成对照，尚非本模式实际 CLI 回执。普通只读启动器仍拒绝该能力。[7 组测试](../../../tools/ex030_provider/test_p2.py)覆盖 49 种离屏尺寸、16 类提供方拒绝、帧形状、握手、读取器、合成前后验和回执错误。实测已选树被拒；正例只在内存派生，108 节点、初始面板全文和末行修订 2 仍须实窗核验。CLI 标注 `unverified/synthetic_input` 不能代替独立 Qt 恰好一次按下、释放和选中目标的证明。
+- **证据。** 本机 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/`：`build.log`、`hello.log`、`cleanup-hello.json`；握手原帧在 `build/pve30/<无窗槽>/trace/`。退出后按路径、集合、长度和摘要核对，删除握手重复制品 302 个，净减 173,335,611 字节，归档新增 0。可用 `python -B tools/ex030_provider/p2_check.py` 重核，不重建、不发布许可。
+- **剩余。** 接入单独的计划与原创建者，先核新槽及输入空闲、同通道实际能力、真实未选中初始双读，再按[数据检查](../../../tools/ex030_provider/p2_check.py)接入唯一授权、原始请求、同窗新回执与 Qt 后验、原等待和父级复核。不得放宽普通只读握手。首次守卫到按下前仍须严格小于 500 ms，包含动作 CLI 及提供方检查，不能从许可签发重新计时。P1 主窗余量 84.4701 ms 不证明动作也能到达；超期、失败或未知均停，不补发。未覆盖后续按键及[关闭回执](#ex030-p2-readiness)，见[探索 EX-030](../../exploration-backlog.md#ex-030)。
+
 <a id="ex030-p2-readiness"></a>
 
 ### P2 就绪审计：采集达标也不能推导动作送达
 
 **不启动现场。** [批量采样](#ex030-cache)的 `main` 阶段是校准器已用进程内接口选好 FT 的状态。冻结宿主 `beginH2()` 只在 offscreen 调用 `focusPrimitive`，可见模式从未选线的 A 开始。须另外验证以下两端：
 
-- **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。[独立选线候选](#ex030-pipe-selection)已验证几何，尚无经现场校准的同通道首选路径。后续主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
+- **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。[独立选线候选](#ex030-p2-selection)已验证几何和无窗握手，尚无经现场校准的同通道首选路径。后续主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
 - **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。提交、业务放弃、退场放弃均须验证原动作目标及同窗回执。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
 
 本机 `.local-analysis/acceptance-wave/ex030-orca/gates/`，Pi `01a27126-dc0e-745c-a2e1-1119cbd095b8`。核验 32 项清单，`model-run-4` 的 21 项离线测试通过，覆盖 12 个模拟动作位置的 108 个调用前拒绝与 72 个调用后未知不重发子例；仅限单一合成所有者，不证明运行时或 OS 恰好送达一次。`audit-run-4` 复核 69 项历史输入、22 项脚本及清单；`legacy-candidate` 仍退出 1，未放宽候选条件。旧失败及原始日志留在同目录。
