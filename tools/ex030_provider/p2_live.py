@@ -22,6 +22,9 @@ from read_route import handshake,stage,tick
 
 
 def phases(mode):
+    if mode=='continuation':
+        from p2_continuation import ROUTE
+        return ROUTE
     if mode=='discard':
         return [('discard-original','business',2),('discard-exit','exit',4)]
     if mode=='chain':
@@ -37,7 +40,7 @@ def phases(mode):
 def caps(audit,mode,cli,native,runtime):
     if mode in ('select','commit','discard'):
         confirm_selection_caps(audit,cli,native,runtime)
-    elif mode in ('values','chain'):
+    elif mode in ('values','chain','continuation'):
         confirm_caps(audit,cli,native,runtime,mode)
     else:
         from p2_keys import confirm_key_caps
@@ -75,15 +78,17 @@ class Owner:
             return self.audit.decode(lines[-2])
 
     def await_state(self,phase):
-        end = time.monotonic()+(6 if self.mode=='discard' and phase=='exit' else 2)
+        end = time.monotonic()+(6 if self.mode in ('discard','continuation') and phase=='exit' else 2)
         while time.monotonic()<end:
             need(self.proc.poll() is None and not self.observer.failure,'探针或作业提前退出')
             row = self.latest()
             if self.mode=='select':
                 if row['selected'] is (phase=='selected'):
                     return
-            elif self.mode in ('commit','chain','discard'):
+            elif self.mode in ('commit','chain','discard','continuation'):
                 need(row['valid'],'提交探针已拒绝')
+                if phase=='await-continuation' and row['event']==phase and row['phase']=='business':
+                    return
                 if row['phase']==phase and row['ready']:
                     return
             elif row['phase']==phase and row['ready'] and row['keyCount']==STATES[phase][3]:
@@ -112,6 +117,9 @@ class Owner:
         save(self.slot/'routing.json',record)
         record['routing_sha256'] = digest(self.slot/'routing.json')
         for action,phase,frame in phases(self.mode):
+            if self.mode=='continuation':
+                from p2_continuation import observe
+                observe(self,frame)
             self.await_state(phase)
             Step(self,action,phase,frame).run()
         record['post_input'] = self.stamp
@@ -125,7 +133,7 @@ class Owner:
             dist,node,launcher = stage(root,data,stack,BUILDS[self.mode][0])
             lock_file(stack,self.exe,data['probe'])
             lock_file(stack,self.reader,data['reader'])
-            if self.mode=='discard':
+            if self.mode in ('discard','continuation'):
                 lock_file(stack,self.reader.with_name('discard-reader.ps1'),data['reader_host'])
             qt = self.prepare(slot,'windows')
             need(digest(slot/'A.PCB')==self.audit.BOARD_SHA,'校准板不符')
@@ -156,8 +164,8 @@ class Owner:
                             need(Path(self.ident['image'])==self.exe,'探针映像变化')
                             witness_member(record,job,'target',self.ident)
                             env.update(EX030_TARGET_PID=str(proc.pid),EX030_TARGET_BIRTH=str(self.ident['birth']))
-                            if self.mode=='discard':
-                                env['EX030_DISCARD'] = 'two-dialogs'
+                            if self.mode in ('discard','continuation'):
+                                env['EX030_DISCARD'] = 'continuation' if self.mode=='continuation' else 'two-dialogs'
                             elif self.mode=='chain':
                                 env['EX030_CHAIN'] = 'move-seven'
                             elif self.mode=='commit':
@@ -170,7 +178,7 @@ class Owner:
                             query(root,job,env,launcher,record,node=node,slot=dist,companions=(proc,),on_ready=self.observe,p2=self)
                         finally:
                             try:
-                                record['target_wait'] = proc.wait(52)
+                                record['target_wait'] = proc.wait(250 if self.mode=='continuation' else 52)
                             except sp.TimeoutExpired:
                                 record['target_forced'] = True
                                 proc.kill()
@@ -189,8 +197,8 @@ class Owner:
                                 observer.events.collect(record)
                 need(record['end_input']==record['post_input'] and inventory(dist)==data['slot'] and
                      digest(slot/'A.PCB')==self.audit.BOARD_SHA,'收尾输入或制品变化')
-                lifecycle(root,record['identities'],1+2*len(phases(self.mode)))
-                if self.mode=='discard':
+                lifecycle(root,record['identities'],9 if self.mode=='continuation' else 1+2*len(phases(self.mode)))
+                if self.mode in ('discard','continuation'):
                     from p2_discard import check_log
                     check_log(self.audit,self.audit.marks(self.log.read_bytes()),slot,root/'trace')
                 elif self.mode=='chain':
@@ -229,11 +237,14 @@ def run(mode,name,sha):
     except Exception as error:
         save(BASE/(name+'.refused.json'),dict(reason=str(error),session=session,plan_hash=sha))
         raise
-    if mode=='discard':
+    if mode=='continuation':
+        from continuation_review import journal_path
+        owner.record['journal'] = str(journal_path())
+    if mode in ('discard','continuation'):
         from discard_outer import command
         outer = owner.audit.read(BASE/(name+'.outer.json'))
         need(outer['parent']['pid']==os.getppid() and outer['plan']==sha and outer['session']==session and
-             outer['argv']==command(name,sha) and outer['input_stamp']==owner.stamp,'缺本次独立外层持有者')
+             outer['argv']==command(name,sha,mode) and outer['input_stamp']==owner.stamp,'缺本次独立外层持有者')
         owner.record.update(outer_pid=os.getppid(),holder=owner.api.current_identity())
     save(BASE/(permit['build']+'.once'),dict(run=name,session=session,plan_hash=sha))
     owner.execute(data)

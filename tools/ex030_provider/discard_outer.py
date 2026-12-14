@@ -10,18 +10,19 @@ from p2_plan import BASE,HERE,check_machine,fresh,idle,load,load_checks,save
 from discard_sample import holder_image
 
 
-def command(name,sha):
-    return [str(holder_image()),'-B',str(HERE/'p2_live.py'),'--project-pve','--mode','discard','--run',name,'--plan-hash',sha]
+def command(name,sha,mode='discard'):
+    need(mode in ('discard','continuation'),'非双框校准')
+    return [str(holder_image()),'-B',str(HERE/'p2_live.py'),'--project-pve','--mode',mode,'--run',name,'--plan-hash',sha]
 
 
-def outer(name,sha):
-    permit = load('discard',name,sha)
+def outer(name,sha,mode='discard'):
+    permit = load(mode,name,sha)
     fresh(permit)
     audit,_,active,_,api = load_checks()
     need(os.environ['PI_MODEL']=='gpt-6.2-sol' and os.environ['PI_REASONING_LEVEL']=='high' and
          os.environ['PI_SESSION_ID']!=permit['owner'],'不是独立操作者')
     parent = api.current_identity()
-    start = dict(parent=parent,plan=sha,session=os.environ['PI_SESSION_ID'],argv=command(name,sha),
+    start = dict(parent=parent,plan=sha,session=os.environ['PI_SESSION_ID'],argv=command(name,sha,mode),
                  image_sha=digest(holder_image()),
                  input_stamp=idle(active),start_ns=time.perf_counter_ns())
     launch = BASE/(name+'.outer.json')
@@ -32,7 +33,7 @@ def outer(name,sha):
             need(ident['image']==start['argv'][0] and digest(Path(ident['image']))==start['image_sha'],
                  '原持有者映像或摘要改变')
         finally:
-            code = holder.wait(100)
+            code = holder.wait(300 if mode=='continuation' else 100)
             end = time.perf_counter_ns()
     result = dict(start_hash=digest(launch),holder=ident,holder_wait=code,holder_wait_ns=end)
     save(BASE/(name+'.wait.json'),result)
@@ -46,7 +47,7 @@ def verify_outer(audit,name,sha,report):
     start,end = audit.read(path),audit.read(BASE/(name+'.wait.json'))
     ident = end['holder']
     need(end['start_hash']==digest(path) and start['plan']==sha and start['session']==report['session'] and
-         start['argv']==command(name,sha) and start['input_stamp']==report['input_stamp'] and
+         start['argv']==command(name,sha,report['mode']) and start['input_stamp']==report['input_stamp'] and
          start['parent']['pid']==report['outer_pid'] and start['parent']['original_handle'] is True and
          ident['pid']==report['job_owner'] and audit.eq(report['holder'],{k:ident[k] for k in ('pid','birth','original_handle')})
          and ident['image']==start['argv'][0] and start['image_sha']==digest(holder_image())
@@ -61,6 +62,7 @@ if __name__=='__main__':
     parser.add_argument('--project-pve',action='store_true')
     parser.add_argument('--run',required=True)
     parser.add_argument('--plan-hash',required=True)
+    parser.add_argument('--mode',choices=('discard','continuation'),default='discard')
     args = parser.parse_args()
     check_machine(args.project_pve)
-    outer(args.run,args.plan_hash)
+    outer(args.run,args.plan_hash,args.mode)

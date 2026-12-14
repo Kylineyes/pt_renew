@@ -7,9 +7,9 @@ from discard_sample import EXE,SHA
 from read_build import inputs,read_script
 
 
-def discard_script():
-    text = replace_once(read_script().decode('utf-8-sig'),str(TARGET),str(EXE))
-    text = replace_once(text,TARGET_SHA,SHA)
+def discard_script(exe=EXE,sha=SHA):
+    text = replace_once(read_script().decode('utf-8-sig'),str(TARGET),str(exe))
+    text = replace_once(text,TARGET_SHA,sha)
     # 实时根和缓存根都只认本探针的 QMessageBox；标题栏和敏感字段拒绝不变。
     text = replace_once(text,"$path -cnotin @('QApplication.mainWindow','QApplication.moveTrackDialog')",
                         "$path -cne 'QApplication.discardChangesDialog' -or $root.Current.ClassName -cne 'QMessageBox'")
@@ -28,8 +28,9 @@ def discard_script():
     return replace_once(text,anchor,"if (!$Serve) { throw '仅限常驻桥' }\n"+anchor).encode('utf-8-sig')
 
 
-def discard_content(clock,src):
-    script = discard_script()
+def discard_content(clock,src,*,script=None):
+    if script is None:
+        script = discard_script()
     changes = inputs(clock,sha256(script).hexdigest(),p1=True,selection=True)
     def patch(suffix,old,new):
         path, = [k for k in changes if k.endswith('/'+suffix+'.ts')]

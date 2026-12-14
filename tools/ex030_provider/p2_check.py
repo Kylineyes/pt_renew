@@ -35,6 +35,9 @@ def confirm_caps(audit,cli,native,runtime_id,action):
     path = ROOT/HELLO/'trace/response-1.raw'
     need(digest(path)==HELLO_SHA,'无窗握手原帧漂移')
     expected = audit.read(path)
+    if action=='continuation':
+        expected['capabilities']['supports']['observation']['screenshot'] = True
+        action = 'click'
     need(action in ('click','pressKey','values','chain'),'非校准动作')
     groups = {'chain':('click','pressKey','setValue'),'values':('pressKey','setValue')}
     for key in groups.get(action,(action,)):

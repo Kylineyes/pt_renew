@@ -36,10 +36,12 @@ class TestLive(unittest.TestCase):
                     plans.save(path,permit)
 
     def test_empty_cli(self):
-        for source,_,_ in plans.BUILDS.values():
+        for mode,(source,_,_) in plans.BUILDS.items():
             with tempfile.TemporaryDirectory(dir=plans.BASE) as tmp:
                 root = Path(tmp)
                 env = dict(simple_env(root),EX030_ROOT=tmp,EX030_READ='1')
+                if mode=='continuation':
+                    env['EX030_DISCARD'] = 'continuation'
                 launcher = root/'bin/orca.exe'
                 launcher.parent.mkdir()
                 shutil.copyfile(source/'orcad/bin/orca.exe',launcher)
