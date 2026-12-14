@@ -1,0 +1,264 @@
+"""一次性双读与同通道输入。只接受预定校准阶段，消费后没有重试分支。"""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import ctypes as ct
+from ctypes import wintypes as w
+import json
+import subprocess as sp
+import time
+
+from guest_probe import check_pipe
+from guest_runtime import need
+from p1_plan import save
+from p1_port import drain,pending,witness_member
+from p2_check import TITLE,initial,qt_state,receipt
+from read_main import input_stamp,preload
+from read_route import tick,trace
+
+
+def budget(start,now,hz):
+    need(type(start) is type(now) is type(hz) is int and 0<start<=now and (now-start)*2<hz,
+         '起点无效或达到 500 ms，停止本槽')
+    return ((hz-2*(now-start))*500_000_000)//hz
+
+
+def arguments(action,pid,hwnd,xy=None):
+    cmd = 'get-app-state' if action is None else 'click' if action=='select' else 'press-key'
+    args = ['computer',cmd,'--environment','local','--app','pid:'+str(pid),'--window-id',str(hwnd),'--no-screenshot','--json']
+    if action=='select':
+        args.extend(['--full-tree','--x',str(xy[0]),'--y',str(xy[1]),'--mouse-button','left','--click-count','1'])
+    elif action is not None:
+        need(action in ('m','t','tab'),'非指定按键')
+        args.extend(['--full-tree','--key',action])
+    return json.dumps(args,separators=(',',':')).encode('ascii')
+
+
+def grant(name,snapshot,target,hwnd,xy,thread,start,stamp):
+    fields = ['select-ft-once' if name=='select' else name,snapshot,target['pid'],target['birth'],hwnd]
+    if name=='select':
+        fields.extend(xy)
+    return ':'.join(map(str,[*fields,thread,start,stamp])).encode('ascii')
+
+
+def publish(process,data):
+    need(not process.stdin.closed and process.poll() is None and process.stdin.write(data)==len(data),'原进程发布不完整')
+    process.stdin.close()
+
+
+def stop(process):
+    # 仅清理本次预热的原进程。关闭未发布的管道，保留非零退出，绝不发送兜底参数。
+    if process.poll() is None:
+        if not process.stdin.closed:
+            process.stdin.close()
+        if not process.stdout.closed:
+            process.stdin = None
+            try:
+                process.communicate(timeout=6)
+            except sp.TimeoutExpired:
+                process.kill()
+                process.wait(3)
+                raise
+
+
+class Step:
+    def __init__(self,owner,action,phase,frame):
+        self.o,self.action,self.phase,self.frame = owner,action,phase,frame
+        self.audit = owner.audit
+        self.trace = owner.root/'trace'
+        self.files = {}
+        self.data = dict(action=action,phase=phase,frame=frame,marks={},processes={})
+        self.marks = self.data['marks']
+        self.used = False
+
+    def mark(self,key):
+        now = tick()
+        need(key not in self.marks,'阶段事件重复：'+key)
+        self.marks[key] = now
+        return now
+
+    def left(self):
+        return budget(self.marks['start'],tick(),self.o.hz)
+
+    def warm(self,stack,key):
+        o = self.o
+        helper = key=='reader'
+        args = [o.reader,self.phase,'batch'] if helper else [o.root/'bin/orca.exe','--p2-once']
+        self.mark(key+'_launch')
+        proc = stack.enter_context(sp.Popen(args,cwd=o.slot if helper else o.root,env=o.reader_env if helper else o.cli_env,
+              stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.PIPE,bufsize=0,creationflags=sp.CREATE_NO_WINDOW))
+        stack.callback(stop,proc)
+        if helper:
+            answer = preload(proc,self.phase)
+        else:
+            deadline = time.monotonic()+4
+            while not (answer:=pending(proc.stdout)):
+                need(proc.poll() is None and time.monotonic()<deadline,'CLI 空参预热失败')
+                time.sleep(.005)
+            need(answer==b'p2-ready:no-query\n','CLI 未确认无查询预热')
+        self.files[key+'.ready'] = answer
+        info = o.api.inspect(proc)
+        need(info['image']==str(args[0]),'预热映像不符')
+        witness_member(o.record,o.observer.job,self.phase+'.'+key,info)
+        self.data['processes'][key] = dict(info,argv=list(map(str,args)))
+        self.mark(key+'_ready')
+        return proc
+
+    def live(self):
+        o = self.o
+        o.active(2)
+        need(not o.observer.failure and o.api.inspect(o.proc)==o.ident and o.api.inspect(o.server)==o.runtime,
+             '目标、运行时或观察器变化')
+        check_pipe(o.ready,o.server)
+        need(all(ct.windll.kernel32.WaitForSingleObject(h,0)==258 for h in o.children.values()),'常驻成员退出')
+
+    def guard(self,stage,*,post=False):
+        o = self.o
+        self.live()
+        qt = o.latest()
+        stamp = input_stamp()
+        need(post or stamp==o.stamp,'前置输入标记变化')
+        if self.action=='select':
+            hwnd = int(qt['hwnd'])
+            qt_state(self.audit,qt,o.proc.pid,hwnd,post)
+            handles = [hwnd]
+        else:
+            from p2_keys import windows
+            hwnd,handles = windows(qt,stage,o.proc.pid)
+        user = o.native.load()
+        need(o.native.foreground()==hwnd and o.native.focus(hwnd)==hwnd,'非自然前景或线程焦点')
+        rows,threads = [],[]
+        for h in handles:
+            pid = w.DWORD()
+            thread = user.GetWindowThreadProcessId(w.HWND(h),ct.byref(pid))
+            need(thread and pid.value==o.proc.pid and user.GetAncestor(w.HWND(h),2)==h and
+                 user.GetDpiForWindow(w.HWND(h))==96,'窗口根、进程或 DPI 不符')
+            rows.append(o.native.window(h))
+            threads.append(thread)
+        need(len(set(threads))==1 and o.native.foreground()==hwnd and o.native.focus(hwnd)==hwnd
+             and input_stamp()==stamp,'守卫中窗口、焦点或输入改变')
+        state = dict(hwnd=hwnd,threads=threads,windows=rows,qt=qt,stamp=stamp)
+        self.check_state(self.audit,self.action,stage,state,o.ident,post)
+        return state
+
+    @staticmethod
+    def check_state(audit,action,stage,state,ident,post=False):
+        if action!='select':
+            from p2_keys import check_key_state
+            return check_key_state(audit,stage,state,ident)
+        hwnd = state['hwnd']
+        qt_state(audit,state['qt'],ident['pid'],hwnd,post)
+        need(state['windows']==[dict(hwnd=hwnd,pid=ident['pid'],title=TITLE,cls='Qt6120QWindowIcon',owner=0,
+                                     enabled=True,visible=True)] and len(state['threads'])==1 and
+             audit.integer(state['threads'][0]),'不是独立选线主窗')
+
+    def read_reply(self,key,n,method):
+        o = self.o
+        info = self.data['processes'][key]
+        self.audit.positive_wait(info,self.files[key+'.stderr'])
+        cli = self.audit.decode(self.files[key+'.raw'])
+        need(cli['_meta']['runtimeId']==o.ready['runtimeId'] and cli['ok'] is True,'CLI 未在本槽完成')
+        stamps,req,resp = trace(o.root,n,o.record,cli,method,self.marks[key+'_publish'],self.marks[key+'_first'])
+        self.data[key+'_qpc'] = stamps
+        need(not pending(o.server.stderr) and not (self.trace/'provider.stderr').read_bytes(),'运行时或提供方错误流非空')
+        return self.audit.decode(req),self.audit.decode(resp),cli
+
+    def receive(self,proc,key):
+        drain(proc,key,self.mark,self.left if key!='action' else lambda: 5_000_000_000,
+              self.files,self.data['processes'][key])
+
+    def run(self):
+        need(not self.used,'阶段已消费')
+        self.used = True
+        try:
+            with ExitStack() as stack:
+                self.once(stack)
+        finally:
+            for key,blob in self.files.items():
+                save(self.o.slot/(self.phase+'.'+key),blob)
+            save(self.o.slot/(self.phase+'.json'),self.data)
+
+    def once(self,stack):
+        o = self.o
+        cli,helper,sender = [self.warm(stack,k) for k in ('cli','reader','action')]
+        need(not (self.trace/f'rpc-{self.frame}.json').exists(),'预热阶段已有查询')
+        start = self.mark('start')
+        before = self.data['before'] = self.guard(self.phase)
+        self.mark('guard')
+        hwnd = before['hwnd']
+        common = dict(target=str(o.proc.pid),hwnd=hwnd,provider=o.children_pid('provider'),sidecar=o.children_pid('sidecar'))
+        read_guard = dict(common,phase=self.phase,frame=self.frame)
+        save(self.trace/(self.phase+'.guard'),read_guard)
+        self.files['cli.args'] = arguments(None,o.proc.pid,hwnd)
+        self.files['reader.args'] = f"{self.phase}:{o.proc.pid}:{o.ident['birth']}:{hwnd}\n".encode()
+        with ThreadPoolExecutor(2) as pool:
+            self.left()
+            self.mark('cli_publish')
+            publish(cli,self.files['cli.args'])
+            first = pool.submit(self.receive,cli,'cli')
+            self.mark('reader_publish')
+            publish(helper,self.files['reader.args'])
+            second = pool.submit(self.receive,helper,'reader')
+            first.result(self.left()/1e9)
+            second.result(self.left()/1e9)
+        self.mark('joined')
+        self.left()
+        after = self.data['after'] = self.guard(self.phase)
+        need(self.audit.read(self.trace/(self.phase+'.sent'))==read_guard,'读窗未由侧车确认')
+        self.audit.positive_wait(self.data['processes']['reader'],self.files['reader.stderr'])
+        view = self.audit.decode(self.files['reader.raw'])
+        request,reply,raw = self.read_reply('cli',self.frame,'computer.getAppState')
+        snap = reply['snapshot']
+        board = o.slot/'A.PCB'
+        if self.action=='select':
+            xy = initial(self.audit,o.record['target'],hwnd,board,before['qt'],view,request,reply,raw)
+            extra = dict(x=xy[0],y=xy[1])
+            name = 'select'
+        else:
+            from p2_keys import check_read
+            check_read(self.audit,self.phase,before,o.record['target'],board,view,request,reply,raw,self.frame)
+            xy,extra,name = None,dict(key=self.action),self.action+'-key'
+        self.mark('checked')
+        thread = before['threads'][0]
+        proof = grant(self.action,snap['snapshotId'],o.ident,hwnd,xy,thread,start,o.stamp)
+        self.files['action.args'] = arguments(self.action,o.proc.pid,hwnd,xy)
+        guard = dict(common,phase=name,frame=self.frame+1,**extra)
+        save(self.trace/(name+'.guard'),guard)
+        final = self.data['final'] = self.guard(self.phase)
+        stable(self.audit,before,after,final)
+        self.left()
+        need(o.api.inspect(sender)=={k:v for k,v in self.data['processes']['action'].items() if k!='argv'},
+             '动作 CLI 原进程变化')
+        self.mark('armed')
+        save(o.root/(name+'.once'),proof)
+        need(input_stamp()==o.stamp and o.native.foreground()==hwnd and o.native.focus(hwnd)==hwnd
+             and not o.observer.failure and o.proc.poll() is None,'发布前焦点、目标或输入变化')
+        self.left()
+        self.mark('action_publish')
+        publish(sender,self.files['action.args'])
+        self.receive(sender,'action')
+        req,res,out = self.read_reply('action',self.frame+1,'computer.click' if xy else 'computer.pressKey')
+        issued = int((self.trace/(name+'.qpc')).read_bytes())
+        budget(start,issued,o.hz)
+        need((o.root/(name+'.used')).read_bytes()==proof and self.audit.read(self.trace/(name+'.sent'))==guard,
+             '许可或实际发送阶段变化')
+        self.data['issued'] = issued
+        next_phase = {'select':'selected','m':'menu','t':'x','tab':'y'}[self.action]
+        o.await_state(next_phase)
+        state = self.data['post'] = self.guard(next_phase,post=True)
+        if xy:
+            receipt(self.audit,snap,xy,req,res,out,o.ready['runtimeId'],before['qt'],state['qt'])
+        else:
+            from p2_keys import check_key_receipt
+            check_key_receipt(self.audit,self.action,snap,req,res,out,o.ready['runtimeId'],before,state,self.frame+1)
+        o.stamp = state['stamp']
+        self.mark('post')
+        print(self.phase,'双读核验毫秒',(self.marks['checked']-start)*1000/o.hz,'发出前毫秒',(issued-start)*1000/o.hz,flush=True)
+
+
+def stable(audit,before,*others):
+    def fixed(s):
+        return dict(s,qt={k:v for k,v in s['qt'].items() if k!='ms'})
+    last = before['qt']['ms']
+    for item in others:
+        need(audit.eq(fixed(before),fixed(item)) and item['qt']['ms']>=last,'双读期间业务或守卫变化')
+        last = item['qt']['ms']

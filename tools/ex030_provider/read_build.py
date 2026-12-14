@@ -259,6 +259,10 @@ def build(dest):
     script = dest/'runtime.ps1'
     script.write_bytes(provider_bytes(dest))
     changes = inputs(digest(clock),digest(script),p1=dest in (P1,P2),selection=dest==P2)
+    bundle(dest,env,clock,script,changes,target_hashes(dest))
+
+
+def bundle(dest,env,clock,script,changes,targets):
     files = dest/'inputs.json'
     files.write_text(json.dumps(changes,sort_keys=True),encoding='utf-8')
     node = dest/NODE_REL
@@ -278,8 +282,8 @@ def build(dest):
     manifest = dest/'manifest.json'
     with manifest.open('x',encoding='utf-8') as f:
         json.dump(dict(slot=data,node=digest(node),clock=digest(clock),script=digest(script),inputs=digest(files),
-                       **target_hashes(dest)),f,sort_keys=True,indent=2)
-    print('选线构建清单：' if dest==P2 else '只读构建清单：',digest(manifest))
+                       **targets),f,sort_keys=True,indent=2)
+    print('校准构建清单：',digest(manifest))
 
 
 if __name__=='__main__':

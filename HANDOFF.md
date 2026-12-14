@@ -2,13 +2,13 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) P1 通过，已消费。P2 首选构建与无窗握手通过，无在途，未投递。
+[EX-030](docs/exploration-backlog.md#ex-030) P1 通过。[P2](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-live)首次选线与 M、T、Tab 分槽实测通过，0/0 自动取消。无在途，禁重发。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. [P2](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-selection)：接专用计划和持有者，另核空闲后新槽验初始双读与首次选线，首次守卫至按下前 <500 ms。P1 不授权动作；弹窗、原图及退场未核不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
+1. 新批核字段 20/15、提交及消失回执。先确认空闲；同通道逐步双读，发出前 <500 ms。原图、续行、退场未核不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
 2. CLI 缺自然加载内展开与关板送达。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制
@@ -20,7 +20,7 @@
 
 ## 按需查证
 
-本机 `build/pve30/select-p2/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。须核准同批候选和启动器。
+本机 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。须核准同批候选和启动器。
 
 <a id="history"></a>
 

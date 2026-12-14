@@ -27,16 +27,21 @@ HELLO_SHA = 'f194ceccc5c4de292e9acfae46083db79112300936cac0a85bc37d7720a11368'
 
 
 def confirm_selection_caps(audit,cli,native,runtime_id):
-    """只验专用握手。与无窗原帧相比仅原生 click 变化，侧车另标注 treeDiff 能力。"""
+    confirm_caps(audit,cli,native,runtime_id,'click')
+
+
+def confirm_caps(audit,cli,native,runtime_id,action):
+    """只验专用握手。与无窗原帧相比仅单一动作变化，侧车另标注 treeDiff 能力。"""
     path = ROOT/HELLO/'trace/response-1.raw'
     need(digest(path)==HELLO_SHA,'无窗握手原帧漂移')
     expected = audit.read(path)
-    expected['capabilities']['supports']['actions']['click'] = True
+    need(action in ('click','pressKey'),'非校准动作')
+    expected['capabilities']['supports']['actions'][action] = True
     need(audit.eq(native,expected),'专用提供方能力不符')
     caps = deepcopy(expected['capabilities'])
     caps['supports']['observation']['treeDiff'] = True
     need(audit.text(runtime_id) and cli['ok'] is True and cli.get('error') is None
-         and cli['_meta']['runtimeId']==runtime_id and audit.eq(cli['result'],caps),'选线 CLI 能力或代次不符')
+         and cli['_meta']['runtimeId']==runtime_id and audit.eq(cli['result'],caps),'校准 CLI 能力或代次不符')
 
 
 def preflight():
@@ -110,7 +115,9 @@ def initial(audit,target,hwnd,board,qt,view,request,reply,cli):
     need(audit.eq(request['requestId'],2) and request['restoreWindow'] is False,'非初始读取帧')
     snap,count = audit.result_tree(cli,view)
     native = audit.qualify_native(reply,request,snap,view)
-    need(count==108 and snap['app']['bundleId']==native['app']['bundleId']=='probe'
+    # 未选中时面板短，无竖滚动容器及滚动条；选中后才有这两个节点。
+    need(count==106 and not any((r['30011'] or '').startswith(PANEL+'.qt_scrollarea_vcontainer') for r in rows)
+         and snap['app']['bundleId']==native['app']['bundleId']=='probe'
          and snap['id']==native['snapshotId'] and audit.text(snap['id']) and native['windowTitle']==TITLE
          and rows[0]['30011']==ROOT_ID and rows[0]['30005']==TITLE and audit.eq(rows[0]['30020'],hwnd)
          and rows[0]['30010'] is True and rows[0]['30022'] is False,'不是同代探针完整主窗')

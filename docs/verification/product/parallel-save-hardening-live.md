@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -72,7 +72,7 @@ python -B tools/ex030_provider/verify_pipe.py
 python -B tools/ex030_provider/verify_selection.py
 ~~~
 
-**本节仅组件验证。** 后续[项目客体构建](#ex030-pve)及[身份见证](#ex030-pve-witness)已补能力查询，不代替读窗。须确保只用本槽，不新增网络监听，另核实际权限与路由。后续[只读 P1](#ex030-p1-live)已达标，[首选独立构建](#ex030-p2-selection)仅通过无窗握手。当前探针并非正式宿主，不能直接换映像复用。后续仍受[完整动作门槛](#ex030-p2-readiness)限制。
+**本节仅组件验证。** 后续[项目客体构建](#ex030-pve)及[身份见证](#ex030-pve-witness)已补能力查询，不代替读窗。须确保只用本槽，不新增网络监听，另核实际权限与路由。后续[只读 P1](#ex030-p1-live)已达标，[后续独立构建](#ex030-p2-live)已分槽核首次选线与键盘。当前探针并非正式宿主，不能直接换映像复用。后续仍受[完整动作门槛](#ex030-p2-readiness)限制。
 
 <a id="ex030-runtime-kit"></a>
 
@@ -227,23 +227,50 @@ python -B tools/ex030_provider/review_p1.py --run ex030-fa4a01cd5d9d403ea28e636c
 
 <a id="ex030-p2-selection"></a>
 
-### P2 首次选线：独立构建与无窗握手通过，尚无点击证据
+### P2 首次选线：早期独立构建与无窗握手
 
 **适用范围。** [P1](#ex030-p1-live) 已完成，不能直接复用其动作入口。原 `cache-read.exe` 校验同目录 `batch.exe` 及其摘要，冻结校验器的 `main` 要求自由走线已经选中；[首选探针](#ex030-pipe-selection)则必须从未选中状态开始。新批没有沿用旧槽、换名伪装、修改 P1 的固定映像或开始 H2。
 
 - **构建。** [独立构建器](../../../tools/ex030_provider/read_build.py) 的 `--p2` 使用相同 Node、时钟、投影和退出见证，单独生成 `build/pve30/select-p2/`（`0.1.0+fce0ef5a6b52`，清单 SHA-256 `ed555288ff54efa296efcf4d2f65c4183ce24e5d30ca4a8815310185c2653df7`）。比对 P1 的 301 个运行时文件，仅版本、`orcad.js`、服务和侧车有差异。槽外[专用读取器](../../../tools/ex030_provider/p2_reader.py)从固定摘要的 `Reader.cs` 派生，仅接受 `initial batch`，读取器和[提供方](../../../tools/ex030_provider/selection.py)都绑定原 `probe.exe` 路径和摘要。预热传入 EOF，实录无查询退出 24，旧阶段或逐项参数退出 2。
 - **同通道边界。** 本机所有者的电脑请求限定为 `computer.capabilities → computer.getAppState → computer.click`，各一次。[侧车](../../../tools/ex030_provider/selection-frame.ts)对照初始和选线守卫，拒绝错框、旧代次、额外字段、索引、修饰、强激活、截图、非单次左击及点位变化。第三帧仍须通过原提供方的进程、焦点、命中点、截止和独立单次许可检查。无窗资格模式只有握手，不能用作读窗或点击模式。
-- **实测与合成分列。** 独立 CLI 无窗槽 `ex030-044c9879a0064cdd892c2960b739fa4f`，握手 1 帧，所有动作能力关闭，17 对作业事件、原等待 0、余量 0。另起无目标 PowerShell 仅核选线握手，原生动作仅 `click` 为真；CLI 侧车的 `treeDiff` 能力按源码合成对照，尚非本模式实际 CLI 回执。普通只读启动器仍拒绝该能力。[7 组测试](../../../tools/ex030_provider/test_p2.py)覆盖 49 种离屏尺寸、16 类提供方拒绝、帧形状、握手、读取器、合成前后验和回执错误。实测已选树被拒；正例只在内存派生，108 节点、初始面板全文和末行修订 2 仍须实窗核验。CLI 标注 `unverified/synthetic_input` 不能代替独立 Qt 恰好一次按下、释放和选中目标的证明。
+- **实测与合成分列。** 独立 CLI 无窗槽 `ex030-044c9879a0064cdd892c2960b739fa4f`，握手 1 帧，所有动作能力关闭，17 对作业事件、原等待 0、余量 0。另起无目标 PowerShell 仅核选线握手，原生动作仅 `click` 为真；CLI 侧车的 `treeDiff` 能力按源码合成对照，尚非本模式实际 CLI 回执。普通只读启动器仍拒绝该能力。[7 组测试](../../../tools/ex030_provider/test_p2.py)覆盖 49 种离屏尺寸、16 类提供方拒绝、帧形状、握手、读取器、合成前后验和回执错误。早期实测已选树被拒，108 节点正例只在内存派生；[后续首选实测](#ex030-p2-live)已修正初始节点数并核实面板及修订。CLI 标注 `unverified/synthetic_input` 不能代替独立 Qt 恰好一次按下、释放和选中目标的证明。
 - **证据。** 本机 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/`：`build.log`、`hello.log`、`cleanup-hello.json`；握手原帧在 `build/pve30/<无窗槽>/trace/`。退出后按路径、集合、长度和摘要核对，删除握手重复制品 302 个，净减 173,335,611 字节，归档新增 0。可用 `python -B tools/ex030_provider/p2_check.py` 重核，不重建、不发布许可。
-- **剩余。** 接入单独的计划与原创建者，先核新槽及输入空闲、同通道实际能力、真实未选中初始双读，再按[数据检查](../../../tools/ex030_provider/p2_check.py)接入唯一授权、原始请求、同窗新回执与 Qt 后验、原等待和父级复核。不得放宽普通只读握手。首次守卫到按下前仍须严格小于 500 ms，包含动作 CLI 及提供方检查，不能从许可签发重新计时。P1 主窗余量 84.4701 ms 不证明动作也能到达；超期、失败或未知均停，不补发。未覆盖后续按键及[关闭回执](#ex030-p2-readiness)，见[探索 EX-030](../../exploration-backlog.md#ex-030)。
+
+<a id="ex030-p2-live"></a>
+
+### P2 实测：首次选线与 M → T → Tab 分槽通过
+
+**结论只覆盖两个独立 Windows 校准场景。** 首次选线从未选中主窗开始；另一个键盘槽用公开接口预选相同 FT，只用外部按键展开菜单、打开移动框、改变焦点。不是选线后接键盘的同槽串联，也没有设置数值、提交移动、保存或运行 H2。四次动作均经本批独立 Orca CLI、命名管道、实际运行时、侧车与 Windows PowerShell 常驻提供方，不是对现有安装的直接测试。唯一现场 Pi `01a275a2-a628-772a-95f4-722984e372ac`（`cyxbmw/gpt-6.2-sol/high`）；会话 2 活动、Default，外部输入只给隔离探针，不激活、不借旧索引、不截屏。
+
+| 动作 | 前置节点 | 空参预热 | 双读核验 | 提供方发出前 | 回执与独立后验 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 首次选中自由走线 | 106 | 289.5314 | 301.2043 | 462.3472 | 848.6185 |
+| M，主窗 → 移动菜单 | 108 | 828.7980 | 287.8869 | 377.1872 | 517.3093 |
+| T，主窗菜单 → 移动框 X | 113 | 296.0370 | 135.2038 | 172.8211 | 313.9496 |
+| Tab，移动框 X → Y | 13 | 302.4328 | 133.6209 | 158.1768 | 272.1427 |
+
+单位毫秒。空参预热为另列的进程准备时间，不属于窗口样本；后三列从每步**首次守卫前**的同一 QPC 起点累计。严格 `<500 ms` 约束的是发出前的样本新鲜度，含两路原流、原等待、核验、最后守卫、动作 CLI 处理和提供方检查；并非进程冷启动至动作完成的总时限。选线及 M 完成后验均超过 500 ms，不再用此读数授权下一步。单轮通过不保证长期稳定。
+
+- **操作约束。** [独立构建](../../../tools/ex030_provider/p2_build.py)在校准版[原 CLI 入口](../../../tools/ex030_provider/p2-cli.ts)增加等参模式。两个 CLI 分别预加载代码但没有读窗或动作参数；独立读数助手只预热，不取样。首次守卫后才向读取 CLI 和助手发布请求，走原参数解析与传输；[持有者](../../../tools/ex030_provider/p2_live.py)按[父级计划](../../../tools/ex030_provider/p2_plan.py)核双路整树、原句柄、活动焦点及 Qt 原记录后，由[逐项执行器](../../../tools/ex030_provider/p2_port.py)独占写入快照、PID、出生时间、HWND、线程、起始 QPC、输入标记和对应点位或键的单次许可，再给动作 CLI 参数。提供方原子消费，发出前再核时钟与焦点。CLI 报 `unverified/synthetic_input` 不代表业务成功，另需同目标新树与 Qt 后验。请求未知、拒绝或超时不重发。
+- **首次选线通过。** `6403d2a`，`live-select-initial`，清单 `5988b6d1484c9ae1ff8c562237e903cfb80ae7a9cbb5eb444f62c576748ef674`。主窗 HWND 1966934，96 DPI，画布 742×796；窗口内 (1010,579) 对应板点 (750,100)。633 条 Qt 记录，画布按下、释放、选择变化各一次，主窗原位从 106 到 108 节点，完整面板为源行 4、底层 6、12 mil、附加 42、(600,100)→(900,100) 的第二条自由 FT。提供方 3 帧，33 对作业事件，原等待全 0、无残留。
+- **键盘通过。** `ff869af`，`live-keys-modal`，清单 `cadbb624de334d80e6200dbf1d0bafdcfeb1d224f02ec1a15ab3c816c7635324`。[独立探针](../../../tools/ex030_provider/KeyboardProbe.cpp)的 Windows 分支不调用 QTest；[按键提供方](../../../tools/ex030_provider/keys.ps1)只允许本新槽 m、t、tab 三次。M 后菜单 HWND 4850364 无 owner，仍由主窗 591442 持有前景与线程焦点；T 前核菜单栏归属、唯一启用的移动项与边界。T 后针对原主窗的 121 节点回执包含独立移动框 4915900 及其标题栏。移动框前景、主窗禁用，X 初始 0/0；重新双读 13 节点后 Tab 在同框转到 Y，仍 0/0。269 条 Qt 记录，六个原生按下/抬起事件顺序正确，唯一命令 `move.track`。探针自动拒绝，修订 2、选择不变、无脏标记、撤销或重做。提供方 7 帧，49 对作业事件，原等待全 0、无残留。
+- **原失败保留。** `bf9fe80` 槽 `ex030-aa41a9364e8646ee8d6dced66e74700b`，双读汇合 285.1921 ms 后缺目标摘要，630 条 Qt 记录均零点击、探针退出 12。离线核原帧才确定未选中面板没有竖滚动容器与滚动条，不能预设为 108；新批同时绑定映像摘要和 106 节点结构。另 `9a1a844` 槽 `ex030-30306f05f50047a79449cb17db5a3261` 实收 M/T 各一对，T 后 UIA 原主窗树按单标题栏规则拒绝；CLI 退出非零，未发 Tab，44 秒看门狗取消并退出 10。新构建仅在 T 后由[原生归属核验](../../../tools/ex030_provider/KeyGuard.cs)确认同进程线程的前景有主框，允许唯一直接子 `QDialog` 独立校验系统标题栏；未放宽密码、取值或同窗要求。两个失败槽均无残留、未补签。
+- **复核入口。** 下列[只读复核](../../../tools/ex030_provider/review_p2.py)与现场 `audit.json` 一致；父级另对照各自 Git 及计划中的 34/36 份 Python 源码。原证据见本机 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/<槽>/` 与 `build/pve30/<槽>/trace/`。离屏键盘探针作者 Pi `01a27598-e109-772a-95f4-72265a6aeed2`（同模型、high），[构建脚本](../../../tools/ex030_provider/build-keys.ps1)、`keys-probe/verification.json` 及早期失败独立留存。四次构建均先在新槽仅握手。退出后核归属、路径、文件集合、长度和 SHA-256；`cleanup-live.json` 删除八槽 2,416 个重复文件 1,386,696,364 字节，`cleanup-builds.json` 删除两份失败构建中与保留版相同的 595 个文件 302,855,354 字节。归档新增 0，净减 1,689,551,718 字节。原帧、差异制品及清单保留。
+
+~~~powershell
+python -B tools/ex030_provider/review_p2.py --mode select --run ex030-cdb4a125fc2048fabb6b97d1960f095b --plan-hash b40d47adc3069bdf7f81cef8fa9a12bcb1ba27d4bc0bc9f99b2f44349721c15e
+python -B tools/ex030_provider/review_p2.py --mode keys --run ex030-ed945e7f5c3c4a5ea3c7d5221cbfbf96 --plan-hash 3774473de048ae1821351f3fdf38b59d2ef0097398fe55ed7dd8c1af39abb4db
+~~~
+
+[选线](../../../tools/ex030_provider/test_p2.py)、[现场约束](../../../tools/ex030_provider/test_p2_live.py)与[键盘](../../../tools/ex030_provider/test_p2_keys.py)共 18 组回归通过，含旧回执拒绝、分窗标题栏、500 ms 边界和未知不重发。Node 24 离线测试会报告擦除 TypeScript 类型的实验性警告，不是现场 CLI 错误流。后续仅在另批校准中验证字段写入、含实际数值的焦点流转、提交后的[同窗回执与退场](#ex030-p2-readiness)。旧槽和构建均已消费，P2 这些结果不发布动作许可，剩余见[探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 <a id="ex030-p2-readiness"></a>
 
 ### P2 就绪审计：采集达标也不能推导动作送达
 
-**不启动现场。** [批量采样](#ex030-cache)的 `main` 阶段是校准器已用进程内接口选好 FT 的状态。冻结宿主 `beginH2()` 只在 offscreen 调用 `focusPrimitive`，可见模式从未选线的 A 开始。须另外验证以下两端：
+**以下为 H2 的剩余门槛。** [批量采样](#ex030-cache)的 `main` 阶段是校准器已用进程内接口选好 FT 的状态。冻结宿主 `beginH2()` 只在 offscreen 调用 `focusPrimitive`，可见模式从未选线的 A 开始。须另外验证以下两端：
 
-- **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。[独立选线候选](#ex030-p2-selection)已验证几何和无窗握手，尚无经现场校准的同通道首选路径。后续主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
+- **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。[专用选线和键盘探针](#ex030-p2-live)已分槽通过；不能直接替换映像迁入正式宿主。完整链的主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
 - **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。提交、业务放弃、退场放弃均须验证原动作目标及同窗回执。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
 
 本机 `.local-analysis/acceptance-wave/ex030-orca/gates/`，Pi `01a27126-dc0e-745c-a2e1-1119cbd095b8`。核验 32 项清单，`model-run-4` 的 21 项离线测试通过，覆盖 12 个模拟动作位置的 108 个调用前拒绝与 72 个调用后未知不重发子例；仅限单一合成所有者，不证明运行时或 OS 恰好送达一次。`audit-run-4` 复核 69 项历史输入、22 项脚本及清单；`legacy-candidate` 仍退出 1，未放宽候选条件。旧失败及原始日志留在同目录。

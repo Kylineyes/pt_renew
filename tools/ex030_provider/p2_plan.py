@@ -1,0 +1,113 @@
+"""仅对首选或按键独立探针签发单槽、一次、限时校准计划，不打开窗口。"""
+import argparse
+import ctypes as ct
+import os
+import re
+import time
+from uuid import uuid4
+
+from guest_runtime import digest,need
+from p1_live import idle_stamp
+from p1_plan import BASE as PRIOR,save,lifecycle
+from p2_build import HERE,ROOT,SELECT,KEYS,P2,verify
+from p2_check import PROBE,HELLO_SHA
+from pve_build import check_machine
+from pve_witness import check_events
+from read_main import load_checks,input_stamp
+
+BASE = PRIOR.parent/'p2'
+BUILDS = {
+    'keys':(KEYS,'cadbb624de334d80e6200dbf1d0bafdcfeb1d224f02ec1a15ab3c816c7635324','ex030-576dc6102c07409188f5e5ea5443cfea'),
+    'select':(SELECT,'5988b6d1484c9ae1ff8c562237e903cfb80ae7a9cbb5eb444f62c576748ef674','ex030-5db71b9de43c45aaa48096aa95867b10'),
+}
+
+
+def idle(active):
+    active(2)
+    return idle_stamp(ct.windll.kernel32.GetTickCount(),input_stamp())
+
+
+def target(mode):
+    if mode=='select':
+        return PROBE,P2/'select-read.exe','--external-selection'
+    from p2_keys import EXE
+    return EXE,KEYS/'keys-read.exe','--external-keys'
+
+
+def qualify(mode):
+    source,build,hello = BUILDS[mode]
+    data = verify(source,build)
+    root = ROOT/hello
+    audit = load_checks()[0]
+    record = audit.read(root/'read.json')
+    need(record['build']==build and record['passed'] is True and record['scope']=='read-build-handshake-only'
+         and record['remaining']==record['job_terminated']==0 and record['job_active']==1 and record['fresh_profile']
+         and record['pipe_owner'] and record['command_chain'] and record['private_acl']
+         and digest(root/'trace/response-1.raw')==HELLO_SHA and all(audit.preflight().values()),'缺无窗资格或输入变化')
+    ids = record['identities']
+    check_events(record['job_events'],record['job_children'],{record['launcher']['pid'],*(v['pid'] for v in ids.values())},record['job_owner'])
+    lifecycle(root,ids,1)
+    exe,reader,_ = target(mode)
+    need(digest(reader)==data['reader'] and digest(exe)==data['probe'],'校准器或独立读数映像不符')
+    return data
+
+
+def plan(mode,name,owner,issued):
+    need(re.fullmatch('ex030-[0-9a-f]{32}',name) and owner and type(issued) is int and issued>0,'无效计划参数')
+    need(BASE.resolve()==BASE and ROOT.resolve()==ROOT and BASE.is_dir(),'证据根变化')
+    exe,reader,arg = target(mode)
+    return dict(mode=mode,run=name,owner=owner,issued=issued,session=2,build=BUILDS[mode][1],
+                root=str(ROOT/name),slot=str(BASE/name),argv=[str(exe),arg],reader=str(reader),
+                actions=['select'] if mode=='select' else ['m','t','tab'],board=load_checks()[0].BOARD_SHA,
+                sources={f.name:digest(f) for f in HERE.glob('*.py')})
+
+
+def fresh(permit):
+    name = permit['run']
+    need(not any(p.exists() for p in (BASE/name,ROOT/name,BASE/(permit['build']+'.once'),
+                                      BASE/(name+'.refused.json'))),'已有计划拒绝、消费或旧槽，禁止重发')
+
+
+def reserve(mode):
+    need(not (BASE/(BUILDS[mode][1]+'.once')).exists(),'本构建已消费，禁止再次签发')
+    qualify(mode)
+    idle(load_checks()[2])
+    permit = plan(mode,'ex030-'+uuid4().hex,os.environ['PI_SESSION_ID'],time.perf_counter_ns())
+    fresh(permit)
+    path = BASE/(permit['run']+'.plan.json')
+    save(path,permit)
+    print(permit['run'],digest(path))
+
+
+def load(mode,name,sha,*,review=False):
+    need(re.fullmatch('ex030-[0-9a-f]{32}',name),'无效槽名')
+    path = BASE/(name+'.plan.json')
+    need(digest(path)==sha,'非父级原计划')
+    audit = load_checks()[0]
+    permit = audit.read(path)
+    expected = plan(mode,name,permit['owner'],permit['issued'])
+    if review and permit['sources']!=expected['sources']:
+        # 两批均已逐文件对照当时 Git（含 Windows 换行）。仅允许按各自原摘要复核，绝不重签。
+        approved = {
+            'b40d47adc3069bdf7f81cef8fa9a12bcb1ba27d4bc0bc9f99b2f44349721c15e':
+                '0cc99165d12b9561fad7f0de34a809018db011adc9e8fdeca4daf6d3c2ba56d0',
+            '3774473de048ae1821351f3fdf38b59d2ef0097398fe55ed7dd8c1af39abb4db':
+                '38f24de39e8e6c7841379d2d50d21da0fd54ef62fa29ca0dd0ddbdc59dc027e8',
+        }
+        need(approved.get(sha)==audit.digest(audit.typed(permit['sources']).encode()),'非已核验的历史源码集合')
+        expected['sources'] = permit['sources']
+    need(digest(path)==sha and audit.eq(permit,expected),'计划或源码漂移')
+    return permit
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--project-pve',action='store_true')
+    parser.add_argument('--mode',choices=BUILDS,required=True)
+    parser.add_argument('--reserve',action='store_true')
+    args = parser.parse_args()
+    check_machine(args.project_pve)
+    if args.reserve:
+        reserve(args.mode)
+    else:
+        print('未签发，仅重核制品：',len(qualify(args.mode)['slot']))
