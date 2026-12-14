@@ -29,7 +29,7 @@ def check_board(audit,q):
          '不是本批未保存 A、原文档、历史、几何或时钟改变')
 
 
-def check_guard(audit,phase,state,ident):
+def check_guard(audit,phase,state,ident,*,waiting=False):
     q = state['qt']
     check_board(audit,q)
     pre = phase in ('business','exit')
@@ -49,6 +49,9 @@ def check_guard(audit,phase,state,ident):
                  mainVisible=not hidden,modal=pre,gone=not pre,down=False,title=PROMPT,innerCalls=1,outerCalls=1,
                  closeCalls=int(second),innerResult=False,outerResult=None if phase=='business' else False,
                  closeResult=True if hidden else None,choice='' if pre else 'discard',focus='cancel' if pre else 'none' if hidden else 'canvas')
+    if waiting:
+        need(phase=='business','只允许首框等待续行')
+        fixed.update(event='await-continuation',ready=False,innerCalls=0,innerResult=None)
     fixed.update({k:int(not pre) for k in SIGNALS})
     if pre:
         fixed.update(default='cancel',escape='cancel',cancelDefault=True,buttonFocus=False,front='other',local='other')
@@ -124,7 +127,7 @@ def check_view(audit,view,ident,h,phase):
         need(b['30010'] is True and b['30022'] is False and b['30003']==50000 and b['depth']==2,'按钮不可用')
 
 
-def native_tree(audit,reply,req,snap,view):
+def native_tree(audit,reply,req,snap,view,*,image=False):
     # 冻结的 P1 校验器没有 Image，不能为通过而删掉图标或改写原树。
     # 仅在这个已核对布局的 QMessageBox 内增加精确角色，逐条比对全部十个节点。
     native = reply['snapshot']
@@ -132,8 +135,8 @@ def native_tree(audit,reply,req,snap,view):
          audit.eq(reply['requestId'],req['requestId']) and native['app']['pid']==view['pid'] and
          native['windowId']==view['hwnd'] and native['windowTitle']==snap['window']['title']==PROMPT and
          native['coordinateSpace']=='window' and native['focusedElementId'] is None and 'treeDiff' not in native and
-         all(native[k] is None for k in ('screenshotBase64','screenshotFormat','screenshotWidth','screenshotHeight',
-                                         'screenshotScale','screenshotError')) and
+         (image or all(native[k] is None for k in ('screenshotBase64','screenshotFormat','screenshotWidth',
+                                         'screenshotHeight','screenshotScale','screenshotError'))) and
          native['treeLines']==snap['treeText'].splitlines()[3:] and audit.eq(native['truncation'],snap['truncation']),
          '原生放弃回执有误、含截图、异窗或整树不一致')
     bounds = audit.rect(native['windowBounds'])
@@ -155,11 +158,15 @@ def native_tree(audit,reply,req,snap,view):
     return native
 
 
-def discard_binding(audit,before,target,board,view,req,reply,raw,n):
+def discard_binding(audit,before,target,board,view,req,reply,raw,n,*,continuation=False):
     q = before['qt']
-    phase = {2:'business',4:'exit'}[n]
-    check_guard(audit,phase,before,target)
-    audit.identity(target,str(EXE),SHA)
+    phase = ({3:'business',5:'business',8:'exit'} if continuation else {2:'business',4:'exit'})[n]
+    check_guard(audit,phase,before,target,waiting=continuation and n==3)
+    if continuation:
+        from continuation_build import EXE as exe,SHA as sha
+    else:
+        exe,sha = EXE,SHA
+    audit.identity(target,str(exe),sha)
     audit.native_request(req,target,before['hwnd'])
     need(req['requestId']==n and req['restoreWindow'] is False and digest(board)==audit.BOARD_SHA,'读数请求或输入变化')
     check_view(audit,view,target,before['hwnd'],phase)
@@ -170,7 +177,7 @@ def discard_binding(audit,before,target,board,view,req,reply,raw,n):
     return (e['index'],int(q['main'])),dict(element=e)
 
 
-def check_frame(audit,snap,req,res,cli,runtime,n,folder,issued):
+def check_frame(audit,snap,req,res,cli,runtime,n,folder,issued,*,continuation=False):
     e = button(audit,snap)
     need(audit.eq(req,dict(requestId=n,tool='click',app='pid:'+str(snap['app']['pid']),windowId=snap['windowId'],
          element=e,windowBounds=None,noScreenshot=True,restoreWindow=False,click_count=1,mouse_button='left')),
@@ -179,7 +186,7 @@ def check_frame(audit,snap,req,res,cli,runtime,n,folder,issued):
     normalized = dict(meta,verification=dict(state='unverified',reason='accessibility_action_unasserted'))
     check_response(audit,snap,res,cli,runtime,n,meta,normalized)
     need(audit.eq(res['snapshot'],dict(snap,snapshotId=res['snapshot']['snapshotId'])),'回执不是原确认框的新完整树')
-    check_pair(audit,folder,snap,req,res,issued,label=ACTIONS[n])
+    check_pair(audit,folder,snap,req,res,issued,label=({6:'discard-original',9:'discard-exit'} if continuation else ACTIONS)[n])
 
 
 def check_step(audit,records,item,folder):
@@ -198,6 +205,17 @@ def check_step(audit,records,item,folder):
     names = [q['event'] for q in active]
     expected = (['close-start','shown'] if second else
                 ['prepared','outer-read-start','shown','inner-read-start','inner-read-result'])
+    if not second and item['frame']==5:
+        waiting = [i for i,k in enumerate(names) if k=='await-continuation']
+        need(waiting and waiting==list(range(3,3+len(waiting))),'等待续行缺失或不连续')
+        expected[3:3] = ['await-continuation']*len(waiting)+['continuation-consumed']
+        for i in waiting:
+            check_guard(audit,phase,dict(before,qt=active[i]),ident,waiting=True)
+        receipt = active[waiting[-1]+1]
+        need(receipt['event']=='continuation-consumed' and 0<=receipt['ms']-active[2]['ms']<120000 and
+             receipt['innerCalls']==0 and receipt['innerResult'] is None and receipt['modal'] is True
+             and receipt['focus']==receipt['default']==receipt['escape']=='cancel' and receipt['cancelDefault'] is True,
+             '非原框期限内一次消费或已提前重入')
     if 'button-focus' in names:
         expected.append('button-focus')
     expected += ['pressed','released','finished','clicked','destroyed','close-result' if second else 'outer-read-result']

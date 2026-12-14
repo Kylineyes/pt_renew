@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -288,6 +288,31 @@ python -B tools/ex030_provider/review_p2.py --mode keys --run ex030-ed945e7f5c3c
 ~~~powershell
 python -B tools/ex030_provider/review_p2.py --mode values --run ex030-35dc3e5b329241278c4cbc2424ac341b --plan-hash 50b908c23d2af340dab1a10935d1b3f5d1fef74d7d44817a8f0a237bb8936fb2
 ~~~
+
+<a id="ex030-p2-continuation"></a>
+
+### P2 双框原图与一次续行：离线准备通过，未开窗
+
+**边界。** 独立合成 A 重读，沿用[双放弃框](#ex030-p2-discard)的两次外部点击及自动发起关闭，不运行 B/C、正式 H2 或外部“正常收尾”。未签发现场计划。离屏的内部驱动、模拟截图、无窗能力查询都不能证明现场读图、续行、操作耗时或退场通过。
+
+[探针](../../../tools/ex030_provider/DiscardProbe.cpp)的 `--external-continuation` 模式先等待原框默认取消焦点，在独占新槽建立预期声明（随机 nonce、整数 PID、十进制 FILETIME 字符串 birth、场景 `p2-continuation`）。仅允许原创建者在首图实读通过后以相同字节无覆盖发布。探针锁住源文件句柄，无覆盖改名为消费回执，复核同一文件、原活动框与时限后才同步重读 A 一次。单有文件不算通过：还要看到重入返回 false、原框仍在、原编辑状态保留和两个框各自销毁。
+
+| 帧 | [独立通道](../../../tools/ex030_provider/continuation_build.py)行为 | 限定 |
+| --- | --- | --- |
+| 1 | 新运行时握手 | 资格握手禁截图和输入；现场仅增加截图及单击 |
+| 2、4、7 | 首框续行前、同框续行后、不同退场框各一张原图 | 独立全树与原窗 PrintWindow，禁止缩放、屏幕替代、回落主窗或附带动作 |
+| 3 | 续行前无图双读 | 首图意见有效、同窗、默认取消、身份未变才发布一次 |
+| 5→6、8→9 | 新无图双读后分别点击放弃 | 点击只取紧前一帧的新索引，须在释放前取得原框新回执 |
+
+[读图核验](../../../tools/ex030_provider/continuation_review.py)绑定本槽、原 Pi 会话、PID/birth、窗口、请求与快照号。原生 PNG、CLI 隔离目录原图、本槽副本和成功 read 工具的唯一 image 载荷须逐字节一致。读图人须实际判断标题、警告、两个按钮及默认取消；不确定则不提交意见。同像素不代表同一回执，各次必须有自己的新请求、原路径和会话读图事件。[发布与重核](../../../tools/ex030_provider/p2_continuation.py)不以读图时间刷新旧树：每次操作另从首次守卫前起算，完整双读至发出严格小于 500 ms。超期、换窗、丢焦、未知送达均停，不补发。
+
+**复现入口。** 本机 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/`；协调 Pi `01a27617-ad46-700d-9b71-539a8969f670`。下列三位 Pi 均核实为 `cyxbmw/gpt-6.2-sol/high`。
+
+- `continuation-probe/offscreen-final/`：Pi `01a27619-83af-700d-9b71-539d312f8bbf`。[离屏自测](../../../tools/ex030_provider/verify_continuation.py) 21/21，父级重读各例 Qt 事件、协议摘要及退出结果。覆盖错身份、预置、重放、改写、硬链接、失焦、错平台和无令牌超时（实测 119999 ms）。首轮 `offscreen/replay` 把首框已放弃销毁后的重放误判为应取消首框，保留原失败；修正自测，仍要求只消费一次、拒绝重放且不发起关闭。探针 SHA-256 `39c27a8efd6794f65f2fa8909f9df609aeffa92931c76eff08e6cb7fe16295f6`；本批用 `64fcb07` 构建脚本仅重定向输出目录，命令见 `continuation-probe/summary.md`。后续[构建脚本](../../../tools/ex030_provider/build-keys.ps1)提供等价独立槽开关 `-Continuation`，拒绝覆盖现有探针。
+- `continuation-bridge/`：Pi `01a27619-f310-700d-9b71-539f17e3b098`。[桥测试](../../../tools/ex030_provider/test_continuation_bridge.py)核 CLI 参数、RPC、侧车、PS、原尺寸 PNG 编码和六种既有构建。协调绑定新 EXE 后构建 `live-continuation`，清单 `9ab45316a3af2d64b72a8b7652f9f9ee1775b0446b2d12d73ab88b503f76fe64`。无窗握手 `ex030-016e6126a7424b9ba7092c9cc83ca4e3` 通过，17 对事件、原等待 0、无残留。核对进程、目录、文件集、大小及摘要后只清理握手槽重复件 302 个，删除及净减 173339205 字节，归档 0。保留原帧、记录与构建，清理后 301 项复核通过。
+- `continuation-read-check/`：Pi `01a2761f-5461-700d-9b71-53a16b656bc6` 对 383×158 合成色块图直接 read 一次，返回 `2e10462f`，父级复核原会话前缀及 PNG SHA-256 相符。此图不是产品窗口。另有[反例测试](../../../tools/ex030_provider/test_continuation.py)覆盖原图字节、错帧、错模型、过期、先重入、发布前后超时及不重发。
+
+**下一步。** 先确认用户保持桌面空闲。无窗复核用 `python -B tools/ex030_provider/p2_plan.py --project-pve --mode continuation`。现场须另签新计划，独立操作者用 [discard_outer.py](../../../tools/ex030_provider/discard_outer.py) 的 `--mode continuation` 持有两级原等待。依次等 `before-image / after-image / exit-image` 的请求，直接 read 对应绝对路径（正斜杠）；仅在实际判断符合时才运行 `continuation_review.py <槽名> <阶段> "<判断>" --wait-next`。首张意见上限 60 秒，后两张各 35 秒；探针首框等待续行最多 120 秒，两框待点击各 50 秒，总上限 240 秒。不得手写令牌、沿用旧意见、重发或复用计划。最后以 [review_p2.py](../../../tools/ex030_provider/review_p2.py) 原槽复核。
 
 <a id="ex030-p2-discard"></a>
 

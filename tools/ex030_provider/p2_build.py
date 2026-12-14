@@ -16,7 +16,9 @@ VALUES = ROOT/'live-values'
 COMMIT = ROOT/'live-commit-pair'
 CHAIN = ROOT/'live-chain'
 DISCARD = ROOT/'live-discard-wait'
-MODES = {'discard':DISCARD,'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT}
+CONTINUATION = ROOT/'live-continuation'
+MODES = {'discard':DISCARD,'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT,
+         'continuation':CONTINUATION}
 
 
 def cli():
@@ -53,6 +55,9 @@ def content(dest,clock):
     if dest==DISCARD:
         from discard_build import discard_content
         script,changes,src = discard_content(clock,src)
+    elif dest==CONTINUATION:
+        from continuation_build import continuation_content
+        script,changes,src = continuation_content(clock,src)
     elif dest==CHAIN:
         from chain_build import chain_content
         script,changes,src = chain_content(clock,src)
@@ -78,6 +83,9 @@ def targets(dest):
     if dest==DISCARD:
         from discard_sample import targets as discard_targets
         return discard_targets(dest)
+    if dest==CONTINUATION:
+        from continuation_build import continuation_targets
+        return continuation_targets(dest)
     if dest==CHAIN:
         from chain_build import chain_targets
         return chain_targets(dest)
@@ -98,12 +106,15 @@ def build(dest):
     env = environment(ROOT)
     check_source(REPO,env)
     need(dest in MODES.values() and dest.resolve()==dest,'非独立 P2 目录')
+    if dest==CONTINUATION:
+        from continuation_build import continuation_reader
+        reader = continuation_reader()
     script,changes = content(dest,base['clock'])
     dest.mkdir()
-    if dest==DISCARD:
+    if dest in (DISCARD,CONTINUATION):
         from discard_sample import context_source,host_source
         from p2_reader import compile_reader
-        compile_reader(dest,env,keys_source=context_source('shell'))
+        compile_reader(dest,env,keys_source=context_source('shell') if dest==DISCARD else reader)
         (dest/'discard-reader.ps1').write_bytes(host_source(dest))
     if dest==CHAIN:
         from chain_build import chain_reader

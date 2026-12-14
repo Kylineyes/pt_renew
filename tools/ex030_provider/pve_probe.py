@@ -269,6 +269,8 @@ def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_re
                 record['runtime_wait_ns'] = perf_counter_ns()
             # 七步探针的失败自退上界为 90 秒。此处只保全原等待，不延长取样或发出期限。
             wait_limit = 95 if p2 is not None and p2.mode=='chain' else 55
+            if p2 is not None and p2.mode=='continuation':
+                wait_limit = 250  # 仅等探针主动取消；不改变授权和投递时限。
             companion_codes = [process.wait(timeout=wait_limit) for process in companions]
             wait_children(children,record)
             record['children_wait_ns'] = perf_counter_ns()

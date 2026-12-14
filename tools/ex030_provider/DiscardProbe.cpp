@@ -6,6 +6,7 @@
 #include "ui/MainWindow.h"
 
 #include <QAccessible>
+#include <QDir>
 #include <QFutureWatcher>
 #include <QInputMethodEvent>
 #include <QJsonArray>
@@ -18,12 +19,18 @@
 #include <QWindow>
 #include <QtTest/QTest>
 #include <array>
+#include <bcrypt.h>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <thread>
+
+#pragma comment(lib, "bcrypt.lib")
 
 namespace {
 constexpr int SampleMs = 40;
@@ -33,6 +40,13 @@ constexpr int HiddenMs = 4'100;
 constexpr int SampleHoldMs = 12'000;
 constexpr int SoftMs = 45'000;
 constexpr int HardMs = 50'000;
+constexpr int ContinuationHardMs = 240'000;
+constexpr int ContinuationSoftMs = 239'000;
+constexpr int ContinuationWaitMs = 120'000;
+constexpr int ContinuationClickMs = 50'000;
+constexpr auto Expected = L"expected-continuation.json";
+constexpr auto Continue = L"continue.json";
+constexpr auto Consumed = L"continuation-consumed.json";
 const pt::PrimitiveId Target{pt::PrimitiveKind::Track, 1};
 enum class Phase { Business, Retained, Exit, Closed, End };
 constexpr std::array PhaseNames{"business", "retained", "exit", "closed", "end"};
@@ -58,12 +72,66 @@ QJsonArray tracks(const pt::BoardDocument& doc) {
     return rows;
 }
 
+// 协议文件只允许单链接普通文件。读验证期间拒绝其他句柄改写或删除。
+class ProtocolFile {
+public:
+    explicit ProtocolFile(HANDLE handle) : h(handle) {}
+    ~ProtocolFile() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); }
+    ProtocolFile(const ProtocolFile&) = delete;
+    ProtocolFile& operator=(const ProtocolFile&) = delete;
+    const HANDLE h;
+};
+
+bool absent(const wchar_t* name) {
+    return GetFileAttributesW(name) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND;
+}
+
+std::optional<BY_HANDLE_FILE_INFORMATION> regular(HANDLE h) {
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (h == INVALID_HANDLE_VALUE || GetFileType(h) != FILE_TYPE_DISK || !GetFileInformationByHandle(h, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) || info.nNumberOfLinks != 1)
+        return std::nullopt;
+    return info;
+}
+
+bool sameFile(const BY_HANDLE_FILE_INFORMATION& a, const BY_HANDLE_FILE_INFORMATION& b) {
+    return a.dwVolumeSerialNumber == b.dwVolumeSerialNumber && a.nFileIndexHigh == b.nFileIndexHigh &&
+        a.nFileIndexLow == b.nFileIndexLow && CompareFileTime(&a.ftCreationTime, &b.ftCreationTime) == 0;
+}
+
+bool matches(HANDLE h, const QByteArray& bytes, const BY_HANDLE_FILE_INFORMATION* issued = nullptr) {
+    const auto info = regular(h);
+    if (!info || info->nFileSizeHigh || info->nFileSizeLow != DWORD(bytes.size()) || (issued &&
+        (!sameFile(*info, *issued) || CompareFileTime(&info->ftLastWriteTime, &issued->ftLastWriteTime) != 0))) return false;
+    LARGE_INTEGER start{};
+    QByteArray data(bytes.size() + 1, Qt::Uninitialized);
+    DWORD read = 0;
+    return SetFilePointerEx(h, start, nullptr, FILE_BEGIN) && ReadFile(h, data.data(), DWORD(data.size()), &read, nullptr) &&
+        read == DWORD(bytes.size()) && std::memcmp(data.constData(), bytes.constData(), read) == 0;
+}
+
+HANDLE openProtocol(const wchar_t* name, DWORD access = GENERIC_READ, DWORD share = FILE_SHARE_READ) {
+    return CreateFileW(name, access, share, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+}
+
+bool renameConsumed(HANDLE h) {
+    const auto path = QDir::toNativeSeparators(QFileInfo(QString::fromWCharArray(Consumed)).absoluteFilePath()).toStdWString();
+    const auto bytes = path.size() * sizeof(wchar_t);
+    QByteArray buffer(sizeof(FILE_RENAME_INFO) + bytes, '\0');
+    auto* info = new (buffer.data()) FILE_RENAME_INFO{};
+    info->ReplaceIfExists = FALSE;
+    info->FileNameLength = DWORD(bytes);
+    std::memcpy(buffer.data() + offsetof(FILE_RENAME_INFO, FileName), path.c_str(), bytes + sizeof(wchar_t));
+    // 直接按已锁定的原句柄改名；不覆盖、不复制、不按路径重新选择源文件。
+    return SetFileInformationByHandle(h, FileRenameInfo, info, DWORD(buffer.size()));
+}
+
 // 只约束本进程；Qt 失去响应时不触碰外部窗口或进程。
 class Deadline {
 public:
-    Deadline() : worker([this] {
+    explicit Deadline(int hardMs) : worker([this, hardMs] {
         std::unique_lock<std::mutex> lock(mutex);
-        if (!wake.wait_for(lock, std::chrono::milliseconds(HardMs), [this] { return done; })) std::_Exit(45);
+        if (!wake.wait_for(lock, std::chrono::milliseconds(hardMs), [this] { return done; })) std::_Exit(45);
     }) {}
     ~Deadline() {
         { std::lock_guard<std::mutex> lock(mutex); done = true; }
@@ -89,14 +157,16 @@ struct Prompt {
 
 class Probe final : public QObject {
 public:
-    Probe(pt::MainWindow& w, QFile& log, bool dry, bool sampleOnly, QByteArray testCase)
-        : w(w), log(log), dry(dry), sampleOnly(sampleOnly), testCase(std::move(testCase)) {}
+    Probe(pt::MainWindow& w, QFile& log, bool dry, bool sampleOnly, bool continuation, qint64 startedAt, QByteArray testCase)
+        : w(w), log(log), dry(dry), sampleOnly(sampleOnly), continuation(continuation),
+          continuationSoftAt(startedAt + ContinuationSoftMs), testCase(std::move(testCase)) {}
 
     bool initialize() {
         canvas = w.findChild<pt::BoardCanvas*>("boardCanvas");
         if (!canvas) return false;
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* next) {
             auto& p = prompt();
+            if (waitingContinuation() && old != next && next != p.cancel) fail("续行前默认取消按钮失去焦点");
             if (finishing || sampleCancelling || !error.isEmpty() || !p.readyAt || p.finished || p.released || !p.box) return;
             if (!sampleOnly && !p.shifts && !p.pressed && old == p.cancel && next == p.discard && modalState(p)) {
                 ++p.shifts;
@@ -131,12 +201,15 @@ public:
         soft.setSingleShot(true);
         soft.setTimerType(Qt::PreciseTimer);
         connect(&soft, &QTimer::timeout, this, [this] { fail("等待放弃验证超时"); stop(false, "timeout"); });
-        soft.start(SoftMs);
+        soft.start(continuation ? int(qMax(qint64(1), continuationSoftAt - ms())) : SoftMs);
         return true;
     }
 
 private:
     Prompt& prompt() { return prompts[sampleOnly || phase < Phase::Exit ? 0 : 1]; }
+    bool waitingContinuation() const {
+        return continuation && !finishing && phase == Phase::Business && prompts[0].shown && !innerResult.has_value();
+    }
     void fail(const QString& why) { if (error.isEmpty()) error = why; }
     bool pending() const { return !w.findChildren<QFutureWatcherBase*>().isEmpty(); }
     bool boardState() const {
@@ -186,6 +259,13 @@ private:
     }
     bool actionState(const Prompt& p) const {
         return modalState(p) && (p.shifts ? focusAt(p, p.discard) : focusAt(p, p.cancel) && p.cancel->isDefault());
+    }
+    bool continuationClick(const Prompt& p, qint64 now) {
+        if (!continuation) return true;
+        if (now >= continuationSoftAt || (p.readyAt && now - p.readyAt >= ContinuationClickMs)) {
+            fail("等待外部点击放弃按钮超时"); return false;
+        }
+        return true;
     }
     bool discarded(const Prompt& p) const {
         return p.shown && p.readyAt && p.pressed == 1 && p.released == 1 && p.clicked == 1 && p.finished == 1 &&
@@ -259,7 +339,8 @@ private:
         });
         connect(p.discard, &QPushButton::pressed, this, [this, &p] {
             ++p.pressed;
-            if (!error.isEmpty() || sampleOnly || !p.readyAt || p.pressed != 1 || !actionState(p) || !p.discard->isDown()) {
+            if (!error.isEmpty() || sampleOnly || !p.readyAt || p.pressed != 1 || !actionState(p) || !p.discard->isDown() ||
+                !continuationClick(p, ms()) || (continuation && !continuationArtifacts())) {
                 p.discard->blockSignals(true);
                 fail("放弃按钮按下的阶段、原框或焦点不符");
             }
@@ -268,7 +349,8 @@ private:
         });
         connect(p.discard, &QPushButton::released, this, [this, &p] {
             ++p.released;
-            if (!error.isEmpty() || p.pressed != 1 || p.released != 1 || !actionState(p) || p.discard->isDown()) {
+            if (!error.isEmpty() || p.pressed != 1 || p.released != 1 || !actionState(p) || p.discard->isDown() ||
+                !continuationClick(p, ms()) || (continuation && !continuationArtifacts())) {
                 p.discard->blockSignals(true);
                 fail("放弃按钮释放的次序、原框或焦点不符");
             }
@@ -320,8 +402,15 @@ private:
                 else fail("出现未知顶层窗口");
             }
             break;
+        case QEvent::Hide: case QEvent::WindowDeactivate: {
+            const auto& p = prompts[0];
+            if (waitingContinuation() && p.box && (receiver == p.box || receiver == p.box->windowHandle()))
+                fail("续行前原框被隐藏或失去活动状态");
+            break;
+        }
         case QEvent::ApplicationStateChange:
-            if (!dry && !finishing && ((prompt().readyAt && prompt().box && !prompt().released && !sampleCancelling) ||
+            if (!dry && !finishing && (waitingContinuation() ||
+                (prompt().readyAt && prompt().box && !prompt().released && !sampleCancelling) ||
                 (phase == Phase::Retained && retainedAt)) && QApplication::applicationState() != Qt::ApplicationActive)
                 fail("审计阶段失去前台应用");
             break;
@@ -385,6 +474,108 @@ private:
         record("close-result");
         if (error.isEmpty()) phase = Phase::Closed;
     }
+    void inspectInner(Prompt& p) {
+        if (continuation && (!error.isEmpty() || !continuationWindow(p) || !continuationTime())) return;
+        ++innerCalls;
+        record("inner-read-start");
+        if (continuation && !error.isEmpty()) return;
+        innerResult = w.inspectFile(path);
+        if (*innerResult || lifetimes != 1 || innerCalls != 1 ||
+            !modalState(p) || !focusAt(p, p.cancel) || !p.cancel->isDefault())
+            fail("同一 A 的重入未同步拒绝、原框被替换或出现额外框");
+        record("inner-read-result");
+    }
+    bool continuationWindow(const Prompt& p) {
+        if (lifetimes == 1 && p.life == 1 && !p.pressed && !p.finished && modalState(p) && p.box->isActiveWindow() &&
+            focusAt(p, p.cancel) && p.cancel->isDefault() && !p.discard->isDown()) return true;
+        fail("续行不在同一活动原框或默认取消焦点已变化");
+        return false;
+    }
+    bool continuationTime() {
+        const auto now = ms();
+        if (now < continuationUntil && now < continuationSoftAt) return true;
+        fail("首框续行期限已到");
+        return false;
+    }
+    bool continuationFilesClear() {
+        if (absent(Expected) && absent(Continue) && absent(Consumed)) return true;
+        fail("预置了续行协议文件或无法确认路径为空");
+        return false;
+    }
+    bool publishContinuation() {
+        if (!continuationFilesClear()) return false;
+        QByteArray nonce(16, Qt::Uninitialized);
+        FILETIME created{}, exited{}, kernel{}, user{};
+        if (BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(nonce.data()), ULONG(nonce.size()),
+                            BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0 ||
+            !GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+            fail("无法获取续行随机数或进程创建时刻"); return false;
+        }
+        const auto birth = (quint64(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+        const auto bytes = QJsonDocument(QJsonObject{{"nonce", QString::fromLatin1(nonce.toHex())},
+            {"pid", QCoreApplication::applicationPid()}, {"birth", QString::number(birth)},
+            {"scenario", "p2-continuation"}}).toJson(QJsonDocument::Compact);
+        std::optional<BY_HANDLE_FILE_INFORMATION> createdFile;
+        {
+            const ProtocolFile file(CreateFileW(Expected, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+            DWORD written = 0;
+            if (regular(file.h) && WriteFile(file.h, bytes.constData(), DWORD(bytes.size()), &written, nullptr) &&
+                written == DWORD(bytes.size()) && FlushFileBuffers(file.h)) createdFile = regular(file.h);
+        }
+        const ProtocolFile file(openProtocol(Expected));
+        expectedFile = regular(file.h);
+        if (!createdFile || !expectedFile || !sameFile(*createdFile, *expectedFile) || !matches(file.h, bytes) ||
+            !absent(Continue) || !absent(Consumed)) {
+            fail("无法独占发布预期续行文件，或续行文件被预置或改写"); return false;
+        }
+        expectedBytes = bytes;
+        return true;
+    }
+    bool continuationArtifacts() {
+        const ProtocolFile expected(openProtocol(Expected));
+        if (!expectedFile || !matches(expected.h, expectedBytes, &*expectedFile)) {
+            fail("预期续行文件已被替换或改写"); return false;
+        }
+        if (!consumedFile) {
+            if (absent(Consumed)) return true;
+            fail("续行回执已被预置"); return false;
+        }
+        const ProtocolFile consumed(openProtocol(Consumed));
+        if (!absent(Continue) || !matches(consumed.h, expectedBytes, &*consumedFile)) {
+            fail("续行重放或消费回执已被替换或改写"); return false;
+        }
+        return true;
+    }
+    void awaitContinuation(Prompt& p) {
+        if (!continuationWindow(p) || !continuationTime()) return;
+        if (expectedBytes.isEmpty()) {
+            if (!publishContinuation() || !continuationWindow(p) || !continuationTime()) return;
+            record("await-continuation");
+            if (dry && testCase == "continuation-focus-loss")
+                QTimer::singleShot(250, this, [this] {
+                    if (waitingContinuation() && prompts[0].cancel) prompts[0].cancel->clearFocus();
+                });
+            return;
+        }
+        if (absent(Continue)) { record("await-continuation"); return; }
+        const ProtocolFile expected(openProtocol(Expected));
+        const ProtocolFile token(openProtocol(Continue, GENERIC_READ | DELETE));
+        const auto received = regular(token.h);
+        if (!received || !expectedFile || !matches(expected.h, expectedBytes, &*expectedFile) || !matches(token.h, expectedBytes)) {
+            fail("续行令牌字节不符、不可独占验证或预期文件已改变"); return;
+        }
+        if (!continuationWindow(p) || !continuationTime()) return;
+        if (!renameConsumed(token.h)) { fail("续行回执无法原子改名且不覆盖"); return; }
+        const ProtocolFile receipt(openProtocol(Consumed, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE));
+        consumedFile = regular(receipt.h);
+        if (!consumedFile || !sameFile(*received, *consumedFile) || !matches(receipt.h, expectedBytes, &*received) || !absent(Continue)) {
+            fail("续行改名后同一文件、字节或无重放复核失败"); return;
+        }
+        if (!continuationWindow(p) || !continuationTime()) return;
+        record("continuation-consumed");
+        if (error.isEmpty() && absent(Continue)) inspectInner(p);
+        else fail("记录消费后检测到续行重放");
+    }
     void inspectPrompt(Prompt& p, qint64 now) {
         if (!p.shown) {
             if (p.box && !p.hwnd) p.hwnd = handle(p.box);
@@ -397,18 +588,18 @@ private:
             }
             p.shown = true;
             record("shown");
-            if (phase == Phase::Business) {
-                ++innerCalls;
-                record("inner-read-start");
-                innerResult = w.inspectFile(path);
-                if (*innerResult || lifetimes != 1 || innerCalls != 1 ||
-                    !modalState(p) || !focusAt(p, p.cancel) || !p.cancel->isDefault())
-                    fail("同一 A 的重入未同步拒绝、原框被替换或出现额外框");
-                record("inner-read-result");
+            if (phase == Phase::Business && continuation) {
+                // 下一次采样再发布预期；原框和取消焦点在两次采样间不得变化。
+                continuationUntil = now + ContinuationWaitMs;
+                return;
             }
-            if (!error.isEmpty()) return;
         }
-        if (p.released || p.finished) return;
+        if (phase == Phase::Business && !innerResult.has_value()) {
+            if (continuation) awaitContinuation(p);
+            else inspectInner(p);
+            if (!innerResult.has_value()) return;
+        }
+        if (!error.isEmpty() || p.released || p.finished || (continuation && !continuationClick(p, now))) return;
         if (!actionState(p) || p.discard->isDown() != (p.pressed == 1) || (phase == Phase::Exit && !gone(prompts[0]))) {
             fail("原放弃框、默认按钮、焦点或按键状态变化"); return;
         }
@@ -451,6 +642,10 @@ private:
         if (finishing) return;
         const auto now = ms();
         if (error.isEmpty() && !boardState()) fail("工作副本、历史或挂起状态变化");
+        if (error.isEmpty() && continuation) {
+            if (expectedBytes.isEmpty()) continuationFilesClear();
+            else continuationArtifacts();
+        }
         if (error.isEmpty()) {
             switch (phase) {
             case Phase::Business:
@@ -492,8 +687,11 @@ private:
 
     pt::MainWindow& w;
     QFile& log;
-    const bool dry, sampleOnly;
+    const bool dry, sampleOnly, continuation;
+    const qint64 continuationSoftAt;
     const QByteArray testCase;
+    QByteArray expectedBytes;
+    std::optional<BY_HANDLE_FILE_INFORMATION> expectedFile, consumedFile;
     const QString path = QFileInfo("A.PCB").absoluteFilePath();
     pt::BoardCanvas* canvas = nullptr;
     std::shared_ptr<const pt::BoardDocument> original, before, working;
@@ -504,7 +702,7 @@ private:
     QTimer sample, soft;
     QString error;
     std::optional<bool> innerResult, outerResult, closeResult;
-    qint64 lastQpc = 0, transitionAt = 0, retainedAt = 0, closedAt = 0;
+    qint64 lastQpc = 0, transitionAt = 0, retainedAt = 0, closedAt = 0, continuationUntil = 0;
     int outerCalls = 0, innerCalls = 0, closeCalls = 0, lifetimes = 0, closeEvents = 0, windowCloseEvents = 0;
     bool outerQueued = false, outerInFlight = false, closeQueued = false, closeInFlight = false;
     bool finishing = false, sampleCancelling = false;
@@ -514,17 +712,21 @@ private:
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     const QByteArray mode(argv[1]);
-    const bool dry = mode == "--self-test";
+    const bool dry = mode == "--self-test" || mode == "--self-test-continuation";
+    const bool continuation = mode == "--external-continuation" || mode == "--self-test-continuation";
     const QByteArray platform = dry ? "offscreen" : "windows";
     // 创建任何窗口前即严格分开现场、取样、离屏自检入口。
-    if ((!dry && mode != "--sample-discard" && mode != "--external-discard") || qgetenv("QT_QPA_PLATFORM") != platform) return 2;
+    if ((!dry && !continuation && mode != "--sample-discard" && mode != "--external-discard") ||
+        qgetenv("QT_QPA_PLATFORM") != platform) return 2;
     const auto testCase = qgetenv("EX030_DISCARD_SELFTEST_CASE");
-    if (!testCase.isEmpty() && (!dry || (testCase != "no-button-focus" && testCase != "cancel-business" &&
-        testCase != "cancel-exit" && testCase != "extra-input" && testCase != "sample-auto-cancel"))) return 2;
+    if (!testCase.isEmpty() && (!dry || (continuation ? testCase != "continuation-focus-loss" :
+        (testCase != "no-button-focus" && testCase != "cancel-business" && testCase != "cancel-exit" &&
+         testCase != "extra-input" && testCase != "sample-auto-cancel")))) return 2;
     const bool sampleOnly = mode == "--sample-discard" || (dry && testCase == "sample-auto-cancel");
-    const Deadline deadline;
+    const Deadline deadline(continuation ? ContinuationHardMs : HardMs);
     LARGE_INTEGER hz{};
     if (!QueryPerformanceFrequency(&hz) || hz.QuadPart != 10000000 || ticks() <= 0) return 3;
+    const auto startedAt = ms();
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     if (QApplication::platformName() != QString::fromLatin1(platform) || QByteArray(qVersion()) != "6.12.0") return 3;
@@ -534,6 +736,6 @@ int main(int argc, char** argv) {
     app.setApplicationName("discard");
     app.setQuitOnLastWindowClosed(false);
     pt::MainWindow w;
-    Probe probe(w, log, dry, sampleOnly, testCase);
+    Probe probe(w, log, dry, sampleOnly, continuation, startedAt, testCase);
     return probe.initialize() ? app.exec() : 6;
 }
