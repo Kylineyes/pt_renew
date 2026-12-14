@@ -31,6 +31,11 @@
 #include <thread>
 
 namespace {
+#ifdef EX030_VALUES
+constexpr bool Values = true;
+#else
+constexpr bool Values = false;
+#endif
 constexpr int SampleMs = 40;
 constexpr int SoftLimitMs = 44'000;
 constexpr int HardLimitMs = 45'000;
@@ -77,9 +82,9 @@ bool sameThread(HWND handle) {
     return thread == GetCurrentThreadId() && pid == GetCurrentProcessId();
 }
 
-enum class Phase { Main, Menu, X, Y, End };
+enum class Phase { Main, Menu, X, Filled, Y, ValuesReady, End };
 const char* phaseName(Phase p) {
-    return std::array<const char*, 5>{"main", "menu", "x", "y", "end"}[size_t(p)];
+    return std::array<const char*, 7>{"main", "menu", "x", "filled", "y", "values", "end"}[size_t(p)];
 }
 
 class Probe final : public QObject {
@@ -181,13 +186,15 @@ private:
             // Qt 弹出菜单可保留画布的逻辑焦点；仍必须是这一菜单，且不离开本窗口族。
             return commands == 0 && v.exactMenu && !v.modal && (v.focus == menu || v.focus == canvas) && ownOther &&
                 (selfTest || ((v.front == "main" || v.front == "other") && (v.local == "main" || v.local == "other")));
-        case Phase::X: case Phase::Y:
+        case Phase::X: case Phase::Filled: case Phase::Y: case Phase::ValuesReady:
             return commands == 1 && lastCommand == QStringLiteral("move.track") && v.moving && !v.pop && ownOther &&
-                v.x->text() == QStringLiteral("0") && v.y->text() == QStringLiteral("0") &&
-                v.focus == (p == Phase::X ? v.x : v.y) &&
+                v.x->text() == (Values && p != Phase::X ? QStringLiteral("20") : QStringLiteral("0")) &&
+                v.y->text() == (p == Phase::ValuesReady ? QStringLiteral("15") : QStringLiteral("0")) &&
+                v.focus == (p == Phase::X || p == Phase::Filled ? v.x : v.y) &&
                 (selfTest || (v.front == "other" && v.local == "other"));
         case Phase::End:
-            return commands == 1 && !v.pop && !v.modal && count == int(Order.size()) && rejected;
+            return commands == 1 && !v.pop && !v.modal && count == int(Order.size()) && rejected &&
+                (!Values || writes.size() == 2);
         }
         return false;
     }
@@ -208,19 +215,42 @@ private:
             {"x", v.x ? v.x->text() : QString()}, {"y", v.y ? v.y->text() : QString()},
             {"selected", v.selected}, {"dirty", state.dirty()}, {"undo", state.canUndo()}, {"redo", state.canRedo()},
             {"revision", QString::number(state.revision())}, {"commands", commands}, {"command", lastCommand},
-            {"platform", QApplication::platformName()}, {"mode", selfTest ? "self-test" : "external-keys"},
+            {"platform", QApplication::platformName()}, {"mode", selfTest ? "self-test" : Values ? "external-values" : "external-keys"},
             {"preset", preset}, {"selectionChanges", selectionChanges}, {"keys", keys}, {"keyCount", count},
             {"ready", isReady}, {"valid", error.isEmpty()}, {"rejected", rejected}, {"error", error}};
+        if (Values) row.insert("writes", writes);
         if (!badInput.isEmpty()) row.insert("badInput", badInput);
         const auto line = QJsonDocument(row).toJson(QJsonDocument::Compact) + '\n';
         if (out.write(line) != line.size() || !out.flush()) fail(QStringLiteral("无法写入或刷新 Qt 记录"));
     }
 
     Phase desiredPhase() const {
-        if (count >= 5) return Phase::Y;
-        if (count >= 3) return Phase::X;
+        if (count >= 5) return writes.size() == 2 ? Phase::ValuesReady : Phase::Y;
+        if (count >= 3) return writes.isEmpty() ? Phase::X : Phase::Filled;
         if (count >= 1) return Phase::Menu;
         return Phase::Main;
+    }
+
+    // 两次字段变化都必须来自已就绪的原框。只见最终值不能排除中途覆盖、错序或串焦点。
+    void watchFields(const View& v) {
+        watching = true;
+        for (auto* field : {v.x, v.y}) {
+            const bool first = field == v.x;
+            connect(field, &QLineEdit::textChanged, this, [this, field, first](const QString& value) {
+                const auto now = view();
+                if (!now.moving || finishing || now.focus != field || field != (first ? now.x : now.y) ||
+                    (!selfTest && now.other != dialogHwnd) || !unchanged(now) ||
+                    phase != (first ? Phase::X : Phase::Y) || count != (first ? 4 : 6) ||
+                    writes.size() != (first ? 0 : 1) || value != (first ? "20" : "15")) {
+                    fail(QStringLiteral("字段改写顺序、值或焦点不符"));
+                } else {
+                    writes.append(QJsonObject{{"field", first ? "x" : "y"}, {"value", value},
+                        {"before", phaseName(phase)}, {"keyCount", count}, {"ms", int(elapsed.elapsed())}});
+                    if (!first) yUntil = elapsed.elapsed() + (selfTest ? 160 : HoldYMs);
+                }
+                record(now, false);
+            });
+        }
     }
 
     // 在按下/抬起交界也取样，确保速度很快时仍保存下一键之前的真实菜单/X 证据。
@@ -228,9 +258,10 @@ private:
         if (!error.isEmpty()) return false;
         if (!unchanged(v)) { fail(QStringLiteral("选线、修订、载入或历史状态变化")); return false; }
         const auto desired = desiredPhase();
-        if (desired == Phase::Menu || desired == Phase::X || desired == Phase::Y) {
+        if (desired != Phase::Main) {
             if ((v.pop && !v.exactMenu) || (v.modal && !v.moving) ||
-                (v.moving && (v.x->text() != QStringLiteral("0") || v.y->text() != QStringLiteral("0")))) {
+                (v.moving && (v.x->text() != (writes.isEmpty() ? "0" : "20") ||
+                              v.y->text() != (writes.size() == 2 ? "15" : "0")))) {
                 fail(QStringLiteral("窗口身份、归属或位移初值错误"));
                 return false;
             }
@@ -240,10 +271,11 @@ private:
             if (phase == desired && armed) fail(QStringLiteral("已核阶段的窗口或焦点丢失"));
             return false;
         }
-        if (desired == Phase::Menu || desired == Phase::X || desired == Phase::Y) {
+        if (desired != Phase::Main) {
             auto& saved = desired == Phase::Menu ? menuHwnd : dialogHwnd;
             if (!selfTest && saved && saved != v.other) { fail(QStringLiteral("次窗口句柄被替换")); return false; }
             saved = v.other;
+            if (Values && !watching && desired == Phase::X) watchFields(v);
         }
         if (phase != desired || !armed) {
             phase = desired;
@@ -278,7 +310,7 @@ private:
                 key->key() != Order[count] || down != (count % 2 == 0) || !rightWindow ||
                 key->modifiers() != Qt::NoModifier || key->isAutoRepeat() ||
                 (!selfTest && (!event->spontaneous() || key->nativeVirtualKey() != uint(VirtualKeys[count]))) ||
-                !observe(v)) {
+                !observe(v) || (Values && count == 4 && phase != Phase::Filled)) {
                 if (badInput.isEmpty()) badInput = entry;
                 fail(QStringLiteral("意外、重复或来源/时序不符的键盘事件"));
                 return true;
@@ -287,7 +319,7 @@ private:
             entry.insert("before", phaseName(phase));
             keys.append(entry);
             ++count;
-            if (count == int(Order.size())) yUntil = elapsed.elapsed() + (selfTest ? 160 : HoldYMs);
+            if (!Values && count == int(Order.size())) yUntil = elapsed.elapsed() + (selfTest ? 160 : HoldYMs);
             record(v, false); // 写在产品处理该事件前；此行不是下一阶段的就绪回执。
             return !error.isEmpty();
         }
@@ -366,12 +398,12 @@ private:
         record(v, isReady && error.isEmpty());
         if (!error.isEmpty()) { finish(false); return; }
         if (yUntil && elapsed.elapsed() >= yUntil) {
-            if (!isReady || phase != Phase::Y) fail(QStringLiteral("收尾前未核定 Y 焦点"));
+            if (!isReady || phase != (Values ? Phase::ValuesReady : Phase::Y)) fail(QStringLiteral("收尾前未核定 Y 焦点"));
             finish(error.isEmpty());
             return;
         }
         if (selfTest && isReady && (count == 0 || count == 2 || count == 3 || count == 4 ||
-                                   (count == 6 && testCase == "extra"))) {
+                                   (count == 6 && (testCase == "extra" || (Values && writes.size() == 1))))) {
             const int at = count;
             // 不在周期定时器的回调里进入 T 的嵌套循环，否则同一定时器可能不再回调。
             QTimer::singleShot(0, this, [this, at] {
@@ -390,8 +422,19 @@ private:
             else QTest::keyPress(w.windowHandle(), Qt::Key_T); // 模态循环内的下一次采样负责抬起
             break;
         case 3: if (phase == Phase::X) QTest::keyRelease(v.box->windowHandle(), Qt::Key_T); break;
-        case 4: if (phase == Phase::X) QTest::keyClick(v.box->windowHandle(), Qt::Key_Tab); break;
-        case 6: if (testCase == "extra") QTest::keyClick(v.box->windowHandle(), Qt::Key_Return); break;
+        case 4:
+            if (Values && phase == Phase::X) {
+                if (testCase == "early-tab") QTest::keyClick(v.box->windowHandle(), Qt::Key_Tab);
+                else if (testCase == "wrong-field") v.y->setText("20");
+                else v.x->setText(testCase == "wrong-value" ? "21" : "20");
+            } else if (phase == Phase::Filled || (!Values && phase == Phase::X)) {
+                QTest::keyClick(v.box->windowHandle(), Qt::Key_Tab);
+            }
+            break;
+        case 6:
+            if (Values && phase == Phase::Y) v.y->setText("15");
+            else if (testCase == "extra") QTest::keyClick(v.box->windowHandle(), Qt::Key_Return);
+            break;
         default: break;
         }
     }
@@ -412,7 +455,8 @@ private:
     qint64 yUntil = 0;
     quint64 revision = 0;
     std::shared_ptr<const pt::BoardDocument> original, doc;
-    QJsonArray keys;
+    bool watching = false;
+    QJsonArray keys, writes;
     QJsonObject badInput;
     QString error, lastCommand;
 };
@@ -426,9 +470,10 @@ int main(int argc, char** argv) {
     const QByteArray mode(argv[1]);
     const bool dry = mode == "--self-test";
     // 构造 QApplication 前拒绝错平台和参数；自检不会无意落到 Windows 插件。
-    if ((!dry && mode != "--external-keys") || qgetenv("QT_QPA_PLATFORM") != (dry ? "offscreen" : "windows")) return 2;
+    if ((!dry && mode != (Values ? "--external-values" : "--external-keys")) || qgetenv("QT_QPA_PLATFORM") != (dry ? "offscreen" : "windows")) return 2;
     const QByteArray dryCase = qgetenv("EX030_KEYS_SELFTEST_CASE");
-    if (!dryCase.isEmpty() && (!dry || (dryCase != "duplicate" && dryCase != "extra"))) return 2;
+    if (!dryCase.isEmpty() && (!dry || (dryCase != "duplicate" && dryCase != "extra" &&
+        !(Values && (dryCase == "early-tab" || dryCase == "wrong-value" || dryCase == "wrong-field"))))) return 2;
     pt::test::FileDialogTestEnvironment env;
     if (!env.initialize(argc, argv) || QByteArray(qVersion()) != "6.12.0" ||
         QApplication::platformName() != (dry ? "offscreen" : "windows")) return 3;

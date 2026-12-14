@@ -11,7 +11,8 @@ from guest_probe import bind_job,count_processes
 from guest_runtime import digest,inventory,need,simple_env
 from p1_plan import save,lifecycle
 from p1_port import pending,witness_member
-from p2_check import confirm_selection_caps
+from p2_check import confirm_selection_caps,confirm_caps
+from p2_values import STATES,STEPS
 from p2_plan import BASE,BUILDS,check_machine,fresh,idle,load,load_checks,qualify,target
 from p2_port import Step
 from pve_probe import Observer,check_ports,fresh_profile,job_pids,lock_file,query
@@ -21,12 +22,16 @@ from read_route import handshake,stage,tick
 
 
 def phases(mode):
+    if mode=='values':
+        return STEPS
     return [('select','initial',2)] if mode=='select' else [('m','main',2),('t','menu',4),('tab','x',6)]
 
 
 def caps(audit,mode,cli,native,runtime):
     if mode=='select':
         confirm_selection_caps(audit,cli,native,runtime)
+    elif mode=='values':
+        confirm_caps(audit,cli,native,runtime,'values')
     else:
         from p2_keys import confirm_key_caps
         confirm_key_caps(audit,cli,native,runtime)
@@ -34,6 +39,7 @@ def caps(audit,mode,cli,native,runtime):
 
 class Owner:
     def __init__(self,permit,sha,ctx):
+        self.snapshots,self.previous,self.field_ids = set(),None,None
         self.audit,self.prepare,self.active,self.native,self.api = ctx
         self.mode,self.permit = permit['mode'],permit
         self.slot,self.root = Path(permit['slot']),Path(permit['root'])
@@ -44,6 +50,11 @@ class Owner:
         self.record = dict(mode=self.mode,build=permit['build'],plan_hash=sha,run=permit['run'],qpc_hz=self.hz,
                            session=os.environ['PI_SESSION_ID'],passed=False,dispatch_allowed=False)
         self.log = self.slot/('selection.jsonl' if self.mode=='select' else 'qt.jsonl')
+
+    def fresh_snapshot(self,snap):
+        ident = snap['snapshotId']
+        need(self.audit.text(ident) and ident not in self.snapshots,'窗口快照代次重复')
+        self.snapshots.add(ident)
 
     def confirm(self,root,ready,stdout):
         save(self.slot/'hello.raw',stdout)
@@ -64,7 +75,7 @@ class Owner:
             if self.mode=='select':
                 if row['selected'] is (phase=='selected'):
                     return
-            elif row['phase']==phase and row['ready'] and row['keyCount']=={'main':0,'menu':2,'x':4,'y':6}[phase]:
+            elif row['phase']==phase and row['ready'] and row['keyCount']==STATES[phase][3]:
                 return
             time.sleep(.02)
         raise ValueError('超时，未见指定 Qt 状态：'+phase)
@@ -135,7 +146,7 @@ class Owner:
                             if self.mode=='select':
                                 env['EX030_SELECT'] = 'select-ft-once'
                             else:
-                                env['EX030_KEYS'] = 'm-t-tab'
+                                env['EX030_KEYS'] = 'values' if self.mode=='values' else 'm-t-tab'
                             self.begin = tick()
                             query(root,job,env,launcher,record,node=node,slot=dist,companions=(proc,),on_ready=self.observe,p2=self)
                         finally:

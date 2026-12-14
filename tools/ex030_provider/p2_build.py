@@ -12,6 +12,8 @@ from read_route import handshake_only
 
 SELECT = ROOT/'live-select-initial'
 KEYS = ROOT/'live-keys-modal'
+VALUES = ROOT/'live-values'
+MODES = {'select':SELECT,'keys':KEYS,'values':VALUES}
 
 
 def cli():
@@ -41,20 +43,26 @@ def selection_script():
 
 
 def content(dest,clock):
-    if dest==KEYS:
+    if dest in (KEYS,VALUES):
         from p2_keys import key_content
-        script,changes = key_content(clock)
+        script,changes = key_content(clock,values=dest==VALUES)
     else:
         need(dest==SELECT,'未核定的 P2 构建')
         script = selection_script()
         from hashlib import sha256
         changes = inputs(clock,sha256(script).hexdigest(),p1=True,selection=True)
     key,src = cli()
+    if dest==VALUES:
+        from p2_values import value_cli
+        src = value_cli(src)
     changes[key] = src
     return script,changes
 
 
 def targets(dest):
+    if dest==VALUES:
+        from p2_values import value_targets
+        return value_targets(dest)
     if dest==KEYS:
         from p2_keys import key_targets
         return key_targets(dest)
@@ -65,12 +73,16 @@ def build(dest):
     base = preflight()
     env = environment(ROOT)
     check_source(REPO,env)
-    need(dest in (SELECT,KEYS) and dest.resolve()==dest,'非独立 P2 目录')
+    need(dest in MODES.values() and dest.resolve()==dest,'非独立 P2 目录')
     script,changes = content(dest,base['clock'])
     dest.mkdir()
     if dest==KEYS:
         from p2_keys import compile_keys_reader
         compile_keys_reader(dest,env)
+    if dest==VALUES:
+        from p2_values import value_reader
+        from p2_reader import compile_reader
+        compile_reader(dest,env,keys_source=value_reader())
     clock = dest/'read-clock.node'
     shutil.copyfile(P2/clock.name,clock)
     need(digest(clock)==base['clock'],'时钟漂移')
@@ -81,7 +93,7 @@ def build(dest):
 
 def verify(dest,approved):
     base = preflight()
-    need(dest in (SELECT,KEYS) and digest(dest/'manifest.json')==approved,'非核定的 P2 清单')
+    need(dest in MODES.values() and digest(dest/'manifest.json')==approved,'非核定的 P2 清单')
     data = json.loads((dest/'manifest.json').read_bytes())
     for key,path in [('node',NODE_REL),('clock','read-clock.node'),('inputs','inputs.json'),('script','runtime.ps1')]:
         need(digest(dest/path)==data[key],'制品变化：'+key)
@@ -96,11 +108,11 @@ def verify(dest,approved):
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-pve',action='store_true')
-    parser.add_argument('--mode',choices=('select','keys'),required=True)
+    parser.add_argument('--mode',choices=MODES,required=True)
     parser.add_argument('--hello',help='只核指定清单的无窗握手')
     args = parser.parse_args()
     check_machine(args.project_pve)
-    dest = SELECT if args.mode=='select' else KEYS
+    dest = MODES[args.mode]
     if args.hello:
         handshake_only(args.hello,dest,verify(dest,args.hello))
     else:

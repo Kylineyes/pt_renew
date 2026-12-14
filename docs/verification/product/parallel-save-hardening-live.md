@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段准备](#ex030-p2-values) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -263,6 +263,17 @@ python -B tools/ex030_provider/review_p2.py --mode keys --run ex030-ed945e7f5c3c
 ~~~
 
 [选线](../../../tools/ex030_provider/test_p2.py)、[现场约束](../../../tools/ex030_provider/test_p2_live.py)与[键盘](../../../tools/ex030_provider/test_p2_keys.py)共 18 组回归通过，含旧回执拒绝、分窗标题栏、500 ms 边界和未知不重发。Node 24 离线测试会报告擦除 TypeScript 类型的实验性警告，不是现场 CLI 错误流。后续仅在另批校准中验证字段写入、含实际数值的焦点流转、提交后的[同窗回执与退场](#ex030-p2-readiness)。旧槽和构建均已消费，P2 这些结果不发布动作许可，剩余见[探索 EX-030](../../exploration-backlog.md#ex-030)。
+
+<a id="ex030-p2-values"></a>
+
+### P2 数值输入：已通过离屏自检和无窗资格，未投递
+
+**范围。** [字段探针](../../../tools/ex030_provider/KeyboardProbe.cpp)由[构建脚本](../../../tools/ex030_provider/build-keys.ps1)加 `-Values` 单独生成 `build/ex030-p2-values/keys.exe`，摘要 `57169729f5115a03973d111621584e0c569d3fb91fd3103d11dae933f2bbf8c1`。仍用隔离的 207 字节 A 副本及公开预选起点，不拼接首选证据。计划仅为 M → T → X 写 20 → Tab → Y 写 15，最后由探针取消。**不含点击移动、关窗回执、B 或正式 H2。**
+
+- **窗口与投递。** [字段约束](../../../tools/ex030_provider/p2_values.py)分别核 X 初值 0/0、X 已填 20/0、Y 焦点 20/0 和 Y 已填 20/15。每次动作前重新双读，逐次核真实阶段、同窗前景及线程、完整树和焦点。字段阶段仅复用原 13 节点移动框的布局校验；不改原帧，不复用上次索引。每步首次守卫到调用前须小于 500 ms。仅本批独立 CLI 的 `press-key` 和 `set-value`；[侧车](../../../tools/ex030_provider/values-frame.ts)按帧绑定请求及完整元素，[提供方](../../../tools/ex030_provider/values.ps1)核原快照、一次许可、焦点运行标识、可写性、初值和调用前时钟，仅对焦点字段调用一次 UIA ValuePattern。禁止输入法、剪贴板、模拟数字或失败补发。写后同时要求 CLI 值验证、原框新树双字段、Qt 的一次 textChanged 与不变输入标记；Tab 不得改值。发出前和后验时间分别记账。
+- **证据边界。** 本机 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/values-probe/`。离屏 `normal` 用 QTest 和进程内 setText 检验探针，25 条 Qt 记录，两次字段变化、六个键事件，自动取消退出 0。错值、错字段、提前 Tab、重复键及额外确认均退出 10。不是外部动作。以[旧键盘原树](#ex030-p2-live)在内存构造[七组字段测试](../../../tools/ex030_provider/test_p2_values.py)，含错代次、回落主窗、字段替换、错值、信号缺失和错误流约束。P2 共 25 组通过；旧两批只读复核仍与原结算一致。
+- **独立运行时。** `build/pve30/live-values` 版本 `0.1.0+33666c75d37d`，清单 `e80fb763b7a09a90901b3e5a424af68516e278d92d815cb749660f5fa5c50306`。无窗握手 `ex030-b350dbab55164289bcdd3393952bc771`，动作能力全关，17 对作业事件、原等待均 0、无残留。退出后按文件集合、长度、摘要核对，`cleanup-hello.json` 记录删除 302 个重复制品，归档新增 0，净减 173,337,570 字节。保留原握手、日志和完整构建。
+- **待现场。** `python -B tools/ex030_provider/p2_plan.py --project-pve --mode values` 仅复核 301 项制品与握手。尚未签发。重新确认桌面空闲、会话 2 活动和 Default 后才可由父级另加 `--reserve`；另一名唯一操作者在五分钟内按同模式、新槽及计划摘要执行一次，随后父级以 [review_p2.py](../../../tools/ex030_provider/review_p2.py) 复核。任何未知均保留原槽并停止。剩余见[就绪约束](#ex030-p2-readiness)与[探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 <a id="ex030-p2-readiness"></a>
 
