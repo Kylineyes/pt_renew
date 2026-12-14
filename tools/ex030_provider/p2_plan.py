@@ -17,7 +17,7 @@ from read_main import load_checks,input_stamp
 
 BASE = PRIOR.parent/'p2'
 BUILDS = {
-    'discard':(DISCARD,'67b8ac2e9783d71755018fbf75163b10c16a40cacd0bdcd8481dc59d6e0c468e','ex030-9a27e23751dc4d88976b244fe48c7f3f'),
+    'discard':(DISCARD,'e48b9ea141ef65eccdca03dcdd9812b207b482495e089b27f29b63b9110824e3','ex030-cb87a47cc6f246f5b4728f69c500921d'),
     'chain':(CHAIN,'0b3c9c233f0fc50b9971f0e540c72fdba6f17df5cb719361761fcec394db7a9e','ex030-b92695fb6b05417f88a8e9f3117652a2'),
     'commit':(COMMIT,'924d86573171425d60b8a610605caddbfce41cc1a7ed458e38a01e041e789dc6','ex030-248eda218ed0482d8063c70d2810b47a'),
     'values':(VALUES,'e80fb763b7a09a90901b3e5a424af68516e278d92d815cb749660f5fa5c50306','ex030-b350dbab55164289bcdd3393952bc771'),

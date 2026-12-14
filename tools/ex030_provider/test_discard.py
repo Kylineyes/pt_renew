@@ -89,6 +89,26 @@ class Discard(unittest.TestCase):
                 self.assertEqual(p.returncode,24)
                 self.assertEqual(actual,str(args[0]))
 
+    def test_holder_identity(self):
+        from discard_outer import command,verify_outer
+        from discard_sample import holder_image
+        api = load_checks()[-1]
+        exe = command('offline','offline')[0]
+        with sp.Popen([exe,'-B','-c','import sys;sys.stdin.buffer.read()'],stdin=sp.PIPE,
+                      creationflags=sp.CREATE_NO_WINDOW) as proc:
+            try:
+                ident = api.inspect(proc)
+            finally:
+                proc.stdin.close()
+                self.assertEqual(proc.wait(5),0)
+        self.assertEqual(ident['image'],str(holder_image()))
+        old = 'ex030-0c0167f4e2194a76be83df2ebf03ea24'
+        report = self.audit.read(BASE/old/'route.json')
+        self.assertEqual(report['target_wait'],0)
+        self.assertEqual(self.audit.read(BASE/(old+'.wait.json'))['holder_wait'],0)
+        with self.assertRaises(ValueError):
+            verify_outer(self.audit,old,report['plan_hash'],report)
+
     def test_frame(self):
         script = """
 const assert = require('node:assert/strict')

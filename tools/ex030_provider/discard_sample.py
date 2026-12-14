@@ -2,7 +2,9 @@
 import argparse
 from contextlib import ExitStack
 import os
+from pathlib import Path
 import subprocess as sp
+import sys
 import time
 
 from build import ROOT,replace_once
@@ -42,12 +44,20 @@ def reader_args(reader,phase):
     return [shell,'-NoLogo','-NoProfile','-NonInteractive','-File',reader.with_name('discard-reader.ps1'),phase]
 
 
+def holder_image():
+    # Scoop 的 current 是目录联接，创建命令、原句柄与清单都使用同一实际文件。
+    image = Path(sys.executable).resolve(strict=True)
+    need(digest(image)=='095bd96a1ed7aa196be8dfd6cee4d72b947e833c3688ae48a263dafd95aac88b',
+         '持有者 Python 非本批校验映像')
+    return image
+
+
 def targets(dest):
     host = dest/'discard-reader.ps1'
     need(digest(EXE)==SHA and (dest/'KeyReader.cs').read_bytes()==context_source('shell') and
          host.read_bytes()==host_source(dest),'放弃框探针、读取器或宿主改变')
     return dict(probe=SHA,reader=digest(dest/'keys-read.exe'),reader_source=digest(dest/'KeyReader.cs'),
-                reader_host=digest(host))
+                reader_host=digest(host),holder=str(holder_image()),holder_sha=digest(holder_image()))
 
 
 def context_source(key):
