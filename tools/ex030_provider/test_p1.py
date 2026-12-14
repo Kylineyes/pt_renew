@@ -79,6 +79,20 @@ class Tests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'非原计划'):
                 review_p1.review(name,'0'*64)
 
+    def test_notification_cycles(self):
+        from review_p1 import event_cycles
+        from pve_witness import check_events
+        events = [(6,99,1),(6,2,2),(6,3,3),(7,2,4),(6,2,5),(7,3,6),(7,2,7)]
+        self.assertEqual(event_cycles(events,3,99),{2:2})
+        with self.assertRaisesRegex(ValueError,'进程号复用'):
+            check_events(events,3,{2,3},99)
+        for bad in [events[:-1],events+[(7,2,8)],events+[(6,99,8)],events[:3]+events[4:],
+                    events[:-1]+[(8,2,7)],events[:-1]+[(7,2,1)],events[:-1]+[(7,True,7)]]:
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                event_cycles(bad,3,99)
+        with self.assertRaises(ValueError):
+            event_cycles(events,2,99)
+
     def test_idle(self):
         for now,last in [(10,11),(100,100),(15999,1000),(0x80000000,0)]:
             with self.assertRaises(ValueError):

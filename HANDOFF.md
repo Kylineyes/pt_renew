@@ -2,13 +2,13 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) 未闭环。P0-B 单主窗已过。P1 首槽未读窗，新版空闲拒绝未占槽。无在途，不重发。
+[EX-030](docs/exploration-backlog.md#ex-030) 未闭环。P1 四阶段均 <500 ms，但作业编号重复，缺退出结算。无在途，不重发。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. [P1](docs/verification/product/parallel-save-hardening-live.md#ex030-p1-live)：待用户留空闲，活动会话 2、Default、空闲 ≥15 秒，另批新计划。四阶段各 <500 ms 后另槽选线。弹窗、原图及退场未核不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
+1. [P1](docs/verification/product/parallel-save-hardening-live.md#ex030-p1-live)：分开核作业生命周期与原句柄，保全退出记录。旧批已消费，勿追认；新批须另核。P1 过后另槽选线。弹窗、原图及退场未核不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
 2. CLI 缺自然加载内展开与关板送达。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制
