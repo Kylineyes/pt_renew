@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess as sp
 
+from build import replace_once
 from guest_runtime import COMMIT, TOOLS, digest, inventory, need
 from pve_build import ROOT, PROJECT, check_machine, check_source, environment
 from pve_preflight import check_read_inputs
@@ -14,7 +15,7 @@ from pve_probe import PROVIDER, CRITICAL
 HERE = Path(__file__).resolve().parent
 REPO = ROOT/'src'
 BATCH = PROJECT/'build/ex030-cache/batch.exe'
-READ = ROOT/'read-catalog'
+READ = ROOT/'read-store'
 NODE_REL = Path('runtimes')/('node-'+TOOLS['node'][3])/'node.exe'
 
 
@@ -27,6 +28,11 @@ def inputs(clock_hash,script_hash):
         need(source.count(before)==1, '只读改动锚点漂移：'+name)
         changes[key] = source.replace(before,after)
 
+    # 只传入本槽的原始 Store；不要引入桌面版其余启动流程，也不屏蔽任何诊断。
+    store = '  const { store } = await createOrcadProfileStateStartup(profile)'
+    patch('orcad/host-runtime/pipe-entry',store,store+'''
+  const { initCohortClassifier } = await import('../../telemetry/cohort-classifier')
+  initCohortClassifier(store)''')
     policy = 'orcad/host-runtime/pipe-policy'
     patch(policy,digest(PROVIDER),script_hash)
     patch(policy,"  if (process.env.EX030_PROBE_ONLY === '1') {", """  if (process.env.EX030_SELECT || process.env.EX030_READ !== '1') throw new Error('不是只读槽')
@@ -119,6 +125,43 @@ def make_clock(dest,env):
     return clock
 
 
+def read_script():
+    # 原版、已验资格版及其离线回放均不变；本候选使用限定标题栏检查及中文夹具投影。
+    source = PROVIDER.read_text('utf-8-sig')
+    source = replace_once(source,"[IO.Path]::Combine($PSScriptRoot,'target','batch.exe')",
+                          "'"+str(BATCH).replace("'","''")+"'")
+    original = (HERE/'Node.cs').read_text('utf-8')
+    node = replace_once(original, 'public sealed class Ex030Node', 'public sealed partial class Ex030Node')
+    node = replace_once(node,'E.IsPasswordProperty, E.IsInvokePatternAvailableProperty',
+                        'E.IsPasswordProperty, E.IsTextPatternAvailableProperty, E.IsInvokePatternAvailableProperty')
+    node = replace_once(node,'public bool IsEnabled, IsPassword;', 'public bool IsEnabled; public bool? IsPassword;')
+    node = replace_once(node,'IsPassword = Required<bool>(data, E.IsPasswordProperty)', 'IsPassword = ReadPassword(data)')
+    source = replace_once(source,'    $value = Get-OrcaValueText $Element',
+                          '    $value = if ($null -eq $Element.IsPassword) { "" } else { Get-OrcaValueText $Element }')
+    visit = 'return Visit(root.GetUpdatedCache(request), pid, 0, maxDepth, maxNodes, new HashSet<string>());'
+    node = replace_once(node,visit,'return request;')
+    node = replace_once(node,'        var request = new CacheRequest', '''        var request = NewRequest();
+        '''+visit+'''
+    }
+    public static CacheRequest NewRequest() {
+        var request = new CacheRequest''')
+    node += '\n'+(HERE/'ReadCache.cs').read_text('utf-8')
+    node += '\n'+(HERE/'ReadProjection.cs').read_text('utf-8')
+    source = replace_once(source,'    $tree = Render-OrcaTree $node $frame $false',
+                          '    $tree = $node.Render($frame.x, $frame.y)')
+    # 仅编译和序列化一个内存节点，不查目标、不取焦点、不预读树。
+    startup = '    Invoke-OrcaServeLoop\n'
+    source = replace_once(source,startup,'''    $null = [Ex030Node]::NewRequest()
+    $sample = [Ex030Node]::FromFields(@{
+        30000=[int[]]@(1,2); 30002=1; 30003=[Windows.Automation.ControlType]::Window;
+        30004='窗口'; 30010=$true; 30019=$false
+    },1)
+    $null = ConvertTo-Json $sample.Render(0,0) -Depth 100 -Compress
+    $sample = $null
+'''+startup)
+    return replace_once(source,original,node).encode('utf-8-sig')
+
+
 def build(dest):
     check_read_inputs()
     env = environment(ROOT)
@@ -127,10 +170,7 @@ def build(dest):
     dest.mkdir(mode=0o700)
     clock = make_clock(dest,env)
     script = dest/'runtime.ps1'
-    anchor = b"[IO.Path]::Combine($PSScriptRoot,'target','batch.exe')"
-    raw = PROVIDER.read_bytes()
-    need(raw.count(anchor)==1,'不是已知校准入口')
-    script.write_bytes(raw.replace(anchor,("'"+str(BATCH).replace("'","''")+"'").encode()))
+    script.write_bytes(read_script())
     changes = inputs(digest(clock),digest(script))
     files = dest/'inputs.json'
     files.write_text(json.dumps(changes,sort_keys=True),encoding='utf-8')

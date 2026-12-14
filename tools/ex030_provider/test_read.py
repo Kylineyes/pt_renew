@@ -1,12 +1,17 @@
 """只读构建的非现场回归，不启动 GUI、运行时、命令行客户端或提供方。"""
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from read_build import BATCH, READ, ROOT, inputs
+from build import BASE, HERE, replace_once
+from read_build import BATCH, READ, ROOT, inputs, read_script
+from verify import PHASES, check_tree, load_samples, run as run_script
 from read_main import PIN, load_checks, run
+from pve_probe import cli_cache
 from read_route import stage, trace, verify_build
 
 
@@ -16,7 +21,11 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(len(data['slot']),301)
         self.assertIn(str(BATCH),(READ/'runtime.ps1').read_text('utf-8-sig'))
         changes = inputs(data['clock'],data['script'])
-        self.assertEqual(len(changes),5)
+        self.assertEqual(len(changes),6)
+        entry = changes['src/main/orcad/host-runtime/pipe-entry.ts']
+        self.assertLess(entry.index('createOrcadProfileStateStartup(profile)'),entry.index('initCohortClassifier(store)'))
+        self.assertLess(entry.index('initCohortClassifier(store)'),entry.index('await rpc.start()'))
+        self.assertIn('enableWebSocket:false',entry)
         side = changes['src/main/computer/sidecar-transport/sidecar-client.ts']
         self.assertIn("receipt === 'provider-closed\\n'",side)
         self.assertNotIn('EX030_PROBE_ONLY',side)
@@ -31,6 +40,67 @@ class ReadTests(unittest.TestCase):
         self.assertNotIn('projectGroup.list',admission)
         self.assertNotIn('repo.list',admission)
         self.assertTrue(all(load_checks()[0].preflight().values()))
+
+    def test_chrome(self):
+        samples = load_samples()
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp:
+            root = Path(tmp)
+            (root/'runtime.ps1').write_bytes(read_script())
+            folder = root/'offline'
+            folder.mkdir()
+            replay = (HERE/'replay.ps1').read_text('utf8')
+            replay = replace_once(replay,'function Assert-Synthetic {',
+                                  (HERE/'test-chrome.ps1').read_text('utf8')+'function Assert-Synthetic {')
+            replay = replace_once(replay,'    $d[30019] = $false', '''    if ($d[30011] -cnotin @('TitleBar','SystemMenuBar','Item 1','Close','Minimize','Maximize')) {
+        $d[30019] = $false
+    }''')
+            replay = replace_once(replay,'    $d[30048] = $true','    if ($d[30033]) { $d[30048] = $true }')
+            replay = replace_once(replay,'    $result = Render-OrcaTree',
+                                  '    $stack[0].CheckChrome()\n    $result = Render-OrcaTree')
+            replay = replace_once(replay,'    Write-OrcaJson ([pscustomobject]@{ phase=$phase; tree=$result })', '''
+    $fast = $stack[0].Render($frame.x,$frame.y)
+    Write-OrcaJson ([pscustomobject]@{ phase=$phase; tree=$result; fast=$fast })''')
+            script = folder/'replay.ps1'
+            script.write_bytes(replay.encode('utf-8-sig'))
+            records = run_script(folder,script)
+            for phase,record in zip(PHASES,records,strict=True):
+                check_tree(record,phase,samples)
+                self.assertEqual(record['fast'],record['tree'],phase)
+
+    def test_fixture_events(self):
+        # 用独立进程绑定匿名作业，以免测试运行器本身或其它用例成为其成员。
+        code = """
+from read_main import *
+from tempfile import TemporaryDirectory
+_,prepare,*_ = load_checks()
+with TemporaryDirectory(dir=ROOT) as tmp, ExitStack() as stack:
+    job = bind_job()
+    events = JobEvents(stack,job)
+    prepare(Path(tmp)/'fixture','offscreen')
+    events.drain()
+    counts = (w.DWORD*12)()
+    need(events.api.QueryInformationJobObject(events.job,1,counts,ct.sizeof(counts),None),'无法取得作业统计')
+    starts = [pid for code,pid,_ in events.events if code==6 and pid!=os.getpid()]
+    ends = [pid for code,pid,_ in events.events if code==7]
+    need(counts[10:]==[1,0] and counts[9]-1==len(starts)>0 and sorted(starts)==sorted(ends),
+         '夹具准备阶段事件差额')
+"""
+        subprocess.run([sys.executable,'-B','-c',code],cwd=Path(__file__).resolve().parent,
+                       timeout=30,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+
+    def test_cache_scope(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+            root = Path(tmp)
+            (root/'cache').mkdir()
+            for inherited in ('NODE_OPTIONS','node_compile_cache'):
+                with self.assertRaisesRegex(ValueError,'继承'):
+                    cli_cache(root,{inherited:'extra'})
+            parent = {'EX030_READ':'1'}
+            child = cli_cache(root,parent)
+            self.assertNotIn('NODE_COMPILE_CACHE',parent)
+            self.assertEqual(Path(child['NODE_COMPILE_CACHE']),root/'cache/cli-compile')
+            with self.assertRaisesRegex(ValueError,'非新建'):
+                cli_cache(root,parent)
 
     def test_wrong_approval(self):
         with self.assertRaisesRegex(ValueError,'未核准'):

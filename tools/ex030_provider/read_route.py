@@ -13,7 +13,7 @@ from pve_build import ROOT, check_machine
 from pve_preflight import check_read_inputs
 from pve_probe import CRITICAL, Observer, JobEvents, check_ports, job_pids, lock_file, query, verify_stage
 from pve_witness import inspect
-from read_build import BATCH, NODE_REL, READ, inputs
+from read_build import BATCH, NODE_REL, READ, inputs, read_script
 
 
 def tick():
@@ -29,6 +29,7 @@ def verify_build(approved):
     data = json.loads(manifest.read_bytes())
     for key,name in [('script','runtime.ps1'),('clock','read-clock.node'),('inputs','inputs.json'),('node',NODE_REL)]:
         need(digest(READ/name)==data[key], '独立制品漂移：'+key)
+    need((READ/'runtime.ps1').read_bytes()==read_script(),'提供方与构建源不符')
     need(data['slot']==inventory(READ/'orcad') and digest(BATCH)==data['batch'],'只读制品不符')
     need(json.loads((READ/'inputs.json').read_bytes())==inputs(data['clock'],data['script']),'打包覆盖与来源不符')
     return data
