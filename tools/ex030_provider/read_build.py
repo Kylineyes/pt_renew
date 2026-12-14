@@ -1,4 +1,4 @@
-"""用已核源码和上游打包器另建只读候选。不覆盖资格制品，不启动可见窗口。"""
+"""用已核源码和上游打包器另建只读或专用选线候选。不覆盖资格制品，不启动可见窗口。"""
 import argparse
 import ctypes as ct
 import json
@@ -21,10 +21,12 @@ NODE_REL = Path('runtimes')/('node-'+TOOLS['node'][3])/'node.exe'
 
 GUARD = ROOT/'read-p1-guard'
 P1 = ROOT/'read-p1-witness'
+P2 = ROOT/'select-p2'
 
 
-def inputs(clock_hash,script_hash,*,p1=False,legacy=False):
+def inputs(clock_hash,script_hash,*,p1=False,legacy=False,selection=False):
     """每处锚点必须唯一；只更改本次打包的内存输入。"""
+    need(not selection or (p1 and not legacy),'选线必须使用完整见证')
     changes = {}
     def patch(name,before,after):
         key = 'src/main/'+name+'.ts'
@@ -41,6 +43,9 @@ def inputs(clock_hash,script_hash,*,p1=False,legacy=False):
     patch(policy,digest(PROVIDER),script_hash)
     patch(policy,"  if (process.env.EX030_PROBE_ONLY === '1') {", """  if (process.env.EX030_SELECT || process.env.EX030_READ !== '1') throw new Error('不是只读槽')
   if (process.env.EX030_PROBE_ONLY === '1') {""")
+    if selection:
+        patch(policy,"process.env.EX030_SELECT || process.env.EX030_READ !== '1'",
+              "process.env.EX030_READ !== '1' || (process.env.EX030_PROBE_ONLY !== '1' && process.env.EX030_SELECT !== 'select-ft-once')")
     side = 'computer/sidecar-transport/sidecar-client'
     desk = 'computer/desktop-script/runtime-host/desktop-script-'
     # 资格与真实只读均使用相同的显式收尾；RPC 和提供方的资格模式禁读判断不动。
@@ -84,6 +89,16 @@ def inputs(clock_hash,script_hash,*,p1=False,legacy=False):
         runtimePid: process.pid, cliId: request.id, method: request.method}))
     }
 """+marker)
+    if selection:
+        patch(rpc,'"computer.getAppState"].includes(request.method)',
+              '"computer.getAppState", "computer.click"].includes(request.method)')
+        patch(rpc,"if (request.method === 'computer.getAppState' || request.method === 'computer.capabilities') {",
+              "if (request.method.startsWith('computer.')) {")
+        patch(rpc,"if (++readCalls > 5) throw new Error('只读次数越界')", """if (request.method !== ['computer.capabilities','computer.getAppState','computer.click'][readCalls++] ||
+          (readCalls > 1 && process.env.EX030_SELECT !== 'select-ft-once')) {
+        readCalls = 4
+        return this.buildError(request.id, 'bad_request', '首次选线请求乱序或重复')
+      }""")
     changes['src/main/'+rpc+'.ts'] = stamp+'\nlet readCalls = 0\n'+changes['src/main/'+rpc+'.ts']
     channel = desk+'serve-channel'
     patch(channel,'    this.child.stdin.write(payload, (error) => {',"""    if (++readFrames > 5) throw new Error('提供方次数越界')
@@ -142,6 +157,12 @@ def inputs(clock_hash,script_hash,*,p1=False,legacy=False):
     readSave('provider-terminated.json',JSON.stringify({...born,code,signal,exited:readTick()}))
   })
 """+close)
+    if selection:
+        patch(channel,"if (++readFrames > 5)","if (++readFrames > 3)")
+        patch(channel,"const phase = ['main','menu','x','values'][readFrames-2]",
+              "const phase = ['initial','select'][readFrames-2]")
+        patch(channel,"operation.tool !== 'get_app_state'", "!selectionFrame(operation,guard,readFrames)")
+        changes['src/main/'+channel+'.ts'] += (HERE/'selection-frame.ts').read_text('utf-8')
     changes['src/main/'+channel+'.ts'] = stamp+'\nlet readFrames = 0, readReady = false\n'+changes['src/main/'+channel+'.ts']
     return changes
 
@@ -203,20 +224,41 @@ def read_script():
     return replace_once(source,original,node).encode('utf-8-sig')
 
 
+def provider_bytes(dest):
+    if dest==P2:
+        from selection import variant
+        return variant(read_script(),projected=True)
+    return read_script()
+
+
+def target_hashes(dest):
+    if dest==P2:
+        from selection import PROBE,PROBE_SHA
+        need(digest(PROBE)==PROBE_SHA,'首次选线探针变化')
+        from p2_reader import reader_source
+        need((dest/'SelectionReader.cs').read_bytes()==reader_source(),'选线读取器源码漂移')
+        return dict(probe=PROBE_SHA,reader=digest(dest/'select-read.exe'),reader_source=digest(dest/'SelectionReader.cs'))
+    return dict(batch=digest(BATCH))
+
+
 def build(dest):
     check_read_inputs()
     env = environment(ROOT)
     check_source(REPO,env)
     need(dest.resolve()==dest and dest.parent==ROOT,'拒绝重定向或其它构建目录')
+    need(dest in (READ,P1,P2),'非预定构建根')
     dest.mkdir(mode=0o700)
-    if dest==P1:
+    if dest==P2:
+        from p2_reader import compile_reader
+        compile_reader(dest,env)
+    if dest in (P1,P2):
         clock = dest/'read-clock.node'
         shutil.copyfile(READ/clock.name,clock)
     else:
         clock = make_clock(dest,env)
     script = dest/'runtime.ps1'
-    script.write_bytes(read_script())
-    changes = inputs(digest(clock),digest(script),p1=dest==P1)
+    script.write_bytes(provider_bytes(dest))
+    changes = inputs(digest(clock),digest(script),p1=dest in (P1,P2),selection=dest==P2)
     files = dest/'inputs.json'
     files.write_text(json.dumps(changes,sort_keys=True),encoding='utf-8')
     node = dest/NODE_REL
@@ -236,14 +278,16 @@ def build(dest):
     manifest = dest/'manifest.json'
     with manifest.open('x',encoding='utf-8') as f:
         json.dump(dict(slot=data,node=digest(node),clock=digest(clock),script=digest(script),inputs=digest(files),
-                       batch=digest(BATCH)),f,sort_keys=True,indent=2)
-    print('只读构建清单：',digest(manifest))
+                       **target_hashes(dest)),f,sort_keys=True,indent=2)
+    print('选线构建清单：' if dest==P2 else '只读构建清单：',digest(manifest))
 
 
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-pve',action='store_true')
-    parser.add_argument('--p1',action='store_true',help='保持提供方不变，增加原错误流和创建者见证')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--p2',action='store_true',help='构建独立首次选线候选，不签发许可')
+    mode.add_argument('--p1',action='store_true',help='保持提供方不变，增加原错误流和创建者见证')
     args = parser.parse_args()
     check_machine(args.project_pve)
-    build(P1 if args.p1 else READ)
+    build(P2 if args.p2 else P1 if args.p1 else READ)
