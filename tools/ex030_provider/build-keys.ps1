@@ -1,5 +1,5 @@
 # 独立键盘探针：仅连接现成产品库，不运行探针或改变执行策略。
-param([string]$RepoRoot)
+param([string]$RepoRoot, [switch]$Values)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
@@ -15,7 +15,7 @@ if (!$RepoRoot) {
 $root = (Resolve-Path -LiteralPath $RepoRoot).Path
 $source = Join-Path $PSScriptRoot 'KeyboardProbe.cpp'
 $base = Join-Path $root 'build/ex030-target'
-$build = Join-Path $root 'build/ex030-p2-keys'
+$build = Join-Path $root $(if ($Values) { 'build/ex030-p2-values' } else { 'build/ex030-p2-keys' })
 $temp = Join-Path $build 'tmp'
 $qt = Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
 $exe = Join-Path $build 'keys.exe'
@@ -32,13 +32,14 @@ $env:TEMP = $temp
 $env:TMP = $temp
 $env:QT_QPA_PLATFORM = 'offscreen'
 & (Join-Path $root 'scripts/Enter-QtEnv.ps1') -QtPrefix $qt -BuildAction {
+    $defines = if ($Values) { '/DEX030_VALUES' } else { '/UEX030_VALUES' }
     $modules = @('Core', 'Gui', 'Widgets', 'Concurrent', 'Test')
     $headers = $modules | ForEach-Object { "/I$env:QTDIR/include/Qt$_" }
     $qtLibs = $modules | ForEach-Object { Join-Path $env:QTDIR "lib/Qt6$_.lib" }
     $obj = Join-Path $build 'keys.obj'
     Push-Location -LiteralPath $temp
     try {
-        & cl.exe /nologo /MD /O2 /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_WIDGETS_LIB /DQT_GUI_LIB /DQT_CORE_LIB /DQT_TESTLIB_LIB "/I$root/src" "/I$root/tests" "/I$env:QTDIR/include" @headers $source "/Fo$obj" "/Fe$exe" /link /SUBSYSTEM:CONSOLE @productLibs @qtLibs advapi32.lib user32.lib
+        & cl.exe $defines /nologo /MD /O2 /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_WIDGETS_LIB /DQT_GUI_LIB /DQT_CORE_LIB /DQT_TESTLIB_LIB "/I$root/src" "/I$root/tests" "/I$env:QTDIR/include" @headers $source "/Fo$obj" "/Fe$exe" /link /SUBSYSTEM:CONSOLE @productLibs @qtLibs advapi32.lib user32.lib
         if ($LASTEXITCODE -ne 0) { throw '键盘校准探针编译失败' }
     } finally { Pop-Location }
 }

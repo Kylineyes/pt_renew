@@ -9,7 +9,8 @@ from p1_plan import lifecycle
 from p2_check import initial,receipt,qt_state
 from p2_live import caps,phases
 from p2_plan import BASE,BUILDS,load,load_checks,qualify
-from p2_port import Step,arguments,budget,grant,stable
+from p2_port import Step,arguments,budget,grant,stable,following
+from p2_values import binding,check_continuity,check_transition
 from pve_probe import fresh_profile
 from pve_witness import event_counts
 from read_route import trace
@@ -88,6 +89,8 @@ def review(mode,name,sha,*,creator=False):
     stamp,prior = report['input_stamp'],0
     results = []
     previous = None
+    snapshots = set()
+    field_ids = None
     for action,phase,n in seq:
         item = read(slot/(phase+'.json'))
         need((action,phase,n)==(item['action'],item['phase'],item['frame']),'阶段顺序错误')
@@ -98,6 +101,8 @@ def review(mode,name,sha,*,creator=False):
         stable(audit,before,after,final)
         need(before['stamp']==stamp,'阶段间有外部输入')
         if previous:
+            if mode=='values':
+                stable(audit,previous,before)
             need(before['qt']['keys']==previous['qt']['keys'] and before['hwnd']==previous['hwnd'] and
                  before['windows']==previous['windows'] and before['threads']==previous['threads'] and
                  before['qt']['ms']>=previous['qt']['ms'],'两键之间窗口或身份跳变')
@@ -105,8 +110,8 @@ def review(mode,name,sha,*,creator=False):
         stamp = post['stamp']
         for state in (before,after,final,post):
             is_post = state is post
-            check_phase = {'m':'menu','t':'x','tab':'y','select':'selected'}[action] if is_post else phase
-            Step.check_state(audit,action,check_phase,state,target,is_post)
+            check_phase = following(mode,action) if is_post else phase
+            Step.check_state(audit,action,check_phase,state,target,is_post,mode=mode)
             need(state['qt'] in records,'缺同次 Qt 记录')
         for row in records:
             if before['qt']['ms']<=row['ms']<=final['qt']['ms']:
@@ -144,8 +149,9 @@ def review(mode,name,sha,*,creator=False):
             label,method,extra = 'select','computer.click',dict(x=xy[0],y=xy[1])
         else:
             from p2_keys import check_read,check_key_receipt
-            check_read(audit,phase,before,target,slot/'A.PCB',view,req,reply,cli,n)
-            xy,label,method,extra = None,action+'-key','computer.pressKey',dict(key=action)
+            check_read(audit,phase,before,target,slot/'A.PCB',view,req,reply,cli,n,values=mode=='values')
+            xy,extra,method = binding(action,snap,before['qt'])
+            label = action+'-key'
         proof = grant(action,snap['snapshotId'],target,hwnd,xy,before['threads'][0],m['start'],before['stamp'])
         need(blob('reader.args')==f"{phase}:{pid}:{target['birth']}:{hwnd}\n".encode() and
              blob('cli.args')==arguments(None,pid,hwnd) and blob('action.args')==arguments(action,pid,hwnd,xy)
@@ -157,13 +163,20 @@ def review(mode,name,sha,*,creator=False):
         if mode=='select':
             receipt(audit,snap,xy,req,res,out,runtime,before['qt'],post['qt'])
             qt_state(audit,records[-1],pid,hwnd,True)
+        elif mode=='values':
+            field_ids = check_continuity(field_ids,snap,before['qt'])
+            for native in (snap,res['snapshot']):
+                ident = native['snapshotId']
+                need(audit.text(ident) and ident not in snapshots,'跨阶段代次复用')
+                snapshots.add(ident)
+            check_transition(audit,action,snap,req,res,out,runtime,before,post,n+1)
         else:
             check_key_receipt(audit,action,snap,req,res,out,runtime,before,post,n+1)
         results.append(dict(action=action,nodes=len(view['rows']),**timing(m,report['qpc_hz'],issued)))
     need(stamp==report['post_input'],'末次输入标记不符')
-    if mode=='keys':
+    if mode in ('keys','values'):
         from p2_keys import check_end
-        check_end(records)
+        check_end(records,values=mode=='values')
     counts = event_counts(report['job_events'],report['job_children'],report['job_owner'])
     roles = [*members.values(),*ids.values(),report['launcher']]
     need(report['members']=={k:[item[f] for f in ('pid','birth','handle')] for k,item in members.items()}

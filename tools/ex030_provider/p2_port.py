@@ -11,6 +11,7 @@ from guest_probe import check_pipe
 from guest_runtime import need
 from p1_plan import save
 from p1_port import drain,pending,witness_member
+from p2_values import NEXT,WRITES,binding,check_continuity,check_transition
 from p2_check import TITLE,initial,qt_state,receipt
 from read_main import input_stamp,preload
 from read_route import tick,trace
@@ -22,11 +23,22 @@ def budget(start,now,hz):
     return ((hz-2*(now-start))*500_000_000)//hz
 
 
+def following(mode,action):
+    if mode=='values':
+        return NEXT[action]
+    return {'select':'selected','m':'menu','t':'x','tab':'y'}[action]
+
+
 def arguments(action,pid,hwnd,xy=None):
     cmd = 'get-app-state' if action is None else 'click' if action=='select' else 'press-key'
+    if action in WRITES:
+        cmd = 'set-value'
     args = ['computer',cmd,'--environment','local','--app','pid:'+str(pid),'--window-id',str(hwnd),'--no-screenshot','--json']
     if action=='select':
         args.extend(['--full-tree','--x',str(xy[0]),'--y',str(xy[1]),'--mouse-button','left','--click-count','1'])
+    elif action in WRITES:
+        need(xy and type(xy[0]) is int and xy[0]>0 and xy[1]==WRITES[action][1],'字段索引或值不符')
+        args.extend(['--full-tree','--element-index',str(xy[0]),'--value',xy[1]])
     elif action is not None:
         need(action in ('m','t','tab'),'非指定按键')
         args.extend(['--full-tree','--key',action])
@@ -35,7 +47,7 @@ def arguments(action,pid,hwnd,xy=None):
 
 def grant(name,snapshot,target,hwnd,xy,thread,start,stamp):
     fields = ['select-ft-once' if name=='select' else name,snapshot,target['pid'],target['birth'],hwnd]
-    if name=='select':
+    if name=='select' or name in WRITES:
         fields.extend(xy)
     return ':'.join(map(str,[*fields,thread,start,stamp])).encode('ascii')
 
@@ -137,14 +149,14 @@ class Step:
         need(len(set(threads))==1 and o.native.foreground()==hwnd and o.native.focus(hwnd)==hwnd
              and input_stamp()==stamp,'守卫中窗口、焦点或输入改变')
         state = dict(hwnd=hwnd,threads=threads,windows=rows,qt=qt,stamp=stamp)
-        self.check_state(self.audit,self.action,stage,state,o.ident,post)
+        self.check_state(self.audit,self.action,stage,state,o.ident,post,mode=o.mode)
         return state
 
     @staticmethod
-    def check_state(audit,action,stage,state,ident,post=False):
+    def check_state(audit,action,stage,state,ident,post=False,*,mode):
         if action!='select':
             from p2_keys import check_key_state
-            return check_key_state(audit,stage,state,ident)
+            return check_key_state(audit,stage,state,ident,values=mode=='values')
         hwnd = state['hwnd']
         qt_state(audit,state['qt'],ident['pid'],hwnd,post)
         need(state['windows']==[dict(hwnd=hwnd,pid=ident['pid'],title=TITLE,cls='Qt6120QWindowIcon',owner=0,
@@ -212,11 +224,18 @@ class Step:
         if self.action=='select':
             xy = initial(self.audit,o.record['target'],hwnd,board,before['qt'],view,request,reply,raw)
             extra = dict(x=xy[0],y=xy[1])
-            name = 'select'
+            name,method = 'select','computer.click'
         else:
             from p2_keys import check_read
-            check_read(self.audit,self.phase,before,o.record['target'],board,view,request,reply,raw,self.frame)
-            xy,extra,name = None,dict(key=self.action),self.action+'-key'
+            check_read(self.audit,self.phase,before,o.record['target'],board,view,request,reply,raw,self.frame,
+                       values=o.mode=='values')
+            xy,extra,method = binding(self.action,snap,before['qt'])
+            name = self.action+'-key'
+        if o.mode=='values':
+            o.fresh_snapshot(snap)
+            o.field_ids = check_continuity(o.field_ids,snap,before['qt'])
+            if o.previous:
+                stable(self.audit,o.previous,before)
         self.mark('checked')
         thread = before['threads'][0]
         proof = grant(self.action,snap['snapshotId'],o.ident,hwnd,xy,thread,start,o.stamp)
@@ -236,16 +255,20 @@ class Step:
         self.mark('action_publish')
         publish(sender,self.files['action.args'])
         self.receive(sender,'action')
-        req,res,out = self.read_reply('action',self.frame+1,'computer.click' if xy else 'computer.pressKey')
+        req,res,out = self.read_reply('action',self.frame+1,method)
         issued = int((self.trace/(name+'.qpc')).read_bytes())
         budget(start,issued,o.hz)
         need((o.root/(name+'.used')).read_bytes()==proof and self.audit.read(self.trace/(name+'.sent'))==guard,
              '许可或实际发送阶段变化')
         self.data['issued'] = issued
-        next_phase = {'select':'selected','m':'menu','t':'x','tab':'y'}[self.action]
+        next_phase = following(o.mode,self.action)
         o.await_state(next_phase)
         state = self.data['post'] = self.guard(next_phase,post=True)
-        if xy:
+        if o.mode=='values':
+            o.fresh_snapshot(res['snapshot'])
+            check_transition(self.audit,self.action,snap,req,res,out,o.ready['runtimeId'],before,state,self.frame+1)
+            o.previous = state
+        elif self.action=='select':
             receipt(self.audit,snap,xy,req,res,out,o.ready['runtimeId'],before['qt'],state['qt'])
         else:
             from p2_keys import check_key_receipt

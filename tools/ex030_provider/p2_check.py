@@ -31,12 +31,13 @@ def confirm_selection_caps(audit,cli,native,runtime_id):
 
 
 def confirm_caps(audit,cli,native,runtime_id,action):
-    """只验专用握手。与无窗原帧相比仅单一动作变化，侧车另标注 treeDiff 能力。"""
+    """只验专用握手。与无窗原帧相比仅指定动作变化，侧车另标注 treeDiff 能力。"""
     path = ROOT/HELLO/'trace/response-1.raw'
     need(digest(path)==HELLO_SHA,'无窗握手原帧漂移')
     expected = audit.read(path)
-    need(action in ('click','pressKey'),'非校准动作')
-    expected['capabilities']['supports']['actions'][action] = True
+    need(action in ('click','pressKey','values'),'非校准动作')
+    for key in (('pressKey','setValue') if action=='values' else (action,)):
+        expected['capabilities']['supports']['actions'][key] = True
     need(audit.eq(native,expected),'专用提供方能力不符')
     caps = deepcopy(expected['capabilities'])
     caps['supports']['observation']['treeDiff'] = True
