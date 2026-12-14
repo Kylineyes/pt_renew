@@ -147,6 +147,10 @@ def review(mode,name,sha,*,creator=False):
         if mode=='select':
             xy = initial(audit,target,hwnd,slot/'A.PCB',before['qt'],view,req,reply,cli)
             label,method,extra = 'select','computer.click',dict(x=xy[0],y=xy[1])
+        elif mode=='commit':
+            from p2_commit import commit_binding,check_commit_frame,check_events
+            xy,extra = commit_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli)
+            label,method = 'commit','computer.click'
         else:
             from p2_keys import check_read,check_key_receipt
             check_read(audit,phase,before,target,slot/'A.PCB',view,req,reply,cli,n,values=mode=='values')
@@ -163,6 +167,9 @@ def review(mode,name,sha,*,creator=False):
         if mode=='select':
             receipt(audit,snap,xy,req,res,out,runtime,before['qt'],post['qt'])
             qt_state(audit,records[-1],pid,hwnd,True)
+        elif mode=='commit':
+            check_commit_frame(audit,snap,before['qt'],req,res,out,runtime,3)
+            check_events(audit,records,item,folder)
         elif mode=='values':
             field_ids = check_continuity(field_ids,snap,before['qt'])
             for native in (snap,res['snapshot']):

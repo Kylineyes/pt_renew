@@ -9,7 +9,7 @@ from uuid import uuid4
 from guest_runtime import digest,need
 from p1_live import idle_stamp
 from p1_plan import BASE as PRIOR,save,lifecycle
-from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,P2,verify
+from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,P2,verify
 from p2_check import PROBE,HELLO_SHA
 from pve_build import check_machine
 from pve_witness import check_events
@@ -17,6 +17,7 @@ from read_main import load_checks,input_stamp
 
 BASE = PRIOR.parent/'p2'
 BUILDS = {
+    'commit':(COMMIT,'dad2abebd20a20cf6d39ec409a5b1743ad3457625eef09ccbb55b994e283cc5f','ex030-15986d1b0bc44f579b21d37c55a1a054'),
     'values':(VALUES,'e80fb763b7a09a90901b3e5a424af68516e278d92d815cb749660f5fa5c50306','ex030-b350dbab55164289bcdd3393952bc771'),
     'keys':(KEYS,'cadbb624de334d80e6200dbf1d0bafdcfeb1d224f02ec1a15ab3c816c7635324','ex030-576dc6102c07409188f5e5ea5443cfea'),
     'select':(SELECT,'5988b6d1484c9ae1ff8c562237e903cfb80ae7a9cbb5eb444f62c576748ef674','ex030-5db71b9de43c45aaa48096aa95867b10'),
@@ -29,6 +30,9 @@ def idle(active):
 
 
 def target(mode):
+    if mode=='commit':
+        from commit_build import EXE
+        return EXE,COMMIT/'keys-read.exe','--external-commit'
     if mode=='select':
         return PROBE,P2/'select-read.exe','--external-selection'
     if mode=='values':
@@ -61,7 +65,7 @@ def plan(mode,name,owner,issued):
     need(BASE.resolve()==BASE and ROOT.resolve()==ROOT and BASE.is_dir(),'证据根变化')
     from p2_values import STEPS
     exe,reader,arg = target(mode)
-    actions = {'select':['select'],'keys':['m','t','tab'],'values':[step[0] for step in STEPS]}
+    actions = {'commit':['commit'],'select':['select'],'keys':['m','t','tab'],'values':[step[0] for step in STEPS]}
     return dict(mode=mode,run=name,owner=owner,issued=issued,session=2,build=BUILDS[mode][1],
                 root=str(ROOT/name),slot=str(BASE/name),argv=[str(exe),arg],reader=str(reader),
                 actions=actions[mode],board=load_checks()[0].BOARD_SHA,

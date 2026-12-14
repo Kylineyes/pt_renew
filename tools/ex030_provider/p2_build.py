@@ -13,7 +13,8 @@ from read_route import handshake_only
 SELECT = ROOT/'live-select-initial'
 KEYS = ROOT/'live-keys-modal'
 VALUES = ROOT/'live-values'
-MODES = {'select':SELECT,'keys':KEYS,'values':VALUES}
+COMMIT = ROOT/'live-commit'
+MODES = {'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT}
 
 
 def cli():
@@ -43,7 +44,11 @@ def selection_script():
 
 
 def content(dest,clock):
-    if dest in (KEYS,VALUES):
+    key,src = cli()
+    if dest==COMMIT:
+        from commit_build import commit_content
+        script,changes,src = commit_content(clock,src)
+    elif dest in (KEYS,VALUES):
         from p2_keys import key_content
         script,changes = key_content(clock,values=dest==VALUES)
     else:
@@ -51,7 +56,6 @@ def content(dest,clock):
         script = selection_script()
         from hashlib import sha256
         changes = inputs(clock,sha256(script).hexdigest(),p1=True,selection=True)
-    key,src = cli()
     if dest==VALUES:
         from p2_values import value_cli
         src = value_cli(src)
@@ -60,6 +64,9 @@ def content(dest,clock):
 
 
 def targets(dest):
+    if dest==COMMIT:
+        from commit_build import commit_targets
+        return commit_targets(dest)
     if dest==VALUES:
         from p2_values import value_targets
         return value_targets(dest)
@@ -79,6 +86,10 @@ def build(dest):
     if dest==KEYS:
         from p2_keys import compile_keys_reader
         compile_keys_reader(dest,env)
+    if dest==COMMIT:
+        from commit_build import commit_reader
+        from p2_reader import compile_reader
+        compile_reader(dest,env,keys_source=commit_reader())
     if dest==VALUES:
         from p2_values import value_reader
         from p2_reader import compile_reader

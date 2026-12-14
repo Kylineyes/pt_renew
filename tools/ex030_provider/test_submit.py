@@ -1,0 +1,157 @@
+"""提交专槽只读反例：字段实测树和离屏事件只在内存构造，不连接桌面。"""
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from commit_build import EXE,SHA
+from p2_commit import check_events,check_state,commit_binding
+from p2_live import caps,phases
+from p2_plan import BASE,ROOT,COMMIT,HERE,load_checks
+from p2_port import arguments,grant
+from read_build import NODE_REL
+from verify import run
+
+
+class Submit(unittest.TestCase):
+    def setUp(self):
+        self.a = load_checks()[0]
+        self.slot = BASE/'ex030-35dc3e5b329241278c4cbc2424ac341b'
+        self.trace = ROOT/self.slot.name/'trace'
+        self.snap = self.a.read(self.trace/'response-11.raw')['snapshot']
+        self.records = self.a.marks((BASE/'commit-probe/live-dry/qt.jsonl').read_bytes())
+        self.original = self.a.read(self.slot/'y.json')['post']
+
+    def sample(self):
+        state = deepcopy(self.original)
+        qt = state['qt']
+        target = self.a.read(self.slot/'route.json')['target']
+        target.update(image=str(EXE),sha256=SHA)
+        rows = deepcopy(self.records)
+        for i,r in enumerate(rows):
+            r.update(main=qt['main'],other=qt['other'],mode='external-commit',platform='windows',pid=qt['pid'],thread=qt['thread'])
+            if i>=6:
+                r.update(focus='canvas',gone=True)
+        state.update(qt=rows[0],dialog_exists=True)
+        post = deepcopy(state)
+        main = post['windows'][0]
+        main.update(enabled=True,title=main['title'].replace('A.PCB','A.PCB * 已修改'))
+        post.update(qt=rows[-2],dialog_exists=False,hwnd=main['hwnd'],windows=[main],threads=[qt['thread']])
+        return state,post,rows,target
+
+    def test_binding(self):
+        state,_,_,target = self.sample()
+        req = self.a.read(self.trace/'request-10.raw')
+        req['requestId'] = 2
+        reply = dict(snapshot=self.snap,ok=True,requestId=2)
+        raw = self.a.read(self.slot/'y.action.raw')
+        del raw['result']['action']
+        tree = raw['result']['snapshot']
+        tree['treeText'] = tree['treeText'].replace('keys','submit')
+        tree['app'].update(name='submit',bundleId='submit')
+        self.snap['app'].update(name='submit',bundleId='submit',bundleIdentifier='submit')
+        view = self.a.read(self.slot/'y.reader.raw')
+        view['stage'] = 'values'
+        view['rows'][6]['30045'] = '15'
+        def check():
+            return commit_binding(self.a,state,target,self.slot/'A.PCB',view,req,reply,raw)
+        xy,extra = check()
+        self.assertEqual(phases('commit'),[('commit','values',2)])
+        self.assertEqual(xy,(extra['element']['index'],int(state['qt']['main'])))
+        args = json.loads(arguments('commit',target['pid'],state['hwnd'],xy))
+        self.assertEqual(args[-6:],['--element-index',str(xy[0]),'--mouse-button','left','--click-count','1'])
+        self.assertEqual(grant('commit','new',dict(pid=1,birth=2),3,(4,5),6,7,8),b'commit:new:1:2:3:4:5:6:7:8')
+        for obj,bad in [(target,dict(sha256='0'*64)),(req,dict(requestId=4)),(view,dict(stage='y')),
+                        (view['rows'][6],{'30045':'0'}),(state,dict(dialog_exists=False)),(state['qt'],dict(focus='x')),
+                        (state['windows'][1],dict(owner=0))]:
+            with patch.dict(obj,bad),self.assertRaises(ValueError):
+                check()
+
+    def test_events(self):
+        before,post,rows,ident = self.sample()
+        check_state(self.a,'moved',post,ident,True)
+        with self.assertRaises(ValueError):
+            check_state(self.a,'values',dict(before,qt=self.records[0]),ident,False)
+        item = dict(before=before,after=before,final=before,post=post,issued=rows[1]['qpc']-1,
+                    action_qpc=dict(provider_sent=rows[0]['qpc'],provider_received=rows[2]['qpc']),
+                    marks=dict(post=rows[-2]['qpc']+1))
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp:
+            folder = Path(tmp)
+            obs = folder/'commit.observe'
+            def check():
+                check_events(self.a,rows,item,folder)
+            obs.write_text(f"{rows[1]['qpc']},{rows[1]['qpc']+1}",encoding='ascii')
+            check()
+            for obj,changes in [(rows[1],dict(event='clicked')),(rows[2],dict(down=True)),(rows[3],dict(revision=2)),
+                                (rows[5],dict(other='999')),(rows[-1],dict(gone=False)),(rows[-1],dict(tracks=[])),
+                                (post,dict(stamp=1)),(post,dict(dialog_exists=True)),(item,dict(issued=rows[1]['qpc']+2))]:
+                with patch.dict(obj,changes),self.assertRaises(ValueError):
+                    check()
+            obs.write_text(f"{rows[1]['qpc']},{rows[2]['qpc']}",encoding='ascii')
+            with self.assertRaises(ValueError):
+                check()
+
+    def test_provider(self):
+        source = r'''$ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'runtime.ps1') -Serve
+$s = Get-Content (Join-Path $PSScriptRoot 'frame.json') -Encoding UTF8 -Raw | ConvertFrom-Json
+$env:EX030_TARGET_PID = $s.app.pid
+$op = [pscustomobject]@{app=('pid:'+$s.app.pid);requestId=3;windowId=$s.windowId;tool='click';
+    element=$s.elements[11];click_count=1;mouse_button='left';noScreenshot=$true;restoreWindow=$false;windowBounds=$null}
+$script:commitStep=1
+Assert-CommitRequest $op $s
+foreach ($k in @('duplicate','element','click_count','restoreWindow','windowId','requestId','extra')) {
+    $bad=$op.PSObject.Copy()
+    if ($k -ne 'duplicate') { $script:commitStep=1 }
+    if ($k -eq 'element') { $bad.element=$s.elements[12] }
+    elseif ($k -eq 'extra') { $bad | Add-Member x 1 }
+    elseif ($k -ne 'duplicate') { $bad.$k=$null }
+    $denied=$false
+    try { Assert-CommitRequest $bad $s } catch { $denied=$true }
+    if (!$denied -or $script:commitStep -ne -1) { throw '未拒绝非法提交' }
+}
+Write-OrcaJson ([pscustomobject]@{ok=$true;requestId=1;capabilities=Get-CalibrationHandshake})
+'''
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp,patch.dict(os.environ,EX030_COMMIT='move-once'):
+            p = Path(tmp)
+            (p/'runtime.ps1').write_bytes((COMMIT/'runtime.ps1').read_bytes())
+            (p/'check.ps1').write_bytes(source.encode('utf-8-sig'))
+            (p/'frame.json').write_bytes(json.dumps(self.snap).encode())
+            native, = run(p,p/'check.ps1')
+            cli = dict(ok=True,_meta=dict(runtimeId='test'),result=deepcopy(native['capabilities']))
+            cli['result']['supports']['observation']['treeDiff'] = True
+            caps(self.a,'commit',cli,native,'test')
+
+    def test_reader(self):
+        for name,expected in [('values',24),('initial',2),('x',2)]:
+            p = sp.run([COMMIT/'keys-read.exe',name,'batch'],input=b'',capture_output=True,
+                       creationflags=sp.CREATE_NO_WINDOW,timeout=5)
+            self.assertEqual((p.returncode,p.stderr),(expected,b''))
+
+    def test_frames(self):
+        script = """
+const assert = require('node:assert/strict')
+const ts = require('node:module').stripTypeScriptTypes(require('node:fs').readFileSync(process.argv[1],'utf8'))
+const frame = new Function(ts+';return commitFrame')()
+const element = JSON.parse(process.argv[2])
+const read = {requestId:2,tool:'get_app_state',app:'pid:77',windowId:43,noScreenshot:true,restoreWindow:false}
+const guard = {target:'77',hwnd:43,element,phase:'commit'}
+const op = {...read,tool:'click',requestId:3,element,mouse_button:'left',click_count:1,windowBounds:null}
+assert(frame(read,{...guard,phase:'values'},2))
+assert(frame(op,guard,3))
+for(const bad of [{key:'enter'},{windowId:4},{click_count:2},{x:1},{requestId:5},{restoreWindow:true},
+                   {element:{...element,name:'取消'}},{element:{...element,runtimeId:[1,2]}}]) {
+  assert(!frame({...op,...bad},guard,3))
+}
+"""
+        sp.run([COMMIT/NODE_REL,'-e',script,HERE/'commit-frame.ts',json.dumps(self.snap['elements'][11])],
+               stdin=sp.DEVNULL,timeout=10,check=True,creationflags=sp.CREATE_NO_WINDOW,
+               env=dict(SystemRoot=os.environ['SystemRoot'],EX030_COMMIT='move-once'))
+
+
+if __name__=='__main__':
+    unittest.main()

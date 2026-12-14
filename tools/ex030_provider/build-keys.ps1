@@ -1,5 +1,5 @@
 # 独立键盘探针：仅连接现成产品库，不运行探针或改变执行策略。
-param([string]$RepoRoot, [switch]$Values, [switch]$CommitProbe)
+param([string]$RepoRoot, [switch]$Values, [switch]$CommitProbe, [switch]$LiveCommit)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
@@ -21,9 +21,14 @@ if ($CommitProbe) {
     $source = Join-Path $PSScriptRoot 'CommitProbe.cpp'
     $build = Join-Path $root 'build/ex030-p2-commit'
 }
+if ($LiveCommit) {
+    if ($Values -or $CommitProbe) { throw '现场提交只允许独立构建' }
+    $source = Join-Path $PSScriptRoot 'LiveCommit.cpp'
+    $build = Join-Path $root 'build/ex030-p2-submit'
+}
 $temp = Join-Path $build 'tmp'
 $qt = Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
-$name = if ($CommitProbe) { 'commit' } else { 'keys' }
+$name = if ($LiveCommit) { 'submit' } elseif ($CommitProbe) { 'commit' } else { 'keys' }
 $exe = Join-Path $build "$name.exe"
 $productLibs = @('pt_ui.lib', 'pt_geometry.lib', 'pt_core.lib') | ForEach-Object { Join-Path $base $_ }
 foreach ($item in @($source) + $productLibs) {
