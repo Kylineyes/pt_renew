@@ -112,12 +112,14 @@ def check_events(audit,records,item,folder):
     """所有时间取同一台机器的 QPC；不拿 CLI 等待结束时间代替提供方取得原树的时刻。"""
     first,last = item['before'],item['post']
     qt = first['qt']
+    focus = records[-8] if len(records)>=9 and records[-8]['event']=='button-focus' else None
+    waiting = records[:-8] if focus else records[:-7]
     need(first['stamp']==last['stamp'] and last['dialog_exists'] is False and
-         len(records)>=8 and all(r['event']=='ready' for r in records[:-7]) and
+         waiting and all(r['event']=='ready' for r in waiting) and
          [r['event'] for r in records[-7:]]==['pressed','released','accepted','clicked','destroyed','verified','end'],
          '外部输入、事件重复、缺失或乱序')
     need(audit.eq(last['qt'],records[-2]) and records[-1]['gone'] is True and
-         all(item[k]['qt'] in records[:-7] for k in ('before','after','final')),'缺同次 Qt 守卫或终局')
+         all(item[k]['qt'] in waiting for k in ('before','after','final')),'缺同次 Qt 守卫或终局')
     prior = 0
     for r in records:
         need(audit.integer(r['qpc']) and r['qpc']>=prior and r['ms']==r['qpc']//10000 and r['valid'] is True and
@@ -125,19 +127,24 @@ def check_events(audit,records,item,folder):
              all(audit.eq(r[k],qt[k]) for k in ('mode','platform','pid','thread','main','other')) and
              r['mode']=='external-commit' and r['platform']=='windows','事件身份、来源或时间变化')
         prior = r['qpc']
-        committed = r['event'] not in ('ready','pressed','released')
+        committed = r['event'] not in ('ready','button-focus','pressed','released')
         need(r['dirty'] is committed and r['undo'] is committed and r['redo'] is False and
              r['revision']==(3 if committed else 2) and r['selected'] is not committed and
              r['move'] is not committed and r['down'] is (r['event']=='pressed'),'按钮或文档状态变化次序不符')
         if r['event']=='ready':
             check_state(audit,'values',dict(first,qt=r),dict(pid=qt['pid']),False)
-        if r['event'] in ('pressed','released','accepted','clicked'):
+        if r['event'] in ('button-focus','pressed','released','accepted','clicked'):
             need((r['x'],r['y'])==('20','15'),'动作期间位移变化')
     need(audit.eq(records[-1]['tracks'],AFTER) and records[-1]['phase']=='end' and records[-1]['ready'] is True,
          '退出时位移不符')
     issued = item['issued']
     returned,observed = map(int,(folder/'commit.observe').read_text('ascii').split(','))
     pressed,released,accepted,clicked,destroyed,verified,end = [r['qpc'] for r in records[-7:]]
+    if focus:
+        need(issued<=focus['qpc']<=pressed and focus['focus']=='button' and focus['ready'] is False and
+             records[-7]['focus']=='button','转焦早于提交或未命中原移动按钮')
+    else:
+        need(records[-7]['focus']=='y','未记录的提交转焦')
     need(item['action_qpc']['provider_sent']<=issued<=returned<=observed<=item['action_qpc']['provider_received'] and
          issued<=pressed<=observed<released<=accepted<=clicked<=destroyed<verified<=item['marks']['post']<=end,
          '未证明发出后按下、释放前取得原框新树及销毁后的独立后验')

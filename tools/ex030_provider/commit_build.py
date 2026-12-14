@@ -6,8 +6,8 @@ from guest_runtime import digest,need
 from p2_reader import reader_source
 from read_build import HERE,inputs,read_script
 
-EXE = ROOT/'build/ex030-p2-submit/submit.exe'
-SHA = 'f48b5253892a3eea16474730449cce776d431d80614b37f20e32cec27a54893a'
+EXE = ROOT/'build/ex030-p2-submit-focus/submit.exe'
+SHA = '79e7547d350e7e8da84323f59d63930e6892823e2edabad185eef8be21c86e3c'
 
 
 def commit_reader():

@@ -95,6 +95,39 @@ class Submit(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check()
 
+    def test_focus_handoff(self):
+        self.records = self.a.marks((BASE/'commit-probe/focus-dry/qt.jsonl').read_bytes())
+        before,post,rows,ident = self.sample()
+        check_state(self.a,'moved',post,ident,True)
+        focus,pressed = rows[1:3]
+        self.assertEqual(focus['event'],'button-focus')
+        item = dict(before=before,after=before,final=before,post=post,issued=focus['qpc']-1,
+                    action_qpc=dict(provider_sent=rows[0]['qpc'],provider_received=rows[3]['qpc']),
+                    marks=dict(post=rows[-2]['qpc']+1))
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp:
+            folder = Path(tmp)
+            (folder/'commit.observe').write_text(f"{pressed['qpc']},{pressed['qpc']+1}",encoding='ascii')
+            check_events(self.a,rows,item,folder)
+            for obj,changes in [(item,dict(issued=focus['qpc']+1)),(focus,dict(ready=True)),
+                                (focus,dict(focus='other')),(pressed,dict(focus='y'))]:
+                with patch.dict(obj,changes),self.assertRaises(ValueError):
+                    check_events(self.a,rows,item,folder)
+            with self.assertRaises(ValueError):
+                check_events(self.a,[rows[0],*rows[2:]],item,folder)
+
+    def test_initial_refusal(self):
+        slot = BASE/'ex030-a2c58b9f24064c1c92a430f5b3fbe010'
+        trace = ROOT/slot.name/'trace'
+        rows = self.a.marks((slot/'qt.jsonl').read_bytes())
+        report = self.a.read(slot/'route.json')
+        self.assertFalse(report['passed'])
+        self.assertEqual((report['target_wait'],report['remaining']),(8,0))
+        self.assertEqual([r['event'] for r in rows],['ready']*129+['lost','destroyed','failed'])
+        self.assertTrue(all(r['revision']==2 and not r['dirty'] for r in rows))
+        self.assertIn('0x8000FFFF',self.a.read(trace/'response-3.raw')['error'])
+        self.assertLess(int((trace/'commit.qpc').read_bytes()),rows[-3]['qpc'])
+        self.assertLess(rows[-2]['qpc'],self.a.read(trace/'received-3.json')['provider_received'])
+
     def test_provider(self):
         source = r'''$ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'runtime.ps1') -Serve

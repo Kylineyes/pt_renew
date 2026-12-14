@@ -24,7 +24,7 @@ if ($CommitProbe) {
 if ($LiveCommit) {
     if ($Values -or $CommitProbe) { throw '现场提交只允许独立构建' }
     $source = Join-Path $PSScriptRoot 'LiveCommit.cpp'
-    $build = Join-Path $root 'build/ex030-p2-submit'
+    $build = Join-Path $root 'build/ex030-p2-submit-focus'
 }
 $temp = Join-Path $build 'tmp'
 $qt = Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'

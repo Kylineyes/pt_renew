@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
     QPointer<QLineEdit> x, y;
     QPointer<QPushButton> button;
     int commands=0, pressed=0, released=0, accepted=0, clicked=0, destroyed=0;
-    bool armed=false, failed=false, moved=false;
+    bool armed=false, failed=false, moved=false, buttonFocus=false;
     QString error;
     const auto fail = [&](const QString& why) { failed=true; if (error.isEmpty()) error=why; };
     const auto write = [&](const char* event, const char* phase="event") {
@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
         QJsonObject row{{"event",event},{"phase",phase},{"ms",now/10000},{"qpc",now},
             {"mode",dry ? "self-test" : "external-commit"},{"platform",QApplication::platformName()},
             {"pid",int(QCoreApplication::applicationPid())},{"thread",qint64(GetCurrentThreadId())},
-            {"main",id(main)},{"other",id(other)},{"focus",focus && focus==y ? "y" : focus==canvas ? "canvas" : "other"},
+            {"main",id(main)},{"other",id(other)},{"focus",focus && focus==y ? "y" : focus && focus==button ? "button" : focus==canvas ? "canvas" : "other"},
             {"move",modal},{"down",button && button->isDown()},{"x",x ? x->text() : QString()},
             {"y",y ? y->text() : QString()},{"commands",commands},{"selected",canvas->selection()==ft},
             {"dirty",edit.dirty()},{"undo",edit.canUndo()},{"redo",edit.canRedo()},{"revision",qint64(edit.revision())},
@@ -131,11 +131,15 @@ int main(int argc, char** argv) {
     timeout.start(dry ? 3000 : 35000);
     QObject::connect(&timer,&QTimer::timeout,&w,[&] {
         if (pressed) return;
-        const bool ready = unchanged() && !button->isDown() && dialog->focusWidget()==y &&
+        // 原框 UIA 在调用期间可能先把焦点交给唯一移动按钮。此时绝不再产生就绪记录。
+        // 不在嵌套的无障碍调用中销毁目标，收到的转焦仍须由父级逐项对照调用时钟。
+        if (buttonFocus && unchanged() && dialog->focusWidget()==button &&
+            (dry || (QApplication::focusWidget()==button && GetForegroundWindow()==other && GetFocus()==other))) return;
+        const bool ready = !buttonFocus && unchanged() && !button->isDown() && dialog->focusWidget()==y &&
             (dry || (QApplication::focusWidget()==y && GetForegroundWindow()==other && GetFocus()==other));
         if (!ready) {
             if (armed || failed || input.failed) {
-                fail("等待中原框、焦点或输入变化"); write("lost"); timer.stop(); if (dialog) dialog->reject();
+                fail("等待中原框、焦点或输入变化"); write("lost"); timer.stop();
             }
             return;
         }
@@ -143,6 +147,8 @@ int main(int argc, char** argv) {
         write("ready","values");
         if (dry) {
             timer.stop();
+            // 离屏模拟焦点先行，不在 Windows 模式内选按钮或调用动作。
+            button->setFocus(Qt::OtherFocusReason);
             auto* iface = QAccessible::queryAccessibleInterface(button);
             auto* api = iface ? iface->actionInterface() : nullptr;
             if (!api) { fail("无自检接口"); dialog->reject(); return; }
@@ -168,6 +174,15 @@ int main(int argc, char** argv) {
         other=handle(dialog);
         for (auto* field : {x.data(),y.data()})
             QObject::connect(field,&QLineEdit::textChanged,&w,[&] { fail("预置字段被改写"); });
+        QObject::connect(qApp,&QApplication::focusChanged,&timer,[&](QWidget* old,QWidget* current) {
+            if (!armed || pressed || !dialog) return;
+            if (buttonFocus || old!=y || current!=button || !unchanged() ||
+                (!dry && (GetForegroundWindow()!=other || GetFocus()!=other))) {
+                fail("提交前焦点偏离原框或转至非目标控件"); write("lost"); return;
+            }
+            buttonFocus=true;
+            write("button-focus");
+        });
         QObject::connect(button,&QPushButton::pressed,&w,[&] {
             timer.stop();
             if (!armed || ++pressed!=1 || !unchanged()) fail("非预期按下");
