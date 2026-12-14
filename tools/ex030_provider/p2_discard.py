@@ -209,19 +209,30 @@ def check_step(audit,records,item,folder):
     check_guard(audit,stage,post,ident)
     need(before['stamp']==post['stamp'] and all(a[k]==b[k] for k in ('main','other','pid','thread','lifetime')),
          '放弃期间输入标记、主窗或确认框代次改变')
+    check_signals(audit,records,item,folder,phase,check_guard,'external-discard')
+
+
+def check_signals(audit,records,item,folder,phase,guard,mode):
+    before = item['before']
+    a,b = before['qt'],item['post']['qt']
+    ident = dict(pid=a['pid'])
+    second = phase=='exit'
     part = [q for q in records if q['phase']==phase]
     active = [q for q in part if q['event'] not in ('ready','sample')]
     names = [q['event'] for q in active]
     expected = (['close-start','shown'] if second else
                 ['prepared','outer-read-start','shown','inner-read-start','inner-read-result'])
+    if mode=='external-transition':
+        expected[:1] = ['control-shown','main-shown','prepared','background']
     if not second and item['frame']==5:
+        offset = expected.index('shown')+1
         waiting = [i for i,k in enumerate(names) if k=='await-continuation']
-        need(waiting and waiting==list(range(3,3+len(waiting))),'等待续行缺失或不连续')
-        expected[3:3] = ['await-continuation']*len(waiting)+['continuation-consumed']
+        need(waiting and waiting==list(range(offset,offset+len(waiting))),'等待续行缺失或不连续')
+        expected[offset:offset] = ['await-continuation']*len(waiting)+['continuation-consumed']
         for i in waiting:
-            check_guard(audit,phase,dict(before,qt=active[i]),ident,waiting=True)
+            guard(audit,phase,dict(before,qt=active[i]),ident,waiting=True)
         receipt = active[waiting[-1]+1]
-        need(receipt['event']=='continuation-consumed' and 0<=receipt['ms']-active[2]['ms']<120000 and
+        need(receipt['event']=='continuation-consumed' and 0<=receipt['ms']-active[offset-1]['ms']<120000 and
              receipt['innerCalls']==0 and receipt['innerResult'] is None and receipt['modal'] is True
              and receipt['focus']==receipt['default']==receipt['escape']=='cancel' and receipt['cancelDefault'] is True,
              '非原框期限内一次消费或已提前重入')
@@ -233,10 +244,10 @@ def check_step(audit,records,item,folder):
     need(all(item[k]['qt'] in part for k in ('before','after','final')) and b in records,'缺原始 Qt 前后验')
     shown = events['shown']
     for q in part[part.index(shown):]:
-        check_board(audit,q)
+        check_board(audit,q,mode=mode)
         need(all(q[k]==a[k] for k in ('pid','thread','main','other','lifetime','title')),'不是原框事件')
         if q['event']=='ready':
-            check_guard(audit,phase,dict(before,qt=q),ident)
+            guard(audit,phase,dict(before,qt=q),ident)
     if not second:
         inner = events['inner-read-result']
         need(inner['innerResult'] is False and inner['modal'] and inner['focus']=='cancel' and

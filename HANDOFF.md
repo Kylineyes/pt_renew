@@ -2,13 +2,13 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) P1、P2 七步及双放弃三图续行已实测（后者仅 A 重读、自动关闭）。[外部正常收尾](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-finish)新控制窗两图两击实测通过，原等待 0/0。已结束，无在途。
+[EX-030](docs/exploration-backlog.md#ex-030) 分项实测已过。[业务放弃后转场](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-transition)离屏未自然转焦，按约拒绝；新探针与无窗握手通过。现场未签发，无在途。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. 独立核业务放弃后后台控制窗能否自然取得前景，先核同批候选。开窗前重新确认空闲。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。未核完整转场不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
+1. 重新确认空闲后仅测合成 A 的 `transition` 四图三击。先按报告复核制品。首框销毁后 1500 ms 内须原控制窗自然前景，失败保留 Qt 和 `business.json` 观察。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。未核完整转场不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
 2. CLI 待核加载内展开和关板。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制
@@ -20,7 +20,7 @@
 
 ## 按需查证
 
-`.local-analysis/acceptance-wave/ex030-orca/pve/p2/`。[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。须核同批候选与启动器。
+`.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/`。新 H2 宿主 `91aedd87…` 同批字节核过，未运行；缺核准的新可见启动器及适配器，禁用旧入口。
 
 <a id="history"></a>
 

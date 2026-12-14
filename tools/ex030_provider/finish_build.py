@@ -9,7 +9,12 @@ SHA = 'd70e998147b5271621cea603d0e7fd0983ee81a61c4fcd6ae785f5583b079d3e'
 
 def finish_reader():
     need(SHA != '0'*64,'收尾探针摘要尚未核定')
-    text = shell_reader(EXE,SHA).decode('utf-8')
+    return guarded_shell_reader(EXE,SHA)
+
+
+def guarded_shell_reader(exe,sha,*,mode='finish'):
+    text = (shell_reader(exe,sha,stages='{"business","control","exit"}') if mode=='transition'
+            else shell_reader(exe,sha)).decode('utf-8')
     # 保持原 shell 入口、四字段管道、批量子树与 JSON 输出；实时和缓存根均按阶段精确限定。
     anchor = '    static string Focus(){'
     text = replace_once(text,anchor,'''    static void CheckRoot(E root, bool cache, bool business) {
@@ -37,6 +42,11 @@ def finish_reader():
     text = replace_once(text,'var end=Focus();Identity();Check(root.Current.NativeWindowHandle==hwnd.ToInt64() && root.Current.ProcessId==pid);',
                         '''var end=Focus(business);Identity();CheckRoot(root,false,business);
         Check(start==end && rows.Any(row=>Equals(row["30000"],end) && Equals(row["30008"],true)));''')
+    if mode=='transition':
+        text = replace_once(text,'bool business=args[0]=="business";','bool business=args[0]=="control";')
+        text = replace_once(text,'Equals(get(E.IsEnabledProperty),true) &&',
+                            'Equals(get(E.NameProperty),business ? "诊断宿主，非发行EXE" : "放弃工作副本更改？") &&\n'
+                            '              Equals(get(E.IsEnabledProperty),true) &&')
     return text.encode('utf-8')
 
 
@@ -45,7 +55,12 @@ def finish_targets(dest):
 
 
 def finish_script():
-    text = image_bridge_script(EXE,SHA,mode='finish').decode('utf-8-sig')
+    return guarded_image_script(EXE,SHA)
+
+
+def guarded_image_script(exe,sha,*,mode='finish'):
+    first,control = (6,9) if mode=='transition' else (4,4)
+    text = image_bridge_script(exe,sha,mode=mode).decode('utf-8-sig')
 
     # 此变体的实时和缓存根必须匹配当前阶段；不能在两个根之间回落。
     text = replace_once(text,"    if ($path -cne 'QApplication.discardChangesDialog' -or $root.Current.ClassName -cne 'QMessageBox') { throw '不是校准窗口' }",
@@ -63,25 +78,32 @@ def finish_script():
              (AutomationId == "QApplication.finishControl" && ClassName == "QWidget"))''')
 
     # 复用原一次性许可、精确点击字段、Invoke 和原窗回执计时；只换各阶段按钮与归属。
+    key_guard = '''        if (key!="finish" && key!="discard-exit") return 0;
+        if (FinishThread(hwnd,main,pid,key=="finish")!=thread) return 0;'''
+    if mode=='transition':
+        key_guard = '''        int stage = key=="discard-original" ? 0 : key=="finish" ? 1 : key=="discard-exit" ? 2 : -1;
+        if (TransitionThread(hwnd,main,control,first,pid,stage)!=thread) return 0;'''
     text = replace_once(text,'''        if (key=="discard-original" || key=="discard-exit") {
             if (hwnd==main || GetWindow(hwnd,4)!=main || IsWindowEnabled(main)) return 0;
-        } else if (hwnd!=main) return 0;''',
-                        '''        if (key!="finish" && key!="discard-exit") return 0;
-        if (FinishThread(hwnd,main,pid,key=="finish")!=thread) return 0;''')
+        } else if (hwnd!=main) return 0;''',key_guard)
     text = replace_once(text,"$s.windowTitle -cne '放弃工作副本更改？'",'$s.windowTitle -cne (Get-FinishWindowContract).title')
     anchor = '    $buttons = @($s.elements | Where-Object { $_.automationId -ceq '
-    text = replace_once(text,anchor,'''    if ($n -eq 4) {
+    text = replace_once(text,anchor,f'''    if ($n -eq {control}) {{
         $e = Assert-FinishControl $s
         if ((ConvertTo-Json -InputObject $op.element -Depth 10 -Compress) -cne
-            (ConvertTo-Json -InputObject $e -Depth 10 -Compress)) { throw '非本代唯一收尾按钮' }
+            (ConvertTo-Json -InputObject $e -Depth 10 -Compress)) {{ throw '非本代唯一收尾按钮' }}
         return $e
-    }
+    }}
 '''+anchor)
-    text = replace_once(text,"$key = if ($n -eq 4) { 'discard-original' }", "$key = if ($n -eq 4) { 'finish' }")
+    if mode=='transition':
+        text = replace_once(text,"$key = if ($n -eq 6) { 'discard-original' } else { 'discard-exit' }",
+                            "$key = if ($n -eq 6) { 'discard-original' } elseif ($n -eq 9) { 'finish' } else { 'discard-exit' }")
+    else:
+        text = replace_once(text,"$key = if ($n -eq 4) { 'discard-original' }", "$key = if ($n -eq 4) { 'finish' }")
     text = replace_once(text,'$cancel = Assert-DiscardRequest $op $s $n','$focusRecord = Assert-DiscardRequest $op $s $n')
-    text = replace_once(text,'''    if ($n -eq 4) { $script:firstMain = $main }
+    text = replace_once(text,f'''    if ($n -eq {first}) {{ $script:firstMain = $main }}
     if ($main -ne $script:firstMain -or $start -gt $script:readStart -or
-        [Ex030KeyGuard]::OwnedDialog($main,$target.Id) -ne $h.ToInt32()) { throw '不是同一主窗或起点改变' }
+        [Ex030KeyGuard]::OwnedDialog($main,$target.Id) -ne $h.ToInt32()) {{ throw '不是同一主窗或起点改变' }}
     $root = Get-OrcaRootElement $target $h''',
                         '''    if ($main -ne $script:finishMain -or $start -gt $script:readStart -or
         (Get-FinishThread $target $h) -ne $thread) { throw '不是同一主窗、线程或起点改变' }
@@ -101,6 +123,13 @@ def finish_script():
             [Ex030KeyGuard]::OwnedDialog($main,$target.Id) -ne $h.ToInt32()) { throw '缺原放弃框新树' }''',
                         '''        Assert-FinishSnap $after $target $h $false $focusRecord $op.element
         if ($after.snapshotId -ceq $s.snapshotId) { throw '缺原窗新树' }''')
+    if mode=='transition':
+        text = replace_once(text,'$script:finishMain','$script:transitionMain')
+        text = replace_once(text,'IntPtr popup,uint pid','IntPtr control,IntPtr first,uint pid')
+        text = replace_once(text,'(gui.capture!=IntPtr.Zero && gui.capture!=popup)','gui.capture!=IntPtr.Zero')
+        text = replace_once(text,'        if (key=="t" && (popup==main || !Bound(popup,pid,thread) || !IsWindowEnabled(popup) || GetWindow(popup,4)!=IntPtr.Zero)) return 0;\n','')
+        text = replace_once(text,'::Before($key,$h,$main,[IntPtr]::Zero,$target.Id',
+                            '::Before($key,$h,$main,$script:transitionControl,$script:transitionFirst,$target.Id')
     return text.encode('utf-8-sig')
 
 

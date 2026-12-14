@@ -80,10 +80,14 @@ def review(mode,name,sha,*,creator=False):
     seq = phases(mode)
     continuation = mode=='continuation'
     finish = mode=='finish'
-    dual = mode=='discard' or continuation or finish
-    if continuation or finish:
-        from p2_continuation import observations,review_observation
-        if finish:
+    transition = mode=='transition'
+    dual = mode=='discard' or continuation or finish or transition
+    if continuation or finish or transition:
+        from p2_continuation import image_stage,observations,review_observation
+        if transition:
+            from p2_transition import transition_sequence
+            seq = transition_sequence(seq)
+        elif finish:
             from p2_finish import finish_sequence
             seq = finish_sequence(seq)
         else:
@@ -109,12 +113,15 @@ def review(mode,name,sha,*,creator=False):
         m = item['marks']
         need(prior<m['start'] and m['post']<closed['exited'],'阶段重叠或桥过早退出')
         prior = m['post']
-        observation = (continuation and n in (2,3,4,7)) or (finish and n in (2,5))
-        stage = ('exit' if phase=='exit-image' else 'business') if observation else phase
+        observation = phase.endswith('-image') or phase=='authorize'
+        stage = image_stage(mode,phase) if observation else phase
         before,after,final = [item[k] for k in ('before','after','final')]
         stable(audit,before,after,final)
         need(before['stamp']==stamp,'阶段间有外部输入')
-        if finish:
+        if transition:
+            from p2_transition import check_previous
+            check_previous(audit,previous,before)
+        elif finish:
             from p2_finish import check_previous
             check_previous(audit,previous,before)
         elif dual:
@@ -126,7 +133,7 @@ def review(mode,name,sha,*,creator=False):
             need(before['qt']['keys']==previous['qt']['keys'] and before['hwnd']==previous['hwnd'] and
                  before['windows']==previous['windows'] and before['threads']==previous['threads'] and
                  before['qt']['ms']>=previous['qt']['ms'],'两键之间窗口或身份跳变')
-        if (continuation and n in (3,4,5,8)) or (finish and not observation):
+        if ((continuation or transition) and n in (3,4)) or ((continuation or finish or transition) and not observation):
             stable(audit,reviewed,before)
         states = [before,after,final]
         if not observation:
@@ -136,7 +143,7 @@ def review(mode,name,sha,*,creator=False):
         for state in states:
             is_post = not observation and state is post
             check_phase = following(mode,action) if is_post else stage
-            Step.check_state(audit,action,check_phase,state,target,is_post,mode=mode,waiting=continuation and observation and n in (2,3))
+            Step.check_state(audit,action,check_phase,state,target,is_post,mode=mode,waiting=(continuation or transition) and observation and n in (2,3))
             need(state['qt'] in records,'缺同次 Qt 记录')
         for row in records:
             clock = 'qpc' if chain or dual else 'ms'
@@ -151,7 +158,7 @@ def review(mode,name,sha,*,creator=False):
             argv = [plan['reader'],phase,'batch'] if helper else [str(root/'bin/orca.exe'),'--p2-once']
             if helper and dual:
                 from discard_sample import reader_args
-                argv = list(map(str,reader_args(Path(plan['reader']),stage)))
+                argv = list(map(str,reader_args(Path(plan['reader']),stage,transition=transition)))
             ready_line = f"{stage}-batch:{info['pid']}:query=false\r\n".encode() if helper else b'p2-ready:no-query\n'
             need(info['argv']==argv and info['image']==argv[0] and info['original_handle'] is True and
                  not info.get('forced') and blob(k+'.ready')==ready_line,'预热身份或原回执异常')
@@ -170,8 +177,10 @@ def review(mode,name,sha,*,creator=False):
             return audit.decode(q),audit.decode(r),cli
         pid = target['pid']
         common = dict(hwnd=hwnd,target=str(pid),provider=ids['provider']['pid'],sidecar=ids['sidecar']['pid'])
-        if finish:
+        if finish or transition:
             common['main'] = int(before['qt']['main'])
+        if transition:
+            common['control'] = int(before['qt']['control'])
         req,reply,cli = response('cli',n,'computer.getAppState',dict(common,phase=phase,frame=n))
         view = audit.decode(blob('reader.raw'))
         snap = reply['snapshot']
@@ -180,8 +189,11 @@ def review(mode,name,sha,*,creator=False):
                                                  snapshots,image_history)
             results.append(result)
             continue
-        if finish:
-            from p2_finish import finish_binding,finish_frame
+        if finish or transition:
+            if transition:
+                from p2_transition import transition_binding as finish_binding,transition_frame as finish_frame
+            else:
+                from p2_finish import finish_binding,finish_frame
             xy,extra = finish_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli,n)
             label,method = action,'computer.click'
         elif dual:
@@ -216,7 +228,7 @@ def review(mode,name,sha,*,creator=False):
                 ident = native['snapshotId']
                 need(audit.text(ident) and ident not in snapshots,'跨阶段代次复用')
                 snapshots.add(ident)
-        if finish:
+        if finish or transition:
             finish_frame(audit,snap,req,res,out,runtime,n+1,folder,issued)
         elif dual:
             check_frame(audit,snap,req,res,out,runtime,n+1,folder,issued,continuation=continuation)
@@ -240,7 +252,9 @@ def review(mode,name,sha,*,creator=False):
         results.append(dict(action=action,nodes=len(view['rows']),**timing(m,report['qpc_hz'],issued)))
     need(stamp==report['post_input'],'末次输入标记不符')
     if dual:
-        if finish:
+        if transition:
+            from p2_transition import check_log
+        elif finish:
             from p2_finish import check_log
         else:
             from p2_discard import check_log
@@ -258,7 +272,7 @@ def review(mode,name,sha,*,creator=False):
         if dual:
             from discard_outer import verify_outer
             verify_outer(audit,name,sha,report)
-        if finish:
+        if finish or transition:
             need(audit.eq(read(BASE/(name+'.operator.once')),dict(plan=sha,session=report['session'])) and
                  audit.file_bytes(BASE/(name+'.operator.exit'))==b'0','缺独立操作者的原计划或外层成功退出记录')
         need(audit.eq(read(slot/'audit.json'),result),'与现场结算不符')

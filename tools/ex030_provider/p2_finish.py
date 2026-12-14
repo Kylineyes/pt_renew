@@ -23,8 +23,8 @@ def finish_sequence(steps):
     return [(steps[0][0],FINISH_IMAGES[2],2),steps[0],(steps[1][0],FINISH_IMAGES[5],5),steps[1]]
 
 
-def control_view(audit,view,target,hwnd):
-    rows = check_rows(audit,view,target,hwnd,'business')
+def control_view(audit,view,target,hwnd,phase='business'):
+    rows = check_rows(audit,view,target,hwnd,phase)
     need([(r['depth'],r['30003'],r['30011']) for r in rows]==LAYOUT and
          rows[0]['30020']==hwnd and rows[0]['30012']=='QWidget' and rows[0]['30005']==TITLE and
          [r['30005'] for r in rows[-4:]]==[TITLE,STATUS,PROCEED,FINISH] and
@@ -80,6 +80,10 @@ def finish_image(audit,root,target,before,view,req,reply,cli,n):
 def finish_binding(audit,before,target,board,view,req,reply,raw,n):
     phase = {3:'business',6:'exit'}[n]
     title,pick = bind_view(audit,before,target,view,phase)
+    return bind_button(audit,before,target,board,view,req,reply,raw,n,title,pick)
+
+
+def bind_button(audit,before,target,board,view,req,reply,raw,n,title,pick):
     audit.native_request(req,target,before['hwnd'])
     need(req['requestId']==n and req['restoreWindow'] is False and digest(board)==audit.BOARD_SHA,
          '非本次收尾整树或输入改变')
@@ -119,6 +123,12 @@ def check_guard(audit,stage,state,ident):
         fixed.update(title=PROMPT,front='other',local='other',default='cancel',escape='cancel',cancelDefault=True,
                      buttonFocus=False)
     need(all(audit.eq(q[k],v) for k,v in fixed.items()),'正常收尾状态、焦点、次数或退场结果不符')
+    check_windows(audit,state,ident,modal,closed)
+
+
+def check_windows(audit,state,ident,modal,closed):
+    q = state['qt']
+    main,control,other = (int(q[k]) for k in ('main','control','other'))
     rows = []
     def window(h,title,owner,enabled,visible):
         return dict(hwnd=h,pid=ident['pid'],title=title,cls='Qt6120QWindowIcon',owner=owner,
@@ -162,24 +172,33 @@ def check_step(audit,records,item,folder):
     ident = dict(pid=before['qt']['pid'])
     check_transition(audit,action,before,post)
     check_guard(audit,next_stage,post,ident)
+    check_signals(audit,records,item,folder,phase,stage,check_guard,'external-finish')
+
+
+def check_signals(audit,records,item,folder,phase,stage,guard,mode):
+    action = item['action']
+    first = action=='finish'
+    before,post = item['before'],item['post']
+    ident = dict(pid=before['qt']['pid'])
     part = [r for r in records if r['phase']==phase]
     for key in ('before','after','final'):
-        check_guard(audit,stage,item[key],ident)
+        guard(audit,stage,item[key],ident)
         need(item[key]['qt'] in part,'缺原窗 Qt 守卫')
     need(post['qt'] in records,'收尾后验非本批原事件')
     active = [r for r in part if r['event'] not in ('ready','sample')]
     names = [r['event'] for r in active]
-    expected = (['prepared','finish-pressed','finish-released','finish-clicked','stop'] if first else
+    prefix = ['prepared'] if mode=='external-finish' else []
+    expected = (prefix+['finish-pressed','finish-released','finish-clicked','stop'] if first else
                 ['close-start','shown']+(['button-focus'] if 'button-focus' in names else [])+
                 ['pressed','released','finished','clicked','destroyed','close-result','control-close-start','control-close-result'])
     need(names==expected,'正常收尾、退场框或关闭事件重复、遗漏或错序')
     events = dict(zip(names,active))
     for r in part:
-        check_board(audit,r,mode='external-finish')
+        check_board(audit,r,mode=mode)
         need(all(r[k]==before['qt'][k] for k in ('main','control','pid','thread')) and
              (r['event']=='close-start' or r['other']==before['qt']['other']),'收尾期间主控窗或退场框改变')
         if r['event']=='ready':
-            check_guard(audit,stage,dict(before,qt=r),ident)
+            guard(audit,stage,dict(before,qt=r),ident)
     issued = item['issued']
     returned,observed = map(int,(folder/(action+'.observe')).read_text('ascii').split(','))
     pressed,released = [events[('finish-' if first else '')+k]['qpc'] for k in ('pressed','released')]
@@ -193,7 +212,7 @@ def check_step(audit,records,item,folder):
                  r['closeCalls']==0 and r['drained'] is False and not r['modal'] and
                  (r['finishPressed'],r['finishReleased'],r['finishClicked'])==counts,'收尾信号、自然焦点或关闭时机不符')
         starts = [r for r in records if r['event']=='close-start']
-        shown = [r for r in records if r['event']=='shown']
+        shown = [r for r in records if r['event']=='shown' and r['phase']=='exit']
         need(events['stop']['reason']=='user-stop' and len(starts)==len(shown)==1 and
              starts[0]['phase']=='exit' and starts[0]['drained'] is True and starts[0]['closeCalls']==1 and
              events['stop']['qpc']<=starts[0]['qpc']<shown[0]['qpc']<=post['qt']['qpc'] and

@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -289,6 +289,41 @@ python -B tools/ex030_provider/review_p2.py --mode keys --run ex030-ed945e7f5c3c
 python -B tools/ex030_provider/review_p2.py --mode values --run ex030-35dc3e5b329241278c4cbc2424ac341b --plan-hash 50b908c23d2af340dab1a10935d1b3f5d1fef74d7d44817a8f0a237bb8936fb2
 ~~~
 
+<a id="ex030-p2-transition"></a>
+
+### P2 业务放弃后转场：离屏未自然转焦，Windows 未实测
+
+**问题。** [单独收尾](#ex030-p2-finish)只能证明新显示的控制窗能触发关闭。此处改为合成 A 同步重读：先显示控制窗，再显示主窗，不隐藏、重显或强激活。要求两窗独立且各显示一次，主窗自然在前、画布聚焦，才允许进入业务框。用此顺序建立“业务前控制窗已在后台”的起点，不声称复现正式宿主的初始显示次序或选线操作；不运行 B/C、control、H1 或 H2。以下两种 EXE 不可互换。
+
+**同批核验。** 基线 `3d2a4af`，协调 Pi `01a27654-035e-72e5-9f94-8e4b8ac7c033`。本节本机证据相对 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/`。子任务核实为 `cyxbmw/gpt-6.2-sol/high`。
+
+- `candidate/REPORT.md`，Pi `01a27659-b53a-72e5-9f94-8e4ca6c4cfe5`。[复核工具](../../../tools/ex030_provider/h2_candidate.py)不导入老启动脚本。`a7a9d33` 的 [current](#ex030-current-host) 与当前主窗、重入测试已有实质差异；`8c7b0ce` 的 [target](#ex030-target-host) 在 src、tests 和根 CMake 范围内只差文档测试。两批各 69 项输入、分别 21/22 项脚本及清单、旧槽和原等待分开检查。未修改会拒绝当前检出的旧验证器。新工具固定构建前快照，后继提交还要求基线祖先关系、HEAD、索引、工作树与 155 项保护文件匹配，不能用反向暂存掩盖产品改动。
+- **只核映像，不启动。** 复用同一份宿主源和 `build/ex030-target/` 下三份 Release 库，独立编译 `build/ex030-h2-transition/ex030-host.exe`，766464 字节，SHA-256 `91aedd874b3e9cc2e2f6e40f147f37d7ed69c01f07f3e2c15a2f79fa787efd09`。构建前后核对实际命令、621 项包含文件、编译器、SDK、Qt 和四个合成输入。保留 `host.obj` 供清单复算。两份离线入口分别绑定 `718e4cf2…`、`a7e723d5…` 及已消费槽；旧可见入口绑定 `251b0965…`。**尚无核准的新可见启动器与适配器**，旧批次的 H2 结果不属于此 EXE。[反例测试](../../../tools/ex030_provider/test_h2_candidate.py)涵盖换库、替换输出、错信任摘要等。只读复算（从仓库根执行）：
+
+~~~powershell
+python -X utf8 -I -S -B tools/ex030_provider/h2_candidate.py --verify bbb6004e91f05bf42db2212a13c06e12ed8b54c88cea9a048e7c79583b1c41e0
+~~~
+
+**独立转场探针。** `probe/summary.md`，Pi `01a27659-b572-72e5-9f94-8e5129c0834f`。[构建](../../../tools/ex030_provider/build-keys.ps1) `-Transition` 也只链接 target 三库，`build/ex030-p2-transition/discard.exe` SHA-256 `405f928c5c33be16c090a55c7197252d8d73b767d477218fd4e71b99677fbe37`。现场入口只准此探针 `--external-transition`，总硬上限 240 秒。新场景名 `p2-transition`，拒绝三图批的许可。
+
+| 帧 | 预定工作 | 拒绝边界 |
+| --- | --- | --- |
+| 1 | 独立握手 | 资格槽不得截图、输入或启动探针 |
+| 2→3→4 | 首框实读、重新双读发布一次续行、原框再实读 | 两次均须默认取消，同框嵌套重读 A 被拒；续行限首框出现后 120 秒内消费 |
+| 5→6 | 业务放弃一次 | 释放前原框回执，销毁后同步外层返回 false，保留修订 3、原工作副本、几何及撤销状态 |
+| 转场 | 从首框销毁起，严格小于 1500 ms 观察原控制窗自然前景 | Qt 与独立 Win32 线程焦点取样；只回主窗、空焦点或重建控制窗不能继续。观察不是点击许可 |
+| 7→8→9 | 控制窗实读，另读整树再点击正常收尾 | 必须已聚焦正常收尾，禁用同步探测 B。仅用户收尾事件且排空后才进入关窗 |
+| 10→11→12 | 新退场框实读，另读整树再放弃一次 | 主窗直接拥有、不同于首框；主窗先关，控制窗随后，至少观察 4100 ms，原等待 0/0 |
+
+[连续校验](../../../tools/ex030_provider/p2_transition.py)要求四图分开实读，前两图同窗，其余各自不同；同一操作者、不同原请求、快照、路径及读取回执。取图不给动作索引，每步从首次守卫前起计，双读及发布／调用前均严格小于 500 ms。状态不清即停，原操作不补发。`business.json` 的 `transfer` 仅保存实际采到的 Win32 样本，失败的部分记录不能作为通过结算。
+
+**离屏结果。** [探针](../../../tools/ex030_provider/DiscardProbe.cpp)的[离屏自测](../../../tools/ex030_provider/verify_transition.py) 9/9 符合各自预期：四个旧模式退出 0，三种入口误用退出 2，错误场景和自然转焦未达标均退出 10。`probe/offscreen/natural/qt.jsonl` 显示首框续行和放弃完成，主窗与控制窗未换代；销毁后 1–1481 ms 共 38 次采样均为 `front=local=focus=none`。1521 ms 的下一周期只记失败，未点收尾、未出现退场框。**这证明拒绝有效，不是 Windows 转场结果。** [时序反例与分帧内存回放](../../../tools/ex030_provider/test_transition.py)覆盖四图、三击及两类焦点证据；不同旧槽只验证各自字段，不能拼作实机成功。
+
+**无窗资格，不含现场。** Pi `01a27659-b554-72e5-9f94-8e4eed0e6731` 的[转场桥](../../../tools/ex030_provider/transition_build.py)单独绑定主窗和控制窗，按 business、control、exit 三阶段限定 HWND、owner、线程、控件及焦点。授权整树与每次点击前整树各自独立；仅第 6、9、12 帧能点击。[桥测试](../../../tools/ex030_provider/test_transition_bridge.py)使用模拟窗口和编译后的守卫模型，不代替实测。`bridge/` 保留结果。协调核对已生成的脚本和组件，独立制品 `live-transition` 清单 `e89b5f11cbb0fc46dddeff4f67a4a52a72b7ada5bdfdba0951d5ed7fe0f28634`，资格槽 `ex030-0547fa3775e045e68f658f4a063fa5bc`，仅握手 1 帧、17 对进程事件，CLI、运行时、侧车和提供方原等待为 0，无强退或残留。未签发现场计划。
+
+- P2 101 项、候选 10 项、P1／隔离／读取 35 项、几何及文档 19 项通过；七步、双放弃、三图续行、独立收尾的历史原槽各自只读复核通过。核进程、路径、链接、完整集合、大小与摘要后移除无窗重复件 302 个及探针编译对象 1 个，净减 174223839 字节，归档新增 0，见 `cleanup-hello.json`。保留本批独立构建及原资格证据。`python -B tools/ex030_provider/p2_plan.py --project-pve --mode transition` 清理后复核 301 项通过，无 `--reserve` 不签发。
+- 现场前重新确认桌面空闲。只允许一名独立指定 Pi 操作者使用[原图入口](../../../tools/ex030_provider/image_wait.py)的 `transition` 模式。转焦不成立时记录原控制窗、主窗与首框的真实归属、焦点、截止和两级原等待；不换输入通道，不将失败后的退出视为正常收尾。未核准完整转场及新宿主入口前不启动可见 H2。
+
 <a id="ex030-p2-finish"></a>
 
 ### P2 外部“正常收尾”：Windows 独立控制窗两图两击通过
@@ -487,7 +522,7 @@ python -B tools/ex030_provider/review_p2.py --mode commit --run ex030-0ea420a8e8
 **以下为 H2 的剩余门槛。** [批量采样](#ex030-cache)的 `main` 阶段是校准器已用进程内接口选好 FT 的状态。冻结宿主 `beginH2()` 只在 offscreen 调用 `focusPrimitive`，可见模式从未选线的 A 开始。须另外验证以下两端：
 
 - **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。[专用选线和键盘探针](#ex030-p2-live)与[字段 20/15](#ex030-p2-values)已分槽通过；[七步串联](#ex030-p2-chain)已在独立探针通过，不能直接替换映像迁入正式宿主。正式链的主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
-- **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。[移动提交](#ex030-p2-commit)和[同宿主串联](#ex030-p2-chain)均已取得原框新树；[双放弃框](#ex030-p2-discard)与[三图实读、一次续行](#ex030-p2-continuation)已在独立 A 重读和自动关闭流程实测，[外部正常收尾](#ex030-p2-finish)另在独立新显示的控制窗验证。正式宿主仍须验证业务放弃后后台控制窗的自然前景及完整退场。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
+- **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。[移动提交](#ex030-p2-commit)和[同宿主串联](#ex030-p2-chain)均已取得原框新树；[双放弃框](#ex030-p2-discard)与[三图实读、一次续行](#ex030-p2-continuation)已在独立 A 重读和自动关闭流程实测，[外部正常收尾](#ex030-p2-finish)另在独立新显示的控制窗验证。[连续转场](#ex030-p2-transition)离屏未自然转焦；正式宿主仍须验证业务放弃后后台控制窗的自然前景及完整退场。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
 
 本机 `.local-analysis/acceptance-wave/ex030-orca/gates/`，Pi `01a27126-dc0e-745c-a2e1-1119cbd095b8`。核验 32 项清单，`model-run-4` 的 21 项离线测试通过，覆盖 12 个模拟动作位置的 108 个调用前拒绝与 72 个调用后未知不重发子例；仅限单一合成所有者，不证明运行时或 OS 恰好送达一次。`audit-run-4` 复核 69 项历史输入、22 项脚本及清单；`legacy-candidate` 仍退出 1，未放宽候选条件。旧失败及原始日志留在同目录。
 
@@ -647,7 +682,7 @@ python -B tools/ex030_provider/review_p2.py --mode commit --run ex030-0ea420a8e8
 
 本机 `.local-analysis/acceptance-wave/ex030-target/`：`candidate.json`、`frozen.json`、`offscreen/result.json`、`bridge.log` 和 `reviewed.json`。当次运行 `python -B .local-analysis/acceptance-wave/ex030-target/check_current.py` 原位核对 22 项脚本及清单、宿主、事件和两层等待。旧批次验证器会因本次产品与测试源码变化拒绝当前检出，不能回写旧清单或把两批结果互换。`check_previous.py` 对上轮 69 项输入中 67 项原位核对，主窗和重入测试源码取 `6418c12` 的 CRLF 检出字节；旧宿主、事件摘要和 21 项脚本也匹配（两份审计脚本按 LF 核）。
 
-**文档重构后的复核**：`check_current.py` 将 `src/`、整个 `tests/` 和根 CMake 与 `8c7b0ce` 比较。仅 `tests/test_exploration_docs.py` 变化也使它拒绝（退出 1）。另行只读核对 69 项输入、22 项脚本及清单、宿主摘要和原事件几何均相符，仅供历史追溯。未改旧检查器或冻结材料，未启动任何宿主；下次现场仍须核准当时的候选及验证链。
+**文档重构后的复核**：`check_current.py` 将 `src/`、整个 `tests/` 和根 CMake 与 `8c7b0ce` 比较。仅 `tests/test_exploration_docs.py` 变化也使它拒绝（退出 1）。另行只读核对 69 项输入、22 项脚本及清单、宿主摘要和原事件几何均相符，仅供历史追溯。未改旧检查器或冻结材料，未启动任何宿主；[新候选同批复算](#ex030-p2-transition)不替代可见启动器及验证链的核准。
 
 <a id="ex030-current-host"></a>
 

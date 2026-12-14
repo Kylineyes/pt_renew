@@ -5,7 +5,7 @@ import re
 import struct
 import time
 
-from continuation_review import FINISH_IMAGES,IMAGES,accept_image,check_ack,journal_path
+from continuation_review import IMAGE_MODES,IMAGES,accept_image,check_ack,journal_path
 from guest_runtime import digest,need
 from p1_plan import save
 from p2_discard import PROMPT,button,check_guard,check_link,check_view,discard_binding,native_tree
@@ -24,11 +24,12 @@ def regular(path):
     return path
 
 
-def declaration(audit,slot,target):
+def declaration(audit,slot,target,mode='continuation'):
+    need(mode in ('continuation','transition'),'非续行模式')
     raw = audit.file_bytes(regular(slot/'expected-continuation.json'))
     obj = audit.decode(raw)
     need(len(raw)<=4096 and isinstance(obj['nonce'],str) and re.fullmatch('[0-9a-f]{32}',obj['nonce']) and
-         audit.eq(obj,dict(nonce=obj['nonce'],pid=target['pid'],birth=str(target['birth']),scenario='p2-continuation')),
+         audit.eq(obj,dict(nonce=obj['nonce'],pid=target['pid'],birth=str(target['birth']),scenario='p2-'+mode)),
          '续行声明不是本槽目标、出生时刻或指定场景')
     return raw
 
@@ -88,7 +89,7 @@ def check_image(audit,root,target,h,view,req,reply,cli,n,title,check_button):
 
 def image_request(audit,report,slot,item,cli,token,data):
     finish = report['mode']=='finish'
-    phase = (FINISH_IMAGES if finish else IMAGES)[item['frame']]
+    phase = IMAGE_MODES[report['mode']][item['frame']]
     limit = 600_000_000 if not finish and item['frame']==2 else 350_000_000
     return dict(run=report['run'],plan=report['plan_hash'],session=report['session'],journal=report['journal'],
                 phase=phase,frame=item['frame'],pid=report['target']['pid'],birth=report['target']['birth'],
@@ -99,7 +100,7 @@ def image_request(audit,report,slot,item,cli,token,data):
 
 def check_review(owner,frame):
     # 读图意见只供紧随其后的一个阶段；先核原图与意见，再预热，绝不拿旧菜单树发动作。
-    phase = FINISH_IMAGES[frame-1] if owner.mode=='finish' else IMAGES[frame-1]
+    phase = IMAGE_MODES[owner.mode][frame-1]
     request,files = owner.review
     need(request['phase']==phase and tick()<request['deadline'] and
          all(digest(path)==sha for path,sha in files.items()),'读图意见过期、错帧或原文件变化')
@@ -108,13 +109,14 @@ def check_review(owner,frame):
 class Observation(Step):
     def __init__(self,o,n):
         self.finish = o.mode=='finish'
-        images = FINISH_IMAGES if self.finish else IMAGES
+        self.transition = o.mode=='transition'
+        images = IMAGE_MODES[o.mode]
         self.image = n in images
         need(self.image or (not self.finish and n==3),'未定义的取证帧')
         phase = images.get(n,'authorize')
-        action = 'discard-exit' if phase=='exit-image' else 'finish' if self.finish else 'discard-original'
+        action = {'exit-image':'discard-exit','control-image':'finish'}.get(phase,'discard-original')
         super().__init__(o,action,phase,n)
-        self.reader_phase = 'exit' if phase=='exit-image' else 'business'
+        self.reader_phase = image_stage(o.mode,phase)
 
     def once(self,stack):
         o,a = self.o,self.audit
@@ -123,7 +125,10 @@ class Observation(Step):
         cli,reader = [self.warm(stack,k) for k in ('cli','reader')]
         need(not (self.trace/f'rpc-{self.frame}.json').exists(),'预热时已有请求')
         start,before,after,_,view,req,res,out = self.sample(cli,reader,image=self.image)
-        if self.finish:
+        if self.transition:
+            from p2_transition import check_previous,transition_binding,transition_image
+            check_previous(a,o.previous,before)
+        elif self.finish:
             from p2_finish import check_previous,finish_image
             check_previous(a,o.previous,before)
         else:
@@ -131,7 +136,12 @@ class Observation(Step):
         o.fresh_snapshot(res['snapshot'])
         target = o.record['target']
         need(digest(o.slot/'A.PCB')==a.BOARD_SHA,'原图阶段输入变化')
-        if self.finish:
+        if self.transition:
+            if self.image:
+                data = transition_image(a,o.root,target,before,view,req,res,out,self.frame)
+            else:
+                transition_binding(a,before,target,o.slot/'A.PCB',view,req,res,out,3)
+        elif self.finish:
             data = finish_image(a,o.root,target,before,view,req,res,out,self.frame)
         elif self.image:
             data = image_binding(a,o.root,target,before,view,req,res,out,self.frame)
@@ -145,7 +155,7 @@ class Observation(Step):
             self.ask(data,out,None)
             self.mark('post')
             return
-        token = declaration(a,o.slot,target)
+        token = declaration(a,o.slot,target,o.mode)
         if self.frame==2:
             o.token = token
         need(o.token==token,'读图后声明改变')
@@ -182,10 +192,10 @@ class Observation(Step):
         ack = a.read(regular(ack_file))
         need(a.eq(a.read(regular(request_file)),request) and a.file_bytes(regular(path))==data,'原图或请求被改写')
         check_ack(a,request,ack,journal_path(),self.mark('received'))
-        accept_image(o.image_history,ack,finish=self.finish)
+        accept_image(o.image_history,ack,finish=self.finish,transition=self.transition)
         o.last_read = self.data['approved'] = self.guard(self.reader_phase)
         stable(a,self.data['before'],o.last_read)
-        need(tick()<request['deadline'] and (self.finish or token==declaration(a,o.slot,o.record['target'])),
+        need(tick()<request['deadline'] and (self.finish or token==declaration(a,o.slot,o.record['target'],o.mode)),
              '审核过期或声明改变')
         o.review = request,files
 
@@ -196,7 +206,7 @@ class Observation(Step):
         save(pending,token)
         check_review(o,self.frame)
         stable(a,self.data['final'],self.guard('business'))
-        need(declaration(a,o.slot,o.record['target'])==token and not (o.slot/'continuation-consumed.json').exists()
+        need(declaration(a,o.slot,o.record['target'],o.mode)==token and not (o.slot/'continuation-consumed.json').exists()
              and a.file_bytes(regular(pending))==token and input_stamp()==o.stamp,'发布前声明、输入或文件变化')
         budget(start,self.mark('publish'),o.hz)
         need(self.marks['publish']<o.review[0]['deadline'],'实读意见已到期')
@@ -214,12 +224,21 @@ def same_box(audit,before,after):
          '续行跨框、线程、输入或文档变化')
 
 
+def image_stage(mode,phase):
+    if phase=='control-image' and mode=='transition':
+        return 'control'
+    return 'exit' if phase=='exit-image' else 'business'
+
+
 def observe(o,frame):
     if o.mode=='finish':
         need(frame in (3,6),'未知收尾阶段')
         if frame==3:
             o.image_history = []
         o.await_state('business' if frame==3 else 'exit')
+        Observation(o,frame-1).run()
+    elif o.mode=='transition' and frame in (8,11):
+        o.await_state('control' if frame==8 else 'exit')
         Observation(o,frame-1).run()
     elif frame==5:
         o.image_history = []
@@ -246,8 +265,9 @@ def review_observation(audit,root,slot,report,item,view,req,reply,cli,records,sn
     target = report['target']
     n,phase,before,m = (item[k] for k in ('frame','phase','before','marks'))
     finish = report['mode']=='finish'
-    images = FINISH_IMAGES if finish else IMAGES
-    stage = 'exit' if phase=='exit-image' else 'business'
+    transition = report['mode']=='transition'
+    images = IMAGE_MODES[report['mode']]
+    stage = image_stage(report['mode'],phase)
     h = before['hwnd']
     snap = reply['snapshot']['snapshotId']
     need(audit.text(snap) and snap not in snapshots,'复用了取证或动作快照')
@@ -262,15 +282,19 @@ def review_observation(audit,root,slot,report,item,view,req,reply,cli,records,sn
             order([m[key+'_publish'],m[key+'_'+suffix],m[key+'_complete']])
     order([m['cli_publish'],m['reader_publish'],min(m['reader_complete'],m['cli_complete'])])
     if not finish:
-        token = declaration(audit,slot,target)
+        token = declaration(audit,slot,target,report['mode'])
         consumed(audit,slot,token)
     budget(m['start'],m['checked'],report['qpc_hz'])
     result = dict(phase=phase,nodes=len(view['rows']),checked_ms=(m['checked']-m['start'])/10000)
     if not finish and n==3:
-        discard_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli,n,continuation=True)
+        if transition:
+            from p2_transition import transition_binding
+            transition_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli,n)
+        else:
+            discard_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli,n,continuation=True)
         accepted = item['accepted']
         same_box(audit,before,accepted)
-        check_guard(audit,stage,accepted,target)
+        Step.check_state(audit,item['action'],stage,accepted,target,mode=report['mode'])
         events = [q for q in records if q['event'] in ('continuation-consumed','inner-read-start','inner-read-result')]
         need(accepted['qt'] in records and [q['event'] for q in events]==[
              'continuation-consumed','inner-read-start','inner-read-result'],'消费或嵌套读取不唯一')
@@ -279,7 +303,10 @@ def review_observation(audit,root,slot,report,item,view,req,reply,cli,records,sn
         budget(m['start'],m['published'],report['qpc_hz'])
         result.update(publish_ms=(m['published']-m['start'])/10000)
         return accepted,result
-    if finish:
+    if transition:
+        from p2_transition import transition_image
+        data = transition_image(audit,root,target,before,view,req,reply,cli,n)
+    elif finish:
         from p2_finish import finish_image
         token = None
         data = finish_image(audit,root,target,before,view,req,reply,cli,n)
@@ -290,9 +317,9 @@ def review_observation(audit,root,slot,report,item,view,req,reply,cli,records,sn
     need(audit.eq(audit.read(regular(slot/(phase+'.request.json'))),request),'原图请求漂移')
     ack = audit.read(regular(slot/(phase+'.ack.json')))
     check_ack(audit,request,ack,regular(Path(report['journal'])),m['received'])
-    accept_image(image_history,ack,finish=finish)
+    accept_image(image_history,ack,finish=finish,transition=transition)
     order([m['checked'],m['request'],m['received'],m['post'],request['deadline']])
-    following = stage if finish else {2:'authorize',4:'business',7:'exit'}[n]
+    following = 'authorize' if phase=='before-image' else stage
     next_item = audit.read(slot/(following+'.json'))
     issued = next_item['marks']['publish'] if following=='authorize' else next_item['issued']
     need(m['post']<next_item['marks']['start']<=issued<request['deadline'],'续行或点击没有使用本次有效意见')
