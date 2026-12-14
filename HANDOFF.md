@@ -2,13 +2,13 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) 受阻，无在途现场。CLI 能力、身份链、退出和只读输入已核。未测读窗。
+[EX-030](docs/exploration-backlog.md#ex-030) 受阻，无在途现场。主窗已到提供方，缺密码属性拒绝。两批不重发。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-p1-contract)：新槽接只读权限、退出和真实时钟。禁改系统、安装及执行策略。P1 同通道双路 <500 ms 后另槽校准首次选线。弹窗送达、原图实读及退场未核准不启 H2。禁旧索引、强行激活、换通道。
+1. [外部 H2](docs/verification/product/parallel-save-hardening-live.md#ex030-read-route)：诊断缺属性节点和作业事件差额。禁改系统、安装及执行策略。P1 同通道双路 <500 ms 后另槽校准首次选线。弹窗送达、原图实读及退场未核准不启 H2。禁旧索引、强行激活、换通道。
 2. CLI 缺自然加载内展开与关板送达。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制
@@ -20,7 +20,7 @@
 
 ## 按需查证
 
-本机 `.local-analysis/acceptance-wave/ex030-orca/pve/witness/`、`build/pve30/dist/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。须核准同批候选和启动器。
+本机 `.local-analysis/acceptance-wave/ex030-orca/pve/read/`、`build/pve30/read-catalog/`。文档单测有变，[旧宿主校验](docs/verification/product/parallel-save-hardening-live.md#ex030-target-host)拒绝当前检出。须核准同批候选和启动器。
 
 <a id="history"></a>
 

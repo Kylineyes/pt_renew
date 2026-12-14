@@ -1,0 +1,162 @@
+"""用已核源码和上游打包器另建只读候选。不覆盖资格制品，不启动可见窗口。"""
+import argparse
+import ctypes as ct
+import json
+from pathlib import Path
+import shutil
+import subprocess as sp
+
+from guest_runtime import COMMIT, TOOLS, digest, inventory, need
+from pve_build import ROOT, PROJECT, check_machine, check_source, environment
+from pve_preflight import check_read_inputs
+from pve_probe import PROVIDER, CRITICAL
+
+HERE = Path(__file__).resolve().parent
+REPO = ROOT/'src'
+BATCH = PROJECT/'build/ex030-cache/batch.exe'
+READ = ROOT/'read-catalog'
+NODE_REL = Path('runtimes')/('node-'+TOOLS['node'][3])/'node.exe'
+
+
+def inputs(clock_hash,script_hash):
+    """每处锚点必须唯一；只更改本次打包的内存输入。"""
+    changes = {}
+    def patch(name,before,after):
+        key = 'src/main/'+name+'.ts'
+        source = changes.get(key) or (REPO/key).read_text('utf-8')
+        need(source.count(before)==1, '只读改动锚点漂移：'+name)
+        changes[key] = source.replace(before,after)
+
+    policy = 'orcad/host-runtime/pipe-policy'
+    patch(policy,digest(PROVIDER),script_hash)
+    patch(policy,"  if (process.env.EX030_PROBE_ONLY === '1') {", """  if (process.env.EX030_SELECT || process.env.EX030_READ !== '1') throw new Error('不是只读槽')
+  if (process.env.EX030_PROBE_ONLY === '1') {""")
+    side = 'computer/sidecar-transport/sidecar-client'
+    desk = 'computer/desktop-script/runtime-host/desktop-script-'
+    # 资格与真实只读均使用相同的显式收尾；RPC 和提供方的资格模式禁读判断不动。
+    for key in ('computer/computer-sidecar',desk+'serve-channel',side):
+        patch(key,"process.env.EX030_PROBE_ONLY === '1'","process.env.EX030_READ === '1'")
+    patch(side,"(process.env.EX030_PROBE_ONLY !== '1' || receipt === 'provider-closed\\n')",
+          "receipt === 'provider-closed\\n'")
+    rpc = 'runtime/rpc/server/runtime-rpc-request-admission'
+    stamp = (HERE/'read-clock.ts').read_text('utf-8').replace('@@CLOCK@@',clock_hash)
+    patch(rpc,'    const parsed = this.parseAndAuth(rawMessage)',
+          '    const received = readTick()\n    const parsed = this.parseAndAuth(rawMessage)')
+    # 上游 CLI 本地目标解析先并发查本槽目录。仅转交两个精确形状的请求，不伪造空结果。
+    patch(rpc,'    if (!["status.get", "computer.capabilities", "computer.getAppState"].includes(request.method)) {',
+          """    const catalogKey = request.method === 'worktree.list' ? 'worktrees' :
+      request.method === 'folderWorkspace.list' ? 'folderWorkspaces' : undefined
+    if (catalogKey) {
+      const shape = JSON.stringify(request.params ?? {})
+      if (callerScope.kind !== 'owner' || !process.env.EX030_TARGET_PID ||
+          shape !== (catalogKey === 'worktrees' ? '{"limit":10000}' : '{}')) {
+        return this.buildError(request.id, 'bad_request', '不接受其它目录查询')
+      }
+    } else if (!["status.get", "computer.capabilities", "computer.getAppState"].includes(request.method)) {""")
+    patch(rpc,'      return await this.dispatcher.dispatch(request, {','      const reply = await this.dispatcher.dispatch(request, {')
+    patch(rpc,'    } finally {\n      this.releaseLongPoll(longPoll)',"""      if (catalogKey) {
+        const result = reply.ok ? reply.result as Record<string, unknown> : undefined
+        const rows = result?.[catalogKey]
+        if (!Array.isArray(rows) || rows.length !== 0) {
+          return this.buildError(request.id, 'bad_request', '本槽目录非空或不可核验')
+        }
+        readSave(`catalog-${readCalls}-${catalogKey}.json`, JSON.stringify({method:request.method,
+          runtimePid:process.pid,received,empty:true}))
+      }
+      return reply
+    } finally {
+      this.releaseLongPoll(longPoll)""")
+    marker = '    // Only long polls consume admission slots;'
+    patch(rpc,marker,"""    if (request.method === 'computer.getAppState' || request.method === 'computer.capabilities') {
+      if (callerScope.kind !== 'owner') return this.buildError(request.id, 'bad_request', '非本机所有者')
+      if (++readCalls > 5) throw new Error('只读次数越界')
+      readSave(`rpc-${readCalls}.json`, JSON.stringify({runtime_received: received,
+        runtimePid: process.pid, cliId: request.id, method: request.method}))
+    }
+"""+marker)
+    changes['src/main/'+rpc+'.ts'] = stamp+'\nlet readCalls = 0\n'+changes['src/main/'+rpc+'.ts']
+    channel = desk+'serve-channel'
+    patch(channel,'    this.child.stdin.write(payload, (error) => {',"""    if (++readFrames > 5) throw new Error('提供方次数越界')
+    const sent = readTick()
+    this.child.stdin.write(payload, (error) => {""")
+    patch(channel,'  }\n\n  stop(): void {',"""    readSave(`request-${readFrames}.raw`,payload)
+    readSave(`sent-${readFrames}.json`,JSON.stringify({provider_sent:sent,providerPid:this.child.pid,sidecarPid:process.pid}))
+  }
+
+  stop(): void {""")
+    patch(channel,'        this.handlers.onLine(line)',"""        const received = readTick()
+        const frame = line + (end === newline ? '\\n' : '\\r\\n')
+        if (!readReady) {
+          readSave('provider-ready.raw',frame)
+          readReady = true
+        } else {
+          readSave(`response-${readFrames}.raw`,frame)
+          readSave(`received-${readFrames}.json`,JSON.stringify({provider_received:received,
+            providerPid:this.child.pid,sidecarPid:process.pid}))
+        }
+        this.handlers.onLine(line)""")
+    changes['src/main/'+channel+'.ts'] = stamp+'\nlet readFrames = 0, readReady = false\n'+changes['src/main/'+channel+'.ts']
+    return changes
+
+
+def make_clock(dest,env):
+    sdk = ROOT/'gyp/24.22.3'
+    lib = sdk/'x64/node.lib'
+    need(digest(lib)==digest(ROOT/'cache/node-v24.22.3-win-x64-node.lib'),'Node 导入库变化')
+    clock = dest/'read-clock.node'
+    compiler = shutil.which('cl.exe',path=env['PATH'])
+    need(compiler,'缺少编译器')
+    sp.run([compiler,'/nologo','/utf-8','/O2','/MT','/LD','/I',sdk/'include/node',HERE/'ReadClock.cpp',
+            lib,'/link','/OUT:'+str(clock)],cwd=dest,env=env,check=True,timeout=60)
+    def counter():
+        v = ct.c_int64()
+        need(ct.windll.kernel32.QueryPerformanceCounter(ct.byref(v)),'QPC 不可用')
+        return v.value
+    start = counter()
+    raw = sp.check_output([ROOT/'bin/node.exe','-e',"console.log(require('./read-clock.node')())"],
+                          env=env,cwd=dest,timeout=10)
+    need(start<=int(raw)<=counter(),'Node 时钟与 Windows QPC 不同源')
+    return clock
+
+
+def build(dest):
+    check_read_inputs()
+    env = environment(ROOT)
+    check_source(REPO,env)
+    need(dest.resolve()==dest and dest.parent==ROOT,'拒绝重定向或其它构建目录')
+    dest.mkdir(mode=0o700)
+    clock = make_clock(dest,env)
+    script = dest/'runtime.ps1'
+    anchor = b"[IO.Path]::Combine($PSScriptRoot,'target','batch.exe')"
+    raw = PROVIDER.read_bytes()
+    need(raw.count(anchor)==1,'不是已知校准入口')
+    script.write_bytes(raw.replace(anchor,("'"+str(BATCH).replace("'","''")+"'").encode()))
+    changes = inputs(digest(clock),digest(script))
+    files = dest/'inputs.json'
+    files.write_text(json.dumps(changes,sort_keys=True),encoding='utf-8')
+    node = dest/NODE_REL
+    node.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT/'bin/node.exe',node)
+    need(digest(node)==TOOLS['node'][3],'Node 版本有变')
+    slot = dest/'orcad'
+    env.update(ORCAD_BUILD_TARGET='win32-x64',ORCAD_OUT_DIR=str(slot),ORCAD_NODE_RUNTIME_PATH=str(node),
+               ORCAD_PREBUILDS_DIR=str(REPO/'out/orcad-prebuilds'))
+    sp.run([node,'--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',HERE/'read-bundle.mjs',files],
+           cwd=REPO,env=env,stdin=sp.DEVNULL,check=True,timeout=300)
+    data = inventory(slot)
+    need(set(CRITICAL)<=data.keys() and json.loads((slot/'out/package.json').read_bytes())['commit']==COMMIT,
+         '只读构建不完整')
+    check_read_inputs()
+    check_source(REPO,env)
+    manifest = dest/'manifest.json'
+    with manifest.open('x',encoding='utf-8') as f:
+        json.dump(dict(slot=data,node=digest(node),clock=digest(clock),script=digest(script),inputs=digest(files),
+                       batch=digest(BATCH)),f,sort_keys=True,indent=2)
+    print('只读构建清单：',digest(manifest))
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--project-pve',action='store_true')
+    check_machine(parser.parse_args().project_pve)
+    build(READ)

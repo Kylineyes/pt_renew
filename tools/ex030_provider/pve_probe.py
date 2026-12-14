@@ -64,15 +64,17 @@ def job_pids(job):
     return set(buf[1:count+1])-{os.getpid()}
 
 
-def hold_children(stack,job,server):
+def hold_children(stack,job,server,*,node=NODE,companions=()):
     """CLI 返回后保留常驻子进程原句柄。退出后不按 PID 补查。"""
     api = ct.WinDLL('kernel32',use_last_error=True)
     api.OpenProcess.restype = w.HANDLE
-    expected = {'sidecar':NODE, 'provider':SHELL}
+    expected = {'sidecar':node, 'provider':SHELL}
     found = {}
     members = job_pids(job)
     need(server in members,'运行时不属于本次作业')
-    for pid in members-{server}:
+    for companion in companions:
+        need(companion.pid in members and companion.poll() is None,'已登记的校准进程不在本作业')
+    for pid in members-{server}-{p.pid for p in companions}:
         handle = w.HANDLE(api.OpenProcess(0x101000,False,pid))  # 同步与有限查询
         need(handle.value,'无法持有作业进程')
         stack.callback(api.CloseHandle,handle)
@@ -179,8 +181,8 @@ def capabilities(launcher,root,env,job,record):
                 record['cli_forced'] = True
 
 
-def query(root,job,env,launcher,record):
-    with ExitStack() as handles, sp.Popen([NODE,SLOT/'orcad-server.js'],cwd=root,env=env,stdin=sp.PIPE,stdout=sp.PIPE,
+def query(root,job,env,launcher,record,*,node=NODE,slot=SLOT,companions=(),on_ready=None):
+    with ExitStack() as handles, sp.Popen([node,slot/'orcad-server.js'],cwd=root,env=env,stdin=sp.PIPE,stdout=sp.PIPE,
                   stderr=sp.PIPE,creationflags=sp.CREATE_NO_WINDOW) as server:
         try:
             lines = []
@@ -190,7 +192,7 @@ def query(root,job,env,launcher,record):
             need(not reader.is_alive() and lines and lines[0].endswith(b'\n'),'就绪超时或不完整')
             ready = accept_ready(lines[0],server.pid)
             check_pipe(ready,server)
-            initial = identify(w.HANDLE(int(server._handle)),NODE,job)
+            initial = identify(w.HANDLE(int(server._handle)),node,job)
             record.update(server=server.pid,pipe_owner=True)
             check_ports(job_pids(job))
             cli_env = dict(env,EX030_RUNTIME_PID=str(server.pid),EX030_PIPE=ready['endpoint'],
@@ -206,16 +208,29 @@ def query(root,job,env,launcher,record):
                 # 仅用于资格查询，不得从 P1 计时中扣减。
                 need(ct.windll.kernel32.WaitForSingleObject(w.HANDLE(int(server._handle)),150)==258,
                      '启动器退场期间运行时已退出')
-                children = hold_children(handles,job,server.pid)
-                identities = attest(root,env,job,server,children,NODE,SLOT)
+                children = hold_children(handles,job,server.pid,node=node,companions=companions)
+                identities = attest(root,env,job,server,children,node,slot)
                 need(identities['runtime']==initial,'运行时身份变化')
                 record.update(identities=identities,private_acl=True,command_chain=True)
                 check_pipe(ready,server)
                 check_ports(job_pids(job))
+                need(reply.returncode==0 and not reply.stderr,'CLI 未正常返回')
+                observation_error = None
+                if on_ready is not None:
+                    # 观察未通过仍核退出，禁止以清理成功覆盖原拒绝。
+                    try:
+                        on_ready(server,children,ready,cli_env,reply.stdout)
+                        check_pipe(ready,server)
+                        check_ports(job_pids(job))
+                    except Exception as error:
+                        observation_error = error
+                        record['observation_error'] = type(error).__name__
             finally:
                 server.stdin.write(b'stop\n')
                 server.stdin.close()
                 record['runtime_wait'] = server.wait(15)
+            for process in companions:
+                need(process.wait(timeout=55)==0,'校准器未正常退场')
             wait_children(children,record)
             need(count_processes(job)==1,'仍有本槽后代')
             diagnostic = server.stderr.read()
@@ -226,7 +241,8 @@ def query(root,job,env,launcher,record):
                     record['reason'] = reason
             need(not server.stdout.read(1) and record['fresh_profile'] and not record['runtime_wait'],
                  '运行时有额外输出或退出异常')
-            need(reply.returncode==0 and not reply.stderr,'CLI 未正常返回')
+            if observation_error is not None:
+                raise observation_error
         finally:
             if server.poll() is None:
                 server.kill()

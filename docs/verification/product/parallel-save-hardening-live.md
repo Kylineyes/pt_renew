@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [主窗只读校准](#ex030-read-route) · [P1 时限](#ex030-p1-contract) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -131,11 +131,25 @@ python -B guest_runtime.py build --manifest $h --disposable-guest
 
 本机证据 `.local-analysis/acceptance-wave/ex030-orca/pve/witness/` 的 `identity1.log` 至 `identity4.log`、`log-status.txt`、旧 `preflight.log` 和新 `inputs-only.log`；[十组非现场回归](../../../tools/ex030_provider/test_pve.py)覆盖参数替换、身份错配、事件丢失、输入漂移及可选监测与默认预检分离。剩余现场见[探索 EX-030](../../exploration-backlog.md#ex-030)。
 
+<a id="ex030-read-route"></a>
+
+### 独立主窗只读校准：已到达提供方，未取得有效 Orca 树
+
+**结论。** 此处为 P0-B 只读资格校准，非 P1 四阶段或 H2。两版各用一个新槽，均失败且已结算，禁止重发。首版发现本地 CLI 读窗前还要读取工作目录；第二版实际通过原 RPC、权限及侧车到达指定 PowerShell，但缓存缺 `IsPasswordProperty`，按缺关键属性拒绝。独立读取器两次各核 108 节点，不能代替 Orca 原路成功。
+
+- **构建及只读边界。** [构建器](../../../tools/ex030_provider/read_build.py)和[内存覆盖](../../../tools/ex030_provider/read-bundle.mjs)使用同提交上游打包入口及原生检查，保留 `dist/`、原资格脚本及冻结输入。两批各 301 份制品，跑过加载、原生及 worker 预检；不是对新覆盖的全量 TS 类型检查。旧脚本要求其旁的 `target/batch.exe`，与原审计器要求的绝对路径冲突；本版脚本固定为本机 `build/ex030-cache/batch.exe`，继续核 SHA-256、创建时间、PID、完整性及指定主窗。新槽含独立 Node、CLI、服务、侧车及脚本；拒绝选线及输入。退出握手覆盖真实只读模式，不修改权限模型。无窗[握手](../../../tools/ex030_provider/read_route.py)各通过一次，见 `hello1.log`、`hello2.log`。
+- **时钟。** [Node 原生读数](../../../tools/ex030_provider/ReadClock.cpp)与父进程使用同机 QPC；[采样钩子](../../../tools/ex030_provider/read-clock.ts)在运行时收到请求、侧车向提供方写请求前、完整响应帧可用时取样。仅对鉴权成功的指定方法保存方法、ID 和时刻，不落盘 RPC 鉴权正文。按本槽独占文件保留原始提供方帧，不用旧时间、墙钟或从最终响应反推。
+- **第一批。** `build/pve30/read-build/`，`0.1.0+c720d8580cf2`，清单 `613c8638877c96b5d90aa594fb7e1cbe9a64c177f7c792dd5b6ab732eca9ff1e`，现场 `ex030-ac8cff4ef8a340ed96ce295f6828228c`。`bad_request`、CLI 退出 1，没有第二个提供方请求。上游 [getComputerCommandTarget](https://github.com/stablyai/orca/blob/d02f63665294434d86853308bdff93e484b43ca2/src/cli/computer/computer-command-target.ts)在固定参数下会经 `getBrowserWorktreeSelector` 读取工作树与文件夹目录，旧白名单不含两者。首批未保存被拒绝的方法名，不能断定并发两请求的先后。
+- **第二批。** `build/pve30/read-catalog/`，`0.1.0+94fdfa2052ec`，清单 `1810c02940f416074095af38215ad65bfefac54c2eb50996f8c320c3f850b365`，现场 `ex030-bb7f9aa4dc9c420b980dbfd9eced39dc`。仅在绑定目标的本地所有者请求下，经原派发器允许精确形状的 `worktree.list`、`folderWorkspace.list`，实测两者均空。未借用现用目录或改 CLI 参数。请求 2 的 PID、HWND、无图、无恢复、方法、请求 ID、侧车与提供方进程及 QPC 关联已核。首次守卫前起算：独立读取器等待 115.581 ms，运行时收到读窗 190.176 ms，向提供方发送 193.716 ms，收到错误帧 385.625 ms，CLI 首字节 390.150 ms，两路汇合 453.841 ms。**这是错误路径，不是 500 ms 达标成绩。** CLI 1、读取器 0；目标、提供方、侧车、服务均退出 0，无残留。收到 24 对作业通知，内核累计 30 个子进程，对账失败，不以余量 0 追认。
+- **下一步。** 不把缺失的密码属性当作 false。独立样本不含 30019，复核有 6 个编辑、3 个范围、1 个其它非空值和 98 个未见值的节点；错误原帧不含节点位置，不能推定哪一类缺属性。新版本应先做仅记录缺失类型及计数、不导出未知值的诊断，另查作业通知差额；两项均通过后才考虑[四阶段计时](#ex030-p1-contract)。
+
+[主窗入口](../../../tools/ex030_provider/read_main.py)由唯一桌面操作者 Pi `01a27529-a53d-7550-b927-50eb45d9d819`（`cyxbmw/gpt-6.2-sol/high`）执行，无外部输入、截图或强行激活。证据根 `.local-analysis/acceptance-wave/ex030-orca/pve/read/`，每槽 `route.json`、`qt.jsonl`、两路原始输出对应 `build/pve30/<同名槽>/trace/`。用 [review_read.py](../../../tools/ex030_provider/review_read.py) 只读复核拒绝记录；[test_read.py](../../../tools/ex030_provider/test_read.py) 仅离线。`cleanup.json` 记录四槽已退出且逐文件与保留构建相同的冗余运行时副本，净减 693,331,452 字节，无新增归档。剩余现场见[探索 EX-030](../../exploration-backlog.md#ex-030)。
+
 <a id="ex030-p1-contract"></a>
 
 ### P1 计时约定：离线回放不代表端到端通过
 
-**只读接入检查。** 普通权限默认预检退出 0 仅表示上述 301 份资格制品与清单相符，另核过 `batch.exe`、`cache-read.exe`、207 字节 `A.PCB`、`audit_p1.py` 和 `capture.py` 的固定摘要及源码权限反例。不签发实机许可。`EX030_PROBE_ONLY` 在 RPC 入口拒绝读窗，PowerShell 也仅允许握手；直接移除该标记又会失去已验的侧车收尾握手。下一槽须在不覆盖资格制品的情况下接入只读模式的同等退出检查，核实 `desktop-control` 和实际目标。按 `validate_policy`，除系统 PowerShell 外，CLI、运行时映像及脚本须同属新槽；不能沿用槽外 `dist/runtimes` 的 Node 路径。按提供方的 `Assert-CalibrationProcess`，固定校准器应在脚本旁的 `target/batch.exe`。还须接入真实计时点，不能从旧资格查询倒算。
+**早期资格版接入检查（新构建见[主窗只读校准](#ex030-read-route)）。** 普通权限默认预检退出 0 仅表示上述 301 份资格制品与清单相符，另核过 `batch.exe`、`cache-read.exe`、207 字节 `A.PCB`、`audit_p1.py` 和 `capture.py` 的固定摘要及源码权限反例。不签发实机许可。`EX030_PROBE_ONLY` 在 RPC 入口拒绝读窗，PowerShell 也仅允许握手；直接移除该标记又会失去已验的侧车收尾握手。下一槽须在不覆盖资格制品的情况下接入只读模式的同等退出检查，核实 `desktop-control` 和实际目标。按 `validate_policy`，除系统 PowerShell 外，CLI、运行时映像及脚本须同属新槽；不能沿用槽外 `dist/runtimes` 的 Node 路径。旧提供方的 `Assert-CalibrationProcess` 要求脚本旁的 `target/batch.exe`，不能直接用于原路径校准。不能从旧资格查询倒算计时点。
 
 本机 `.local-analysis/acceptance-wave/ex030-orca/timing/`，Pi `01a27126-dbea-76d4-9f82-183c95c55972`。`capture.py` 只有只读端口约定与计时核心，没有运行时启动器。它与 `audit_p1.py`、`replay.py`、`contract.md` 四份交付的摘要与 `verification.log` 相符。9 组回放通过，42 个同槽反例均拒绝；历史回放和缺槽外核准的入口各退出 2，符合预期。未产生新窗口时延，不能将[历史单路耗时](#ex030-latency)与[批量助手耗时](#ex030-cache)相减或拼成新样本。
 
