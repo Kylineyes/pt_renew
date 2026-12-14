@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from discard_build import discard_script
-from discard_sample import SLOT
+from discard_sample import FOLDER
 from p2_discard import BUTTON,PROMPT,check_link,check_view
 from p2_live import caps,phases
 from p2_plan import BASE,HERE,VALUES,load_checks
@@ -24,9 +24,10 @@ class Discard(unittest.TestCase):
         cls.audit = load_checks()[0]
 
     def test_witness_sample(self):
-        report = self.audit.read(SLOT/'audit.json')
+        slot = FOLDER/'sample-witness'
+        report = self.audit.read(slot/'audit.json')
         self.assertTrue(report['passed'])
-        view = self.audit.read(SLOT/'reader.raw')
+        view = self.audit.read(slot/'reader.raw')
         def check():
             check_view(self.audit,view,report['target'],report['window']['hwnd'],'business')
         check()

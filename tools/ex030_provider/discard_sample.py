@@ -17,9 +17,11 @@ from read_main import preload,rows
 EXE = ROOT/'build/ex030-p2-discard/discard.exe'
 SHA = 'dbea237c847e5f5c57c19c210057e50f3109511f9d3eac5774d92f1404f879a9'
 FOLDER = BASE/'discard-probe'
-SLOT = FOLDER/'sample-witness'
-PLAN = FOLDER/'sample-witness-plan.json'
-READER = FOLDER/'keys-read.exe'
+SLOT = FOLDER/'sample-compat'
+PLAN = FOLDER/'sample-compat-plan.json'
+MANIFEST = HERE/'discard-reader.manifest'
+BIN = FOLDER/'compat'
+READER = BIN/'keys-read.exe'
 
 
 def discard_reader():
@@ -29,13 +31,14 @@ def discard_reader():
 
 def targets(dest):
     need(digest(EXE)==SHA and (dest/'KeyReader.cs').read_bytes()==discard_reader(),'放弃框探针或读取器改变')
-    return dict(probe=SHA,reader=digest(dest/'keys-read.exe'),reader_source=digest(dest/'KeyReader.cs'))
+    return dict(probe=SHA,reader=digest(dest/'keys-read.exe'),reader_source=digest(dest/'KeyReader.cs'),
+                reader_manifest=digest(MANIFEST))
 
 
 def plan(owner,issued):
     need(FOLDER.resolve()==FOLDER and FOLDER.is_dir() and not SLOT.exists(),'采样路径异常或已消费')
     return dict(owner=owner,issued=issued,argv=[str(EXE),'--sample-discard'],slot=str(SLOT),
-                artifacts=targets(FOLDER),sources={p.name:digest(p) for p in HERE.glob('*.py')})
+                artifacts=targets(BIN),sources={p.name:digest(p) for p in HERE.glob('*.py')})
 
 
 def execute(sha):
@@ -123,7 +126,8 @@ if __name__=='__main__':
     check_machine(args.project_pve)
     if args.reserve:
         if not READER.exists():
-            compile_reader(FOLDER,os.environ,keys_source=discard_reader())
+            BIN.mkdir()
+            compile_reader(BIN,os.environ,keys_source=discard_reader(),manifest=MANIFEST)
         idle(load_checks()[2])
         file = PLAN
         save(file,plan(os.environ['PI_SESSION_ID'],time.perf_counter_ns()))

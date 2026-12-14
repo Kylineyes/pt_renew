@@ -101,9 +101,9 @@ def build(dest):
     script,changes = content(dest,base['clock'])
     dest.mkdir()
     if dest==DISCARD:
-        from discard_sample import discard_reader
+        from discard_sample import MANIFEST,discard_reader
         from p2_reader import compile_reader
-        compile_reader(dest,env,keys_source=discard_reader())
+        compile_reader(dest,env,keys_source=discard_reader(),manifest=MANIFEST)
     if dest==CHAIN:
         from chain_build import chain_reader
         from p2_reader import compile_reader

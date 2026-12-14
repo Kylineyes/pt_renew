@@ -21,7 +21,7 @@ def reader_source(image=PROBE,sha=PROBE_SHA,*,keys=False):
                         stage+' || args[1]!="batch"').encode('utf-8')
 
 
-def compile_reader(dest,env,*,keys_source=None):
+def compile_reader(dest,env,*,keys_source=None,manifest=None):
     base = Path(env['SYSTEMROOT'])/'Microsoft.NET/Framework64/v4.0.30319'
     source = dest/('SelectionReader.cs' if keys_source is None else 'KeyReader.cs')
     image = dest/('select-read.exe' if keys_source is None else 'keys-read.exe')
@@ -29,6 +29,7 @@ def compile_reader(dest,env,*,keys_source=None):
     with source.open('xb') as out:
         out.write(reader_source() if keys_source is None else keys_source)
     libs = ['WPF/UIAutomationClient','WPF/UIAutomationTypes','WPF/WindowsBase','System.Web.Extensions']
-    sp.run([base/'csc.exe','/nologo','/optimize+','/codepage:65001','/platform:x64',
+    options = ['/win32manifest:'+str(manifest)] if manifest else []
+    sp.run([base/'csc.exe','/nologo','/optimize+','/codepage:65001','/platform:x64',*options,
             *['/r:'+str(base/(lib+'.dll')) for lib in libs],'/out:'+str(image),source],
            env=env,cwd=dest,stdin=sp.DEVNULL,timeout=30,check=True)
