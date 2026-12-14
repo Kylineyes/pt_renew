@@ -219,6 +219,7 @@ def check_log(audit,records,slot,folder):
     check_previous(audit,start['post'],end['before'])
     phases = []
     previous = 0
+    hidden_since = None
     for q in records:
         check_board(audit,q,mode='external-finish')
         need(previous<=q['qpc'] and q['innerCalls']==q['outerCalls']==0 and
@@ -227,8 +228,12 @@ def check_log(audit,records,slot,folder):
         if not phases or phases[-1]!=q['phase']:
             phases.append(q['phase'])
         if q['phase']=='closed':
+            if hidden_since is None:
+                hidden_since = q['ms']
             check_guard(audit,'closed',dict(end['post'],qt=q),dict(pid=q['pid']))
     last = records[-1]
+    need(hidden_since is not None and last['ms']-hidden_since>=4100 and
+         sum(q['phase']=='end' for q in records)==1,'两窗关闭后未观察满 4100 ms 或退出事件重复')
     need(phases==['control','exit','closed','end'] and last['event']=='end' and last['ready'] is True and
          last['qpc']>end['marks']['post'] and last['closeResult'] is True and last['gone'] and
          not last['mainVisible'] and not last['controlVisible'] and last['choice']=='discard' and

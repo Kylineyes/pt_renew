@@ -258,6 +258,9 @@ def review(mode,name,sha,*,creator=False):
         if dual:
             from discard_outer import verify_outer
             verify_outer(audit,name,sha,report)
+        if finish:
+            need(audit.eq(read(BASE/(name+'.operator.once')),dict(plan=sha,session=report['session'])) and
+                 audit.file_bytes(BASE/(name+'.operator.exit'))==b'0','缺独立操作者的原计划或外层成功退出记录')
         need(audit.eq(read(slot/'audit.json'),result),'与现场结算不符')
     return result
 

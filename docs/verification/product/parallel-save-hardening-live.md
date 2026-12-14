@@ -291,11 +291,11 @@ python -B tools/ex030_provider/review_p2.py --mode values --run ex030-35dc3e5b32
 
 <a id="ex030-p2-finish"></a>
 
-### P2 外部“正常收尾”：独立控制窗专项
+### P2 外部“正常收尾”：Windows 独立控制窗两图两击通过
 
 **校准问题。** [上一项](#ex030-p2-continuation)由探针在首框退出后自动调用主窗关闭，不能证明用户点击“正常收尾”会使主窗进入退场流程。旧诊断宿主的入口在另一个无所有者的顶层控制窗，而 [产品关闭逻辑](../../../src/ui/MainWindow.cpp)仅在主窗接受关闭时检查未保存更改。按钮不属于发行版，不给产品主窗新增诊断入口。
 
-[独立夹具](../../../tools/ex030_provider/DiscardProbe.cpp)只载入一份合成 A，内部准备已移动 (20,15) mil、修订 3、已修改、可撤销且不可重做的工作副本。显示主窗和[控制窗](../../../tools/ex030_provider/FinishControl.h)，不调用置前或强制转焦。仅验证已就绪入口及之后的因果链；不产生业务放弃框、不做续行、异步 B 或同框 C 探测，不执行 H1 或 H2。即使独立夹具自然取得焦点，也不能由此推断业务框销毁后已在后台的控制窗能自然取得焦点。
+[独立夹具](../../../tools/ex030_provider/DiscardProbe.cpp)只载入一份合成 A，内部准备已移动 (20,15) mil、修订 3、已修改、可撤销且不可重做的工作副本。显示主窗和[控制窗](../../../tools/ex030_provider/FinishControl.h)，不调用置前或强制转焦。仅验证已就绪入口及之后的因果链；不产生业务放弃框、不做续行、异步 B 或同框 C 探测，不执行 H1 或 H2。本批控制窗在主窗之后首次显示并自然获得前景，不能由此推断业务框销毁后已在后台的控制窗也能自然取得焦点。
 
 | [专用通道](../../../tools/ex030_provider/finish_build.py)帧 | 目标与实读 | 拒绝边界 |
 | --- | --- | --- |
@@ -307,13 +307,28 @@ python -B tools/ex030_provider/review_p2.py --mode values --run ex030-35dc3e5b32
 
 [证据核验](../../../tools/ex030_provider/p2_finish.py)把控制窗、主窗和退场框的原生身份与 Qt 事件逐步关联。两次原图必须由同一指定会话分别直接读图，意见各限 35 秒，绝不当作后续动作的授权索引。每次动作重新从首次守卫前计时至调用前，严格小于 500 ms。两次均须在按钮释放前拿到原窗新树，不接受回落窗口或用进程退出码替代送达。校准只允许一次关窗路径；不验证正式宿主在取消后允许再次请求收尾的逻辑。
 
-**结算：仅离屏、离线和无窗握手通过。** 现场未签发，尚不能断言 Windows 自然前景、实际窗口树与按钮路径、两次原图实读或外部点击送达。下一次现场还须验证控制窗在退场框活动时的禁用状态，以及两级原等待和零残留。起点 `9a940dd`，协调 Pi `01a27617-ad46-700d-9b71-539a8969f670`；两位子任务均核实为 `cyxbmw/gpt-6.2-sol/high`。证据根 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/`。
+**离线准备。** 起点 `9a940dd`，协调 Pi `01a27617-ad46-700d-9b71-539a8969f670`；两位子任务均核实为 `cyxbmw/gpt-6.2-sol/high`。证据根 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/`。
 
 - **探针。** Pi `01a2763a-692b-700d-9b71-53a9252f6881`，[独立构建](../../../tools/ex030_provider/build-keys.ps1)开关 `-Finish`，探针 SHA-256 `d70e998147b5271621cea603d0e7fd0983ee81a61c4fcd6ae785f5583b079d3e`。[离屏自测](../../../tools/ex030_provider/verify_finish.py)及父级复核 `finish-probe/offscreen-confirmed/` 18/18：正常链、12 项拒绝、2 项入口限制、3 项旧模式；离屏仅模拟无障碍操作。控制窗、退场框无人操作分别实等 55001 / 55019 ms 后以 10 退出，没有自动放弃。正常时先收到退场框 finished 再收到 clicked，关窗后观察 4120 ms。首轮 `offscreen-preflight/` 的取消反例误用旧时钟，改用新 QPC；`offscreen-final/` 的提前隐藏先引发失活，修正自测预期而非放宽现场条件，保留两轮失败记录。
 - **送达通道。** Pi `01a2763a-6916-700d-9b71-53a718ceaf21`。[桥测试](../../../tools/ex030_provider/test_finish_bridge.py)覆盖参数、侧车、读取器编译、PS、模拟回执和错误转焦，前七种制品输入逐字节一致。[现场判据反例](../../../tools/ex030_provider/test_finish.py)覆盖跳步、失焦、跨窗、按钮重叠、时限与拒绝重发等；旧退场树仅用于内存回放。原有三图现场记录在新代码下只读复核通过。模拟焦点变量串例及回放夹具漏拷计时文件均已在离线测试中修正。
-- **无窗资格。** `live-finish` 清单 `90cc1195283eeb26d4d92448a4e11c1c8157d11f97f4f52450b589bed8b5b524`；槽 `ex030-68c31c71959f49a98c9a4f3b31112977`，17 对事件、原等待均 0、无强退或残留。核对进程、目录链接、文件集、大小和 SHA-256 后清理无窗重复件 302 个（173339294 字节）及可重建目标文件 871758 字节，归档新增 0，净减 174211052 字节。清单见 `finish-bridge/cleanup-hello.json` 和 `finish-probe/REPORT.md`。清理后执行 `python -B tools/ex030_provider/p2_plan.py --project-pve --mode finish`，301 项通过，未消费。
+- **无窗资格。** `live-finish` 清单 `90cc1195283eeb26d4d92448a4e11c1c8157d11f97f4f52450b589bed8b5b524`；槽 `ex030-68c31c71959f49a98c9a4f3b31112977`，17 对事件、原等待均 0、无强退或残留。核对进程、目录链接、文件集、大小和 SHA-256 后清理无窗重复件 302 个（173339294 字节）及可重建目标文件 871758 字节，归档新增 0，净减 174211052 字节。清单见 `finish-bridge/cleanup-hello.json` 和 `finish-probe/REPORT.md`。清理后执行 `python -B tools/ex030_provider/p2_plan.py --project-pve --mode finish`，301 项通过，随后用于下述唯一现场。
 
-**现场条件。** 重新确认桌面空闲后才可另签 300 秒准备期的新计划。仅一名指定 Pi 操作者使用 [原图等待入口](../../../tools/ex030_provider/image_wait.py) 的 `start --project-pve --mode finish --run <槽> --plan-hash <摘要>`。先按返回的绝对路径直接 read 控制窗，再按实读判断用 [逐图意见](../../../tools/ex030_provider/continuation_review.py) 提交 `control-image` 并 `--wait-next`；同法独立读 `exit-image`。看不清、内容不符或缺请求均不提交。控制窗和退场框分别最多等待 55 秒，总硬限 125 秒。完成或拒绝均仅用 `end --run <槽>` 等原外层命令，不再启动；以 [review_p2.py](../../../tools/ex030_provider/review_p2.py) 的 `--mode finish` 复核原槽。
+**现场通过，已消费不可再签。** 用户重新确认桌面空闲；基线 `a824e6f`，签发约 28.86 秒后启动，目标运行约 29.58 秒。会话 2，输入标记 302832390 全程未变。唯一操作者 Pi `01a2764c-4f42-700d-9b71-53ab48d4c9a9`（实核 `cyxbmw/gpt-6.2-sol/high`）使用[原图等待入口](../../../tools/ex030_provider/image_wait.py)，两图分别直接 read 一次并提交[逐图意见](../../../tools/ex030_provider/continuation_review.py)，不复用摘要、索引或旧窗口。
+
+| 帧／阶段 | 窗口 HWND | 节点 | 双读核验 ms | 调用前 ms | 完整后验 ms | 实读回执 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 2 控制窗原图 | 5046528 | 11 | 441.0677 | — | — | `255d9ab2` |
+| 3→4 正常收尾 | 5046528 | 11 | 152.2177 | 245.8344 | 405.1037 | — |
+| 5 退场框原图 | 3146408 | 10 | 153.6406 | — | — | `3203beae` |
+| 6→7 放弃更改 | 3146408 | 10 | 126.3529 | 159.5868 | 315.9526 | — |
+
+- **取证。** 7 帧含握手、6 个不同快照。两图分别为 516×289、9879 字节和 383×158、10081 字节；原生 PNG、CLI 文件、槽内原图与原会话 image 载荷逐字节一致。请求至提交意见分别为 7.288 和 7.712 秒。首图显示诊断宿主、A 已修改且可撤销、“同步探测 B”禁用及“正常收尾”可用；焦点由 Qt、Win32 和 UIA 另核。第二图警告尚未另存且放弃不可恢复，默认取消。两图采集和两次动作是四次独立双读。
+- **关窗因果。** 产品主窗 4720076 和控制窗同属进程 1688、线程 18976，初始均启用且无 owner。首次外部调用后 2.1320 ms 收到按下，15.1523 ms 取得原控制窗新树，110.4275 ms 释放，110.5150 ms 点击，110.5782 ms 记录 user-stop，110.8909 ms 排空后进入唯一主窗关闭。150.8531 ms 记录退场框就绪前的 shown；该框 owner 是主窗，主窗与控制窗都仍可见但被禁用。第二次外部调用后 13.1413 ms 取得原框新树，108.5449 ms 释放，111.6336 ms 销毁，114.9929 ms 主窗关闭成功，120.3752 ms 控制窗关闭成功。两窗原生句柄均释放，继续观察 4120.4463 ms 后自然退出。没有重发、自动放弃或强制激活。
+- **后验。** 750 条 Qt 记录，三线几何、原件与工作副本身份、修订 3、可撤销不可重做均保持。未保存或覆盖合成 A。外层 14500、直接持有者 18672，目标与持有者原等待 0/0，外层命令 0；51 对作业进程事件，零强退和残留。父级逐项核对计划列出的 66 份 Python 文件与基线（含 Windows 换行）。补核最短隐藏观察期、唯一退出和外层计划绑定，并以原始事件做失焦、误关及未排空等反例。核对进程、目录链接、文件集、大小及 SHA-256 后，只删除现场重复件 302 个，删除和净减 173339294 字节、归档新增 0；清单 `finish-bridge/cleanup-live.json`。保留原图、原帧、原会话和原等待，清理后[只读复核](../../../tools/ex030_provider/review_p2.py)通过：
+
+~~~powershell
+python -B tools/ex030_provider/review_p2.py --mode finish --run ex030-ac9bd416d3d64b1cb0e3988cabce76e9 --plan-hash ec925b85ddf65d1fc8e3ab11da84fe319a5c7bd8fea1ccb3732a6e88eb49df7c
+~~~
 
 <a id="ex030-p2-continuation"></a>
 
@@ -472,7 +487,7 @@ python -B tools/ex030_provider/review_p2.py --mode commit --run ex030-0ea420a8e8
 **以下为 H2 的剩余门槛。** [批量采样](#ex030-cache)的 `main` 阶段是校准器已用进程内接口选好 FT 的状态。冻结宿主 `beginH2()` 只在 offscreen 调用 `focusPrimitive`，可见模式从未选线的 A 开始。须另外验证以下两端：
 
 - **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。[专用选线和键盘探针](#ex030-p2-live)与[字段 20/15](#ex030-p2-values)已分槽通过；[七步串联](#ex030-p2-chain)已在独立探针通过，不能直接替换映像迁入正式宿主。正式链的主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
-- **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。[移动提交](#ex030-p2-commit)和[同宿主串联](#ex030-p2-chain)均已取得原框新树；[双放弃框](#ex030-p2-discard)与[三图实读、一次续行](#ex030-p2-continuation)已在独立 A 重读和自动关闭流程实测，不能替代正式宿主的两次放弃和[外部正常收尾](#ex030-p2-finish)。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
+- **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。[移动提交](#ex030-p2-commit)和[同宿主串联](#ex030-p2-chain)均已取得原框新树；[双放弃框](#ex030-p2-discard)与[三图实读、一次续行](#ex030-p2-continuation)已在独立 A 重读和自动关闭流程实测，[外部正常收尾](#ex030-p2-finish)另在独立新显示的控制窗验证。正式宿主仍须验证业务放弃后后台控制窗的自然前景及完整退场。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
 
 本机 `.local-analysis/acceptance-wave/ex030-orca/gates/`，Pi `01a27126-dc0e-745c-a2e1-1119cbd095b8`。核验 32 项清单，`model-run-4` 的 21 项离线测试通过，覆盖 12 个模拟动作位置的 108 个调用前拒绝与 72 个调用后未知不重发子例；仅限单一合成所有者，不证明运行时或 OS 恰好送达一次。`audit-run-4` 复核 69 项历史输入、22 项脚本及清单；`legacy-candidate` 仍退出 1，未放宽候选条件。旧失败及原始日志留在同目录。
 

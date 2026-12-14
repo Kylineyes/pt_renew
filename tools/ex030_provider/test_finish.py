@@ -15,6 +15,7 @@ from p2_plan import BASE,ROOT,load_checks
 from p2_port import arguments,following,grant
 
 OLD = 'ex030-000294b37a7c4db48dd83069c97a8fd2'
+LIVE = 'ex030-ac9bd416d3d64b1cb0e3988cabce76e9'
 
 
 class Finish(unittest.TestCase):
@@ -164,7 +165,7 @@ class Finish(unittest.TestCase):
             event(e,'control-close-start',mainVisible=False)
             done = event(e,'control-close-result',mainVisible=False,controlVisible=False)
             c['qt'] = event(c,'verified')
-            event(c,'end',phase='end')
+            event(c,'end',phase='end',qpc=c['qt']['qpc']+41000000,ms=c['qt']['ms']+4100)
             item(0,s,e,press['qpc'])
             item(1,e,c,second['qpc'])
             def check():
@@ -179,6 +180,44 @@ class Finish(unittest.TestCase):
             (folder/'finish.observe').write_text(f"{press['qpc']+10},{press['qpc']+100000}")
             with self.assertRaises(ValueError):
                 check()
+
+    def test_live_close_order(self):
+        # 只改内存中的事件，不接触原始记录和窗口。
+        slot = BASE/LIVE
+        rows = self.audit.marks((slot/'qt.jsonl').read_bytes())
+        def check():
+            check_log(self.audit,rows,slot,ROOT/LIVE/'trace')
+        check()
+        for event,change in [('stop',dict(reason='window-close')),('close-start',dict(drained=False)),
+                             ('finish-pressed',dict(focus='canvas')),('shown',dict(other='0')),
+                             ('close-result',dict(mainVisible=True)),('control-close-start',dict(controlVisible=False))]:
+            row, = [r for r in rows if r['event']==event]
+            with self.subTest(event=event),patch.dict(row,change),self.assertRaises(ValueError):
+                check()
+        rows.append(rows[-1])
+        with self.assertRaisesRegex(ValueError,'退出事件重复'):
+            check()
+        rows.pop()
+        del rows[-2:-1]
+        at = rows[-2]['qpc']
+        with patch.dict(rows[-1],qpc=at,ms=at//10000),self.assertRaisesRegex(ValueError,'4100'):
+            check()
+
+    def test_live_control_tree(self):
+        slot = BASE/LIVE
+        target = self.audit.read(slot/'route.json')['target']
+        before = self.audit.read(slot/'business.json')['before']
+        view = self.audit.read(slot/'business.reader.raw')
+        def check():
+            check_guard(self.audit,'business',before,target)
+            control_view(self.audit,view,target,before['hwnd'])
+        check()
+        with patch.dict(view,end=view['rows'][-2]['30000']),self.assertRaises(ValueError):
+            check()
+        with patch.dict(before['windows'][1],owner=before['windows'][0]['hwnd']),self.assertRaises(ValueError):
+            check()
+        with patch.dict(view['rows'][-2],**{'30010':True}),self.assertRaises(ValueError):
+            check()
 
     def test_control_view(self):
         view = self.audit.read(BASE/OLD/'exit.reader.raw')
