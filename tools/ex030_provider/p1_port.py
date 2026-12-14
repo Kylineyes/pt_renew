@@ -14,6 +14,17 @@ from read_main import READER, input_stamp, preload, rows
 from read_route import trace
 
 
+def witness_member(record,job,label,identity):
+    # 使用刚核实的存活原句柄；作业通知本身没有出生时间。
+    inside = w.BOOL()
+    handle = w.HANDLE(identity['handle'])
+    need(identity['original_handle'] is True and ct.windll.kernel32.IsProcessInJob(handle,w.HANDLE(job),ct.byref(inside))
+         and inside.value,'原进程不属于本槽作业：'+label)
+    members = record.setdefault('members',{})
+    need(label not in members,'重复进程角色：'+label)
+    members[label] = [identity[k] for k in ('pid','birth','handle')]
+
+
 def pending(stream):
     # 仅在服务还存活时取出此刻管道中的原字节，退出时另核尾部。
     count = w.DWORD()
@@ -67,7 +78,7 @@ class Port:
         self.target,self.server,self.children = target,server,children
         self.route,self.observer = ready,observer
         self.cli_env,self.reader_env = cli_env,reader_env
-        self.pids = set()
+        witness_member(record,observer.job,'target',record['target'])
         self.helper = None
         self.next = 0
         self.blobs,self.waits = {},{}
@@ -96,10 +107,10 @@ class Port:
         argv = [str(READER),stage,'batch']
         self.helper = sp.Popen(argv,cwd=self.slot,env=self.reader_env,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.PIPE,
                                creationflags=sp.CREATE_NO_WINDOW,bufsize=0)
-        self.pids.add(self.helper.pid)
         raw = self.blobs['reader.preload'] = preload(self.helper,stage)
         stamp = self.clock()
         self.reader = dict(self.api.inspect(self.helper),sha256=self.audit.READER)
+        witness_member(self.record,self.observer.job,stage+'.reader',self.reader)
         self.waits['reader'] = dict(self.reader,argv=argv)
         return self.capture.Readiness(self.reader,stamp,raw)
 
@@ -151,9 +162,9 @@ class Port:
         mark('cli_publish')
         with sp.Popen(plan.argv,cwd=self.root,env=self.cli_env,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.PIPE,
                       creationflags=sp.CREATE_NO_WINDOW,bufsize=0) as client:
-            self.pids.add(client.pid)
             cli = self.waits['cli'] = dict(self.api.inspect(client),sha256=self.session.files['cli']['sha256'],
                                            argv=list(client.args))
+            witness_member(self.record,self.observer.job,plan.stage+'.cli',cli)
             mark('cli_created')
             with ThreadPoolExecutor(2) as pool:
                 first = pool.submit(drain,client,'cli',mark,remaining,self.blobs,cli)

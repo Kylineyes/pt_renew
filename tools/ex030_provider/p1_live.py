@@ -1,5 +1,6 @@
 """消费槽外单次计划，运行固定四阶段只读校准。无按键、激活、截图或动作入口。"""
 import argparse
+from collections import Counter
 import ctypes as ct
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ from p1_plan import BASE, BUILD, P1, STAGES, WAVE, lifecycle, load_plan, preflig
 from p1_port import Port, pending
 from pve_build import check_machine
 from pve_probe import fresh_profile
-from pve_witness import SHELL
+from pve_witness import SHELL, event_counts
 from read_main import execute, input_stamp, load_checks, rows
 
 
@@ -28,6 +29,47 @@ def bind_policy(permit,plan_hash,ready,proof,files):
                 artifacts=files)
 
 
+def check_witness(record,head,proof,end,closed,stages):
+    """生命周期只对账。原句柄、出生时间与等待还须由冻结审计独立重验。"""
+    ids = record['identities']
+    need(type(record['job_active']) is type(record['job_terminated']) is int
+         and record['job_owner']==proof['owner'] and record['job_active']==1 and record['job_terminated']==0
+         and proof['identities']==ids and proof['cli']==record['launcher'] and set(ids)=={'runtime','sidecar','provider'},
+         '作业未结清或路由身份变化')
+    counts = event_counts(record['job_events'],record['job_children'],record['job_owner'])
+    need(all(type(record[k]) is int and record[k]==0 for k in ('cli_wait','target_wait','runtime_wait',
+             'server_exit','sidecar_wait','provider_wait')) and not record.get('forced') and not record.get('target_forced'),
+         '原进程未正常退场')
+    need(record['input_stamp']==head['input_stamp']==record['end_input']==end['input_stamp'] and
+         head['target']==dict(record['target'],sha256=head['target']['sha256']),'结束输入或目标身份变化')
+    for key in ('runtime','provider'):
+        item = ids[key]
+        need((item['pid'],item['birth'],item['image'])==tuple(head[key][k] for k in ('pid','birth','sha256')),
+             '路由与原句柄身份不符：'+key)
+    for key in ('target','runtime'):
+        need(end[key]['at']==record[key+'_wait_ns'] and end[key]['wait']==record[key+'_wait'],'原等待不符：'+key)
+    provider = end['provider']
+    ns,low,high = proof['origin']
+    at = ns + (closed['closed']-(low+high)//2)*1_000_000_000//head['qpc_hz']
+    need(provider['wait']==closed['code'] and provider['witness_wait']==record['provider_wait'] and
+         provider['at']==at<=provider['witness_at']==record['children_wait_ns'] and
+         stages[-1]['t']['simulated'][2]<closed['exited']<=closed['closed'],'提供方原等待或时序不符')
+    roles = {'target':head['target']}
+    for stage,sample in zip(STAGES,stages,strict=True):
+        for name in ('cli','reader'):
+            roles[stage+'.'+name] = sample[name]
+    need(record['members']=={k:[item[f] for f in ('pid','birth','handle')] for k,item in roles.items()},
+         '原句柄作业归属缺失或不符')
+    known = [*roles.values(),*ids.values(),record['launcher']]
+    required = Counter(item['pid'] for item in known)
+    resident = {item['pid'] for item in ids.values()}|{head['target']['pid']}
+    need(len(resident)==4 and record['launcher']['pid'] not in resident and
+         all(roles[k]['pid'] not in resident for k in roles if k!='target'),'常驻进程号与并发角色冲突')
+    need(all(type(item[k]) is int and item[k]>0 for item in known for k in ('pid','birth')) and
+         len({(item['pid'],item['birth']) for item in known})==len(known) and
+         all(counts.get(pid,0)>=n for pid,n in required.items()),'原进程重复或作业生命周期不足')
+
+
 class Owner:
     source = P1
 
@@ -35,7 +77,7 @@ class Owner:
         self.permit,self.plan_hash,self.capture = permit,plan_hash,capture
         self.clock = capture.Clock()
         self.origin = self.clock()
-        self.pids = set()
+        self.complete = False
         self.approval = BASE/(permit['run']+'.approval.json')
 
     def measure(self,ctx,root,slot,record,target,cli_env,identity,reader_env,server,children,ready,observer):
@@ -67,6 +109,7 @@ class Owner:
             ('cli',root/'bin/orca.exe',record['launcher']['image']),
             ('provider_script',root/'bin/runtime.ps1',digest(root/'bin/runtime.ps1')))}
         save(slot/'routing.raw',dict(build=BUILD,ready=ready,provider_start=born,owner=os.getpid(),identities=ids,
+                                     origin=self.origin,
                                      handshake=record['handshake_qpc'],cli=record['launcher'],cli_cache=record['cli_cache'],
                                      pipe_owner=record['pipe_owner'],command_chain=record['command_chain'],acl=record['private_acl']))
         policy = bind_policy(self.permit,self.plan_hash,ready,digest(slot/'routing.raw'),files)
@@ -86,28 +129,41 @@ class Owner:
         session = self.session = audit.Run(policy,head,rows(slot))
         port = Port(ctx,self.capture,self.clock,session,root,slot,record,target,server,children,ready,observer,
                     cli_env,reader_env)
-        self.pids = port.pids
         for n in range(len(STAGES)):
             result = self.capture.sample(session,n,port,self.clock,port.retain)
             print('阶段核验：',result,flush=True)
-        need(len(self.pids)==8,'两路进程数量不符')
+        self.complete = True
+
+    def retain_exit(self,record):
+        # 只留存当场取得的原等待，不能用通知、默认值或事后查询补齐缺项。
+        record['end_input'] = input_stamp()
+        # 若原等待中途失败，仅保全已有字段；不覆盖原异常，也不声称未超时。
+        if not all(k in record for k in ('provider_wait','children_wait_ns','target_wait','target_wait_ns',
+                                         'runtime_wait','runtime_wait_ns')):
+            return
+        session = self.session
+        closed = self.audit.read(self.root/'trace/provider-exit.json')
+        closed_ns = self.clock.imported(closed['closed'],self.origin)[0]
+        end = dict(input_stamp=record['end_input'],input_sent=False,screenshot_requested=False,restored_old_index=False)
+        end['provider'] = dict(identity=session.provider,wait=closed['code'],timeout=False,at=closed_ns,
+                               witness_wait=record['provider_wait'],witness_at=record['children_wait_ns'])
+        for name,stamp in [('target','target_wait_ns'),('runtime','runtime_wait_ns')]:
+            end[name] = dict(identity=getattr(session,name),wait=record[name+'_wait'],timeout=False,at=record[stamp])
+        save(self.slot/'exit.json',end)
 
     def finish(self,record):
-        closed = lifecycle(self.root,record['identities'],5)
         session = self.session
-        closed_ns = self.clock.imported(closed['closed'],self.origin)[0]
+        end = self.audit.read(self.slot/'exit.json')
+        closed = lifecycle(self.root,record['identities'],5)
+        check_witness(record,session.header,self.audit.read(self.slot/'routing.raw'),end,closed,
+                      [self.audit.read(self.slot/(stage+'.json')) for stage in STAGES])
+        closed_ns = end['provider']['at']
         need(session.prior<closed_ns<=record['children_wait_ns'],'提供方退出不在原等待区间内')
         need(record['fresh_profile'] and digest(self.approval)==record['approval_sha256'],'运行时或槽外绑定变化')
         final = rows(self.slot)[-1]
         need(final['phase']=='end' and final['revision']=='2' and final['commands']==1 and final['loaded']==1
              and final['selected'] is True
              and not any(final[k] for k in ('move','dirty','undo','pending','close')),'校准器未自然取消或修订异常')
-        end = dict(input_stamp=input_stamp(),input_sent=False,screenshot_requested=False,restored_old_index=False)
-        end['provider'] = dict(identity=session.provider,wait=closed['code'],timeout=False,at=closed_ns,
-                               witness_wait=record['provider_wait'],witness_at=record['children_wait_ns'])
-        for name,stamp in [('target','target_wait_ns'),('runtime','runtime_wait_ns')]:
-            end[name] = dict(identity=getattr(session,name),wait=record[name+'_wait'],timeout=False,at=record[stamp])
-        save(self.slot/'exit.json',end)
         result = session.close(end)
         need(result==self.audit.audit_slot(self.slot,self.approval),'独立磁盘复核不一致')
         save(self.slot/'audit.json',result)
