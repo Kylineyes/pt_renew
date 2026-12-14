@@ -1,5 +1,5 @@
-# 独立键盘探针：仅连接现成产品库，不运行探针或改变执行策略。
-param([string]$RepoRoot, [switch]$Values, [switch]$CommitProbe, [switch]$LiveCommit)
+# 独立 P2 探针：仅连接现成产品库，不运行探针或改变执行策略。
+param([string]$RepoRoot, [switch]$Values, [switch]$CommitProbe, [switch]$LiveCommit, [switch]$Chain)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
@@ -25,6 +25,11 @@ if ($LiveCommit) {
     if ($Values -or $CommitProbe) { throw '现场提交只允许独立构建' }
     $source = Join-Path $PSScriptRoot 'LiveCommit.cpp'
     $build = Join-Path $root 'build/ex030-p2-submit-focus'
+}
+if ($Chain) {
+    if ($Values -or $CommitProbe -or $LiveCommit) { throw '串联探针只允许独立构建' }
+    $source = Join-Path $PSScriptRoot 'ChainProbe.cpp'
+    $build = Join-Path $root 'build/ex030-p2-chain'
 }
 $temp = Join-Path $build 'tmp'
 $qt = Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'

@@ -9,7 +9,7 @@ from uuid import uuid4
 from guest_runtime import digest,need
 from p1_live import idle_stamp
 from p1_plan import BASE as PRIOR,save,lifecycle
-from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,P2,verify
+from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,CHAIN,P2,verify
 from p2_check import PROBE,HELLO_SHA
 from pve_build import check_machine
 from pve_witness import check_events
@@ -17,6 +17,7 @@ from read_main import load_checks,input_stamp
 
 BASE = PRIOR.parent/'p2'
 BUILDS = {
+    'chain':(CHAIN,'0b3c9c233f0fc50b9971f0e540c72fdba6f17df5cb719361761fcec394db7a9e','ex030-b92695fb6b05417f88a8e9f3117652a2'),
     'commit':(COMMIT,'924d86573171425d60b8a610605caddbfce41cc1a7ed458e38a01e041e789dc6','ex030-248eda218ed0482d8063c70d2810b47a'),
     'values':(VALUES,'e80fb763b7a09a90901b3e5a424af68516e278d92d815cb749660f5fa5c50306','ex030-b350dbab55164289bcdd3393952bc771'),
     'keys':(KEYS,'cadbb624de334d80e6200dbf1d0bafdcfeb1d224f02ec1a15ab3c816c7635324','ex030-576dc6102c07409188f5e5ea5443cfea'),
@@ -30,6 +31,9 @@ def idle(active):
 
 
 def target(mode):
+    if mode=='chain':
+        from chain_build import EXE
+        return EXE,CHAIN/'keys-read.exe','--external-chain'
     if mode=='commit':
         from commit_build import EXE
         return EXE,COMMIT/'keys-read.exe','--external-commit'
@@ -65,7 +69,8 @@ def plan(mode,name,owner,issued):
     need(BASE.resolve()==BASE and ROOT.resolve()==ROOT and BASE.is_dir(),'证据根变化')
     from p2_values import STEPS
     exe,reader,arg = target(mode)
-    actions = {'commit':['commit'],'select':['select'],'keys':['m','t','tab'],'values':[step[0] for step in STEPS]}
+    from chain_build import ROUTE
+    actions = {'chain':[a for a,_,_ in ROUTE],'commit':['commit'],'select':['select'],'keys':['m','t','tab'],'values':[step[0] for step in STEPS]}
     return dict(mode=mode,run=name,owner=owner,issued=issued,session=2,build=BUILDS[mode][1],
                 root=str(ROOT/name),slot=str(BASE/name),argv=[str(exe),arg],reader=str(reader),
                 actions=actions[mode],board=load_checks()[0].BOARD_SHA,

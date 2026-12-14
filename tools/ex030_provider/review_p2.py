@@ -76,6 +76,7 @@ def review(mode,name,sha,*,creator=False):
     high = report['runtime_wait_ns']//100
     hello_qpc,_,_ = trace(root,1,report,hello,'computer.capabilities',low,high)
     need(audit.eq(hello_qpc,report['handshake_qpc']),'原握手时钟不符')
+    chain = mode=='chain'
     seq = phases(mode)
     closed = lifecycle(root,ids,1+2*len(seq))
     order([report['target_start_ns'],report['runtime_start_ns'],closed['started']*100,closed['exited']*100,
@@ -101,7 +102,7 @@ def review(mode,name,sha,*,creator=False):
         stable(audit,before,after,final)
         need(before['stamp']==stamp,'阶段间有外部输入')
         if previous:
-            if mode=='values':
+            if chain or mode=='values':
                 stable(audit,previous,before)
             need(before['qt']['keys']==previous['qt']['keys'] and before['hwnd']==previous['hwnd'] and
                  before['windows']==previous['windows'] and before['threads']==previous['threads'] and
@@ -114,7 +115,8 @@ def review(mode,name,sha,*,creator=False):
             Step.check_state(audit,action,check_phase,state,target,is_post,mode=mode)
             need(state['qt'] in records,'缺同次 Qt 记录')
         for row in records:
-            if before['qt']['ms']<=row['ms']<=final['qt']['ms']:
+            clock = 'qpc' if chain else 'ms'
+            if before['qt'][clock]<=row[clock]<=final['qt'][clock]:
                 stable(audit,before,dict(before,qt=row))
         hwnd = before['hwnd']
         def blob(suffix):
@@ -144,16 +146,17 @@ def review(mode,name,sha,*,creator=False):
         req,reply,cli = response('cli',n,'computer.getAppState',dict(common,phase=phase,frame=n))
         view = audit.decode(blob('reader.raw'))
         snap = reply['snapshot']
-        if mode=='select':
-            xy = initial(audit,target,hwnd,slot/'A.PCB',before['qt'],view,req,reply,cli)
+        if action=='select':
+            qt = before['qt']['selection'] if chain else before['qt']
+            xy = initial(audit,target,hwnd,slot/'A.PCB',qt,view,req,reply,cli,chain=chain)
             label,method,extra = 'select','computer.click',dict(x=xy[0],y=xy[1])
-        elif mode=='commit':
+        elif action=='commit':
             from p2_commit import commit_binding,check_commit_frame,check_events,check_pair
-            xy,extra = commit_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli)
+            xy,extra = commit_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli,chain=chain)
             label,method = 'commit','computer.click'
         else:
             from p2_keys import check_read,check_key_receipt
-            check_read(audit,phase,before,target,slot/'A.PCB',view,req,reply,cli,n,values=mode=='values')
+            check_read(audit,phase,before,target,slot/'A.PCB',view,req,reply,cli,n,values=chain or mode=='values',chain=chain)
             xy,extra,method = binding(action,snap,before['qt'])
             label = action+'-key'
         proof = grant(action,snap['snapshotId'],target,hwnd,xy,before['threads'][0],m['start'],before['stamp'])
@@ -164,20 +167,27 @@ def review(mode,name,sha,*,creator=False):
         issued = int((folder/(label+'.qpc')).read_bytes())
         need(item['issued']==issued and item['action_qpc']['provider_sent']<=issued<=item['action_qpc']['provider_received'],
              '动作时间不在原桥等待区间')
-        if mode=='select':
-            receipt(audit,snap,xy,req,res,out,runtime,before['qt'],post['qt'])
-            qt_state(audit,records[-1],pid,hwnd,True)
-        elif mode=='commit':
-            check_commit_frame(audit,snap,before['qt'],req,res,out,runtime,3)
-            check_pair(audit,folder,snap,req,res,issued)
-            check_events(audit,records,item,folder)
-        elif mode=='values':
+        if chain or mode=='values':
             field_ids = check_continuity(field_ids,snap,before['qt'])
             for native in (snap,res['snapshot']):
                 ident = native['snapshotId']
                 need(audit.text(ident) and ident not in snapshots,'跨阶段代次复用')
                 snapshots.add(ident)
-            check_transition(audit,action,snap,req,res,out,runtime,before,post,n+1)
+        if action=='select':
+            a,b = before['qt'],post['qt']
+            receipt(audit,snap,xy,req,res,out,runtime,a['selection'] if chain else a,b['selection'] if chain else b,chain=chain)
+            if not chain:
+                qt_state(audit,records[-1],pid,hwnd,True)
+        elif action=='commit':
+            check_commit_frame(audit,snap,before['qt'],req,res,out,runtime,n+1)
+            check_pair(audit,folder,snap,req,res,issued)
+            if chain:
+                from p2_chain import check_chain
+                check_chain(audit,records,slot,folder)
+            else:
+                check_events(audit,records,item,folder)
+        elif chain or mode=='values':
+            check_transition(audit,action,snap,req,res,out,runtime,before,post,n+1,chain=chain)
         else:
             check_key_receipt(audit,action,snap,req,res,out,runtime,before,post,n+1)
         results.append(dict(action=action,nodes=len(view['rows']),**timing(m,report['qpc_hz'],issued)))

@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -288,6 +288,16 @@ python -B tools/ex030_provider/review_p2.py --mode keys --run ex030-ed945e7f5c3c
 ~~~powershell
 python -B tools/ex030_provider/review_p2.py --mode values --run ex030-35dc3e5b329241278c4cbc2424ac341b --plan-hash 50b908c23d2af340dab1a10935d1b3f5d1fef74d7d44817a8f0a237bb8936fb2
 ~~~
+
+<a id="ex030-p2-chain"></a>
+
+### P2 同一宿主七步串联
+
+**与三批分段证据分开。** [构建器](../../../tools/ex030_provider/chain_build.py)只接受一份固定映像、一份合成 A 副本；不预选、不代填、不保存。只允许下列顺序，无图、无强激活。握手为第 1 帧，其后 7 次取样各占一个偶数帧，动作占紧随的奇数帧。一次计划、同一运行时和目标原进程，Qt 和 Win32 独立守卫，跨步不复用索引或许可。
+
+- [侧车](../../../tools/ex030_provider/chain-frame.ts)核请求号、阶段、精确参数与本代元素；[提供方](../../../tools/ex030_provider/chain.ps1)逐帧消费，只有前帧成功才允许下一帧。选线用主窗画布当前命中点，M/T 仍发往原主窗；X、Tab、Y、提交限定在 T 打开的同一原框。任何不明立即停止，不改用 Enter、剪贴板或回落窗口。
+- [串联判据](../../../tools/ex030_provider/p2_chain.py)在下一步前核本次外部发出与 Qt 首次相关事件的时序。选线后必须仍是同一主窗，Y 写入后与提交前同时满足字段、按钮、几何和历史守卫。提交要求同一原框新树早于释放，随后核销毁、原主窗和三条走线。每步仍从首次守卫前算至提供方发出前严格小于 500 ms；完整后验另计。
+- [离线反例](../../../tools/ex030_provider/test_chain.py)只在内存中使用原分槽样本验证参数、时序、字段身份、越序、拒绝及消费，不把旧批拼成连续送达。此处不验证业务放弃、退场放弃、B/C 或正式 H2。
 
 <a id="ex030-p2-commit"></a>
 
