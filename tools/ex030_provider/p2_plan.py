@@ -93,10 +93,12 @@ def load(mode,name,sha,*,review=False):
     permit = audit.read(path)
     expected = plan(mode,name,permit['owner'],permit['issued'])
     if review and permit['sources']!=expected['sources']:
-        # 两批均已逐文件对照当时 Git（含 Windows 换行）。仅允许按各自原摘要复核，绝不重签。
+        # 各批均已逐文件对照当时 Git（含 Windows 换行）。仅允许按各自原摘要复核，绝不重签。
         approved = {
             'b40d47adc3069bdf7f81cef8fa9a12bcb1ba27d4bc0bc9f99b2f44349721c15e':
                 '0cc99165d12b9561fad7f0de34a809018db011adc9e8fdeca4daf6d3c2ba56d0',
+            '50b908c23d2af340dab1a10935d1b3f5d1fef74d7d44817a8f0a237bb8936fb2':
+                '29a5d9ae45ea0f7ddee45ef11b8a3424f33572165d2f912488712a9f58b4da61',
             '3774473de048ae1821351f3fdf38b59d2ef0097398fe55ed7dd8c1af39abb4db':
                 '38f24de39e8e6c7841379d2d50d21da0fd54ef62fa29ca0dd0ddbdc59dc027e8',
         }
