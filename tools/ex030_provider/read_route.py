@@ -13,7 +13,7 @@ from pve_build import ROOT, check_machine
 from pve_preflight import check_read_inputs
 from pve_probe import CRITICAL, Observer, JobEvents, check_ports, job_pids, lock_file, query, verify_stage
 from pve_witness import inspect
-from read_build import BATCH, NODE_REL, READ, inputs, read_script
+from read_build import BATCH, NODE_REL, P1, READ, inputs, read_script
 
 
 def tick():
@@ -22,20 +22,21 @@ def tick():
     return n.value
 
 
-def verify_build(approved):
+def verify_build(approved,source=READ):
     check_read_inputs()
-    manifest = READ/'manifest.json'
+    need(source in (READ,P1),'未知只读构建目录')
+    manifest = source/'manifest.json'
     need(digest(manifest)==approved,'未核准的只读构建')
     data = json.loads(manifest.read_bytes())
     for key,name in [('script','runtime.ps1'),('clock','read-clock.node'),('inputs','inputs.json'),('node',NODE_REL)]:
-        need(digest(READ/name)==data[key], '独立制品漂移：'+key)
-    need((READ/'runtime.ps1').read_bytes()==read_script(),'提供方与构建源不符')
-    need(data['slot']==inventory(READ/'orcad') and digest(BATCH)==data['batch'],'只读制品不符')
-    need(json.loads((READ/'inputs.json').read_bytes())==inputs(data['clock'],data['script']),'打包覆盖与来源不符')
+        need(digest(source/name)==data[key], '独立制品漂移：'+key)
+    need((source/'runtime.ps1').read_bytes()==read_script(),'提供方与构建源不符')
+    need(data['slot']==inventory(source/'orcad') and digest(BATCH)==data['batch'],'只读制品不符')
+    need(json.loads((source/'inputs.json').read_bytes())==inputs(data['clock'],data['script'],p1=source==P1),'打包覆盖与来源不符')
     return data
 
 
-def stage(root,data,stack):
+def stage(root,data,stack,source=READ):
     need(root.parent==ROOT and root.resolve()==root and not root.exists(),'槽目录非全新或重定向')
     root.mkdir(mode=0o700)
     (root/'trace').mkdir()
@@ -45,10 +46,10 @@ def stage(root,data,stack):
     node = root/NODE_REL
     node.parent.mkdir(parents=True)
     launcher = binary/'orca.exe'
-    shutil.copytree(READ/'orcad',slot)
-    for src,dst,sha in [(READ/NODE_REL,node,data['node']), (slot/'bin/orca.exe',launcher,data['slot']['bin/orca.exe']),
-                        (READ/'runtime.ps1',binary/'runtime.ps1',data['script']),
-                        (READ/'read-clock.node',binary/'read-clock.node',data['clock'])]:
+    shutil.copytree(source/'orcad',slot)
+    for src,dst,sha in [(source/NODE_REL,node,data['node']), (slot/'bin/orca.exe',launcher,data['slot']['bin/orca.exe']),
+                        (source/'runtime.ps1',binary/'runtime.ps1',data['script']),
+                        (source/'read-clock.node',binary/'read-clock.node',data['clock'])]:
         shutil.copyfile(src,dst)
         lock_file(stack,dst,sha)
     configure(root,node,slot/'out/cli/index.js')
@@ -92,14 +93,14 @@ def handshake(root,record,ready,stdout,begin):
     record['handshake_qpc'] = stamps
 
 
-def qualify(approved):
-    data = verify_build(approved)
+def qualify(approved,source=READ):
+    data = verify_build(approved,source)
     job = bind_job()
     root = ROOT/('ex030-'+uuid4().hex)
     record = dict(scope='read-build-handshake-only',build=approved,passed=False,p1_allowed=False,dispatch_allowed=False)
     observer = Observer(job)
     with ExitStack() as stack:
-        slot,node,launcher = stage(root,data,stack)
+        slot,node,launcher = stage(root,data,stack,source)
         print('只读资格槽：',root,flush=True)
         env = dict(simple_env(root),EX030_ROOT=str(root),EX030_READ='1',EX030_PROBE_ONLY='1')
         verify_stage(env,root)
@@ -131,6 +132,7 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-pve',action='store_true')
     parser.add_argument('--build-hash',required=True)
+    parser.add_argument('--p1',action='store_true')
     args = parser.parse_args()
     check_machine(args.project_pve)
-    qualify(args.build_hash)
+    qualify(args.build_hash,P1 if args.p1 else READ)

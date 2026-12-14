@@ -19,7 +19,7 @@ from pve_build import ROOT, check_machine
 from pve_preflight import WAVE
 from pve_probe import JobEvents, Observer, check_ports, job_pids, lock_file, query
 from pve_witness import inspect
-from read_build import BATCH
+from read_build import BATCH, READ
 from read_route import handshake, stage, tick, trace, verify_build
 
 READER = BATCH.with_name('cache-read.exe')
@@ -57,8 +57,8 @@ def rows(slot):
     return [json.loads(line) for line in path.read_bytes().split(b'\n')[:-1]]
 
 
-def preload(helper):
-    expected = f'main-batch:{helper.pid}:query=false\r\n'.encode()
+def preload(helper,phase='main'):
+    expected = f'{phase}-batch:{helper.pid}:query=false\r\n'.encode()
     count = w.DWORD()
     handle = w.HANDLE(msvcrt.get_osfhandle(helper.stdout.fileno()))
     end = time.monotonic()+4
@@ -205,20 +205,24 @@ def run(approved):
     # 按已核准的构建身份独占消费；失败、超时、操作者变化均不得用同一构建补发。
     with (FOLDER/(approved+'.once')).open('x',encoding='utf-8') as out:
         json.dump({'session':os.environ['PI_SESSION_ID'],'mode':'main-only'},out)
+    execute(approved,data,ctx,'ex030-'+uuid4().hex,FOLDER)
+
+
+def execute(approved,data,ctx,name,folder,*,p1=None):
+    audit,prepare,active,_,api = ctx
     job = bind_job()
-    name = 'ex030-'+uuid4().hex
-    root,slot = ROOT/name,FOLDER/name
+    root,slot = ROOT/name,folder/name
     observer = Observer(job)
-    record = dict(scope='main-read-only',session=os.environ['PI_SESSION_ID'],build=approved,
+    record = dict(scope='p1-read-only' if p1 else 'main-read-only',session=os.environ['PI_SESSION_ID'],build=approved,
                   dispatch_allowed=False,p1_allowed=False,passed=False)
     with ExitStack() as stack:
         # 夹具校验会创建 Git 子进程。作业累计计数始于绑定，必须在准备前关联端口。
         observer.events = JobEvents(stack,job)
-        dist,node,launcher = stage(root,data,stack)
+        dist,node,launcher = stage(root,data,stack,p1.source if p1 else READ)
         lock_file(stack,BATCH,audit.BATCH)
         lock_file(stack,READER,audit.READER)
         qt = prepare(slot,'windows')
-        print('单次主窗：',slot,flush=True)
+        print('四阶段校准：' if p1 else '单次主窗：',slot,flush=True)
         env = dict(simple_env(root),EX030_ROOT=str(root),EX030_READ='1')
         target_env = simple_env(slot)
         target_env.update(QT_QPA_PLATFORM='windows',QT_PLUGIN_PATH=qt['QT_PLUGIN_PATH'],
@@ -234,6 +238,7 @@ def run(approved):
                 need(not observer.failure and count_processes(job)==1,'校准前作业或观察器异常')
                 check_ports(job_pids(job))
                 record['input_stamp'] = input_stamp()
+                record['target_start_ns'] = time.perf_counter_ns()
                 with (slot/'target.log').open('xb') as log, sp.Popen([BATCH,'--observe-only'],env=target_env,
                         cwd=slot,stdin=sp.DEVNULL,stdout=log,stderr=log,creationflags=sp.CREATE_NO_WINDOW) as target:
                     try:
@@ -243,11 +248,13 @@ def run(approved):
                         begin = tick()
                         def ready_once(server,children,ready,cli_env,stdout):
                             handshake(root,record,ready,stdout,begin)
-                            measure(ctx,root,slot,record,target,cli_env,identity,reader_env,server,children,ready,observer)
+                            capture = p1.measure if p1 else measure
+                            capture(ctx,root,slot,record,target,cli_env,identity,reader_env,server,children,ready,observer)
                         query(root,job,env,launcher,record,node=node,slot=dist,companions=(target,),on_ready=ready_once)
                     finally:
                         try:
                             record['target_wait'] = target.wait(55)
+                            record['target_wait_ns'] = time.perf_counter_ns()
                         except sp.TimeoutExpired:
                             target.kill()
                             record['target_forced'] = True
@@ -258,10 +265,12 @@ def run(approved):
                 if count_processes(job)==1 and 'identities' in record:
                     observer.events.finish(record)
                     starts = {pid for code,pid,_ in observer.events.events if code==6 and pid!=os.getpid()}
-                    need({record['target']['pid'],record.get('reader',{}).get('pid'),record.get('read_pid')}<=starts,
-                         '目标、独立读取器或只读 CLI 未纳入作业事件')
+                    required = p1.pids if p1 else {record.get('reader',{}).get('pid'),record.get('read_pid')}
+                    need({record['target']['pid'],*required}<=starts,'校准器、读取器或 CLI 未纳入作业事件')
             need('job_children' in record and input_stamp()==record['input_stamp'] and record['target_wait']==0 and
                  inventory(dist)==data['slot'] and digest(slot/'A.PCB')==audit.BOARD_SHA,'退出时输入、目标或制品变化')
+            if p1:
+                p1.finish(record)
             record['passed'] = True
         finally:
             record.update(samples=observer.samples,remaining=count_processes(job)-1)
