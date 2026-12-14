@@ -1,5 +1,5 @@
 # 独立键盘探针：仅连接现成产品库，不运行探针或改变执行策略。
-param([string]$RepoRoot, [switch]$Values)
+param([string]$RepoRoot, [switch]$Values, [switch]$CommitProbe)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
@@ -16,9 +16,15 @@ $root = (Resolve-Path -LiteralPath $RepoRoot).Path
 $source = Join-Path $PSScriptRoot 'KeyboardProbe.cpp'
 $base = Join-Path $root 'build/ex030-target'
 $build = Join-Path $root $(if ($Values) { 'build/ex030-p2-values' } else { 'build/ex030-p2-keys' })
+if ($CommitProbe) {
+    if ($Values) { throw '提交时序自检与字段校准不能混用' }
+    $source = Join-Path $PSScriptRoot 'CommitProbe.cpp'
+    $build = Join-Path $root 'build/ex030-p2-commit'
+}
 $temp = Join-Path $build 'tmp'
 $qt = Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
-$exe = Join-Path $build 'keys.exe'
+$name = if ($CommitProbe) { 'commit' } else { 'keys' }
+$exe = Join-Path $build "$name.exe"
 $productLibs = @('pt_ui.lib', 'pt_geometry.lib', 'pt_core.lib') | ForEach-Object { Join-Path $base $_ }
 foreach ($item in @($source) + $productLibs) {
     if (!(Test-Path -LiteralPath $item -PathType Leaf)) { throw "缺少输入：$item" }
@@ -26,7 +32,7 @@ foreach ($item in @($source) + $productLibs) {
 if ((Get-Item -LiteralPath (Join-Path $qt 'bin/Qt6Core.dll')).VersionInfo.FileVersion -ne '6.12.0.0') {
     throw 'Qt 版本不是 6.12.0'
 }
-if (Test-Path -LiteralPath $exe) { throw '独立构建槽已有 keys.exe，不覆盖' }
+if (Test-Path -LiteralPath $exe) { throw '独立构建槽已有探针，不覆盖' }
 New-Item -ItemType Directory -Path $temp -Force | Out-Null
 $env:TEMP = $temp
 $env:TMP = $temp
@@ -36,7 +42,7 @@ $env:QT_QPA_PLATFORM = 'offscreen'
     $modules = @('Core', 'Gui', 'Widgets', 'Concurrent', 'Test')
     $headers = $modules | ForEach-Object { "/I$env:QTDIR/include/Qt$_" }
     $qtLibs = $modules | ForEach-Object { Join-Path $env:QTDIR "lib/Qt6$_.lib" }
-    $obj = Join-Path $build 'keys.obj'
+    $obj = Join-Path $build "$name.obj"
     Push-Location -LiteralPath $temp
     try {
         & cl.exe $defines /nologo /MD /O2 /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_WIDGETS_LIB /DQT_GUI_LIB /DQT_CORE_LIB /DQT_TESTLIB_LIB "/I$root/src" "/I$root/tests" "/I$env:QTDIR/include" @headers $source "/Fo$obj" "/Fe$exe" /link /SUBSYSTEM:CONSOLE @productLibs @qtLibs advapi32.lib user32.lib
