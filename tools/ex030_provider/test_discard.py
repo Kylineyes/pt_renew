@@ -1,0 +1,136 @@
+"""双放弃框的离线协议与拒绝反例；不打开窗口，不向产品派发。"""
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from discard_build import discard_script
+from discard_sample import SLOT
+from p2_discard import BUTTON,PROMPT,check_link,check_view
+from p2_live import caps,phases
+from p2_plan import BASE,HERE,VALUES,load_checks
+from p2_port import following,arguments,grant
+from read_build import NODE_REL
+from verify import run
+
+
+class Discard(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.audit = load_checks()[0]
+
+    def test_witness_sample(self):
+        report = self.audit.read(SLOT/'audit.json')
+        self.assertTrue(report['passed'])
+        view = self.audit.read(SLOT/'reader.raw')
+        def check():
+            check_view(self.audit,view,report['target'],report['window']['hwnd'],'business')
+        check()
+        rows = view['rows']
+        for obj,fields in [(view,dict(start=rows[8]['30000'])),(view,dict(rows=rows[:-1])),
+                           (rows[5],{'30003':50020}),(rows[6],{'30005':'旧警告'}),
+                           (rows[8],{'30010':False}),(rows[9],{'30005':'放弃更改'}),
+                           (rows[8],{'30000':rows[9]['30000']}),(rows[0],{'30020':999})]:
+            with patch.dict(obj,fields),self.assertRaises(ValueError):
+                check()
+
+    def test_order(self):
+        seq = phases('discard')
+        self.assertEqual(seq,[('discard-original','business',2),('discard-exit','exit',4)])
+        self.assertEqual([following('discard',a) for a,_,_ in seq],['retained','closed'])
+        for a,_,_ in seq:
+            self.assertEqual(json.loads(arguments(a,77,88,(9,100)))[-6:],
+                             ['--element-index','9','--mouse-button','left','--click-count','1'])
+            self.assertEqual(grant(a,'fresh',dict(pid=77,birth=21),88,(9,100),22,23,24),
+                             (a+':fresh:77:21:88:9:100:22:23:24').encode())
+            with self.assertRaises(ValueError):
+                arguments(a,77,88,(0,100))
+
+    def test_links(self):
+        qt = dict(phase='retained',main='1',firstOther='2',other='2',pid=3,thread=4,tracks=[],revision=3,gone=True,qpc=10)
+        a = dict(qt=qt,stamp=1)
+        b = dict(qt=dict(qt,phase='exit',other='5',qpc=11),stamp=1)
+        check_link(a,b)
+        for obj,key,value in [(a,'stamp',2),(qt,'gone',False),(qt,'other','5'),(qt,'qpc',12),
+                              (qt,'phase','closed'),(qt,'pid',4),(qt,'thread',3),(qt,'revision',4),(qt,'main','7')]:
+            with patch.dict(obj,{key:value}),self.assertRaises(ValueError):
+                check_link(a,b)
+
+    def test_frame(self):
+        script = """
+const assert = require('node:assert/strict')
+const ts = require('node:module').stripTypeScriptTypes(require('node:fs').readFileSync(process.argv[1],'utf8'))
+const frame = new Function(ts+';return discardFrame')()
+for(const n of [3,5]) {
+  const element = {name:'放弃更改',automationId:process.argv[2],className:'QPushButton',isDisabled:false,
+                   index:8,runtimeId:[42,n],actions:['Invoke']}
+  const read = {requestId:n-1,windowId:100+n,app:'pid:9',tool:'get_app_state',noScreenshot:true,restoreWindow:false}
+  const guard = {hwnd:read.windowId,target:'9',phase:n===3?'business':'exit'}
+  assert(frame(read,guard,n-1))
+  const op = {...read,requestId:n,tool:'click',element,click_count:1,mouse_button:'left',windowBounds:null}
+  assert(!frame(op,guard,n))
+  guard.phase = n===3?'discard-original':'discard-exit';guard.element = element
+  assert(frame(op,guard,n))
+  for(const change of [{windowId:42},{restoreWindow:true},{x:1},{key:'enter'},{click_count:2},
+     {element:{...element,name:'取消'}},{element:{...element,runtimeId:[42,0]}},{requestId:8-n}])
+    assert(!frame({...op,...change},guard,n))
+  for(const k of ['EX030_CHAIN','EX030_SELECT','EX030_COMMIT','EX030_PROBE_ONLY','EX030_KEYS']) {
+    process.env[k]='1';assert(!frame(op,guard,n));delete process.env[k]
+  }
+}
+"""
+        sp.run([VALUES/NODE_REL,'-e',script,HERE/'discard-frame.ts',BUTTON],timeout=10,check=True,
+               creationflags=sp.CREATE_NO_WINDOW,stdin=sp.DEVNULL,
+               env=dict(SystemRoot=os.environ['SystemRoot'],EX030_DISCARD='two-dialogs'))
+
+    def test_provider(self):
+        script = r'''$ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'runtime.ps1') -Serve
+$env:EX030_TARGET_PID='12'
+$s = Get-Content (Join-Path $PSScriptRoot 'sample.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$hello = Invoke-OrcaOperation ([pscustomobject]@{requestId=1;tool='handshake'})
+foreach ($id in @(3,2,1)) {
+    $denied=$false
+    try { $null=Invoke-OrcaOperation ([pscustomobject]@{requestId=$id;tool='handshake'}) } catch { $denied=$true }
+    if (!$denied -or $script:discardFrame -ne -1) { throw '越序后未封闭' }
+}
+foreach ($n in @(3,5)) {
+    $op = [pscustomobject]@{app='pid:12';tool='click';requestId=$n;windowId=13;windowBounds=$null;
+        noScreenshot=$true;restoreWindow=$false;click_count=1;mouse_button='left';element=$s.elements[0]}
+    $cancel=Assert-DiscardRequest $op $s $n
+    if ($cancel.name -cne '取消') { throw '缺取消' }
+    foreach ($key in @('element','requestId','click_count','windowId','restoreWindow','extra')) {
+        $bad=$op.PSObject.Copy()
+        if ($key -eq 'element') { $bad.element = $s.elements[1] }
+        elseif ($key -eq 'extra') { $bad | Add-Member x 1 }
+        else { $bad.$key = $null }
+        $denied=$false
+        try { $null = Assert-DiscardRequest $bad $s $n } catch { $denied=$true }
+        if (!$denied) { throw '应拒绝错误放弃请求' }
+    }
+}
+Write-OrcaJson ([pscustomobject]@{ok=$true;requestId=1;capabilities=$hello.capabilities})
+'''
+        buttons = [dict(automationId=BUTTON,name=n,isDisabled=False,className='QPushButton',actions=['Invoke'],runtimeId=[42,i])
+                   for i,n in enumerate(('放弃更改','取消'))]
+        sample = dict(app=dict(pid=12),windowId=13,windowTitle=PROMPT,elements=buttons,
+                      truncation=dict(truncated=False,maxDepthReached=False))
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp,patch.dict(os.environ,EX030_DISCARD='two-dialogs'):
+            p = Path(tmp)
+            (p/'runtime.ps1').write_bytes(discard_script())
+            (p/'check.ps1').write_bytes(script.encode('utf-8-sig'))
+            (p/'sample.json').write_bytes(json.dumps(sample).encode())
+            native, = run(p,p/'check.ps1')
+            cli = dict(ok=True,_meta=dict(runtimeId='test'),result=deepcopy(native['capabilities']))
+            cli['result']['supports']['observation']['treeDiff'] = True
+            caps(self.audit,'discard',cli,native,'test')
+            with self.assertRaises(ValueError):
+                caps(self.audit,'chain',cli,native,'test')
+
+
+if __name__=='__main__':
+    unittest.main()

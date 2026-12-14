@@ -101,7 +101,10 @@ def review(mode,name,sha,*,creator=False):
         before,after,final,post = [item[k] for k in ('before','after','final','post')]
         stable(audit,before,after,final)
         need(before['stamp']==stamp,'阶段间有外部输入')
-        if previous:
+        if mode=='discard':
+            from p2_discard import check_link
+            check_link(previous,before)
+        elif previous:
             if chain or mode=='values':
                 stable(audit,previous,before)
             need(before['qt']['keys']==previous['qt']['keys'] and before['hwnd']==previous['hwnd'] and
@@ -115,7 +118,7 @@ def review(mode,name,sha,*,creator=False):
             Step.check_state(audit,action,check_phase,state,target,is_post,mode=mode)
             need(state['qt'] in records,'缺同次 Qt 记录')
         for row in records:
-            clock = 'qpc' if chain else 'ms'
+            clock = 'qpc' if chain or mode=='discard' else 'ms'
             if before['qt'][clock]<=row[clock]<=final['qt'][clock]:
                 stable(audit,before,dict(before,qt=row))
         hwnd = before['hwnd']
@@ -146,7 +149,11 @@ def review(mode,name,sha,*,creator=False):
         req,reply,cli = response('cli',n,'computer.getAppState',dict(common,phase=phase,frame=n))
         view = audit.decode(blob('reader.raw'))
         snap = reply['snapshot']
-        if action=='select':
+        if mode=='discard':
+            from p2_discard import discard_binding,check_frame
+            xy,extra = discard_binding(audit,before,target,slot/'A.PCB',view,req,reply,cli,n)
+            label,method = action,'computer.click'
+        elif action=='select':
             qt = before['qt']['selection'] if chain else before['qt']
             xy = initial(audit,target,hwnd,slot/'A.PCB',qt,view,req,reply,cli,chain=chain)
             label,method,extra = 'select','computer.click',dict(x=xy[0],y=xy[1])
@@ -167,13 +174,16 @@ def review(mode,name,sha,*,creator=False):
         issued = int((folder/(label+'.qpc')).read_bytes())
         need(item['issued']==issued and item['action_qpc']['provider_sent']<=issued<=item['action_qpc']['provider_received'],
              '动作时间不在原桥等待区间')
-        if chain or mode=='values':
-            field_ids = check_continuity(field_ids,snap,before['qt'])
+        if chain or mode in ('values','discard'):
+            if mode!='discard':
+                field_ids = check_continuity(field_ids,snap,before['qt'])
             for native in (snap,res['snapshot']):
                 ident = native['snapshotId']
                 need(audit.text(ident) and ident not in snapshots,'跨阶段代次复用')
                 snapshots.add(ident)
-        if action=='select':
+        if mode=='discard':
+            check_frame(audit,snap,req,res,out,runtime,n+1,folder,issued)
+        elif action=='select':
             a,b = before['qt'],post['qt']
             receipt(audit,snap,xy,req,res,out,runtime,a['selection'] if chain else a,b['selection'] if chain else b,chain=chain)
             if not chain:
@@ -192,6 +202,9 @@ def review(mode,name,sha,*,creator=False):
             check_key_receipt(audit,action,snap,req,res,out,runtime,before,post,n+1)
         results.append(dict(action=action,nodes=len(view['rows']),**timing(m,report['qpc_hz'],issued)))
     need(stamp==report['post_input'],'末次输入标记不符')
+    if mode=='discard':
+        from p2_discard import check_log
+        check_log(audit,records,slot,folder)
     if mode in ('keys','values'):
         from p2_keys import check_end
         check_end(records,values=mode=='values')
@@ -202,6 +215,9 @@ def review(mode,name,sha,*,creator=False):
          all(counts.get(pid,0)>=num for pid,num in Counter(v['pid'] for v in roles).items()),'作业与原句柄不符')
     result = dict(run=name,stages=results,children=sum(counts.values()),remaining=0,dispatch_allowed=False)
     if not creator:
+        if mode=='discard':
+            from discard_outer import verify_outer
+            verify_outer(audit,name,sha,report)
         need(audit.eq(read(slot/'audit.json'),result),'与现场结算不符')
     return result
 

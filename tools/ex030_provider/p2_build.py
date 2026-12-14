@@ -15,7 +15,8 @@ KEYS = ROOT/'live-keys-modal'
 VALUES = ROOT/'live-values'
 COMMIT = ROOT/'live-commit-pair'
 CHAIN = ROOT/'live-chain'
-MODES = {'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT}
+DISCARD = ROOT/'live-discard'
+MODES = {'discard':DISCARD,'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT}
 
 
 def cli():
@@ -49,7 +50,10 @@ def selection_checks(source):
 
 def content(dest,clock):
     key,src = cli()
-    if dest==CHAIN:
+    if dest==DISCARD:
+        from discard_build import discard_content
+        script,changes,src = discard_content(clock,src)
+    elif dest==CHAIN:
         from chain_build import chain_content
         script,changes,src = chain_content(clock,src)
     elif dest==COMMIT:
@@ -71,6 +75,9 @@ def content(dest,clock):
 
 
 def targets(dest):
+    if dest==DISCARD:
+        from discard_sample import targets as discard_targets
+        return discard_targets(dest)
     if dest==CHAIN:
         from chain_build import chain_targets
         return chain_targets(dest)
@@ -93,6 +100,10 @@ def build(dest):
     need(dest in MODES.values() and dest.resolve()==dest,'非独立 P2 目录')
     script,changes = content(dest,base['clock'])
     dest.mkdir()
+    if dest==DISCARD:
+        from discard_sample import discard_reader
+        from p2_reader import compile_reader
+        compile_reader(dest,env,keys_source=discard_reader())
     if dest==CHAIN:
         from chain_build import chain_reader
         from p2_reader import compile_reader

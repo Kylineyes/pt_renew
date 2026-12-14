@@ -114,12 +114,12 @@ def commit_binding(audit,before,ident,board,view,req,reply,raw,*,chain=False):
     return (button['index'],int(before['qt']['main'])),dict(element=button)
 
 
-def check_pair(audit,folder,snap,req,res,issued):
-    returned,observed = map(int,(folder/'commit.observe').read_text('ascii').split(','))
+def check_pair(audit,folder,snap,req,res,issued,*,label='commit'):
+    returned,observed = map(int,(folder/(label+'.observe')).read_text('ascii').split(','))
     expected = dict(pid=snap['app']['pid'],window=snap['windowId'],before=snap['snapshotId'],
                     after=res['snapshot']['snapshotId'],index=req['element']['index'],request=req['requestId'],
                     issued=issued,returned=returned,observed=observed)
-    need(audit.eq(audit.read(folder/'commit-pair.json'),expected),'提供方保存的原框代次对不符')
+    need(audit.eq(audit.read(folder/(label+'-pair.json')),expected),'提供方保存的原框代次对不符')
 
 
 def check_events(audit,records,item,folder,*,chain=False):

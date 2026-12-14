@@ -22,6 +22,8 @@ from read_route import handshake,stage,tick
 
 
 def phases(mode):
+    if mode=='discard':
+        return [('discard-original','business',2),('discard-exit','exit',4)]
     if mode=='chain':
         from chain_build import ROUTE
         return ROUTE
@@ -33,7 +35,7 @@ def phases(mode):
 
 
 def caps(audit,mode,cli,native,runtime):
-    if mode in ('select','commit'):
+    if mode in ('select','commit','discard'):
         confirm_selection_caps(audit,cli,native,runtime)
     elif mode in ('values','chain'):
         confirm_caps(audit,cli,native,runtime,mode)
@@ -73,14 +75,14 @@ class Owner:
             return self.audit.decode(lines[-2])
 
     def await_state(self,phase):
-        end = time.monotonic()+2
+        end = time.monotonic()+(6 if self.mode=='discard' and phase=='exit' else 2)
         while time.monotonic()<end:
             need(self.proc.poll() is None and not self.observer.failure,'探针或作业提前退出')
             row = self.latest()
             if self.mode=='select':
                 if row['selected'] is (phase=='selected'):
                     return
-            elif self.mode in ('commit','chain'):
+            elif self.mode in ('commit','chain','discard'):
                 need(row['valid'],'提交探针已拒绝')
                 if row['phase']==phase and row['ready']:
                     return
@@ -152,7 +154,9 @@ class Owner:
                             need(Path(self.ident['image'])==self.exe,'探针映像变化')
                             witness_member(record,job,'target',self.ident)
                             env.update(EX030_TARGET_PID=str(proc.pid),EX030_TARGET_BIRTH=str(self.ident['birth']))
-                            if self.mode=='chain':
+                            if self.mode=='discard':
+                                env['EX030_DISCARD'] = 'two-dialogs'
+                            elif self.mode=='chain':
                                 env['EX030_CHAIN'] = 'move-seven'
                             elif self.mode=='commit':
                                 env['EX030_COMMIT'] = 'move-once'
@@ -184,7 +188,10 @@ class Owner:
                 need(record['end_input']==record['post_input'] and inventory(dist)==data['slot'] and
                      digest(slot/'A.PCB')==self.audit.BOARD_SHA,'收尾输入或制品变化')
                 lifecycle(root,record['identities'],1+2*len(phases(self.mode)))
-                if self.mode=='chain':
+                if self.mode=='discard':
+                    from p2_discard import check_log
+                    check_log(self.audit,self.audit.marks(self.log.read_bytes()),slot,root/'trace')
+                elif self.mode=='chain':
                     from p2_chain import check_chain
                     check_chain(self.audit,self.audit.marks(self.log.read_bytes()),slot,root/'trace')
                 elif self.mode=='commit':
@@ -220,6 +227,12 @@ def run(mode,name,sha):
     except Exception as error:
         save(BASE/(name+'.refused.json'),dict(reason=str(error),session=session,plan_hash=sha))
         raise
+    if mode=='discard':
+        from discard_outer import command
+        outer = owner.audit.read(BASE/(name+'.outer.json'))
+        need(outer['parent']['pid']==os.getppid() and outer['plan']==sha and outer['session']==session and
+             outer['argv']==command(name,sha) and outer['input_stamp']==owner.stamp,'缺本次独立外层持有者')
+        owner.record.update(outer_pid=os.getppid(),holder=owner.api.current_identity())
     save(BASE/(permit['build']+'.once'),dict(run=name,session=session,plan_hash=sha))
     owner.execute(data)
 

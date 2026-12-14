@@ -57,10 +57,14 @@ def commit_content(clock,src):
     patch(channel,"['initial','select']","['values','commit']")
     patch(channel,(HERE/'selection-frame.ts').read_text('utf-8'),(HERE/'commit-frame.ts').read_text('utf-8'))
     patch(channel,'!selectionFrame(operation,guard,readFrames)','!commitFrame(operation,guard,readFrames)')
+    return script,changes,click_cli(src)
+
+
+def click_cli(src):
     start = src.index("  if (argv[10] === '--full-tree' && argv[1] === 'click'")
     end = src.index("  throw new Error('不是限定的首次选线或键盘参数')",start)
     src = replace_once(src,src[start:end],"""  if (argv[1] === 'click' && process.env.EX030_COMMIT === 'move-once' &&
       argv[10] === '--full-tree' && argv[11] === '--element-index' && /^[1-9][0-9]*$/.test(argv[12]) &&
       JSON.stringify(argv.slice(13)) === '["--mouse-button","left","--click-count","1"]') return argv
 """)
-    return script,changes,src
+    return src

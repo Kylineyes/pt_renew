@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -288,6 +288,16 @@ python -B tools/ex030_provider/review_p2.py --mode keys --run ex030-ed945e7f5c3c
 ~~~powershell
 python -B tools/ex030_provider/review_p2.py --mode values --run ex030-35dc3e5b329241278c4cbc2424ac341b --plan-hash 50b908c23d2af340dab1a10935d1b3f5d1fef74d7d44817a8f0a237bb8936fb2
 ~~~
+
+<a id="ex030-p2-discard"></a>
+
+### P2 双放弃框专项校准
+
+**独立小夹具，非正式 H2。** [探针](../../../tools/ex030_provider/DiscardProbe.cpp)只读取新建的合成 A，内部用产品移动逻辑预置修订 3、已修改、可撤销、不可重做，检查三条走线和工作副本、原件身份。不重跑七步，不使用 B/C、截图、续行令牌或外部“正常收尾”按钮。
+
+1. **业务框。** 同步重读 A 触发产品 [confirmDiscard](../../../src/ui/MainWindow.cpp)，活动框内自动再同步探测一次同一个 A。[产品逻辑](../../../src/ui/MainWindow.cpp)先使载入代次失效，再由防递归标志拒绝内层确认；不应生成新框。即使外部点击“放弃更改”，旧外层返回也应为 false，原工作副本仍在。
+2. **退场框。** 仅在首框销毁、A 和主窗焦点恢复后，探针自动调用一次主窗关闭。第二个同名框必须是新的 Qt 对象生命周期和不同 HWND。再次核默认取消并独立点击放弃后，关闭应返回 true，原主窗隐藏，无可见目标窗口。观察期内维持进程，另核自然退出。不是把第二次点击重发给首框。
+3. **判据。** [只读采样](../../../tools/ex030_provider/discard_sample.py)先在单独实例取首框布局并自动取消，不授予动作权限。双动作版的[侧车](../../../tools/ex030_provider/discard-frame.ts)和[提供方](../../../tools/ex030_provider/discard.ps1)各自只认握手、读、点、读、点。每次从首次守卫前到 Invoke 前均须严格小于 500 ms，原框新树必须早于释放；[证据核验](../../../tools/ex030_provider/p2_discard.py)不接受回落主窗、旧索引或仅凭退出码推断送达。[外层](../../../tools/ex030_provider/discard_outer.py)用原进程句柄等待直接持有者；不外推外围 Pi/Orca 的等待。
 
 <a id="ex030-p2-chain"></a>
 

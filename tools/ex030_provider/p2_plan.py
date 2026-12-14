@@ -9,7 +9,7 @@ from uuid import uuid4
 from guest_runtime import digest,need
 from p1_live import idle_stamp
 from p1_plan import BASE as PRIOR,save,lifecycle
-from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,CHAIN,P2,verify
+from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,CHAIN,DISCARD,P2,verify
 from p2_check import PROBE,HELLO_SHA
 from pve_build import check_machine
 from pve_witness import check_events
@@ -17,6 +17,7 @@ from read_main import load_checks,input_stamp
 
 BASE = PRIOR.parent/'p2'
 BUILDS = {
+    'discard':(DISCARD,'acd951f841f613ab9c0f5536d41b74f1910dbd2f4f7af5ccec632ae3be07f006','ex030-3e315d9c0b6c4143976fdbca8412bd00'),
     'chain':(CHAIN,'0b3c9c233f0fc50b9971f0e540c72fdba6f17df5cb719361761fcec394db7a9e','ex030-b92695fb6b05417f88a8e9f3117652a2'),
     'commit':(COMMIT,'924d86573171425d60b8a610605caddbfce41cc1a7ed458e38a01e041e789dc6','ex030-248eda218ed0482d8063c70d2810b47a'),
     'values':(VALUES,'e80fb763b7a09a90901b3e5a424af68516e278d92d815cb749660f5fa5c50306','ex030-b350dbab55164289bcdd3393952bc771'),
@@ -31,6 +32,9 @@ def idle(active):
 
 
 def target(mode):
+    if mode=='discard':
+        from discard_sample import EXE
+        return EXE,DISCARD/'keys-read.exe','--external-discard'
     if mode=='chain':
         from chain_build import EXE
         return EXE,CHAIN/'keys-read.exe','--external-chain'
@@ -71,6 +75,7 @@ def plan(mode,name,owner,issued):
     exe,reader,arg = target(mode)
     from chain_build import ROUTE
     actions = {'chain':[a for a,_,_ in ROUTE],'commit':['commit'],'select':['select'],'keys':['m','t','tab'],'values':[step[0] for step in STEPS]}
+    actions['discard'] = ['discard-original','discard-exit']
     return dict(mode=mode,run=name,owner=owner,issued=issued,session=2,build=BUILDS[mode][1],
                 root=str(ROOT/name),slot=str(BASE/name),argv=[str(exe),arg],reader=str(reader),
                 actions=actions[mode],board=load_checks()[0].BOARD_SHA,
