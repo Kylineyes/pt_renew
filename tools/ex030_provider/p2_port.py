@@ -210,12 +210,12 @@ class Step:
         snap = reply['snapshot']
         board = o.slot/'A.PCB'
         if self.action=='select':
-            xy = initial(self.audit,o.ident,hwnd,board,before['qt'],view,request,reply,raw)
+            xy = initial(self.audit,o.record['target'],hwnd,board,before['qt'],view,request,reply,raw)
             extra = dict(x=xy[0],y=xy[1])
             name = 'select'
         else:
             from p2_keys import check_read
-            check_read(self.audit,self.phase,before,o.ident,board,view,request,reply,raw,self.frame)
+            check_read(self.audit,self.phase,before,o.record['target'],board,view,request,reply,raw,self.frame)
             xy,extra,name = None,dict(key=self.action),self.action+'-key'
         self.mark('checked')
         thread = before['threads'][0]

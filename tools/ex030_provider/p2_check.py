@@ -110,7 +110,9 @@ def initial(audit,target,hwnd,board,qt,view,request,reply,cli):
     need(audit.eq(request['requestId'],2) and request['restoreWindow'] is False,'非初始读取帧')
     snap,count = audit.result_tree(cli,view)
     native = audit.qualify_native(reply,request,snap,view)
-    need(count==108 and snap['app']['bundleId']==native['app']['bundleId']=='probe'
+    # 未选中时面板短，无竖滚动容器及滚动条；选中后才有这两个节点。
+    need(count==106 and not any((r['30011'] or '').startswith(PANEL+'.qt_scrollarea_vcontainer') for r in rows)
+         and snap['app']['bundleId']==native['app']['bundleId']=='probe'
          and snap['id']==native['snapshotId'] and audit.text(snap['id']) and native['windowTitle']==TITLE
          and rows[0]['30011']==ROOT_ID and rows[0]['30005']==TITLE and audit.eq(rows[0]['30020'],hwnd)
          and rows[0]['30010'] is True and rows[0]['30022'] is False,'不是同代探针完整主窗')

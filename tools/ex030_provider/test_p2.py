@@ -101,36 +101,28 @@ assert(!frame(read,initial,2) && !frame(click,select,3))
             self.assertEqual(run(folder,folder/'offline.ps1'),[dict(points=49,bad=16,noInput=True)])
 
     def synthetic(self):
-        # 只在内存派生标为合成的未选择树；原实测已选树必须原样拒绝。
-        from audit_h2_batch import visible_text
+        # 只读复核首次拒绝时的两路原帧。映像摘要在内存独立核对，不给旧槽补签。
+        from p2_plan import ROOT,BASE as P2_BASE
+        from guest_runtime import digest
         a = self.audit
-        view,request,reply,cli = [a.read(self.slot/('main.'+name+'.raw')) for name in
-                                  ('reader','provider-request','provider','cli')]
-        hwnd = view['hwnd']
-        target = dict(a.read(self.slot/'header.json')['target'],image=str(PROBE),sha256=PROBE_SHA)
-        native = reply['snapshot']
-        snap = cli['result']['snapshot']
-        row = a.row_match(view['rows'],PANEL)
-        x,y,r,b = a.row_match(view['rows'],'QApplication.mainWindow.boardCanvas')['30001']
-        qt = dict(valid=True,active=True,front=True,focus=True,threadFocus=True,changes=0,downs=0,ups=0,
-                  ms=50,panel=EMPTY,pid=view['pid'],hwnd=str(hwnd),revision='2',selected=False,x=x,y=y,w=r-x,h=b-y)
-        args = (target,hwnd,self.board,qt,view,request,reply,cli)
+        slot = P2_BASE/'ex030-aa41a9364e8646ee8d6dced66e74700b'
+        trace = ROOT/slot.name/'trace'
+        report = a.read(slot/'route.json')
+        self.assertFalse(report['passed'])
+        self.assertNotIn('sha256',report['target'])
+        target = dict(report['target'],sha256=digest(PROBE))
+        before = a.read(slot/'initial.json')['before']
+        args = (target,before['hwnd'],slot/'A.PCB',before['qt'],a.read(slot/'initial.reader.raw'),
+                a.read(trace/'request-2.raw'),a.read(trace/'response-2.raw'),a.read(slot/'initial.cli.raw'))
         with self.assertRaises(ValueError):
-            initial(a,*args)
-        view['stage'] = 'initial'
-        native['app'].update(name='probe',bundleId='probe',bundleIdentifier='probe')
-        snap['app'].update(name='probe',bundleId='probe')
-        snap['treeText'] = snap['treeText'].replace('App=batch','App=probe').replace('App: batch.','App: probe.')
-        native['snapshotId'] = snap['id'] = 'synthetic-initial'
-        with self.assertRaisesRegex(ValueError,'画布焦点'):
-            initial(a,*args)
-        after = deepcopy(native)
-        after['snapshotId'] = 'synthetic-selected'
-        end = dict(qt,ms=500,changes=1,downs=1,ups=1,selected=True,panel=row['30045'])
-        i = view['rows'].index(row)
-        row['30045'] = native['elements'][i]['value'] = EMPTY
-        native['treeLines'][i] = '\t'*row['depth']+str(i)+' '+visible_text(row)
-        snap['treeText'] = '\n'.join(snap['treeText'].splitlines()[:3]+native['treeLines'])
+            initial(a,*args[:4],a.read(self.slot/'main.reader.raw'),*args[5:])
+        # 仅合成后验：使用历史已选面板及其文本投影，绝非该拒绝现场的点击结果。
+        native = args[6]['snapshot']
+        after = a.read(self.slot/'main.provider.raw')['snapshot']
+        after.update(app=native['app'],windowId=before['hwnd'],windowBounds=native['windowBounds'],
+                     snapshotId='synthetic-selected')
+        panel, = [r['value'] for r in after['elements'] if r['automationId']==PANEL]
+        end = dict(before['qt'],ms=before['qt']['ms']+500,changes=1,downs=1,ups=1,selected=True,panel=panel)
         return args,after,end
 
     def test_initial(self):
@@ -157,6 +149,8 @@ assert(!frame(read,initial,2) && !frame(click,select,3))
         cli['result']['action'] = dict(action,targetWindowId=hwnd,targetWindowIndex=None,
                                       verification=dict(state='unverified',reason='synthetic_input'))
         snap = cli['result']['snapshot']
+        prior = self.audit.read(self.slot/'main.cli.raw')['result']['snapshot']
+        snap.update(elementCount=prior['elementCount'],disabledElementIndexes=prior['disabledElementIndexes'])
         snap['id'] = after['snapshotId']
         snap['treeText'] = '\n'.join(snap['treeText'].splitlines()[:3]+after['treeLines'])
         def verify():
@@ -181,7 +175,7 @@ assert(!frame(read,initial,2) && !frame(click,select,3))
                        dict(screenshotBase64='x'),dict(windowBounds={})]:
             with self.assertRaises(ValueError):
                 check(after|change,end)
-        for change in [dict(changes=2),dict(ups=0),dict(downs=2),dict(selected=False),dict(ms=30),
+        for change in [dict(changes=2),dict(ups=0),dict(downs=2),dict(selected=False),dict(ms=0),
                        dict(panel=end['panel'].replace('附加字段：42','附加字段：43'))]:
             with self.assertRaises(ValueError):
                 check(after,end|change)

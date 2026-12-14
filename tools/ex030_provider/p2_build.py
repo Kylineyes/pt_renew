@@ -10,7 +10,7 @@ from pve_build import ROOT,check_machine,check_source,environment
 from read_build import HERE,REPO,P2,NODE_REL,bundle,inputs,provider_bytes,target_hashes
 from read_route import handshake_only
 
-SELECT = ROOT/'live-select'
+SELECT = ROOT/'live-select-initial'
 KEYS = ROOT/'live-keys'
 
 
@@ -33,6 +33,10 @@ def selection_script():
 '''+anchor)
     source = replace_once(source,"    Assert-SelectedTrack $s $after",'''    Assert-SelectedTrack $s $after
     [IO.File]::WriteAllText([IO.Path]::Combine($dir,'trace','select.qpc'),$script:issued.ToString())''')
+    source = replace_once(source,'    $point = Assert-SelectionRequest $op $s', '''    if ($s.elements.Count -ne 106 -or @($s.elements | Where-Object {
+        $_.automationId -like 'QApplication.mainWindow.selectionDock.selectionText.qt_scrollarea_vcontainer*'
+    }).Count -ne 0) { throw '未选中属性面板结构不符' }
+    $point = Assert-SelectionRequest $op $s''')
     return source.encode('utf-8-sig')
 
 

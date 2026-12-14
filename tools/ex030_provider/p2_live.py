@@ -126,7 +126,9 @@ class Owner:
                            stdin=sp.DEVNULL,stdout=out,stderr=out,creationflags=sp.CREATE_NO_WINDOW) as proc:
                         try:
                             self.proc = proc
-                            self.ident = record['target'] = self.api.inspect(proc)
+                            self.ident = self.api.inspect(proc)
+                            record['target'] = dict(self.ident,sha256=digest(self.exe))
+                            need(record['target']['sha256']==data['probe'],'已占用的探针摘要变化')
                             need(Path(self.ident['image'])==self.exe,'探针映像变化')
                             witness_member(record,job,'target',self.ident)
                             env.update(EX030_TARGET_PID=str(proc.pid),EX030_TARGET_BIRTH=str(self.ident['birth']))
