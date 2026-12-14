@@ -1,4 +1,4 @@
-"""只取一次合成 A 重读首框的独立批量树，等待探针自行取消；没有提供方、动作或续行。"""
+"""在同一合成 A 重读首框只读对照不同初始化的批量树，等待探针自行取消；没有提供方、动作或续行。"""
 import argparse
 from contextlib import ExitStack
 import os
@@ -17,11 +17,11 @@ from read_main import preload,rows
 EXE = ROOT/'build/ex030-p2-discard/discard.exe'
 SHA = 'dbea237c847e5f5c57c19c210057e50f3109511f9d3eac5774d92f1404f879a9'
 FOLDER = BASE/'discard-probe'
-SLOT = FOLDER/'sample-compat'
-PLAN = FOLDER/'sample-compat-plan.json'
+SLOT = FOLDER/'sample-context'
+PLAN = FOLDER/'sample-context-plan.json'
 MANIFEST = HERE/'discard-reader.manifest'
-BIN = FOLDER/'compat'
-READER = BIN/'keys-read.exe'
+BIN = FOLDER/'context'
+CASES = ('reader','sta','dpi','v2','styles','framework','focus')
 
 
 def discard_reader():
@@ -35,10 +35,35 @@ def targets(dest):
                 reader_manifest=digest(MANIFEST))
 
 
+def context_source(key):
+    text = discard_reader().decode()
+    if key=='sta':
+        text = replace_once(text,'[MTAThread]','[STAThread]')
+    if key in ('dpi','v2'):
+        text = replace_once(text,'class Reader {','''class Reader {
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);''')
+        mode = -2 if key=='dpi' else -4
+        text = replace_once(text,'cached=args[1]',f'Check(SetThreadDpiAwarenessContext(new IntPtr({mode}))!=IntPtr.Zero);cached=args[1]')
+    if key=='styles':
+        text = replace_once(text,'cached=args[1]',
+            'Type.GetType("System.Windows.Forms.Application, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089",true).GetMethod("EnableVisualStyles").Invoke(null,null);cached=args[1]')
+    if key=='framework':
+        text = replace_once(text,'class Reader {','[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]\nclass Reader {')
+    if key=='focus':
+        text = replace_once(text,'Identity();var root=E.FromHandle(hwnd);','Identity();Check(Focus()!="not-front");var root=E.FromHandle(hwnd);')
+    return text.encode()
+
+
+def sample_artifacts():
+    for k in CASES:
+        need((BIN/k/'KeyReader.cs').read_bytes()==context_source(k),'对照源码变化')
+    return dict(probe=digest(EXE),readers={k:digest(BIN/k/'keys-read.exe') for k in CASES})
+
+
 def plan(owner,issued):
     need(FOLDER.resolve()==FOLDER and FOLDER.is_dir() and not SLOT.exists(),'采样路径异常或已消费')
     return dict(owner=owner,issued=issued,argv=[str(EXE),'--sample-discard'],slot=str(SLOT),
-                artifacts=targets(BIN),sources={p.name:digest(p) for p in HERE.glob('*.py')})
+                artifacts=sample_artifacts(),sources={p.name:digest(p) for p in HERE.glob('*.py')})
 
 
 def execute(sha):
@@ -60,7 +85,9 @@ def execute(sha):
         env = simple_env(SLOT)
         env.update(QT_QPA_PLATFORM='windows',QT_PLUGIN_PATH=qt['QT_PLUGIN_PATH'],
                    PATH=qt['PATH'].split(os.pathsep)[0]+os.pathsep+env['PATH'])
-        for file,h in [(EXE,SHA),(READER,permit['artifacts']['reader']),(SLOT/'A.PCB',audit.BOARD_SHA)]:
+        for k in CASES:
+            lock_file(stack,BIN/k/'keys-read.exe',permit['artifacts']['readers'][k])
+        for file,h in [(EXE,SHA),(SLOT/'A.PCB',audit.BOARD_SHA)]:
             lock_file(stack,file,h)
         log = stack.enter_context((SLOT/'target.log').open('xb'))
         try:
@@ -81,32 +108,33 @@ def execute(sha):
                     h = int(qt['other'])
                     need(qt['mode']=='sample-discard' and qt['phase']=='business' and qt['valid'] and
                          qt['focus']=='cancel' and qt['pid']==target.pid and h>0,'不是专用只读首框')
-                    with sp.Popen([READER,'business','batch'],env=simple_env(SLOT),cwd=SLOT,stdin=sp.PIPE,
-                                  stdout=sp.PIPE,stderr=sp.PIPE,bufsize=0,creationflags=sp.CREATE_NO_WINDOW) as helper:
-                        try:
-                            record['reader'] = api.inspect(helper)
-                            preload(helper,'business')
-                            active(2)
-                            win = record['window'] = native.window(h)
-                            need(input_stamp()==stamp and native.foreground()==native.focus(h)==h and
-                                 win['owner']==int(qt['main']) and win['pid']==target.pid and win['enabled'] and
-                                 win['visible'] and win['title']=='放弃工作副本更改？','采样前守卫变化')
-                            raw,err = helper.communicate(f"business:{target.pid}:{ident['birth']}:{h}\n".encode(),timeout=4)
-                            save(SLOT/'reader.raw',raw)
-                            save(SLOT/'reader.stderr',err)
-                            record['reader_wait'] = helper.returncode
-                            need(not err and not helper.returncode and native.foreground()==native.focus(h)==h and
-                                 native.window(h)==win and api.inspect(target)==ident and input_stamp()==stamp,'采样失败')
-                        finally:
-                            if helper.poll() is None:
-                                helper.stdin.close()
-                                helper.wait(5)
+                    for key in CASES:
+                        with sp.Popen([BIN/key/'keys-read.exe','business','batch'],env=simple_env(SLOT),cwd=SLOT,stdin=sp.PIPE,
+                                      stdout=sp.PIPE,stderr=sp.PIPE,bufsize=0,creationflags=sp.CREATE_NO_WINDOW) as helper:
+                            try:
+                                record[key] = api.inspect(helper)
+                                preload(helper,'business')
+                                active(2)
+                                win = record['window'] = native.window(h)
+                                need(input_stamp()==stamp and native.foreground()==native.focus(h)==h and
+                                     win['owner']==int(qt['main']) and win['pid']==target.pid and win['enabled'] and
+                                     win['visible'] and win['title']=='放弃工作副本更改？','采样前守卫变化')
+                                raw,err = helper.communicate(f"business:{target.pid}:{ident['birth']}:{h}\n".encode(),timeout=4)
+                                save(SLOT/(key+'.raw'),raw)
+                                save(SLOT/(key+'.stderr'),err)
+                                record[key+'_wait'] = helper.returncode
+                                need(not err and not helper.returncode and native.foreground()==native.focus(h)==h and
+                                     native.window(h)==win and api.inspect(target)==ident and input_stamp()==stamp,'采样失败')
+                            finally:
+                                if helper.poll() is None:
+                                    helper.stdin.close()
+                                    helper.wait(5)
                 finally:
                     record['target_wait'] = target.wait(52)
             events.collect(record)
             counts = event_counts(events.events,record['job_children'],record['job_owner'])
             need(not record['job_terminated'] and record['job_active']==1 and
-                 counts.get(target.pid)==counts.get(helper.pid)==1,'采样作业事件不完整')
+                 counts.get(target.pid)==1 and all(counts.get(record[k]['pid'])==1 for k in CASES),'采样作业事件不完整')
             need(not record['target_wait'] and digest(SLOT/'A.PCB')==audit.BOARD_SHA and input_stamp()==stamp and
                  count_processes(job)==1,'采样收尾异常')
             record['passed'] = True
@@ -125,9 +153,10 @@ if __name__=='__main__':
     args = parser.parse_args()
     check_machine(args.project_pve)
     if args.reserve:
-        if not READER.exists():
-            BIN.mkdir()
-            compile_reader(BIN,os.environ,keys_source=discard_reader(),manifest=MANIFEST)
+        for k in CASES:
+            if not (BIN/k/'keys-read.exe').exists():
+                (BIN/k).mkdir(parents=True,exist_ok=True)
+                compile_reader(BIN/k,os.environ,keys_source=context_source(k))
         idle(load_checks()[2])
         file = PLAN
         save(file,plan(os.environ['PI_SESSION_ID'],time.perf_counter_ns()))
