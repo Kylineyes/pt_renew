@@ -105,6 +105,9 @@ class Step:
         o = self.o
         helper = key=='reader'
         args = [o.reader,self.phase,'batch'] if helper else [o.root/'bin/orca.exe','--p2-once']
+        if helper and o.mode=='discard':
+            from discard_sample import reader_args
+            args = reader_args(o.reader,self.phase)
         self.mark(key+'_launch')
         proc = stack.enter_context(sp.Popen(args,cwd=o.slot if helper else o.root,env=o.reader_env if helper else o.cli_env,
               stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.PIPE,bufsize=0,creationflags=sp.CREATE_NO_WINDOW))

@@ -15,7 +15,7 @@ KEYS = ROOT/'live-keys-modal'
 VALUES = ROOT/'live-values'
 COMMIT = ROOT/'live-commit-pair'
 CHAIN = ROOT/'live-chain'
-DISCARD = ROOT/'live-discard-root'
+DISCARD = ROOT/'live-discard-host'
 MODES = {'discard':DISCARD,'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT}
 
 
@@ -101,9 +101,10 @@ def build(dest):
     script,changes = content(dest,base['clock'])
     dest.mkdir()
     if dest==DISCARD:
-        from discard_sample import MANIFEST,discard_reader
+        from discard_sample import context_source,host_source
         from p2_reader import compile_reader
-        compile_reader(dest,env,keys_source=discard_reader(),manifest=MANIFEST)
+        compile_reader(dest,env,keys_source=context_source('shell'))
+        (dest/'discard-reader.ps1').write_bytes(host_source())
     if dest==CHAIN:
         from chain_build import chain_reader
         from p2_reader import compile_reader

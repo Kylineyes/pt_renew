@@ -61,6 +61,29 @@ class Discard(unittest.TestCase):
             with patch.dict(obj,{key:value}),self.assertRaises(ValueError):
                 check_link(a,b)
 
+    def test_host_comparison(self):
+        from p2_plan import ROOT,DISCARD
+        from discard_sample import reader_args
+        from p2_discard import discard_binding
+        read = self.audit.read
+        slot = BASE/'ex030-d7760dee106640be93540857325fec98'
+        trace = ROOT/slot.name/'trace'
+        self.assertFalse(read(slot/'route.json')['passed'])
+        self.assertFalse((trace/'request-3.raw').exists())
+        with self.assertRaisesRegex(ValueError,'矩形不符'):
+            discard_binding(self.audit,read(slot/'business.json')['before'],read(slot/'route.json')['target'],
+                            slot/'A.PCB',read(slot/'business.reader.raw'),read(trace/'request-2.raw'),
+                            read(trace/'response-2.raw'),read(slot/'business.cli.raw'),2)
+        sample = FOLDER/'sample-host'
+        a,b = (read(sample/f'{k}.raw') for k in ('reader','shell'))
+        self.assertEqual(a['start'],b['start'])
+        self.assertEqual([i for i,(x,y) in enumerate(zip(a['rows'],b['rows'],strict=True)) if x!=y],[1,2,3])
+        for phase in ('business','exit'):
+            p = sp.run(reader_args(DISCARD/'keys-read.exe',phase),input=b'',capture_output=True,
+                       creationflags=sp.CREATE_NO_WINDOW,timeout=6)
+            self.assertEqual((p.returncode,p.stderr),(24,b''))
+            self.assertIn(b'query=false',p.stdout)
+
     def test_frame(self):
         script = """
 const assert = require('node:assert/strict')

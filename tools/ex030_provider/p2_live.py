@@ -125,6 +125,8 @@ class Owner:
             dist,node,launcher = stage(root,data,stack,BUILDS[self.mode][0])
             lock_file(stack,self.exe,data['probe'])
             lock_file(stack,self.reader,data['reader'])
+            if self.mode=='discard':
+                lock_file(stack,self.reader.with_name('discard-reader.ps1'),data['reader_host'])
             qt = self.prepare(slot,'windows')
             need(digest(slot/'A.PCB')==self.audit.BOARD_SHA,'校准板不符')
             lock_file(stack,slot/'A.PCB',self.audit.BOARD_SHA)

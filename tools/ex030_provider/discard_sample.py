@@ -19,7 +19,6 @@ SHA = 'dbea237c847e5f5c57c19c210057e50f3109511f9d3eac5774d92f1404f879a9'
 FOLDER = BASE/'discard-probe'
 SLOT = FOLDER/'sample-host'
 PLAN = FOLDER/'sample-host-plan.json'
-MANIFEST = HERE/'discard-reader.manifest'
 BIN = FOLDER/'host'
 CASES = ('reader','root','shape','shell','shell-root','shell-shape')
 
@@ -29,10 +28,22 @@ def discard_reader():
                         '{"business","exit"}').encode()
 
 
+def host_source():
+    return (HERE/'discard-reader.ps1').read_text('utf-8').encode('ascii')
+
+
+def reader_args(reader,phase):
+    from pve_witness import SHELL
+    need(phase in ('business','exit'),'非放弃框阶段')
+    return [SHELL,'-NoLogo','-NoProfile','-NonInteractive','-File',reader.with_name('discard-reader.ps1'),phase]
+
+
 def targets(dest):
-    need(digest(EXE)==SHA and (dest/'KeyReader.cs').read_bytes()==discard_reader(),'放弃框探针或读取器改变')
+    host = dest/'discard-reader.ps1'
+    need(digest(EXE)==SHA and (dest/'KeyReader.cs').read_bytes()==context_source('shell') and
+         host.read_bytes()==host_source(),'放弃框探针、读取器或宿主改变')
     return dict(probe=SHA,reader=digest(dest/'keys-read.exe'),reader_source=digest(dest/'KeyReader.cs'),
-                reader_manifest=digest(MANIFEST))
+                reader_host=digest(host))
 
 
 def context_source(key):

@@ -128,6 +128,9 @@ def review(mode,name,sha,*,creator=False):
             info = item['processes'][k]
             helper = k=='reader'
             argv = [plan['reader'],phase,'batch'] if helper else [str(root/'bin/orca.exe'),'--p2-once']
+            if helper and mode=='discard':
+                from discard_sample import reader_args
+                argv = list(map(str,reader_args(Path(plan['reader']),phase)))
             ready_line = f"{phase}-batch:{info['pid']}:query=false\r\n".encode() if helper else b'p2-ready:no-query\n'
             need(info['argv']==argv and info['image']==argv[0] and info['original_handle'] is True and
                  not info.get('forced') and blob(k+'.ready')==ready_line,'预热身份或原回执异常')
