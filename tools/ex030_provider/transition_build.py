@@ -37,8 +37,13 @@ def transition_script():
     return text.encode('utf-8-sig')
 
 
-def transition_content(clock,src):
-    script,changes,src = image_bridge_content(clock,src,transition_script(),mode='transition')
+def transition_content(clock,src,*,warm=False):
+    script = transition_script()
+    if warm:
+        start = '    Invoke-OrcaServeLoop\n'
+        memory = (HERE/'transition-warm.ps1').read_text('utf-8')
+        script = replace_once(script.decode('utf-8-sig'),start,memory+start).encode('utf-8-sig')
+    script,changes,src = image_bridge_content(clock,src,script,mode='transition')
     src = replace_once(src,"!/^[1-9][0-9]*$/.test(argv[7])",
                        "(!/^[1-9][0-9]*$/.test(argv[7]) || !Number.isSafeInteger(Number(argv[7])))")
     src = replace_once(src,"/^[1-9][0-9]*$/.test(argv[12]) &&",

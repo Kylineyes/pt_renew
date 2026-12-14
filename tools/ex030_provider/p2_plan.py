@@ -17,7 +17,7 @@ from read_main import load_checks,input_stamp
 
 BASE = PRIOR.parent/'p2'
 BUILDS = {
-    'transition':(TRANSITION,'e89b5f11cbb0fc46dddeff4f67a4a52a72b7ada5bdfdba0951d5ed7fe0f28634','ex030-0547fa3775e045e68f658f4a063fa5bc'),
+    'transition':(TRANSITION,'a066409e052c532ec30cecd7550b006f9eecda871e25550ec02796b97e5da32e','ex030-5fe2063ea00d43c085d4fb6084c233ee'),
     'finish':(FINISH,'90cc1195283eeb26d4d92448a4e11c1c8157d11f97f4f52450b589bed8b5b524','ex030-68c31c71959f49a98c9a4f3b31112977'),
     'continuation':(CONTINUATION,'9ab45316a3af2d64b72a8b7652f9f9ee1775b0446b2d12d73ab88b503f76fe64','ex030-016e6126a7424b9ba7092c9cc83ca4e3'),
     'discard':(DISCARD,'e48b9ea141ef65eccdca03dcdd9812b207b482495e089b27f29b63b9110824e3','ex030-cb87a47cc6f246f5b4728f69c500921d'),
