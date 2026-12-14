@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交时序](#ex030-p2-commit) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -291,11 +291,43 @@ python -B tools/ex030_provider/review_p2.py --mode values --run ex030-35dc3e5b32
 
 <a id="ex030-p2-commit"></a>
 
-### P2 移动提交：离屏时序与实机按钮识别，未外部点击
+### P2 移动提交：独立 Windows 专槽通过
+
+**仅验提交，不是连续宿主验收。** [现场探针](../../../tools/ex030_provider/LiveCommit.cpp)用 [build-keys.ps1](../../../tools/ex030_provider/build-keys.ps1) 的 `-LiveCommit` 构建，单次读取 207 字节合成 A 副本，预选并打开产品移动框，在进程内置 20/15 和 Y 焦点。Windows 分支不执行内部按键或点击。[外部提交桥](../../../tools/ex030_provider/commit.ps1)经本槽 Orca CLI、独立运行时、[侧车](../../../tools/ex030_provider/commit-frame.ts)发一次 `computer.click`，只对本代唯一“移动”按钮调用 UIA InvokePattern，不用鼠标坐标、Enter、强激活、旧索引或主窗回落。结果不证明首次选线、填值、提交已在同一宿主串联，更不证明 B、续行或退场。
+
+**通过批。** 基线 `e21b9fe`，`live-commit-pair`，版本 `0.1.0+5ce08329a049`，清单 `924d86573171425d60b8a610605caddbfce41cc1a7ed458e38a01e041e789dc6`。会话 2、Default，重新核实桌面空闲并独立签发。父级 Pi `01a275b6-e39d-727d-944a-2df63b9154eb`，唯一现场 Pi `01a275d9-a16d-727d-944a-2dfe5c972e77`（`cyxbmw/gpt-6.2-sol/high`）。下表从提供方调用前 QPC 起算，非 CLI 总耗时。
+
+| 本次证据 | 相对调用前（毫秒） |
+| --- | ---: |
+| Y 转焦至原移动按钮 | 2.0860 |
+| Qt 按下 | 3.1668 |
+| Invoke 返回 | 3.3871 |
+| 提供方取得原框新整树 | 17.6414 |
+| Qt 释放 | 100.4690 |
+| Qt 接受、原框隐藏 | 106.8786 |
+| 探针收到 clicked | 107.0119 |
+| Qt 原框销毁 | 107.1727 |
+| 退栈后主窗与几何核验 | 257.0574 |
+
+- **双读与回执。** 从首次守卫前计，13 节点双读核验 326.3094 ms、发出前 462.1328 ms（严格小于 500 ms）、完整后验 727.6847 ms。目标 PID 4564、主窗 1640016、移动框 2950098。原请求 3、CLI 动作目标和新树均指向移动框。`commit-pair.json` 核原生快照 `1b9f1237-a234-4af0-859e-bc83296eeba4` → `70b30c81-c2d5-47a2-b1c0-fa1addb0669f`；整树只变代次。动作标记是 `unverified/accessibility_action_unasserted`，不是业务断言。仅结合 Qt 和独立 Win32 后验才判定送达。
+- **业务与退出。** 128 条 Qt 记录，按下、释放、接受、点击、销毁各一次。原 HWND 已不存在，原主窗恢复前景、标题已修改、焦点回到画布。源行 4 的底层 6 自由走线 (600,100)→(900,100) 移至 (620,115)→(920,115) mil，宽 12、附加 42、载入身份和另两线不变。修订 2→3、脏、可撤销、不可重做、选择清空。原板摘要不变，无保存。输入标记 294252937 未变，33 对作业事件、原等待全 0，无强退和残留。[父级只读复核](../../../tools/ex030_provider/review_p2.py)与原结算相符，42 份 Python 源码已逐件对照基线与 Windows 换行。构建已消费，不再签发。
+
+~~~powershell
+python -B tools/ex030_provider/review_p2.py --mode commit --run ex030-0ea420a8e8c1431ea115fb949e090f82 --plan-hash 579e6a4a2fb1cc2bc52e242e1495eeb8156985f7e235c2b5e74eb2c0d5686611
+~~~
+
+**前两批拒绝，未追认。** 每批换独立构建、计划、目标、板图副本和握手；每槽只发一次，退出均无残留。以下现场操作者模型及强度同通过批。
+
+1. `c51cd30`，槽 `ex030-a2c58b9f24064c1c92a430f5b3fbe010`，Pi `01a275d2-ab7d-727d-944a-2dfb65e0ff30`。调用前 437.3455 ms。调用后 2.2395 ms 焦点离开 Y，旧探针只记“其他”，在 6.2333 ms 已自行拒绝并销毁原框。Invoke 返回 `0x8000FFFF`，CLI 1、探针 8，无按钮按下，修订仍 2。无法证明该槽转焦目标，不补发。
+2. `5a2668f`，槽 `ex030-310d2abce28e4ca9976d62370f075691`，Pi `01a275d6-7029-727d-944a-2dfde9d1cca9`。新版只允许调用后 Y 转至原移动按钮，不发下一份就绪。实见 2.1627 ms 转焦，18.8014 ms 取得原框新树，121.4661 ms 销毁，修订 3。CLI 的[上游归一化](https://github.com/stablyai/orca/blob/v1.4.284/src/main/computer/action-contracts/computer-action-verification-normalization.ts)增加无业务断言标记，旧校验器错误拒绝；独立主窗后验未执行，不能补签。最终版分别核原生与 CLI 精确结构及代次对；[测试](../../../tools/ex030_provider/test_submit.py)拒绝错误窗口、早转焦、错误按钮、过期观察与位移变化。[Qt Invoke](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/uiautomation/qwindowsuiainvokeprovider.cpp)调用 press，[普通按钮实现](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/accessible/simplewidgets.cpp)走 animateClick，不据此假定可用时长。
+
+**证据目录。** 本机 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/<槽>/` 和 `build/pve30/<槽>/trace/`。`commit-probe/` 保留首轮换行编译错误 `live-build.log`、修正版 `live-build2.log`、离屏 `live-dry`、模拟转焦 `focus-dry`、三批构建和握手日志。每批先验 301 项制品、一次无窗握手 17 对事件。收尾核进程退出、联接、文件集合、大小及 SHA-256，`cleanup.json` 记录清理六槽和两旧构建重复文件 2,406 个，归档新增 0，净减 1,339,015,714 字节，保留旧差异制品及原始失败。剩余见[就绪约束](#ex030-p2-readiness)与[探索 EX-030](../../exploration-backlog.md#ex-030)。
+
+#### 提交前的离屏时序与原树识别（非现场结算）
 
 - **离屏实验。** [专用探针](../../../tools/ex030_provider/CommitProbe.cpp)用 [build-keys.ps1](../../../tools/ex030_provider/build-keys.ps1) 的 `-CommitProbe` 独立编译，仅接受 `offscreen` 和 `--self-test`。证据在上述 P2 根的 `commit-probe/`，初次编译换行错误见 `build.log`，修正后见 `build2.log` 和 `press/{commit.jsonl,result.json}`。使用合成 A 副本、进程内命令与填值，调用一次 Qt 6.12.0 的无障碍 press 动作。以调用前为零，0.115 ms 收到 pressed，0.144 ms 调用返回时仍为原活动模态框、按钮按下、修订 2；113.845 ms 收到 released，115.751 ms 见 accepted 且框已隐藏，115.817 ms 销毁。这里记录的是本探针槽函数收到信号的时刻，不据此推断其他槽顺序。退栈后修订 3、已修改、可撤销、无重做、选择清空；源行 4 的 FT 移到 (620,115)→(920,115)，其余两线、来源和输入摘要不变，退出 0。无保存、请求 B 或窗口输入。
 - **实机树与离线反例。** 上一槽的第 11 帧只是 Y 写入回执。移动与取消共用 AutomationId，均列出 Invoke。[只读检查](../../../tools/ex030_provider/p2_commit.py)用组层级、唯一名称、运行标识、启用状态、动作和互不重叠的边界识别移动按钮；不得将历史索引拿到现场。[四组测试](../../../tools/ex030_provider/test_p2_commit.py)核原树、离屏时序、合成同窗回执及拒绝反例。合成点击回执不是实际点击结果。
-- **待核。** Qt 内部返回早于销毁只说明可能有同窗取样时间，不能把约 114 ms 当成 Windows UIA 保证或固定等待。下一批须独立构建、先确认空闲；新双读后仅对唯一移动按钮调用一次 Invoke，立即取原框新整树，另验按下释放、原框销毁及修订和几何，不延缓关闭。不接受主窗回落、旧快照、Enter 或坐标替代；未知即停。见[就绪约束](#ex030-p2-readiness)与[探索 EX-030](../../exploration-backlog.md#ex-030)。
+- **范围。** 离屏返回早于销毁只说明可能有同窗取样时间，不能把约 114 ms 当成 Windows UIA 保证或固定等待。后来的[现场提交](#ex030-p2-commit)也仅证明通过批。
 
 <a id="ex030-p2-readiness"></a>
 
@@ -304,7 +336,7 @@ python -B tools/ex030_provider/review_p2.py --mode values --run ex030-35dc3e5b32
 **以下为 H2 的剩余门槛。** [批量采样](#ex030-cache)的 `main` 阶段是校准器已用进程内接口选好 FT 的状态。冻结宿主 `beginH2()` 只在 offscreen 调用 `focusPrimitive`，可见模式从未选线的 A 开始。须另外验证以下两端：
 
 - **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。[专用选线和键盘探针](#ex030-p2-live)与[字段 20/15](#ex030-p2-values)已分槽通过；不能直接替换映像迁入正式宿主。完整链的主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
-- **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。提交、业务放弃、退场放弃均须验证原动作目标及同窗回执。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
+- **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。[移动提交](#ex030-p2-commit)已在独立探针取得原框新树；同宿主提交、业务放弃、退场放弃仍须分别验证原动作目标及同窗回执。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
 
 本机 `.local-analysis/acceptance-wave/ex030-orca/gates/`，Pi `01a27126-dc0e-745c-a2e1-1119cbd095b8`。核验 32 项清单，`model-run-4` 的 21 项离线测试通过，覆盖 12 个模拟动作位置的 108 个调用前拒绝与 72 个调用后未知不重发子例；仅限单一合成所有者，不证明运行时或 OS 恰好送达一次。`audit-run-4` 复核 69 项历史输入、22 项脚本及清单；`legacy-candidate` 仍退出 1，未放宽候选条件。旧失败及原始日志留在同目录。
 

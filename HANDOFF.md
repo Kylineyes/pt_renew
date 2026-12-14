@@ -2,13 +2,13 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) P1 通过；P2 首选、M/T/X20/Tab/Y15 分槽实测通过并自动取消；已消费，无在途。
+[EX-030](docs/exploration-backlog.md#ex-030) P1 通过；P2 首选、M/T/X20/Tab/Y15、[移动提交](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-commit)分槽实测通过，原框新树、销毁与位移已核。无在途。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. [提交](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-commit)仅离屏。另建专槽，先确认空闲。首次守卫前起算 <500 ms 内双读并 Invoke 一次，核原框新树、销毁与位移；禁回落或重发。原图、续行、退场未核不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
+1. 另核同宿主串联及两次放弃，先确认空闲。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。原图、续行、退场未核不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
 2. CLI 待核加载内展开和关板。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制

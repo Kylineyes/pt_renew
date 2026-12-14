@@ -99,6 +99,8 @@ def load(mode,name,sha,*,review=False):
     if review and permit['sources']!=expected['sources']:
         # 各批均已逐文件对照当时 Git（含 Windows 换行）。仅允许按各自原摘要复核，绝不重签。
         approved = {
+            '579e6a4a2fb1cc2bc52e242e1495eeb8156985f7e235c2b5e74eb2c0d5686611':
+                '4402c8e5e4db44495103f71b6109cebebf295079e30aeaae73434657436c355a',
             'b40d47adc3069bdf7f81cef8fa9a12bcb1ba27d4bc0bc9f99b2f44349721c15e':
                 '0cc99165d12b9561fad7f0de34a809018db011adc9e8fdeca4daf6d3c2ba56d0',
             '50b908c23d2af340dab1a10935d1b3f5d1fef74d7d44817a8f0a237bb8936fb2':

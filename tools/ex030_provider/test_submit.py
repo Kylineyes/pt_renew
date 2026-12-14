@@ -132,6 +132,19 @@ class Submit(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check_pair(self.a,folder,snap,req,res,20)
 
+    def test_full_commit_review(self):
+        from review_p2 import review
+        from p2_plan import load
+        name = 'ex030-0ea420a8e8c1431ea115fb949e090f82'
+        sha = '579e6a4a2fb1cc2bc52e242e1495eeb8156985f7e235c2b5e74eb2c0d5686611'
+        result = review('commit',name,sha)
+        self.assertEqual(result['remaining'],0)
+        self.assertFalse(result['dispatch_allowed'])
+        self.assertEqual([r['action'] for r in result['stages']],['commit'])
+        # 已消费的历史源码例外只用于读证，不能签入新的现场。
+        with self.assertRaises(ValueError):
+            load('commit',name,sha)
+
     def test_initial_refusal(self):
         slot = BASE/'ex030-a2c58b9f24064c1c92a430f5b3fbe010'
         trace = ROOT/slot.name/'trace'
