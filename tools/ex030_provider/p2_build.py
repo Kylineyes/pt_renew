@@ -11,7 +11,7 @@ from read_build import HERE,REPO,P2,NODE_REL,bundle,inputs,provider_bytes,target
 from read_route import handshake_only
 
 SELECT = ROOT/'live-select-initial'
-KEYS = ROOT/'live-keys'
+KEYS = ROOT/'live-keys-modal'
 
 
 def cli():

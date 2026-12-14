@@ -53,6 +53,39 @@ Write-OrcaJson ([pscustomobject]@{ok=$true;requestId=1;capabilities=Get-Calibrat
             with self.assertRaises(ValueError):
                 confirm_key_caps(self.audit,cli,native,'synthetic')
 
+    def test_owned_chrome(self):
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp:
+            root = Path(tmp)
+            (root/'runtime.ps1').write_bytes((KEYS/'runtime.ps1').read_bytes())
+            checks = (HERE/'test-chrome.ps1').read_text('utf-8')
+            branch = r'''
+$type = [Windows.Automation.ControlType]
+$fields = @{30002=123;30000=[int[]]@(42,88);30003=$type::Window;30004='窗口';30011='QApplication.mainWindow';30010=$false;30019=$false;30020=88}
+$main = [Ex030Node]::FromFields($fields,123)
+$fields[30020]=99; $fields[30010]=$true; $fields[30011]='QApplication.moveTrackDialog'
+$fields[30012]='QDialog'; $fields[30005]='移动所选自由走线'
+$dialog = [Ex030Node]::FromFields($fields,123)
+$bar = @{30002=123;30000=[int[]]@(1,88);30003=$type::TitleBar;30004='标题栏';30011='TitleBar';30010=$true}
+$main.Children.Add([Ex030Node]::FromFields($bar,123))
+$dialog.Children.Add([Ex030Node]::FromFields($bar,123))
+$main.Children.Add($dialog)
+foreach ($id in @(0,101,99)) {
+    $main.OwnedMove=$id
+    $ok=$true
+    try { $main.CheckChrome() } catch { $ok=$false }
+    if ($ok -ne ($id -eq 99)) { throw '移动框标题栏归属检查失效' }
+}
+$main.Children.Add($dialog)
+$ok=$true
+try { $main.CheckChrome() } catch { $ok=$false }
+if ($ok) { throw '不能接受重叠移动框' }
+Write-OrcaJson ([pscustomobject]@{checked=$true})
+'''
+            script = root/'chrome.ps1'
+            script.write_bytes(("$ErrorActionPreference='Stop'\n. (Join-Path $PSScriptRoot 'runtime.ps1') -Serve\n"+
+                                checks+branch).encode('utf-8-sig'))
+            self.assertEqual(run(root,script),[dict(checked=True)])
+
     def test_frames(self):
         check = """
 const assert = require('node:assert/strict')

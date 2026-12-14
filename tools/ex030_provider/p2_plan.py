@@ -17,7 +17,7 @@ from read_main import load_checks,input_stamp
 
 BASE = PRIOR.parent/'p2'
 BUILDS = {
-    'keys':(KEYS,'d1dd6cb936074d33e45284836be6c42de149ff9a4369ff1a7b9d0e2a416ab4bf','ex030-4b723050cc1a48f59f2c3a7765b895f0'),
+    'keys':(KEYS,'cadbb624de334d80e6200dbf1d0bafdcfeb1d224f02ec1a15ab3c816c7635324','ex030-576dc6102c07409188f5e5ea5443cfea'),
     'select':(SELECT,'5988b6d1484c9ae1ff8c562237e903cfb80ae7a9cbb5eb444f62c576748ef674','ex030-5db71b9de43c45aaa48096aa95867b10'),
 }
 

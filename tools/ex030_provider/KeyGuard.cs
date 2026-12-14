@@ -20,6 +20,15 @@ public static class Ex030KeyGuard {
         return hwnd!=IntPtr.Zero && IsWindowVisible(hwnd) && GetDpiForWindow(hwnd)==96 &&
             GetWindowThreadProcessId(hwnd,out owner)==thread && owner==pid;
     }
+    public static int OwnedDialog(IntPtr main,uint pid) {
+        var dialog = GetForegroundWindow();
+        uint owner;
+        var thread = GetWindowThreadProcessId(main,out owner);
+        if (owner!=pid || thread==0 || dialog==main || GetWindow(dialog,4)!=main ||
+            !Bound(main,pid,thread) || !Bound(dialog,pid,thread) || IsWindowEnabled(main) || !IsWindowEnabled(dialog))
+            throw new InvalidOperationException("原主窗与当前移动框归属不符");
+        return dialog.ToInt32();
+    }
     public static long Before(string key,IntPtr hwnd,IntPtr main,IntPtr popup,uint pid,uint thread,long start,uint tick) {
         var gui = new Gui { size=(uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(Gui)) };
         var input = new Input { size=8 };

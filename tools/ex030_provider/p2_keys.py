@@ -21,6 +21,34 @@ def key_targets(dest):
     return dict(probe=SHA,reader=digest(dest/'keys-read.exe'),reader_source=digest(dest/'KeyReader.cs'))
 
 
+def modal_projection(text):
+    # 仅在 T 已发送、对原主窗取回执时，为经原生窗口身份验证的直接子框另记标题栏。
+    text = replace_once(text,'    public void CheckChrome() {','''    public int OwnedMove;
+    public void CheckChrome() {''')
+    text = replace_once(text,'        foreach (var child in Children) child.CheckChrome(role,seen);','''        bool nested = false;
+        foreach (var child in Children) {
+            if (OwnedMove!=0 && child.NativeWindowHandle==OwnedMove) {
+                if (nested || parent!=0 || role!=1 || AutomationId!="QApplication.mainWindow" ||
+                    child.AutomationId!="QApplication.moveTrackDialog" || child.ClassName!="QDialog" ||
+                    child.ControlType!=ControlType.Window || child.Name!="移动所选自由走线" ||
+                    !child.IsEnabled || child.IsPassword!=false)
+                    throw new InvalidOperationException("移动框不是唯一、启用的直接子窗");
+                nested = true;
+                child.CheckChrome();
+            } else {
+                child.CheckChrome(role,seen);
+            }
+        }''')
+    anchor = '    $tree = $node.Render($frame.x, $frame.y)'
+    return replace_once(text,anchor,'''    if ($script:afterT) {
+        $node.OwnedMove = [Ex030KeyGuard]::OwnedDialog($handle,$target.Id)
+    }
+'''+anchor+'''
+    if ($script:afterT -and $node.OwnedMove -ne [Ex030KeyGuard]::OwnedDialog($handle,$target.Id)) {
+        throw '回执期间移动框改变'
+    }''')
+
+
 def key_script():
     text = read_script().decode('utf-8-sig')
     text = replace_once(text,str(TARGET),str(EXE))
@@ -44,7 +72,7 @@ def key_script():
     if ($script:issued -le 0) { throw '按键前焦点、进程、输入标记或期限不符' }
     [System.Windows.Forms.SendKeys]::SendWait($encoded)''')
     anchor = 'if ($Serve) {\n    $null = [Ex030Node]::NewRequest()'
-    return replace_once(text,anchor,"if (!$Serve) { throw '仅限常驻桥' }\n"+anchor).encode('utf-8-sig')
+    return replace_once(modal_projection(text),anchor,"if (!$Serve) { throw '仅限常驻桥' }\n"+anchor).encode('utf-8-sig')
 
 
 def key_content(clock):
@@ -153,6 +181,10 @@ def check_key_receipt(audit,key,snap,req,res,cli,runtime,before,post,n):
     need(a['main']==b['main'] and a['thread']==b['thread'] and a['ms']<b['ms'] and
          b['keys'][:-2]==a['keys'] and b['keys'][-1]['key'].lower()==key and
          (key!='tab' or a['other']==b['other']),'缺指定按键的独立 Qt 转场')
+    if key=='t':
+        dialogs = [v for v in native['elements'] if v['automationId']=='QApplication.moveTrackDialog']
+        need(len(dialogs)<=1 and all(v['nativeWindowHandle']==int(b['other']) and v['className']=='QDialog'
+                                     for v in dialogs),'T 后原窗回执内移动框与 Qt 不同')
     if key=='m':
         menus = [v for v in native['elements'] if v['automationId']=='QApplication.mainWindow.QMenuBar.QAction.menu.M']
         need(len(menus)==1 and menus[0]['nativeWindowHandle']==int(b['other']),'菜单不属于新回执')

@@ -60,7 +60,17 @@ function Invoke-CalibrationKey($op) {
     }
     Send-OrcaKey $h $key
     [IO.File]::WriteAllText([IO.Path]::Combine($dir,'trace',$key+'-key.qpc'),$script:issued.ToString())
-    $after = New-OrcaSnapshot $op.app $null $op.windowId $null
+    $script:afterT = $key -ceq 't'
+    if ($script:afterT) {
+        # 只等 T 触发的嵌套模态循环把前景交给本进程；不激活，不重发，也不改原请求时钟。
+        $until = $script:issued + [Diagnostics.Stopwatch]::Frequency
+        while ([OrcaDesktopWin32]::GetForegroundWindow() -eq $h -and [Diagnostics.Stopwatch]::GetTimestamp() -lt $until) {
+            Start-Sleep -Milliseconds 5
+        }
+        $null = [Ex030KeyGuard]::OwnedDialog($h,$target.Id)
+    }
+    try { $after = New-OrcaSnapshot $op.app $null $op.windowId $null }
+    finally { $script:afterT = $false }
     if ($after.windowId -ne $s.windowId -or $after.app.pid -ne $target.Id -or !$after.snapshotId -or
         $after.snapshotId -eq $s.snapshotId -or $after.truncation.truncated) { throw '没有原窗新回执' }
     $script:keyStep = $i+1
