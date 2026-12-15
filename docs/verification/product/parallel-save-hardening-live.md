@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -647,7 +647,39 @@ python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve verif
 python -B -m unittest discover -s tools/ex030_provider -p test_h2_readiness.py -v
 ~~~
 
-**剩余**：先用无窗隔离端验证真实断管、卡住、迟退和原等待缺失的收尾；不能将已有替身超时、无窗三层等待或色图资格算作正式验收。可见批仍缺独立正式批准、当批操作者与空闲确认。首图 500 ms 余量风险未消除。
+**后续**：[无窗异常收尾](#ex030-h2-faults)已实测断管、超时、迟退与缺失原等待，不代替正式验收。可见批仍缺独立正式批准、当批操作者与空闲确认。首图 500 ms 余量风险未消除。
+
+<a id="ex030-h2-faults"></a>
+
+#### H2 无窗异常收尾：两级管道、原等待缺失与三层同时超时
+
+基线 `a2c3138`，协调 Pi `01a27654-035e-72e5-9f94-8e4b8ac7c033`。证据 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/h2-faults/`。**Windows 真实进程，目标仅为限时 Python 试验脚本。** 没有运行正式宿主、运行时、窗口、读图或动作。测试文件不在现场来源集合内；124 份脚本、301 项运行时制品与 `b063877d…` 冻结清单复核一致。
+
+[故障试验](../../../tools/ex030_provider/test_h2_faults.py)沿用原 [create、管道接收及原等待](../../../tools/ex030_provider/h2_ownership.py)、[持有者、独占和作业观察](../../../tools/ex030_provider/h2_owner.py)与[失败审核](../../../tools/ex030_provider/review_h2.py)。每次新建独立 fault 槽，记录原 Popen、句柄、出生时间、原父管道、时间和退出码，不按 PID 补开。第一组从同一起点起算，目标／持有者／外层试验限时 3／12／15 秒，为核实超时后的自然退出另留观察时间，绝不换算或放宽正式的 1500 秒总限。以下均为**被拒绝的现场结果**，上级 51～58 为试验拒绝码，不是 Qt、系统或正式外层退出码。
+
+| 试验及原槽 | 目标／持有者／外层原等待 | 实测与结论 |
+|---|---|---|
+| 写方中止 `fault-833afc626a7b450fa0f168ad0f7d285c` | 41/51/51 | 在父级发送回调抛出异常，真实写端关闭。目标读到空交接，未接受入口。 |
+| 读方关闭 `fault-44ef25d7276e42f792199c75942a5395` | 42/52/52 | 存活目标关闭自身 stdin；缓冲写入未证明交付。实际在 create 的 `proc.stdin.close()` 抛出 OSError 22，未进入发送后回调。 |
+| 目标超时 `fault-686b9f9396354609bf940937c21154dc` | 未知/53/53 | 3013.1326 ms 超时。原作业仍有目标及已核身份的系统控制台，原记录 remaining=2。独立保留原句柄至 4037.0611 ms 核清二者退出，不能补填原等待。 |
+| 迟到零码 `fault-b111124bb6994e92a9c06c0e71d56432` | 0/54/54 | 目标和发送后回调都延迟至截止后；3600.7922 ms 才取得 0，late=true，严格拒绝。 |
+| 错误流 `fault-f5870db0748b4655b2a4df5936a17d2d` | 0/55/55 | 881.4011 ms 原等待 0，故意写入的 stderr 在合并日志中保留，成功核验拒绝。 |
+| 持有者交接截短 `fault-6c9a530f3019458cb54eed807214a727` | 未创建/56/56 | 少末字节仍能读至 EOF，原字节不等即拒绝；无持有者消费、目标或作业结算。 |
+| 等待写入失败 `fault-8f3068780d11418caef783dda01624e0` | 未创建/未知/57 | 同样截短，并用空目录占用 holder-exit.json，独占创建实际失败 EACCES 13。即使外层另见 56，也不当作等待文件；父级拒绝非普通文件。 |
+
+**首个读端关闭槽未命中，保留失败。** `fault-bfe86d3025cb4ecb9b78a3dda0147da2`（`3410f0a`）原等待 42/1/1，作业无残留。最初只预期 BrokenPipeError，未记录实际异常号，不能根据后续试验补判。本机匿名管道对照在缓冲关闭处得到 OSError 22；新版在新槽留存异常类型、号码、原函数、语句与发送状态，不能将一般的参数错误直接解释为断管。旧版其余四个有效反例只按各自原槽及脚本摘要回放。
+
+**[三层共用截止](../../../tools/ex030_provider/test_h2_joint_wait.py)。** 槽 `fault-a825bc51f7b147c58502716a78037ebf`，原创建链 10580 → 11972 → 9588 → 17584。三层 create 均用同一 3 秒截止。目标、持有者、外层分别在 3004.3907、3004.3852、3004.3860 ms 记为超时，三个原等待全是未知，不能按内外返回顺序推断退出。超时时仍有两个作业子进程，完成端口当时只有创建通知。**仅试验代码**在原等待已落盘后继续持有同一对象和原句柄，4033.1072、4078.2384、4107.5015 ms 分别见证 0/53/58。另核控制台退出 0、最终作业仅剩持有者。迟退不追认、不重试，不能把清理结果当作截止时已排空。
+
+**验证范围。** 各已创建目标在途时均保存一次真实缺等待的失败报告；目标、持有者等待及残留均未知。没有触发强退，不证明永久挂死或正式宿主异常退出时必然能自然清理。独立试验不向正式流程追加超时后的等待。未建作业的两个早拒绝槽不报零残留。现场成功仍须按其独立时限核原件。
+
+[只读回归](../../../tools/ex030_provider/test_h2_fault_replay.py)固定九槽集合摘要和原判据，含篡改等待、残留、进程身份、异常及错误流的拒绝核对。`cases.log`、`pipe.log`、`joint.log`、`final.log`、`regression.log`；8 项新增回归，P2 113、H2 110、文档与几何 19，共 242 项通过。删除被最终结果覆盖的成功日志 691 字节，无新增归档，净减 691 字节。只读复核（不加新建试验选项）：
+
+~~~powershell
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_fault_replay.py -v
+python -X utf8 -I -S -B tools/ex030_provider/test_h2_joint_wait.py --project-pve --review fault-a825bc51f7b147c58502716a78037ebf
+python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve verify
+~~~
 
 <a id="ex030-p2-finish"></a>
 
