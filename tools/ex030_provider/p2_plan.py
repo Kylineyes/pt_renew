@@ -139,6 +139,9 @@ def load(mode,name,sha,*,review=False):
     if review and permit['sources']!=expected['sources']:
         # 各批均已逐文件对照当时 Git（含 Windows 换行）。仅允许按各自原摘要复核，绝不重签。
         approved = {
+            # d74ea99：延后首次显示，75 项已逐一核对；只允许该槽只读复核。
+            '59577438cd6430bfc95892246ee50694044881877b1c70a0bd0ff915d1f00fbb':
+                '09611d3d60f80a75b724f27b3731dd7b36c9332703968b7e33b9362c4416fdb1',
             'ec925b85ddf65d1fc8e3ab11da84fe319a5c7bd8fea1ccb3732a6e88eb49df7c':
                 '308718ce743f083e94ce9719942d2cb9d0200bd70f28d5a29eabe4424da25304',
             '76de44ff4f304b5ee502dd365207953b6d11a1d6973c9af9804c762d3e9bed4b':
