@@ -284,6 +284,94 @@ class Transition(unittest.TestCase):
             with self.subTest(key=key),patch.dict(item['transfer'][0],{key:0}),self.assertRaises(ValueError):
                 check_transfer(item,rows)
 
+    def test_late_image_publication_deadline(self):
+        for delta in (4999999,5000000):
+            slot = self.slot/str(delta)
+            slot.mkdir()
+            owner = SimpleNamespace(mode='transition',slot=slot,root=slot,audit=self.audit,record={},hz=10000000)
+            step = Observation(owner,2)
+            step.marks['start'] = 100
+            request = dict(path='模拟',deadline=10000000)
+            with (patch('p2_continuation.image_request',return_value=request),
+                  patch('p2_port.tick',side_effect=[200,300,100+delta]),
+                  patch('p2_continuation.tick',return_value=request['deadline']),
+                  patch('builtins.print'),self.assertRaisesRegex(ValueError,'500 ms' if delta==5000000 else '读图超时')):
+                step.ask(b'test',{},b'')
+            self.assertTrue((slot/'before-image.request.json').is_file())
+            self.assertEqual((slot/'before-image.request.ready').exists(),delta<5000000)
+            self.assertFalse((slot/'before-image.ack.json').exists())
+
+    def test_late_plan_and_token(self):
+        from p2_plan import plan
+        from transition_build import LATE_EXE,LATE_SHA
+        from p2_build import LATE
+        permit = plan('transition','ex030-'+'1'*32,'test',1)
+        self.assertEqual(permit['layout'],'late-control')
+        self.assertEqual(permit['argv'],[str(LATE_EXE),'--external-late'])
+        self.assertEqual(permit['reader'],str(LATE/'keys-read.exe'))
+        target = dict(self.target,sha256=LATE_SHA,image=str(LATE_EXE))
+        data = dict(scenario='p2-late',pid=target['pid'],birth=str(target['birth']),nonce='b'*32)
+        path = self.slot/'expected-continuation.json'
+        path.write_bytes(json.dumps(data).encode())
+        self.assertEqual(declaration(self.audit,self.slot,target,'transition'),path.read_bytes())
+        with self.assertRaises(ValueError):
+            declaration(self.audit,self.slot,self.target,'transition')
+        path.write_bytes(json.dumps(dict(data,scenario='p2-transition')).encode())
+        with self.assertRaises(ValueError):
+            declaration(self.audit,self.slot,target,'transition')
+
+    def test_late_model(self):
+        # 仅构造协议模型，验证每次实时检查及完整复核；不作为现场证据。
+        from p2_transition import LATE_MODE,check_step
+        for state in (self.control,self.exit,self.closed,self.business,self.wait):
+            q = state['qt']
+            q.update(mode=LATE_MODE,controlShows=1)
+            if q['phase']=='business':
+                state['visible'].remove(int(q['control']))
+                state['windows'].pop(1)
+                state['threads'].pop(1)
+                state['control_exists'] = False
+                q.update(controlShows=0,control='0',controlCurrent='0',controlVisible=False)
+        rows = self.model()[1:]
+        for q in rows:
+            if q['phase']=='business':
+                q.update(controlShows=0,control='0',controlCurrent='0',controlVisible=False)
+                if q['event']=='background':
+                    q['event']='main-only'
+        idx = next(i for i,r in enumerate(rows) if r['phase']=='retained')
+        rows[idx-1]['gone'] = True
+        ready = rows[idx]
+        ready.update(controlShows=1,control=self.control['qt']['control'],controlCurrent=self.control['qt']['control'],
+                     controlVisible=True)
+        def milestone(event,delay,**extra):
+            stamp = ready['qpc']-delay
+            return dict(ready,event=event,qpc=stamp,ms=stamp//10000,front='main',local='main',focus='canvas',**extra)
+        checked = milestone('business-verified',40000,controlShows=0,control='0',controlCurrent='0',controlVisible=False)
+        shown = milestone('control-shown',20000)
+        rows[idx:idx] = [checked,shown]
+        for _,stage,_ in ROUTE:
+            item = self.audit.read(self.slot/(stage+'.json'))
+            check_step(self.audit,rows[:rows.index(item['post']['qt'])+1],item,self.slot)
+        def check():
+            check_log(self.audit,rows,self.slot,self.slot)
+        check()
+        from p2_transition import check_transfer
+        item = self.audit.read(self.slot/'business.json')
+        deadline = next(q['qpc'] for q in rows if q['event']=='destroyed')+15_000_000
+        with patch.dict(item['marks'],post=deadline),patch.dict(item['transfer'][0],end=deadline),self.assertRaisesRegex(ValueError,'1500 ms'):
+            check_transfer(item,rows)
+        for row,change in [(rows[0],dict(controlCurrent='7')),(checked,dict(controlVisible=True)),
+                           (checked,dict(undo=False)),(checked,dict(controlShows=1)),(checked,dict(event='sample')),
+                           (shown,dict(control='7')),(shown,dict(controlShows=2)),(shown,dict(event='sample')),
+                           (ready,dict(focus='canvas')),(rows[-1],dict(controlShows=0))]:
+            with self.subTest(change=change),patch.dict(row,change),self.assertRaises(ValueError):
+                check()
+        for state,change in [(self.business,dict(control_exists=True)),(self.wait['qt'],dict(control='7')),
+                             (self.business['qt'],dict(controlShows=1)),(self.business,dict(visible=[7]))]:
+            with self.subTest(change=change),patch.dict(state,change),self.assertRaises(ValueError):
+                check_guard(self.audit,'business',self.wait if state is self.wait['qt'] else self.business,
+                            self.target,waiting=state is self.wait['qt'])
+
     def test_full_model(self):
         rows = self.model()
         def check():

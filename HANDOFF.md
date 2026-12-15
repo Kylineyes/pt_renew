@@ -2,13 +2,13 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) 分项实测已过。[业务放弃后转场](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-transition)Windows 两图一次续行及业务放弃已核。焦点回主窗，控制窗未自然在前，拒绝收尾。三批已消费，无在途。
+[EX-030](docs/exploration-backlog.md#ex-030) 旧三批已消费，放弃后焦点回主窗，未收尾。[延后首次显示](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-late)独立探针已通过离屏及无窗验证，未签发，无在途。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. 为合成 A 单独开发业务核验后首次显示控制窗的四图三击校准（仅离屏通过）。不能复用旧转场或改写结果。开窗前重新确认空闲。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。未核完整转场不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
+1. 新确认空闲后，重核会话 2 和输入，仅测合成 A 四图三击。`transition` 仅认 `live-transition-late`（清单 `69ffa859…`）。独立 Pi 实读，父级复核。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。未核完整转场不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
 2. CLI 待核加载内展开和关板。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制

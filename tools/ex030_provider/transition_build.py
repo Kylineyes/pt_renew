@@ -10,7 +10,13 @@ EXE = ROOT/'build/ex030-p2-transition/discard.exe'
 SHA = '405f928c5c33be16c090a55c7197252d8d73b767d477218fd4e71b99677fbe37'
 
 
-def transition_reader():
+LATE_EXE = ROOT/'build/ex030-p2-late-control/discard.exe'
+LATE_SHA = 'e82d36224cdff3db4127681f88ec0c58053b25702850f96e2aa089f03cca0034'
+
+
+def transition_reader(*,late=False):
+    if late:
+        return guarded_shell_reader(LATE_EXE,LATE_SHA,mode='transition')
     need(SHA != '0'*64,'转场探针摘要尚未核定')
     return guarded_shell_reader(EXE,SHA,mode='transition')
 
@@ -20,12 +26,15 @@ def transition_host_source(dest):
                         "ValidateSet('business','control','exit')").encode('ascii')
 
 
-def transition_targets(dest):
+def transition_targets(dest,*,late=False):
+    if late:
+        return shell_targets(dest,LATE_SHA,transition_reader(late=True),host_factory=transition_host_source)
     return shell_targets(dest,SHA,transition_reader(),host_factory=transition_host_source)
 
 
-def transition_script():
-    text = guarded_image_script(EXE,SHA,mode='transition').decode('utf-8-sig')
+def transition_script(*,late=False):
+    exe,sha = (LATE_EXE,LATE_SHA) if late else (EXE,SHA)
+    text = guarded_image_script(exe,sha,mode='transition').decode('utf-8-sig')
     finish = (HERE/'finish.ps1').read_text('utf-8')
     contract = finish[finish.index('function Assert-FinishControl'):finish.index('function Assert-FinishSnap')].rstrip()
     text = replace_once(text,'# @CONTROL_CONTRACT@',contract)
@@ -96,13 +105,47 @@ def managed_read(text):
     return text
 
 
-def transition_content(clock,src,*,warm=False,managed=False):
-    script = transition_script()
+def late_provider(script):
+    # 旧批生成内容必须逐字节可回放。仅新批允许 2–6 帧严格为零，第 7 帧首次绑定。
+    text = script.decode('utf-8-sig')
+    text = replace_once(text,'-or $g.$k -le 0)',
+                        "-or $(if ($k -ceq 'control' -and $n -lt 7) { $g.$k -ne 0 } else { $g.$k -le 0 }))")
+    text = replace_once(text,'        if ($n -eq 2) {\n            $script:transitionMain = $main', '''        if ($n -eq 7) {
+            if ($script:transitionControl -ne [IntPtr]::Zero -or $control -ne $h -or $h -eq $script:transitionFirst) {
+                throw '首次控制窗身份不符'
+            }
+            $script:transitionControl = $control
+        }
+        if ($n -eq 2) {
+            $script:transitionMain = $main''')
+    text = replace_once(text,'if (stage<0 || stage>2 || main==control',
+                        'if ((stage==0)!=(control==IntPtr.Zero) || stage<0 || stage>2 || main==control')
+    for expr in ('!Bound(control,pid,thread)','GetAncestor(control,2)!=control',
+                 'GetWindow(control,4)!=IntPtr.Zero','IsWindowEnabled(control)==modal'):
+        text = replace_once(text,expr,'(stage!=0 && '+expr+')')
+    return text.encode('utf-8-sig')
+
+
+def late_channel(changes):
+    channel, = [p for p in changes if p.endswith('/desktop-script-serve-channel.ts')]
+    code = replace_once(changes[channel],'guard.control <= 0', '(n < 7 ? guard.control !== 0 : guard.control <= 0)')
+    code = replace_once(code,'guard.control !== transitionControl',
+                        '(n === 7 ? transitionControl !== 0 : guard.control !== transitionControl)')
+    code = replace_once(code,'n < 10 ? hwnd !== transitionControl :',
+                        'n < 10 ? hwnd !== guard.control || hwnd === transitionFirst :')
+    changes[channel] = replace_once(code,'    if (n === 10) transitionExit = hwnd',
+                                    '    if (n === 7) transitionControl = hwnd\n    if (n === 10) transitionExit = hwnd')
+
+
+def transition_content(clock,src,*,warm=False,managed=False,late=False):
+    script = transition_script(late=late)
     if warm:
         start = '    Invoke-OrcaServeLoop\n'
         memory = (HERE/'transition-warm.ps1').read_text('utf-8')
         text = replace_once(script.decode('utf-8-sig'),start,memory+start)
         script = (managed_read(text) if managed else text).encode('utf-8-sig')
+    if late:
+        script = late_provider(script)  # 先生成实际提供方，再将其摘要绑定到侧车。
     script,changes,src = image_bridge_content(clock,src,script,mode='transition')
     src = replace_once(src,"!/^[1-9][0-9]*$/.test(argv[7])",
                        "(!/^[1-9][0-9]*$/.test(argv[7]) || !Number.isSafeInteger(Number(argv[7])))")
@@ -110,4 +153,6 @@ def transition_content(clock,src,*,warm=False,managed=False):
                        "/^[1-9][0-9]*$/.test(argv[12]) && Number.isSafeInteger(Number(argv[12])) &&")
     src = replace_once(src,"  throw new Error('不是限定的首次选线或键盘参数')",
                        "  throw new Error('不是限定的转场整树读取或元素单击')")
+    if late:
+        late_channel(changes)
     return script,changes,src

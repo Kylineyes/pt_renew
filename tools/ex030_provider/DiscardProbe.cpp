@@ -49,6 +49,12 @@ constexpr int ContinuationClickMs = 50'000;
 constexpr int FinishHardMs = 125'000;
 constexpr int FinishSoftMs = 124'000;
 constexpr int FinishWaitMs = 55'000;
+// 独立映像只接受延后显示入口；旧映像的后台窗契约不变。
+#ifdef EX030_LATE_CONTROL
+constexpr bool LateControl = true;
+#else
+constexpr bool LateControl = false;
+#endif
 constexpr int TransitionObserveMs = 1'500;
 constexpr auto Expected = L"expected-continuation.json";
 constexpr auto Continue = L"continue.json";
@@ -191,11 +197,11 @@ public:
         connect(&w, &pt::MainWindow::commandInvoked, this, [this](const QString&) { fail("出现非计划产品命令"); });
         connect(&w, &pt::MainWindow::boardLoadFinished, this, [this](bool) { fail("出现非计划异步读取"); });
         qApp->installEventFilter(this);
-        if (!transition) {
+        if (!transition || LateControl) {
             w.show();
             main = handle(&w);
         }
-        if ((!transition && !main) || !error.isEmpty() || !w.inspectFile(path)) {
+        if (((!transition || LateControl) && !main) || !error.isEmpty() || !w.inspectFile(path)) {
             fail("未能载入唯一 A.PCB"); record("failed"); return false;
         }
         const auto& edit = w.editSession();
@@ -215,6 +221,11 @@ public:
         if (finishControl) {
             transitionAt = ms();
             bindFinishControl();
+        }
+        if (LateControl) {
+            if (!controlAbsent()) fail("主窗准备时控制窗已创建");
+            record("main-shown");
+        } else if (finishControl) {
             finishControl->window.show();
             control = handle(&finishControl->window);
             if (!control || control == main) fail("控制窗没有独立句柄");
@@ -272,6 +283,13 @@ private:
             !finishControl->window.windowHandle()->handle() : !IsWindow(control));
     }
     bool controlVisible() const { return finishControl && finishControl->window.isVisible(); }
+    bool controlAbsent() const {
+        return !showAllowed && !control && !finishControl->shows && !handle(&finishControl->window) &&
+            !controlVisible() && finishControl->mainShows == 1;
+    }
+    bool panelExpected() const {
+        return LateControl && !showAllowed ? controlAbsent() : controlLive();
+    }
     bool controlLive() const {
         if (!finishControl || !control || control == main) return false;
         const auto& c = *finishControl;
@@ -316,11 +334,12 @@ private:
                 GetForegroundWindow() == main && GetFocus() == main));
     }
     bool businessStartState() const {
+        if (LateControl) return mainState() && controlAbsent();
         return mainState() && (!transition || (controlLive() && finishControl->initialShowsComplete() &&
             !finishControl->window.isActiveWindow() && (dry || IsWindowEnabled(control))));
     }
     bool modalState(const Prompt& p) const {
-        return boardState() && mainLive() && w.isVisible() && (!finishControl || controlLive()) &&
+        return boardState() && mainLive() && w.isVisible() && (!finishControl || panelExpected()) &&
             p.box && p.box->parentWidget() == &w && p.box->isVisible() &&
             p.box->isModal() && QApplication::activeModalWidget() == p.box && p.hwnd && p.hwnd == handle(p.box) &&
             p.discard && p.cancel && p.box->defaultButton() == p.cancel && p.box->escapeButton() == p.cancel &&
@@ -389,7 +408,7 @@ private:
         // 离屏收尾使用 Qt 逻辑激活和焦点，不查询桌面前景或本地 HWND 焦点。
         const auto front = dry ? (finishControl ? handle(QApplication::activeWindow()) : nullptr) : GetForegroundWindow();
         const auto local = dry ? (finishControl && f ? handle(f->window()) : nullptr) : GetFocus();
-        QJsonObject row{{"mode",transition ? "external-transition" : finishControl ? "external-finish" :
+        QJsonObject row{{"mode",LateControl ? "external-late" : transition ? "external-transition" : finishControl ? "external-finish" :
                 sampleOnly && !dry ? "sample-discard" : "external-discard"},
             {"platform",QApplication::platformName()},{"selfTest",dry},{"pid",QCoreApplication::applicationPid()},
             {"thread",qint64(GetCurrentThreadId())},{"main",id(main)},{"other",id(p.hwnd)},{"qpc",now},{"ms",now/10000},
@@ -412,6 +431,7 @@ private:
             {"sameOriginal",original && s.original() == original},{"sameWorking",working && s.document() == working}};
         if (finishControl) {
             const auto& c = *finishControl;
+            if (LateControl) row.insert("controlShows", c.shows);
             row.insert("control", id(control));
             row.insert("controlCurrent", id(handle(&c.window)));
             row.insert("controlVisible", controlVisible());
@@ -528,6 +548,13 @@ private:
         const bool atBox = p.box && (receiver == p.box || receiver == p.box->windowHandle());
         switch (e->type()) {
         case QEvent::Show: {
+            if (LateControl) {
+                if (receiver == &c.window && (++c.shows != 1 || !showAllowed || phase != Phase::Retained ||
+                        c.mainShows != 1 || !firstRetained())) fail("控制窗提前或重复显示");
+                if (receiver == &w && (++c.mainShows != 1 || phase != Phase::Business || c.shows))
+                    fail("主窗重复或乱序显示");
+                break;
+            }
             const auto start = transition ? Phase::Business : Phase::Control;
             if (receiver == &c.window && (++c.shows != 1 || phase != start || (transition && c.mainShows)))
                 fail("控制窗重复或乱序显示");
@@ -536,6 +563,7 @@ private:
             break;
         }
         case QEvent::WinIdChange: {
+            if (LateControl && receiver == &c.window && !showAllowed) fail("业务后验前创建了控制窗句柄");
             const auto replace = [](HWND saved, HWND current, bool allowLoss) {
                 return saved && current != saved && (current || !allowLoss);
             };
@@ -728,7 +756,7 @@ private:
         const auto birth = (quint64(created.dwHighDateTime) << 32) | created.dwLowDateTime;
         const auto bytes = QJsonDocument(QJsonObject{{"nonce", QString::fromLatin1(nonce.toHex())},
             {"pid", QCoreApplication::applicationPid()}, {"birth", QString::number(birth)},
-            {"scenario", transition ? "p2-transition" : "p2-continuation"}}).toJson(QJsonDocument::Compact);
+            {"scenario", LateControl ? "p2-late" : transition ? "p2-transition" : "p2-continuation"}}).toJson(QJsonDocument::Compact);
         std::optional<BY_HANDLE_FILE_INFORMATION> createdFile;
         {
             const ProtocolFile file(CreateFileW(Expected, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -855,6 +883,24 @@ private:
         if (act) act->doAction(QAccessibleActionInterface::pressAction());
         else fail("没有离屏按钮自检接口");
     }
+    void showAfterBusiness() {
+        const auto& p = prompts[0];
+        if (!controlAbsent() || !firstRetained() || !p.destroyedAt || lifetimes != 1 || outerInFlight ||
+            !boardState() || !fixture() || !continuationArtifacts() || QApplication::activeModalWidget() ||
+            !mainLive() || !w.isVisible() || !knownWindows() || ms() - p.destroyedAt >= TransitionObserveMs) {
+            fail("首次显示前业务后验失败或超时"); return;
+        }
+        record("business-verified");
+        if (!error.isEmpty() || ms() - p.destroyedAt >= TransitionObserveMs) {
+            fail("首次显示前记录超时"); return;
+        }
+        showAllowed = true;
+        finishControl->window.show();
+        control = handle(&finishControl->window);
+        if (!controlLive() || control == p.hwnd || !finishControl->initialShowsComplete())
+            fail("未取得独立的新控制窗");
+        record("control-shown");
+    }
     void inspectNaturalTransition() {
         const auto& p = prompts[0];
         if (!firstRetained() || !p.destroyedAt || !controlLive() || !mainLive() || !w.isVisible() ||
@@ -922,7 +968,7 @@ private:
         const auto now = ms();
         if (error.isEmpty() && !boardState()) fail("工作副本、历史或挂起状态变化");
         if (error.isEmpty() && finishControl) finishTime(now);
-        if (error.isEmpty() && transition && phase <= Phase::Retained && !controlLive()) fail("原控制窗未全程保持可见");
+        if (error.isEmpty() && transition && phase <= Phase::Retained && !panelExpected()) fail("控制窗生命周期不符");
         if (error.isEmpty() && continuation) {
             if (expectedBytes.isEmpty()) continuationFilesClear();
             else continuationArtifacts();
@@ -932,7 +978,7 @@ private:
             case Phase::Control: inspectFinishControl(now); break;
             case Phase::Business:
                 if (!outerQueued && businessStartState()) {
-                    if (transition) record("background");
+                    if (transition) record(LateControl ? "main-only" : "background");
                     outerQueued = true;
                     // 不在周期定时器的栈上进入 exec()；内层模态循环仍需重复采样。
                     QTimer::singleShot(0, this, [this] { runOuter(); });
@@ -941,6 +987,7 @@ private:
                     fail(transition ? "主窗未自然取得焦点或控制窗未在后台" : "主窗未自然取得焦点");
                 break;
             case Phase::Retained:
+                if (LateControl && !showAllowed) { showAfterBusiness(); break; }
                 if (transition) { inspectNaturalTransition(); break; }
                 if (!mainState() || !gone(prompts[0])) {
                     if (retainedAt || now - transitionAt >= SettleMs) fail("首框退栈后主窗未恢复或原框残留");
@@ -992,6 +1039,7 @@ private:
     qint64 lastQpc = 0, transitionAt = 0, retainedAt = 0, closedAt = 0, continuationUntil = 0;
     int outerCalls = 0, innerCalls = 0, closeCalls = 0, lifetimes = 0, closeEvents = 0, windowCloseEvents = 0;
     bool outerQueued = false, outerInFlight = false, closeQueued = false, closeInFlight = false;
+    bool showAllowed = false;
     bool finishing = false, sampleCancelling = false;
 };
 } // namespace
@@ -1000,9 +1048,10 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     const QByteArray mode(argv[1]);
     const bool finish = mode == "--external-finish" || mode == "--self-test-finish";
-    const bool transition = mode == "--external-transition" || mode == "--self-test-transition";
+    if (LateControl && mode != "--external-late" && mode != "--self-test-late") return 2;
+    const bool transition = LateControl || mode == "--external-transition" || mode == "--self-test-transition";
     const bool dry = mode == "--self-test" || mode == "--self-test-continuation" || mode == "--self-test-finish" ||
-        mode == "--self-test-transition";
+        mode == "--self-test-transition" || (LateControl && mode == "--self-test-late");
     const bool continuation = transition || mode == "--external-continuation" || mode == "--self-test-continuation";
     const QByteArray platform = dry ? "offscreen" : "windows";
     // 创建任何窗口前即严格分开现场、取样、离屏自检入口。
