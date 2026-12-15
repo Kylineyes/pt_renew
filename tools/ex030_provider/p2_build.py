@@ -19,7 +19,8 @@ DISCARD = ROOT/'live-discard-wait'
 CONTINUATION = ROOT/'live-continuation'
 FINISH = ROOT/'live-finish'
 COLD_TRANSITION = ROOT/'live-transition'  # 首批已消费，仅供失败回放。
-TRANSITION = ROOT/'live-transition-warm'
+WARM_TRANSITION = ROOT/'live-transition-warm'
+TRANSITION = ROOT/'live-transition-read'
 MODES = {'discard':DISCARD,'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT,
          'continuation':CONTINUATION,'finish':FINISH,'transition':TRANSITION}
 
@@ -64,9 +65,9 @@ def content(dest,clock):
     elif dest==FINISH:
         from finish_build import finish_content
         script,changes,src = finish_content(clock,src)
-    elif dest in (TRANSITION,COLD_TRANSITION):
+    elif dest in (TRANSITION,WARM_TRANSITION,COLD_TRANSITION):
         from transition_build import transition_content
-        script,changes,src = transition_content(clock,src,warm=dest==TRANSITION)
+        script,changes,src = transition_content(clock,src,warm=dest!=COLD_TRANSITION,managed=dest==TRANSITION)
     elif dest==CHAIN:
         from chain_build import chain_content
         script,changes,src = chain_content(clock,src)
@@ -98,7 +99,7 @@ def targets(dest):
     if dest==FINISH:
         from finish_build import finish_targets
         return finish_targets(dest)
-    if dest in (TRANSITION,COLD_TRANSITION):
+    if dest in (TRANSITION,WARM_TRANSITION,COLD_TRANSITION):
         from transition_build import transition_targets
         return transition_targets(dest)
     if dest==CHAIN:
@@ -164,7 +165,7 @@ def build(dest):
 
 def verify(dest,approved):
     base = preflight()
-    need((dest in MODES.values() or dest==COLD_TRANSITION) and digest(dest/'manifest.json')==approved,
+    need((dest in MODES.values() or dest in (COLD_TRANSITION,WARM_TRANSITION)) and digest(dest/'manifest.json')==approved,
          '非核定的 P2 清单')
     data = json.loads((dest/'manifest.json').read_bytes())
     for key,path in [('node',NODE_REL),('clock','read-clock.node'),('inputs','inputs.json'),('script','runtime.ps1')]:
