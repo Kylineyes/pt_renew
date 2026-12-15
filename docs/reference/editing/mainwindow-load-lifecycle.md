@@ -52,6 +52,14 @@
 
 验证使用 `startupNetFollowsDockOwner` 的真实停靠窗 `visibilityChanged` 直接槽，等待所有原 watcher 销毁。协调证据仍在 `ex030-publication/`：`dock-test.log` 的最小探针对照退出 0、换 B 和关闭各 12；`staged-red.xml` 的四行均实际多收到 1 次 NET 完成。首次探针编译缺少 MSVC 的 `/Zc:__cplusplus`，另一次临时源码读取被截断导致试编失败，均保留为工具失败，不计产品结果。红测暂存测试文件已逐字节核对与正式回归一致。修正按仓库完整源文件构建，独立 Release `build/ex030-startup/` 定向 7/7（含初始化、清理），全量 26/26 组、重入 35/35 项通过，见 `startup-green.xml`、`startup-full.xml`、`startup.json`。[Windows 上的同组验证](../../verification/product/parallel-save-hardening-live.md#ex030-startup-windows)另行取证。此处不是正式进程启动读取尚未结束时的自然取消，也不替代 EX-033 迟到 NET 回调的验收。
 
+<a id="startup-close-order"></a>
+
+### 启动关板的通知、清空和修订不是同一件事
+
+`file.close` 先发 `commandInvoked`，随后复核文件状态，才会作废原载入并清空工作副本。菜单收起时加载提示可能在命令通知前消失；若同步槽在通知中交付了 A，文件身份已经改变，原命令不会改为关闭刚装入的 A。后台线程已返回但 GUI 尚未处理 A 时，仍有机会通过关板作废原请求。
+
+在全新空窗、输入均有效且无其它编辑或重置的限定下，先清空再装入 B 的可见工作修订为 3，先装入 A、清空、再装入 B 为 4。但若 A 已装入而关板未生效，直接打开 B 也为 3。因此需要在 B 之前独立验证空板，不可由最终修订或没有 NET 反推关板成功。[五组离屏对照](../../verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)不替代[EX-030](../../exploration-backlog.md#ex-030) 的正式 CLI 自然竞争验证。
+
 <a id="track-command-target"></a>
 
 ### 移动和删除不能在重入后改到另一条自由走线

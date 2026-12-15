@@ -92,10 +92,10 @@ int main(int argc, char** argv) {
     QSignalSpy commands(&window,&pt::MainWindow::commandInvoked);
     QueueGate gate;
     int sequence=0;
-    auto busy=[&] { return window.statusBar()->currentMessage().startsWith(QStringLiteral("正在后台读取板图")); };
+    auto hint=[&] { return window.statusBar()->currentMessage().startsWith(QStringLiteral("正在后台读取板图")); };
     auto log=[&](const char* phase) {
         const auto source=session.original();
-        QJsonObject row{{"mode",mode},{"seq",++sequence},{"phase",phase},{"busy",busy()},
+        QJsonObject row{{"mode",mode},{"seq",++sequence},{"phase",phase},{"hint",hint()},
             {"open",open->isEnabled()},{"save",save->isEnabled()},{"close",close->isEnabled()},
             {"popup",menu->isVisible() && QApplication::activePopupWidget()==menu},
             {"revision",qint64(session.revision())},{"source",source ? QFileInfo(source->filePath).fileName() : QString()},
@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
                                           QThreadPool::globalInstance()->activeThreadCount()==0; },3000);
     };
     auto empty=[&] {
-        return !session.original() && !session.document() && !browser->netlist() && !busy() && open->isEnabled()
+        return !session.original() && !session.document() && !browser->netlist() && !hint() && open->isEnabled()
             && !save->isEnabled() && !close->isEnabled() && info->toPlainText().startsWith(QStringLiteral("尚未打开文件。"));
     };
     log("initial");
@@ -126,7 +126,9 @@ int main(int argc, char** argv) {
     auto finishWorker=[&] {
         workerDone=gate.finish();
         log("worker-drained");
-        return workerDone && watcher && !notified && busy() && boards.isEmpty();
+        // 菜单收起可先清除状态栏提示，不能靠提示消失推断 GUI 已消费结果。
+        return workerDone && watcher && !notified && !open->isEnabled() && !save->isEnabled()
+            && close->isEnabled() && !session.original() && session.revision()==1 && boards.isEmpty();
     };
     auto apply=[&] {
         // 仅定向递送 A 的结果，不递送随后发起的 NET 通知。
@@ -134,7 +136,7 @@ int main(int argc, char** argv) {
         QCoreApplication::sendPostedEvents(watcher,QEvent::FutureCallOut);
         log("a-published");
         return notified && boards.size()==1 && boards.first().first().toBool() && session.original()
-            && session.original()->filePath==a && session.revision()==2 && !busy() && nets.isEmpty()
+            && session.original()->filePath==a && session.revision()==2 && !hint() && nets.isEmpty()
             && !netOpen->isEnabled() && browser->findChildren<QFutureWatcherBase*>().size()==1;
     };
     QObject::connect(&window,&pt::MainWindow::commandInvoked,&observer,[&](const QString& id) {
@@ -143,10 +145,14 @@ int main(int argc, char** argv) {
         // 反例：通知同步重入，安装 A 导致原命令在文件身份复查时停止。
         delivered=!nested || (finishWorker() && apply());
     });
+    QObject::connect(menu,&QMenu::aboutToHide,&observer,[&] { log("hiding"); });
+    QObject::connect(window.statusBar(),&QStatusBar::messageChanged,&observer,[&](const QString& message) {
+        if (message.isEmpty() && !open->isEnabled()) log("hint-cleared-while-disabled");
+    });
     if (mode=="ready" && !finishWorker()) return 9;
     QTest::keyClick(canvas,Qt::Key_F);
     log("expanded");
-    if (!busy() || !menu->isVisible() || QApplication::activePopupWidget()!=menu || open->isEnabled()
+    if (!hint() || !menu->isVisible() || QApplication::activePopupWidget()!=menu || open->isEnabled()
         || save->isEnabled() || !close->isEnabled() || !boards.isEmpty() || notified) return 10;
     auto* accessible=QAccessible::queryAccessibleInterface(menu);
     if (!accessible || !accessible->isValid()) return 11;
@@ -185,7 +191,16 @@ int main(int argc, char** argv) {
     if (!text.contains(QStringLiteral("\n工作修订：%1\n当前图元：2；走线：2\n").arg(revision))
         || !text.contains(QStringLiteral("\n文件：%1\n").arg(b)) || !text.contains(session.original()->sha256)) return 25;
     auto* panel=QAccessible::queryAccessibleInterface(info);
-    if (!panel || !panel->isValid() || !panel->textInterface() || panel->textInterface()->text(0,-1)!=text) return 26;
+    if (!panel || !panel->isValid() || !panel->textInterface()) return 26;
+    auto* content=panel->textInterface();
+    const auto observed=content->text(0,content->characterCount());
+    if (observed!=text) {
+        int i=0;
+        while (i<text.size() && i<observed.size() && text.at(i)==observed.at(i)) ++i;
+        std::fprintf(stderr,"%d %d %d %d %d\n",int(text.size()),int(observed.size()),i,
+            i<text.size()?text.at(i).unicode():-1,i<observed.size()?observed.at(i).unicode():-1);
+        return 28;
+    }
     if (!unchanged(a,first) || !unchanged(b,second) || !unchanged(net,network) || !window.close()) return 27;
     log("verified");
     return 0;

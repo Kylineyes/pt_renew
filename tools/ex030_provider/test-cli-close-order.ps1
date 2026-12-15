@@ -1,6 +1,7 @@
 # 纯离屏关板先后对照，固定同批三库。不运行发行程序或 H2，不接收板图路径。
 param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run)
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $PSNativeCommandUseErrorActionPreference = $false
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $qt = Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
