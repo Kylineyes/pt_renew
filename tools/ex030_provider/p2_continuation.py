@@ -26,6 +26,10 @@ def regular(path):
 
 def declaration(audit,slot,target,mode='continuation'):
     need(mode in ('continuation','transition'),'非续行模式')
+    if mode=='transition':
+        from transition_build import LATE_SHA
+        if target['sha256']==LATE_SHA:
+            mode = 'late'
     raw = audit.file_bytes(regular(slot/'expected-continuation.json'))
     obj = audit.decode(raw)
     need(len(raw)<=4096 and isinstance(obj['nonce'],str) and re.fullmatch('[0-9a-f]{32}',obj['nonce']) and
@@ -182,13 +186,24 @@ class Observation(Step):
         self.data['wall'] = time.time_ns()
         self.mark('request')
         request = image_request(a,o.record,o.slot,self.data,cli,token,data)
+        if self.transition:
+            # 图片落盘也计入首次守卫预算。必须核过完整写入时刻才通知读图者。
+            self.left()
         save(request_file,request)
+        if self.transition:
+            published = self.mark('image_published')
+            budget(self.marks['start'],published,o.hz)
+            save(o.slot/(phase+'.request.ready'),str(published).encode('ascii'))
         print('请直接 read 并据图判断：',request['path'],flush=True)
         while not ack_file.exists():
             need(tick()<request['deadline'] and input_stamp()==o.stamp and o.proc.poll() is None and
                  not o.observer.failure,'读图超时、进程退出或输入改变')
             time.sleep(.05)
         files = {f:digest(f) for f in (path,request_file,ack_file)}
+        if self.transition:
+            marker = regular(o.slot/(phase+'.request.ready'))
+            need(marker.read_bytes()==str(published).encode('ascii'),'原图发布回执变化')
+            files[marker] = digest(marker)
         ack = a.read(regular(ack_file))
         need(a.eq(a.read(regular(request_file)),request) and a.file_bytes(regular(path))==data,'原图或请求被改写')
         check_ack(a,request,ack,journal_path(),self.mark('received'))
@@ -313,6 +328,12 @@ def review_observation(audit,root,slot,report,item,view,req,reply,cli,records,sn
     else:
         data = image_binding(audit,root,target,before,view,req,reply,cli,n)
     need(audit.file_bytes(regular(slot/(phase+'.png')))==data,'原图副本不符')
+    if transition and before['qt']['mode']=='external-late':
+        order([m['request'],m['image_published'],m['received']])
+        budget(m['start'],m['image_published'],report['qpc_hz'])
+        need(regular(slot/(phase+'.request.ready')).read_bytes()==str(m['image_published']).encode('ascii'),
+             '缺限时原图发布回执')
+        result['published_ms'] = (m['image_published']-m['start'])/10000
     request = image_request(audit,report,slot,item,cli,token,data)
     need(audit.eq(audit.read(regular(slot/(phase+'.request.json'))),request),'原图请求漂移')
     ack = audit.read(regular(slot/(phase+'.ack.json')))

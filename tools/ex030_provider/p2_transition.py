@@ -1,4 +1,4 @@
-"""合成 A 连续校准：只认业务放弃后自然返回的原控制窗，绝不替目标激活。"""
+"""合成 A 连续校准：分开复核旧后台窗与延后首次显示的控制窗，绝不替目标激活。"""
 import ctypes as ct
 from ctypes import wintypes as w
 from itertools import groupby
@@ -12,6 +12,7 @@ from p2_finish import (TITLE,bind_button,check_windows,control_button,control_vi
 from p2_port import following,stable
 
 MODE = 'external-transition'
+LATE_MODE = 'external-late'
 ROUTE = [('discard-original','business',5),('finish','control',8),('discard-exit','exit',11)]
 
 
@@ -19,14 +20,15 @@ def check_cohort(probe_sha):
     # H2 只核字节；P2 的启动对象必须另为本次离屏校准的 discard.exe。
     from h2_candidate import EVIDENCE,ROOT,parse,pinned,snapshot,verify_build
     from p2_plan import HERE
-    from transition_build import EXE
+    from transition_build import LATE_EXE as EXE,LATE_SHA
     candidate = verify_build(snapshot(),'bbb6004e91f05bf42db2212a13c06e12ed8b54c88cea9a048e7c79583b1c41e0')
-    result = parse(pinned(EVIDENCE.parent/'probe/offscreen/result.json',
-                          'afe79719ecbd7c80b3710820a217b72696e53a436b9885a138cd1e32b2afde39'))
+    result = parse(pinned(EVIDENCE.parent/'late-probe/offscreen/result.json',
+                          '423414594f9daffae2d48fec96fd47db72f6f616c3fd5be197dcdba1a8d4e6e3'))
     need(candidate['authorized_to_launch'] is False and probe_sha!=candidate['image'][1] and
-         EXE==ROOT/'build/ex030-p2-transition/discard.exe' and str(EXE)==result['exe'] and
-         result['exe_sha256']==probe_sha and result['passed'] is True,'非本批独立转场探针')
-    for name in ('DiscardProbe.cpp','FinishControl.h','build-keys.ps1'):
+         EXE==ROOT/'build/ex030-p2-late-control/discard.exe' and str(EXE)==result['exe'] and
+         result['exe_sha256']==probe_sha==LATE_SHA and result['passed'] is True and
+         [r['exit'] for r in result['results']]==[0,10,2,2,2,2],'非本批独立转场探针')
+    for name in ('DiscardProbe.cpp','FinishControl.h','CommitFixture.h','build-keys.ps1','verify_transition.py'):
         pinned(HERE/name,result['source_sha256'][name])
 
 
@@ -39,13 +41,18 @@ def transition_sequence(steps):
 
 def check_guard(audit,stage,state,ident,*,waiting=False):
     q = state['qt']
-    check_board(audit,q,mode=MODE)
+    late = q['mode']==LATE_MODE
+    check_board(audit,q,mode=LATE_MODE if late else MODE)
+    absent = late and stage=='business'
+    if late:
+        need(audit.eq(q['controlShows'],int(not absent)),'控制窗提前或重复显示')
     business,control,closed = stage=='business',stage=='control',stage=='closed'
     second = stage in ('exit','closed')
     modal = business or stage=='exit'
     main,panel,first,last,h = (int(q[k]) for k in ('main','control','firstOther','secondOther','other'))
     need((business or control or second) and (not waiting or business) and audit.integer(q['thread']) and
-         min(main,panel,first)>0 and len({main,panel,first,last})==4 and (last>0 if second else last==0) and
+         min(main,first)>0 and main!=first and (panel==0 if absent else panel>0 and len({main,panel,first,last})==4)
+         and (last>0 if second else last==0) and
          h==(first if business else last) and state['hwnd']==(h if modal else panel if control else main) and
          state['dialog_exists'] is modal and state['first_exists'] is business,
          '主控窗、首框或退场框身份错误，或未见首框销毁')
@@ -55,7 +62,7 @@ def check_guard(audit,stage,state,ident,*,waiting=False):
                  innerCalls=int(not waiting),outerCalls=1,innerResult=None if waiting else False,
                  outerResult=None if business else False,closeCalls=int(second),closeResult=True if closed else None,
                  lifetime=1 if business else 0 if control else 2,choice='discard' if closed else '',modal=modal,
-                 mainVisible=not closed,controlVisible=not closed,down=False,gone=closed,
+                 mainVisible=not closed,controlVisible=not (absent or closed),down=False,gone=closed,
                  focus='cancel' if modal else 'finish' if control else 'none')
     fixed.update({k:int(closed) for k in SIGNALS})
     if modal:
@@ -64,7 +71,7 @@ def check_guard(audit,stage,state,ident,*,waiting=False):
     elif control:
         fixed.update(front='control',local='control',buttonFocus=False,cancelDefault=False,title='')
     need(all(audit.eq(q[k],v) for k,v in fixed.items()),'连续收尾时序、焦点、重读或关闭结果不符')
-    check_windows(audit,state,ident,modal,closed)
+    check_windows(audit,state,ident,modal,closed,absent=absent)
 
 
 def check_previous(audit,previous,before):
@@ -76,14 +83,22 @@ def check_previous(audit,previous,before):
 def check_change(audit,action,before,post):
     a,b = before['qt'],post['qt']
     phase = next(stage for key,stage,_ in ROUTE if key==action)
+    if a['mode']==LATE_MODE and phase=='business':
+        need(a['control']=='0' and int(b['control'])>0 and b['control'] not in (a['firstOther'],a['main']),
+             '控制窗未在业务放弃后首次绑定')
+    else:
+        need(a['control']==b['control'],'跨控制窗')
     need((a['phase'],b['phase'])==(phase,following('transition',action)) and before['stamp']==post['stamp'] and
          a['qpc']<b['qpc'] and all(audit.eq(a[k],b[k]) for k in
-         ('pid','thread','main','control','firstOther','tracks','revision')) and
+         ('pid','thread','mode','main','firstOther','tracks','revision')) and
          (action=='finish' or a['secondOther']==b['secondOther']), '连续收尾跳步、跨窗、跨线程或输入变化')
 
 
 def bind_view(audit,before,target,view,n):
-    from transition_build import EXE,SHA
+    if before['qt']['mode']==LATE_MODE:
+        from transition_build import LATE_EXE as EXE,LATE_SHA as SHA
+    else:
+        from transition_build import EXE,SHA
     stage = {2:'business',3:'business',4:'business',5:'business',7:'control',8:'control',10:'exit',11:'exit'}[n]
     audit.identity(target,str(EXE),SHA)
     check_guard(audit,stage,before,target,waiting=n in (2,3))
@@ -148,25 +163,37 @@ def check_transfer(item,records):
     need(samples and by_time[samples[-1]['qt']]['phase']=='control' and samples[-1]['qt']<=q['qpc'] and
          all(samples[-1][k]==control for k in ('front','active','focus','after')),
          '进入控制窗时原线程活动窗口、焦点与系统前景不一致')
+    if q['mode']==LATE_MODE:
+        destroyed, = (r['qpc'] for r in records if r['phase']=='business' and r['event']=='destroyed')
+        need(0<=samples[-1]['end']-destroyed<15_000_000,'独立焦点确认超出 1500 ms')
 
 
 def check_handover(audit,records,post):
     # 旧框退栈和自然转焦是两件事；仅 Qt 的 verified 或仅看到一张控制窗截图均不够。
-    background, = [q for q in records if q['event']=='background']
+    late = post['qt']['mode']==LATE_MODE
+    start = 'main-only' if late else 'background'
+    background, = [q for q in records if q['event']==start]
     outer, = [q for q in records if q['event']=='outer-read-start']
     destroyed, = [q for q in records if q['phase']=='business' and q['event']=='destroyed']
     retained = [q for q in records if q['phase']=='retained']
     for count,q in enumerate((background,outer)):
-        need(q['front']==q['local']=='main' and q['focus']=='canvas' and q['mainVisible'] and q['controlVisible']
+        need(q['front']==q['local']=='main' and q['focus']=='canvas' and q['mainVisible'] and q['controlVisible'] is (not late)
              and not q['modal'] and q['outerCalls']==count and not q['innerCalls'] and not q['lifetime'],
-             '业务开始前未见原控制窗在后台')
-    need(retained and [q['event'] for q in retained]==['sample']*(len(retained)-1)+['verified'],
+             '业务前主窗焦点或控制窗布局不符')
+    prefix = ['business-verified','control-shown'] if late else []
+    if late:
+        result, = [q for q in records if q['event']=='outer-read-result']
+        need(len(retained)>=3 and destroyed['qpc']<=result['qpc']<=retained[0]['qpc']<retained[1]['qpc']
+             <=retained[-1]['qpc'] and not result['controlVisible'] and result['gone'] and
+             result['outerResult'] is False and result['firstOther']==destroyed['other'],
+             '缺少首框销毁、业务核验和控制窗首次显示的顺序证据')
+    need(retained and [q['event'] for q in retained]==prefix+['sample']*(len(retained)-len(prefix)-1)+['verified'],
          '缺首框销毁后独立观察或重复进入控制窗')
     for q in retained:
         need(q['gone'] and q['other']==q['firstOther']==destroyed['other'] and q['lifetime']==1 and
              q['choice']=='discard' and all(audit.eq(q[k],1) for k in SIGNALS) and
              q['outerResult'] is q['innerResult'] is False and q['innerCalls']==q['outerCalls']==1 and
-             q['mainVisible'] and q['controlVisible'] and not q['modal'] and not q['closeCalls'] and
+             q['mainVisible'] and q['controlVisible'] is (not late or q is not retained[0]) and not q['modal'] and not q['closeCalls'] and
              not any(q[k] for k in ('finishPressed','finishReleased','finishClicked','drained')),
              '业务放弃未保留原工作副本或提前关窗')
     ready = retained[-1]
@@ -184,14 +211,27 @@ def check_step(audit,records,item,folder):
     for key in ('before','after','final'):
         check_guard(audit,phase,item[key],ident)
     check_guard(audit,following('transition',action),post,ident)
+    mode = before['qt']['mode']
+    late = mode==LATE_MODE
+    panel = (post if phase=='business' else before)['qt']['control']
+    shown = not late
     for i,q in enumerate(records):
-        check_board(audit,q,mode=MODE)
-        need((not i or records[i-1]['qpc']<=q['qpc']) and all(q[k]==before['qt'][k] for k in ('pid','thread','control'))
-             and (q['main']==before['qt']['main'] if i else q['main']=='0' and q['event']=='control-shown'),
+        check_board(audit,q,mode=mode)
+        if late and q['event']=='control-shown':
+            need(not shown and q['phase']=='retained' and i and records[i-1]['event']=='business-verified',
+                 '控制窗提前、重复或未紧随业务后验显示')
+            shown = True
+        if late:
+            need(audit.eq(q['controlShows'],int(shown)) and (shown or q['controlCurrent']=='0'),
+                 '显示计数不符或提前持有句柄')
+        main_expected = late or i>0
+        need((not i or records[i-1]['qpc']<=q['qpc']) and all(q[k]==before['qt'][k] for k in ('pid','thread'))
+             and q['control']==(panel if shown else '0') and
+             (q['main']==before['qt']['main'] if main_expected else q['main']=='0' and q['event']=='control-shown'),
              '跨进程、主控窗变更或时钟倒退')
         if q['phase'] in ('business','retained','control'):
-            need(q['controlVisible'] and not q['controlGone'] and q['control']==q['controlCurrent'] and
-                 (q['mainVisible'] and q['main']==q['mainCurrent'] if i else not q['mainVisible']) and
+            need(q['controlVisible'] is shown and not q['controlGone'] and q['control']==q['controlCurrent'] and
+                 (q['mainVisible'] and q['main']==q['mainCurrent'] if main_expected else not q['mainVisible']) and
                  q['secondOther']=='0' and not q['closeCalls'] and not q['drained'],
                  '原主控窗被隐藏或替换、提前关闭或出现第二框')
         if q['phase'] in ('business','retained'):
@@ -199,12 +239,13 @@ def check_step(audit,records,item,folder):
         if q['phase']!='business':
             need(q['firstOther']==before['qt']['firstOther'] and q['outerResult'] is q['innerResult'] is False and
                  q['innerCalls']==q['outerCalls']==1,'业务框被替换或继续重读')
+    need(shown,'缺少控制窗首次显示')
     if phase=='business':
-        discard_signals(audit,records,item,folder,phase,check_guard,MODE)
+        discard_signals(audit,records,item,folder,phase,check_guard,mode)
         check_handover(audit,records,post)
         check_transfer(item,records)
     else:
-        finish_signals(audit,records,item,folder,phase,phase,check_guard,MODE)
+        finish_signals(audit,records,item,folder,phase,phase,check_guard,mode)
 
 
 def check_log(audit,records,slot,folder):

@@ -33,9 +33,10 @@ def launch(name,sha,mode,*,worker):
     print('外层等待者：',proc.pid,flush=True)
     slot = BASE/name
     first = permit['actions'][0]
+    suffix = '.request.ready' if mode=='transition' else '.request.json'
     until = time.monotonic()+40
     while time.monotonic()<until:
-        if (slot/(first+'.request.json')).exists():
+        if (slot/(first+suffix)).exists():
             print('首图请求已就绪，请直接 read：',(slot/(first+'.png')).as_posix())
             return 0
         if proc.poll() is not None or (slot/(first+'.json')).exists() or (slot/'route.json').exists():

@@ -154,7 +154,8 @@ class Step:
             main,control,dialog = (int(qt[k]) for k in ('main','control','other'))
             modal = stage=='exit' or (o.mode=='transition' and stage=='business')
             hwnd = dialog if modal else main if stage=='closed' else control
-            handles = [main,control]+([dialog] if modal else [])
+            absent = stage=='business' and o.mode=='transition' and qt['mode']=='external-late'
+            handles = [main]+([] if absent else [control])+([dialog] if modal else [])
         elif self.action=='select':
             hwnd = int(qt['main' if o.mode=='chain' else 'hwnd'])
             handles = [hwnd]
@@ -442,7 +443,7 @@ class Step:
 
 def stable(audit,before,*others):
     def fixed(s):
-        omit = ('ms','qpc') if s['qt'].get('mode') in ('external-commit','external-chain','external-discard','external-finish','external-transition') else ('ms',)
+        omit = ('ms','qpc') if s['qt'].get('mode') in ('external-commit','external-chain','external-discard','external-finish','external-transition','external-late') else ('ms',)
         qt = {k:v for k,v in s['qt'].items() if k not in omit}
         if qt.get('mode')=='external-chain' and 'selection' in qt:
             qt['selection'] = {k:v for k,v in qt['selection'].items() if k!='ms'}

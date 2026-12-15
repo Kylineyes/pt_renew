@@ -126,7 +126,7 @@ def check_guard(audit,stage,state,ident):
     check_windows(audit,state,ident,modal,closed)
 
 
-def check_windows(audit,state,ident,modal,closed):
+def check_windows(audit,state,ident,modal,closed,*,absent=False):
     q = state['qt']
     main,control,other = (int(q[k]) for k in ('main','control','other'))
     rows = []
@@ -134,6 +134,10 @@ def check_windows(audit,state,ident,modal,closed):
         return dict(hwnd=h,pid=ident['pid'],title=title,cls='Qt6120QWindowIcon',owner=owner,
                     enabled=enabled,visible=visible)
     for role,h,title in [('main',main,DIRTY),('control',control,TITLE)]:
+        if absent and role=='control':
+            need(not h and q['controlCurrent']=='0' and q['controlGone'] is False and
+                 state['control_exists'] is False,'不应存在控制窗或旧身份')
+            continue
         gone = q[role+'Gone']
         need(type(gone) is bool and (closed or not gone) and state[role+'_exists'] is (not gone) and
              int(q[role+'Current'])==(0 if gone else h),'主窗或控制窗被替换或提前关闭')

@@ -304,7 +304,7 @@ python -B tools/ex030_provider/review_p2.py --mode values --run ex030-35dc3e5b32
 python -X utf8 -I -S -B tools/ex030_provider/h2_candidate.py --verify bbb6004e91f05bf42db2212a13c06e12ed8b54c88cea9a048e7c79583b1c41e0
 ~~~
 
-**独立转场探针。** `probe/summary.md`，Pi `01a27659-b572-72e5-9f94-8e5129c0834f`。[构建](../../../tools/ex030_provider/build-keys.ps1) `-Transition` 也只链接 target 三库，`build/ex030-p2-transition/discard.exe` SHA-256 `405f928c5c33be16c090a55c7197252d8d73b767d477218fd4e71b99677fbe37`。现场入口只准此探针 `--external-transition`，总硬上限 240 秒。新场景名 `p2-transition`，拒绝三图批的许可。
+**独立转场探针。** `probe/summary.md`，Pi `01a27659-b572-72e5-9f94-8e5129c0834f`。[构建](../../../tools/ex030_provider/build-keys.ps1) `-Transition` 也只链接 target 三库，`build/ex030-p2-transition/discard.exe` SHA-256 `405f928c5c33be16c090a55c7197252d8d73b767d477218fd4e71b99677fbe37`。该历史批现场入口只准此探针 `--external-transition`，总硬上限 240 秒。新场景名 `p2-transition`，拒绝三图批的许可。
 
 | 帧 | 预定工作 | 拒绝边界 |
 | --- | --- | --- |
@@ -360,8 +360,20 @@ python -X utf8 -I -S -B tools/ex030_provider/h2_candidate.py --verify bbb6004e91
 **替代布局，仅离屏。** 现宿主先显示主窗、再显示控制窗，业务通过时只切换为 verified。主窗关闭触发的是 `window-close`，不能当作控制窗按钮的 `user-stop`。不改旧宿主、发行程序或既有验收判据。新[离屏实验](../../../tools/ex030_provider/LateControlTest.cpp)改为先完成合成 A 的重入拒绝、业务放弃、原框销毁和历史核验，再首次显示独立控制窗。没有强激活、重显或显式转焦。仅用 Qt 进程内按钮，不测试续行文件、Windows 前景或外部通道。
 
 - [复跑](../../../tools/ex030_provider/test-late-control.ps1)：`pwsh -NoProfile -NonInteractive -File tools/ex030_provider/test-late-control.ps1 -Run <新槽名>`。第一次 `late-offline/` 的取消反例在后验后使用 `quit()`，再次发出关闭，被拒绝。改为观察 250 ms 再退出测试事件循环，不再请求关窗。`late-verified/` 5 项符合预期：首次显示自然聚焦“正常收尾”、第二框放弃后主窗先关闭，第二框取消后两窗保持（两例退出 0），提前显示或提前关闭退出 10，非测试模式退出 2。
-- 下一步需另建**延后首次显示**专用诊断探针与新批协议：首框阶段必须无可见控制窗，业务后验证据完成后才允许首次显示；只绑定一次新控制窗身份，仍要求自然前景、实读、完整双读、原窗动作回执及两个原等待。该方案不是原后台窗转焦通过，不能改旧批对控制窗全程可见的要求；正式 H2 还要单独核准同批宿主和启动器。
+- 延后首次显示另按[独立探针](#ex030-p2-late)验证，不能改旧批对控制窗全程可见的要求；正式 H2 还要单独核准同批宿主和启动器。
 - 收尾 P2 回归 108 项（含真实拒绝与双路观察反例）、候选 10 项、几何与文档 19 项通过，旧四批按各自原记录复核通过。清理前核进程、链接、路径、文件集、大小与 SHA-256。仅删除预热现场、独立读数资格及现场各 302 个运行时重复件，另清理 4 个可重建离屏编译文件。归档新增 0，删除及净减 522007657 字节，见 `cleanup-warm-failure.json`、`cleanup-read-hello.json`、`cleanup-read-failure.json`、`cleanup-late.json`。现场原图、日志、原帧与构建来源均保留。
+
+<a id="ex030-p2-late"></a>
+
+#### 延后首次显示：独立探针离屏和无窗验证通过，待 Windows 可见验收
+
+**适用范围。** 基线 `ad6a112`。新批仍是合成 A 同步重读，不启动 H2，不接触用户板图。上一批的后台控制窗未转焦结论不变。此次[独立构建](../../../tools/ex030_provider/build-keys.ps1)用 `-Late`，绑定 `build/ex030-p2-late-control/discard.exe`（SHA-256 `e82d36224cdff3db4127681f88ec0c58053b25702850f96e2aa089f03cca0034`），仅接受 `--self-test-late` 或 `--external-late`。构建前后重核候选与三库；第一次编译时源文件编辑未生效，产物 `fe67589b…` 未运行、未纳入清单。确认源文件实际变化后重新构建，以下结果只属于后者。
+
+- **显示顺序。** [探针](../../../tools/ex030_provider/DiscardProbe.cpp)在首框阶段只允许主窗和原业务框，控制窗未显示、无原生句柄。仅在一次 `p2-late` 续行消费、内外重读均拒绝、首框销毁、输入摘要、原文档、工作副本、修订 3、三线几何、撤销及无挂起全部核过后记录 `business-verified`，再首次显示并记录 `control-shown`。不重显、不显式激活或切焦。以首框销毁为起点，Qt 自然聚焦与独立 Win32 焦点确认都须严格小于 1500 ms。总硬上限 240 秒。
+- **十二帧差异。** 沿用上表帧序和四图三击，但不是旧布局。[转场桥](../../../tools/ex030_provider/transition_build.py)的侧车、提供方与原生线程检查只在第 2–6 帧要求控制窗字段为 0；第 7 帧绑定唯一新控制窗，不能等于主窗或已销毁的原业务框，直到退场禁止换代。第 10 帧须是另一独立确认框。[完整复核](../../../tools/ex030_provider/p2_transition.py)区分旧、新布局，核每步前后验、线程和信号，不能把退栈当作成功。每步从首次守卫前起算，完整双读和发布／调用前严格小于 500 ms。新批取图还核原图与请求写完的时刻，未达标不通知实读；仅有 PNG 或请求文件不能批准操作。
+- **离屏。** `python -B tools/ex030_provider/verify_transition.py --late --run <独立槽名>`。`late-probe/offscreen/result.json`（`42341459…`）6 项符合预期。正例销毁后 40 ms 完成业务核验并首次显示，79 ms 观察到正常收尾焦点；Qt 离屏自测按钮触发新退场框，主窗先关、控制窗后关，观察 4119 ms，退出 0。旧续行场景拒绝退出 10；现场参数配离屏、两个旧自测钩子和旧入口均退出 2。不是 Windows 外部点击或 Pi 实读。
+- **无窗。** [构建入口](../../../tools/ex030_provider/p2_build.py)用 `--mode late`；`build/pve30/live-transition-late/` 清单 `69ffa8591aa5c2b7e89e6d25b8d480d55dcdad90002bf418bcb2c8a70911a37d`，资格槽 `ex030-086de18c650a4050a5279c44ad69e7c2`。只握手，17 对作业事件、CLI／运行时／侧车／提供方原等待均 0，零强退、零残留。P2 回归 112 项、候选 10 项、文档及几何 19 项通过；旧四批回放与原后台窗拒绝复核通过。核过进程、路径、链接、文件集与摘要后清理资格槽 302 个重复件和 3 个可重建文件，删除及净减 175880778 字节，归档新增 0；见 `cleanup-late-hello.json`、`late-probe/{unused,obj-cleanup}.json`。
+- **待实测。** [计划入口](../../../tools/ex030_provider/p2_plan.py)用传输模式 `transition`，当前唯一映射为 `layout=late-control`，不接受旧批。`python -B tools/ex030_provider/p2_plan.py --project-pve --mode transition` 清理后重核 301 项，无 `--reserve` 不签发。新确认空闲、复核会话 2、输入和进程后方可签发一次；仅一名指定独立 Pi 在 300 秒内用 [image_wait.py](../../../tools/ex030_provider/image_wait.py) 启动，按请求直接实读四张原图，逐图确认，启动后等原结算。须有正常收尾按钮回执、新退场框、至少 4100 ms 关闭观察及两层原等待 0/0，最后由父级 [review_p2.py](../../../tools/ex030_provider/review_p2.py) 独立复核；任何异常停止，不补发。
 
 <a id="ex030-p2-finish"></a>
 
@@ -561,7 +573,7 @@ python -B tools/ex030_provider/review_p2.py --mode commit --run ex030-0ea420a8e8
 **以下为 H2 的剩余门槛。** [批量采样](#ex030-cache)的 `main` 阶段是校准器已用进程内接口选好 FT 的状态。冻结宿主 `beginH2()` 只在 offscreen 调用 `focusPrimitive`，可见模式从未选线的 A 开始。须另外验证以下两端：
 
 - **首次选线**：[Orca 1.4.284 的坐标点击](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2574-L2601)即使目标已在前景，未指定 `restoreWindow` 仍拒绝；元素辅助动作也不表示在画布指定位置命中。不能启用强制置前。当前 [selection.next](../../../src/ui/MainWindow.cpp) 需已有多个重叠命中；[未覆盖图元定位](../../../src/ui/NetlistBrowser.cpp)依赖铜分析和活动网表，A 无内嵌网表，H2 不加载外部 NET。[专用选线和键盘探针](#ex030-p2-live)与[字段 20/15](#ex030-p2-values)已分槽通过；[七步串联](#ex030-p2-chain)已在独立探针通过，不能直接替换映像迁入正式宿主。正式链的主窗 M、T、X、Tab、Y、提交各自仍须新鲜守卫及独立后验，不能沿用[旧菜单点击模型](#ex030-popup-contract)。
-- **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。[移动提交](#ex030-p2-commit)和[同宿主串联](#ex030-p2-chain)均已取得原框新树；[双放弃框](#ex030-p2-discard)与[三图实读、一次续行](#ex030-p2-continuation)已在独立 A 重读和自动关闭流程实测，[外部正常收尾](#ex030-p2-finish)另在独立新显示的控制窗验证。[连续转场](#ex030-p2-transition)在 Windows 实测焦点回主窗而非后台控制窗，延后首次显示仅离屏通过；正式宿主仍须核准并验证完整退场。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
+- **对话框消失**：[上游动作后观察](https://github.com/stablyai/orca/blob/v1.4.284/native/computer-use-windows/runtime.ps1#L2714-L2732)在目标已关闭时可能退到默认主窗。[移动提交](#ex030-p2-commit)和[同宿主串联](#ex030-p2-chain)均已取得原框新树；[双放弃框](#ex030-p2-discard)与[三图实读、一次续行](#ex030-p2-continuation)已在独立 A 重读和自动关闭流程实测，[外部正常收尾](#ex030-p2-finish)另在独立新显示的控制窗验证。[连续转场](#ex030-p2-transition)在 Windows 实测焦点回主窗而非后台控制窗，[延后首次显示](#ex030-p2-late)仅离屏和无窗通过；正式宿主仍须核准并验证完整退场。回落、超时或应用消失一律记未知并停止，不补发，不用进程退出 0 代替。仍须原图实读、一次性续行并见同框拒绝 C、A 的历史与几何保持、不同的第二确认框，以及目标和直接持有者原等待 0/0。
 
 本机 `.local-analysis/acceptance-wave/ex030-orca/gates/`，Pi `01a27126-dc0e-745c-a2e1-1119cbd095b8`。核验 32 项清单，`model-run-4` 的 21 项离线测试通过，覆盖 12 个模拟动作位置的 108 个调用前拒绝与 72 个调用后未知不重发子例；仅限单一合成所有者，不证明运行时或 OS 恰好送达一次。`audit-run-4` 复核 69 项历史输入、22 项脚本及清单；`legacy-candidate` 仍退出 1，未放宽候选条件。旧失败及原始日志留在同目录。
 

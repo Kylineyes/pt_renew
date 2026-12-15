@@ -9,7 +9,7 @@ from uuid import uuid4
 from guest_runtime import digest,need
 from p1_live import idle_stamp
 from p1_plan import BASE as PRIOR,save,lifecycle
-from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,CHAIN,DISCARD,CONTINUATION,FINISH,TRANSITION,P2,verify
+from p2_build import HERE,ROOT,SELECT,KEYS,VALUES,COMMIT,CHAIN,DISCARD,CONTINUATION,FINISH,LATE,P2,verify
 from p2_check import PROBE,HELLO_SHA
 from pve_build import check_machine
 from pve_witness import check_events
@@ -17,7 +17,8 @@ from read_main import load_checks,input_stamp
 
 BASE = PRIOR.parent/'p2'
 BUILDS = {
-    'transition':(TRANSITION,'a11379d3e0f5985ac2c10ff5e6d8ef75df470faa25a178b3726ba95cf7810f8c','ex030-4564e466c5cb439abd52be82798a5af8'),
+    # transition 是十二帧传输协议；已消费的后台控制窗版本不再签发。
+    'transition':(LATE,'69ffa8591aa5c2b7e89e6d25b8d480d55dcdad90002bf418bcb2c8a70911a37d','ex030-086de18c650a4050a5279c44ad69e7c2'),
     'finish':(FINISH,'90cc1195283eeb26d4d92448a4e11c1c8157d11f97f4f52450b589bed8b5b524','ex030-68c31c71959f49a98c9a4f3b31112977'),
     'continuation':(CONTINUATION,'9ab45316a3af2d64b72a8b7652f9f9ee1775b0446b2d12d73ab88b503f76fe64','ex030-016e6126a7424b9ba7092c9cc83ca4e3'),
     'discard':(DISCARD,'e48b9ea141ef65eccdca03dcdd9812b207b482495e089b27f29b63b9110824e3','ex030-cb87a47cc6f246f5b4728f69c500921d'),
@@ -36,8 +37,8 @@ def idle(active):
 
 def target(mode):
     if mode=='transition':
-        from transition_build import EXE
-        return EXE,TRANSITION/'keys-read.exe','--external-transition'
+        from transition_build import LATE_EXE
+        return LATE_EXE,LATE/'keys-read.exe','--external-late'
     if mode=='finish':
         from finish_build import EXE
         return EXE,FINISH/'keys-read.exe','--external-finish'
@@ -108,7 +109,7 @@ def plan(mode,name,owner,issued):
     return dict(mode=mode,run=name,owner=owner,issued=issued,session=2,build=BUILDS[mode][1],
                 root=str(ROOT/name),slot=str(BASE/name),argv=[str(exe),arg],reader=str(reader),
                 actions=actions[mode],board=load_checks()[0].BOARD_SHA,
-                sources=sources)
+                sources=sources,**({'layout':'late-control'} if mode=='transition' else {}))
 
 
 def fresh(permit):

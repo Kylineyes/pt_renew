@@ -49,13 +49,13 @@ def compile_cs(dest,source,name,*,reader=False):
     return out
 
 
-def rows():
+def rows(late=False):
     for n,phase in enumerate(PHASES,2):
         hwnd = 31 if n<7 else 41 if n<10 else 51
         click,image = n in CLICKS,n in IMAGES
         params = dict(app='pid:12',windowId=hwnd)
         op = dict(params,requestId=n,tool='click' if click else 'get_app_state',restoreWindow=False,noScreenshot=not image)
-        guard = dict(main=22,control=41,hwnd=hwnd,target='12',provider=321,sidecar=123,phase=phase,frame=n)
+        guard = dict(main=22,control=0 if late and n<7 else 41,hwnd=hwnd,target='12',provider=321,sidecar=123,phase=phase,frame=n)
         if not image:
             params['noScreenshot'] = True
         if click:
@@ -96,7 +96,7 @@ for (const {n,method,params,op,guard,args} of CASES) {
     assert(!transitionRpc(method,{...params,...bad},n))
   }
   for (const bad of [{main:undefined},{main:'22'},{main:op.windowId},{hwnd:99},{phase:'错槽'},
-      {control:'41'},{control:0},{control:22},{control:undefined},{frame:n+1},{sidecar:'123'},{provider:0}]) {
+      {control:'41'},{control:guard.control===0?41:0},{control:22},{control:undefined},{frame:n+1},{sidecar:'123'},{provider:0}]) {
     assert(!transitionFrame(op,{...guard,...bad},n))
   }
   if (n>2) assert(!transitionFrame(op,{...guard,control:98},n))
@@ -336,7 +336,13 @@ class TransitionBridge(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     transition.transition_targets(dest)
 
-    def test_rpc_cli_channel_offline(self):
+    def test_late_guards(self):
+        # 独立生成新布局的守卫。内存桩不进行预热，实包的托管读取由专项覆盖。
+        self.script,self.changes,self.cli = transition.transition_content(self.clock,self.upstream,late=True)
+        self.test_rpc_cli_channel_offline(late=True)
+        self.test_provider_mock_sequence_and_native_guard(late=True)
+
+    def test_rpc_cli_channel_offline(self,late=False):
         src = {Path(k).stem:v for k,v in self.changes.items()}
         rpc = src['runtime-rpc-request-admission']
         channel = src['desktop-script-serve-channel']
@@ -355,10 +361,10 @@ class TransitionBridge(unittest.TestCase):
             for code in (self.cli,rpc,channel,policy):
                 tmp.write_text(code,encoding='utf-8')
                 run([node,'--no-warnings','--experimental-transform-types','--check',tmp])
-            tmp.write_text('\n'.join(pieces)+'\nconst CASES='+json.dumps(list(rows()))+'\n'+NODE_TEST,encoding='utf-8')
+            tmp.write_text('\n'.join(pieces)+'\nconst CASES='+json.dumps(list(rows(late)))+'\n'+NODE_TEST,encoding='utf-8')
             self.assertEqual(run([node,'--no-warnings',tmp]),b'')
 
-    def test_provider_mock_sequence_and_native_guard(self):
+    def test_provider_mock_sequence_and_native_guard(self,late=False):
         script = self.script.decode('utf-8-sig')
         self.assertIn('PrintWindow(hwnd, hdc, 2)',script)
         for text in ('CopyFromScreen','HighQualityBilinear','Invoke-DiscardRead'):
@@ -385,14 +391,20 @@ class TransitionBridge(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=BASE) as folder:
             dest = Path(folder)
             (dest/'bin').mkdir(); (dest/'trace').mkdir()
-            (dest/'cases.json').write_text(json.dumps(list(rows())),encoding='utf-8')
+            (dest/'cases.json').write_text(json.dumps(list(rows(late))),encoding='utf-8')
             (dest/'bin/mock-runtime.ps1').write_text(state+read_assert+click_assert,encoding='utf-8-sig')
             full = dest/'parse-only.ps1'
             full.write_bytes(self.script)
             compile_cs(dest,native.encode(),'parse-native')
             compile_cs(dest,mocked.encode(),'mock-guard')
+            scenario = PS_TEST
+            if late:
+                scenario = scenario.replace('[Ex030KeyGuard]::MockFirstAlive = ($n',
+                    '[Ex030KeyGuard]::MockCtrlVisible = ($n -ge 7 -or $mutation -ceq \'early-control\')\n    [Ex030KeyGuard]::MockFirstAlive = ($n')
+                scenario = scenario.replace("@(5,'no-control')", "@(5,'early-control'),@(7,'no-control'),@(7,'control'),@(8,'control')")
+                scenario = scenario.replace("'discard-original',31,22,41,31", "'discard-original',31,22,0,31")
             ps = dest/'offline.ps1'
-            ps.write_text("$t=$null; $e=$null\n$null=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'parse-only.ps1'),[ref]$t,[ref]$e)\nif ($e.Count) { throw ($e -join '; ') }\n"+PS_TEST,encoding='utf-8-sig')
+            ps.write_text("$t=$null; $e=$null\n$null=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'parse-only.ps1'),[ref]$t,[ref]$e)\nif ($e.Count) { throw ($e -join '; ') }\n"+scenario,encoding='utf-8-sig')
             env = {k:v for k,v in os.environ.items() if not k.startswith('EX030_')}
             self.assertEqual(run([SHELL,'-NoLogo','-NoProfile','-NonInteractive','-File',ps],cwd=dest,env=env).strip(),
                              b'transition-simulation-ok')

@@ -98,6 +98,10 @@ def review(run,phase,judgment):
     slot = BASE/run
     journal = journal_path()
     request = audit.read(slot/(phase+'.request.json'))
+    plan = audit.read(BASE/(run+'.plan.json'))
+    if plan['mode']=='transition':
+        need(plan.get('layout')=='late-control' and (slot/(phase+'.request.ready')).is_file(),
+             '未完成延后显示批的限时原图发布')
     need(slot.resolve()==slot and request['phase']==phase and request['run']==run and
          request['path']==(slot/(phase+'.png')).as_posix() and request['session']==os.environ['PI_SESSION_ID'] and
          request['journal']==str(journal) and digest(Path(request['path']))==request['sha256'],'非原操作者或图像已变')
@@ -118,11 +122,11 @@ def next_request(run,phase):
     slot = BASE/run
     if not next_phase:
         return
-    if phase=='after-image':
-        plan = load_checks()[0].read(BASE/(run+'.plan.json'))
-        if plan['mode']=='transition':
-            next_phase = 'control-image'
-    path = slot/(next_phase+'.request.json')
+    plan = load_checks()[0].read(BASE/(run+'.plan.json'))
+    transition = plan['mode']=='transition'
+    if phase=='after-image' and transition:
+        next_phase = 'control-image'
+    path = slot/(next_phase+('.request.ready' if transition else '.request.json'))
     end = time.monotonic()+12
     while not path.exists():
         if (slot/'route.json').exists() or time.monotonic()>=end:

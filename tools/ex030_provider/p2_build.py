@@ -21,8 +21,9 @@ FINISH = ROOT/'live-finish'
 COLD_TRANSITION = ROOT/'live-transition'  # 首批已消费，仅供失败回放。
 WARM_TRANSITION = ROOT/'live-transition-warm'
 TRANSITION = ROOT/'live-transition-read'
+LATE = ROOT/'live-transition-late'
 MODES = {'discard':DISCARD,'chain':CHAIN,'select':SELECT,'keys':KEYS,'values':VALUES,'commit':COMMIT,
-         'continuation':CONTINUATION,'finish':FINISH,'transition':TRANSITION}
+         'continuation':CONTINUATION,'finish':FINISH,'transition':TRANSITION,'late':LATE}
 
 
 def cli():
@@ -65,9 +66,10 @@ def content(dest,clock):
     elif dest==FINISH:
         from finish_build import finish_content
         script,changes,src = finish_content(clock,src)
-    elif dest in (TRANSITION,WARM_TRANSITION,COLD_TRANSITION):
+    elif dest in (LATE,TRANSITION,WARM_TRANSITION,COLD_TRANSITION):
         from transition_build import transition_content
-        script,changes,src = transition_content(clock,src,warm=dest!=COLD_TRANSITION,managed=dest==TRANSITION)
+        script,changes,src = transition_content(clock,src,warm=dest!=COLD_TRANSITION,
+                                                managed=dest in (TRANSITION,LATE),late=dest==LATE)
     elif dest==CHAIN:
         from chain_build import chain_content
         script,changes,src = chain_content(clock,src)
@@ -99,9 +101,9 @@ def targets(dest):
     if dest==FINISH:
         from finish_build import finish_targets
         return finish_targets(dest)
-    if dest in (TRANSITION,WARM_TRANSITION,COLD_TRANSITION):
+    if dest in (LATE,TRANSITION,WARM_TRANSITION,COLD_TRANSITION):
         from transition_build import transition_targets
-        return transition_targets(dest)
+        return transition_targets(dest,late=dest==LATE)
     if dest==CHAIN:
         from chain_build import chain_targets
         return chain_targets(dest)
@@ -128,14 +130,14 @@ def build(dest):
     elif dest==FINISH:
         from finish_build import finish_reader
         reader = finish_reader()
-    elif dest==TRANSITION:
+    elif dest in (TRANSITION,LATE):
         from transition_build import transition_reader
-        reader = transition_reader()
+        reader = transition_reader(late=dest==LATE)
     script,changes = content(dest,base['clock'])
     dest.mkdir()
-    if dest in (DISCARD,CONTINUATION,FINISH,TRANSITION):
+    if dest in (DISCARD,CONTINUATION,FINISH,TRANSITION,LATE):
         from discard_sample import context_source,host_source
-        if dest==TRANSITION:
+        if dest in (TRANSITION,LATE):
             from transition_build import transition_host_source as host_source
         from p2_reader import compile_reader
         compile_reader(dest,env,keys_source=context_source('shell') if dest==DISCARD else reader)

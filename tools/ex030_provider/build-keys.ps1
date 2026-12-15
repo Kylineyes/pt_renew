@@ -1,5 +1,5 @@
 # 独立 P2 探针：仅连接现成产品库，不运行探针或改变执行策略。
-param([string]$RepoRoot, [switch]$Values, [switch]$CommitProbe, [switch]$LiveCommit, [switch]$Chain, [switch]$Discard, [switch]$Continuation, [switch]$Finish, [switch]$Transition)
+param([string]$RepoRoot, [switch]$Values, [switch]$CommitProbe, [switch]$LiveCommit, [switch]$Chain, [switch]$Discard, [switch]$Continuation, [switch]$Finish, [switch]$Transition, [switch]$Late)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
@@ -31,18 +31,18 @@ if ($Chain) {
     $source = Join-Path $PSScriptRoot 'ChainProbe.cpp'
     $build = Join-Path $root 'build/ex030-p2-chain'
 }
-if ($Discard -or $Continuation -or $Finish -or $Transition) {
-    $modes = @($Discard, $Continuation, $Finish, $Transition) | Where-Object { $_.IsPresent }
+if ($Discard -or $Continuation -or $Finish -or $Transition -or $Late) {
+    $modes = @($Discard, $Continuation, $Finish, $Transition, $Late) | Where-Object { $_.IsPresent }
     if (@($modes).Count -ne 1 -or $Values -or $CommitProbe -or $LiveCommit -or $Chain) {
         throw '放弃、续行、正常收尾与转场探针只允许独立构建'
     }
     $source = Join-Path $PSScriptRoot 'DiscardProbe.cpp'
-    $build = Join-Path $root $(if ($Transition) { 'build/ex030-p2-transition' } elseif ($Finish) { 'build/ex030-p2-finish' }
+    $build = Join-Path $root $(if ($Late) { 'build/ex030-p2-late-control' } elseif ($Transition) { 'build/ex030-p2-transition' } elseif ($Finish) { 'build/ex030-p2-finish' }
         elseif ($Continuation) { 'build/ex030-p2-continuation' } else { 'build/ex030-p2-discard' })
 }
 $temp = Join-Path $build 'tmp'
 $qt = Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
-$name = if ($Discard -or $Continuation -or $Finish -or $Transition) { 'discard' } elseif ($LiveCommit) { 'submit' } elseif ($CommitProbe) { 'commit' } else { 'keys' }
+$name = if ($Discard -or $Continuation -or $Finish -or $Transition -or $Late) { 'discard' } elseif ($LiveCommit) { 'submit' } elseif ($CommitProbe) { 'commit' } else { 'keys' }
 $exe = Join-Path $build "$name.exe"
 $productLibs = @('pt_ui.lib', 'pt_geometry.lib', 'pt_core.lib') | ForEach-Object { Join-Path $base $_ }
 foreach ($item in @($source) + $productLibs) {
@@ -57,7 +57,7 @@ $env:TEMP = $temp
 $env:TMP = $temp
 $env:QT_QPA_PLATFORM = 'offscreen'
 & (Join-Path $root 'scripts/Enter-QtEnv.ps1') -QtPrefix $qt -BuildAction {
-    $defines = if ($Values) { '/DEX030_VALUES' } else { '/UEX030_VALUES' }
+    $defines = if ($Late) { '/DEX030_LATE_CONTROL' } elseif ($Values) { '/DEX030_VALUES' } else { '/UEX030_VALUES' }
     $modules = @('Core', 'Gui', 'Widgets', 'Concurrent', 'Test')
     $headers = $modules | ForEach-Object { "/I$env:QTDIR/include/Qt$_" }
     $qtLibs = $modules | ForEach-Object { Join-Path $env:QTDIR "lib/Qt6$_.lib" }

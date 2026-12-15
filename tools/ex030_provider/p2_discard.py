@@ -229,7 +229,9 @@ def check_through_destruction(audit,records,item,folder,phase,guard,mode):
     names = [q['event'] for q in active]
     expected = (['close-start','shown'] if second else
                 ['prepared','outer-read-start','shown','inner-read-start','inner-read-result'])
-    if mode=='external-transition':
+    if mode=='external-late':
+        expected[:1] = ['main-shown','prepared','main-only']
+    elif mode=='external-transition':
         expected[:1] = ['control-shown','main-shown','prepared','background']
     if not second and item['frame']==5:
         offset = expected.index('shown')+1
