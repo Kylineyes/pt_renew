@@ -147,6 +147,13 @@ int main(int argc,char** argv) {
         if (!record("after-letter")) return 25;
     } else {
         auto inspect=[&](const char* phase) {
+#ifdef PT_TAB_SAMPLER
+            // 后台完成不表示标签换行及停靠区布局已落定。只在首次请求前处理布局，不重采已发样本。
+            QTest::qWait(30);
+            const auto layout=snapshot(window);
+            QTest::qWait(30);
+            if (layout.isEmpty() || layout!=snapshot(window) || QApplication::activePopupWidget()) return false;
+#endif
             if (keyboard) {
                 if (QApplication::activePopupWidget() || QApplication::focusWidget()!=canvas) return false;
                 QTest::keyClick(window.windowHandle(),Qt::Key_F);
@@ -162,13 +169,6 @@ int main(int argc,char** argv) {
         if (mode=="net") {
             window.openNetlist(net);
             if (!drain() || !browser->netlist() || browser->netlist()->filePath!=net || nets.size()!=1) return 19;
-#ifdef PT_TAB_SAMPLER
-            // 后台完成不表示标签换行及停靠区布局已落定。只在首次请求前处理布局，不重采已发样本。
-            QTest::qWait(30);
-            const auto layout=snapshot(window);
-            QTest::qWait(30);
-            if (layout.isEmpty() || layout!=snapshot(window) || QApplication::activePopupWidget()) return 29;
-#endif
         }
         // net 是专门的反例，继续装 B 用于证明其终态不能反推先前无 NET。
         if (!inspect("pre-b") || !record("dismissed") || session.original() || session.revision()!=2) return 20;
