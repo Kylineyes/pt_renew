@@ -18,12 +18,12 @@ def select_net(frame):
             row['30079'] = row['30005'] == TAB
 
 
-def move_dock(frame):
+def move_dock(frame, dx=720, dy=1000):
     # 平移到主窗内，只模拟判据，不代表真实 Qt 布局。
     for row in frame['rows']:
         if row['30011'].startswith(ROOT + '.netlistDock') and row['30001']:
             x, y, r, b = row['30001']
-            row['30001'] = [x + 720, y + 1000, r + 720, b + 1000]
+            row['30001'] = [x + dx, y + dy, r + dx, b + dy]
 
 
 class UiaFields(unittest.TestCase):
@@ -52,6 +52,22 @@ class UiaFields(unittest.TestCase):
                 result = fields(frame, guard, board)
                 self.assertEqual(result['net_in_window'], 4 if moved else 0)
                 self.assertEqual(result['net_page_candidate'], moved and selected)
+
+    def test_menu_overlap(self):
+        frame, guard, board = deepcopy(self.frames['expanded'])
+        select_net(frame)
+        move_dock(frame, dx=875, dy=900)
+        result = fields(frame, guard, board)
+        self.assertTrue(result['tab_selected'])
+        self.assertEqual(result['net_in_window'], 4)
+        self.assertGreater(result['net_menu_overlap'], 0)
+        self.assertFalse(result['net_page_candidate'])
+        # 移动菜单也是独立弹窗，不能因为文件菜单折叠就忽略它。
+        frame, guard, board = deepcopy(self.frames['menu'])
+        popup = next(r for r in frame['rows'] if r['30003'] == 50009)
+        popup['30020'] += 1
+        with self.assertRaisesRegex(ValueError, '弹窗与窗口清单'):
+            fields(frame, guard, board)
 
     def test_partial_geometry(self):
         for suffix in ('netlistSource', 'netlistStatus', 'netlistOpen', 'netlistClear'):

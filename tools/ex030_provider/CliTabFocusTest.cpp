@@ -26,8 +26,8 @@ public:
 int main(int argc,char** argv) {
     if (argc!=2 || qgetenv("QT_QPA_PLATFORM")!="offscreen") return 2;
     const QString mode=QString::fromLatin1(argv[1]);
-    const bool escape=mode=="escape";
-    if (mode!="letter" && mode!="search" && mode!="menu" && mode!="net" && !escape) return 2;
+    const bool escape=mode=="escape", keyboard=mode=="letter-b";
+    if (mode!="letter" && mode!="search" && mode!="menu" && mode!="net" && !escape && !keyboard) return 2;
     pt::test::FileDialogTestEnvironment env;
     if (!env.initialize(argc,argv) || QApplication::platformName()!="offscreen") return 3;
     QTemporaryDir dir;
@@ -84,6 +84,10 @@ int main(int argc,char** argv) {
             {"popup",menu->isVisible() && QApplication::activePopupWidget()==menu},{"shows",int(shown.size())},
             {"revision",qint64(session.revision())},{"net",bool(browser->netlist())},
             {"commands",int(commands.size())},{"boards",int(boards.size())},{"nets",int(nets.size())}};
+        if (menu->isVisible()) {
+            const auto box=menu->frameGeometry();
+            row["popupRect"]=QJsonArray{box.x(),box.y(),box.width(),box.height()};
+        }
         const auto raw=QJsonDocument(row).toJson(QJsonDocument::Compact)+'\n';
         std::fwrite(raw.constData(),1,size_t(raw.size()),stdout);
         std::fflush(stdout);
@@ -130,9 +134,15 @@ int main(int argc,char** argv) {
         if (!record("after-letter")) return 25;
     } else {
         auto inspect=[&](const char* phase) {
-            const auto pos=bar->actionGeometry(menu->menuAction()).center();
-            if (bar->actionAt(pos)!=menu->menuAction() || !click(bar,pos) || !record(phase)
-                || QApplication::activePopupWidget()!=menu || tabs->currentIndex()!=index) return false;
+            if (keyboard) {
+                if (QApplication::activePopupWidget() || QApplication::focusWidget()!=canvas) return false;
+                QTest::keyClick(window.windowHandle(),Qt::Key_F);
+                if (receiver.first!=canvas) return false;
+            } else {
+                const auto pos=bar->actionGeometry(menu->menuAction()).center();
+                if (bar->actionAt(pos)!=menu->menuAction() || !click(bar,pos)) return false;
+            }
+            if (!record(phase) || QApplication::activePopupWidget()!=menu || tabs->currentIndex()!=index) return false;
             QTest::keyClick(menu->windowHandle(),Qt::Key_Escape);
             return receiver.first==menu && !QApplication::activePopupWidget();
         };

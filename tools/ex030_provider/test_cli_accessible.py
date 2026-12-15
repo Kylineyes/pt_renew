@@ -92,7 +92,7 @@ class AccessibleOrder(unittest.TestCase):
 
     def test_observed_boundary(self):
         errors={'installed':'加载证据丢失','mapped':'加载证据丢失','notify':'未见空板','net-only':'网表非空'}
-        for batch in (originals('v5'),self.batch):
+        for batch in (originals('v5'),self.batch,originals('v7')):
             for case,(rows,code) in batch.items():
                 with self.subTest(case=case):
                     self.assertEqual((code,rows[-1]['phase']),(0,'verified'))

@@ -28,6 +28,12 @@ def inside(row, parent):
     return left <= x and y >= top and r <= right and b <= bottom
 
 
+def overlaps(row, popup):
+    left, top, right, bottom = rect(row)
+    x, y, r, b = rect(popup)
+    return max(left, x) < min(right, r) and max(top, y) < min(bottom, b)
+
+
 def nodes(frame):
     """相同 AutomationId 可用于多个页签或菜单入口；实际父节点从树深度还原。"""
     stack, result, seen = [], [], set()
@@ -132,10 +138,17 @@ def fields(frame, guard, board):
             and label['30005'] == '尚无网表。可打开外部 NET；载入含 NETDEF 的板图后自动查看内嵌网络。', '网表原始值不符')
     controls = [source, label, opened, clear]
     contained = [inside(r, root) and inside(r, panel) for r in controls]
+    # Qt 离屏对照有菜单覆盖控件但字段仍可读的反例。只排除本批已见弹窗，不推断其它遮挡。
+    popups = [r for r, _ in tree if r['30003'] == 50009]
+    windows = [w['hwnd'] for w in before['windows'] if w['visible'] is True and w['pid'] == frame['pid']]
+    require(sorted(windows) == sorted([frame['hwnd']] + [r['30020'] for r in popups])
+            and len(popups) == int(expanded or stage == 'menu') and all(r['30022'] is False for r in popups),
+            '弹窗与窗口清单不符')
+    obstructed = sum(any(overlaps(r, p) for p in popups) for r in controls)
     return dict(stage=stage, rows=len(tree), revision=revision, file_actions=actions,
-                tab_selected=tab['30079'], net_in_window=sum(contained),
+                tab_selected=tab['30079'], net_in_window=sum(contained), net_menu_overlap=obstructed,
                 net_page_candidate=(tab['30079'] and inside(dock, root) and inside(panel, dock)
-                                    and all(contained)),
+                                    and all(contained) and not obstructed),
                 focus_flags=sum(r['30008'] is True for r, _ in tree))
 
 
