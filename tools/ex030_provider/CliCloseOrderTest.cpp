@@ -17,6 +17,7 @@
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QThreadPool>
 #include <QtTest/QTest>
 #include <cstdio>
@@ -48,6 +49,53 @@ public:
     }
 };
 
+// 仅从该主窗无障碍根向下取值。未枚举到的对象不通过 findChild 补值。
+// 未选中的停靠页可能坐标在主窗以外，不能只看 invisible 位。
+QJsonObject snapshot(pt::MainWindow& window) {
+    auto* root=QAccessible::queryAccessibleInterface(&window);
+    if (!root || !root->isValid()) return {};
+    const auto bounds=root->rect();
+    QJsonObject fields;
+    int count=0;
+    auto walk=[&](auto&& visit, QAccessibleInterface* item, int depth)->bool {
+        if (!item || !item->isValid() || depth>24 || ++count>1024) return false;
+        auto* obj=item->object();
+        QString key=obj ? obj->objectName() : QString();
+        if (item==root) key="mainWindow";
+        if (item->role()==QAccessible::StatusBar) key="status";
+        if (key=="mainWindow" || key=="status" || key=="fileInfoText" || key=="netlistStatus"
+            || key=="netlistSource" || key=="netlistOpen" || key=="netlistClear"
+            || key=="file.open" || key=="file.save_as" || key=="file.close") {
+            if (fields.contains(key)) {
+                std::fprintf(stderr,"重复字段：%s，角色 %d\n",qPrintable(key),int(item->role()));
+                return false;
+            }
+            const auto state=item->state();
+            QJsonObject node{{"role",int(item->role())},{"name",item->text(QAccessible::Name)},
+                {"enabled",!state.disabled},{"visible",!state.invisible && !state.offscreen && bounds.intersects(item->rect())}};
+            if (key=="fileInfoText") {
+                auto* text=item->textInterface();
+                if (!text) return false;
+                node["text"]=text->text(0,text->characterCount());
+            }
+            if (key=="netlistSource") node["value"]=item->text(QAccessible::Value);
+            fields[key]=node;
+        }
+        // 只采面板和菜单；组合框只读当前值，不枚举折叠选项或动态列表行。
+        if (item->role()==QAccessible::ComboBox || item->role()==QAccessible::List) return true;
+        for (int i=0;i<item->childCount();++i)
+            if (!visit(visit,item->child(i),depth+1)) {
+                std::fprintf(stderr,"遍历失败：%s，角色 %d，子项 %d，节点数 %d\n",
+                             qPrintable(key),int(item->role()),i,count);
+                return false;
+            }
+        return true;
+    };
+    if (!walk(walk,root,0)) return {};
+    return {{"root",qint64(QAccessible::uniqueId(root))},{"pid",QCoreApplication::applicationPid()},
+            {"count",count},{"fields",fields}};
+}
+
 bool create(const QString& path, const QByteArray& bytes) {
     QFile file(path);
     return file.open(QIODevice::WriteOnly | QIODevice::NewOnly) && file.write(bytes)==bytes.size() && file.flush();
@@ -62,7 +110,9 @@ bool unchanged(const QString& path, const QByteArray& bytes) {
 int main(int argc, char** argv) {
     if (argc!=2 || qgetenv("QT_QPA_PLATFORM")!="offscreen") return 2;
     const QString mode=QString::fromLatin1(argv[1]);
-    const bool early=mode=="queued" || mode=="ready";
+    const bool netOnly=mode=="net-only";
+    const bool overlap=mode=="b-pending" || mode=="b-first";
+    const bool early=mode=="queued" || mode=="ready" || netOnly || overlap;
     const bool nested=mode=="notify";
     const bool late=mode=="installed" || mode=="mapped";
     if (!early && !nested && !late) return 2;
@@ -93,6 +143,7 @@ int main(int argc, char** argv) {
     QueueGate gate;
     int sequence=0;
     auto hint=[&] { return window.statusBar()->currentMessage().startsWith(QStringLiteral("正在后台读取板图")); };
+    bool treeFailed=false;
     auto log=[&](const char* phase) {
         const auto source=session.original();
         QJsonObject row{{"mode",mode},{"seq",++sequence},{"phase",phase},{"hint",hint()},
@@ -102,9 +153,23 @@ int main(int argc, char** argv) {
             {"boards",int(boards.size())},{"nets",int(nets.size())},{"commands",int(commands.size())},
             {"netPending",!netOpen->isEnabled()},{"net",bool(browser->netlist())},
             {"watchers",int(window.findChildren<QFutureWatcherBase*>().size())}};
+        const QByteArray stage(phase);
+        if (stage=="expanded" || stage=="before-c" || stage=="still-queued" || stage=="post-close"
+            || stage=="pre-b" || stage=="post-b" || stage=="both-ready" || stage=="first-result") {
+            const auto tree=snapshot(window);
+            row["tree"]=tree;
+            if (tree.value("fields").toObject().size()!=10) treeFailed=true;
+        }
         const auto raw=QJsonDocument(row).toJson(QJsonDocument::Compact)+'\n';
         std::fwrite(raw.constData(),1,size_t(raw.size()),stdout);
         std::fflush(stdout);
+    };
+    auto inspect=[&](const char* phase) {
+        QTest::keyClick(canvas,Qt::Key_F);
+        if (!menu->isVisible() || QApplication::activePopupWidget()!=menu) return false;
+        log(phase);
+        QTest::keyClick(menu,Qt::Key_Escape);
+        return !menu->isVisible() && commands.size()==1;
     };
     auto drained=[&] {
         return QTest::qWaitFor([&] { return window.findChildren<QFutureWatcherBase*>().isEmpty() &&
@@ -170,22 +235,73 @@ int main(int argc, char** argv) {
     QTest::keyClick(menu,Qt::Key_C);
     log("after-c");
     if (!delivered || commands.size()!=1 || menu->isVisible() || !window.isVisible()) return 17;
-    if (mode=="queued" && !(workerDone=gate.finish())) return 18;
-    if (!workerDone || !drained() || !notified || watcher) return 19;
-    log("settled");
+    if (mode=="queued" || netOnly) {
+        if (!inspect("still-queued") || !watcher || notified) return 29;
+        if (!(workerDone=gate.finish())) return 18;
+    }
+    if (overlap) {
+        if (!watcher || notified || workerDone) return 38;
+    } else {
+        if (!workerDone || !drained() || !notified || watcher) return 19;
+        log("settled");
+    }
     if (boards.size()!=int(!early) || nets.size()!=int(nested || mode=="mapped") || !netOpen->isEnabled()) return 20;
     if (nested) {
         if (!session.original() || session.original()->filePath!=a || !browser->netlist() || session.revision()!=2) return 21;
     } else if (!empty() || session.revision()!=(early ? 2 : 3)) return 22;
+    // 仅反例：单独打开网表，不装板图，文件面板和菜单仍可能显示空板。
+    if (netOnly) {
+        window.openNetlist(net);
+        if (!drained() || !browser->netlist() || nets.size()!=1 || session.original()) return 30;
+    }
+    if (!inspect("post-close")) return 31;
+    // 默认图层页会挡住网表，实际点击网表页签，不用直接查询隐藏控件充当可见证据。
+    if (browser->visibleRegion().isEmpty()) {
+        QTabBar* tabs=nullptr;
+        int index=-1;
+        for (auto* bar:window.findChildren<QTabBar*>()) {
+            for (int i=0;i<bar->count();++i) {
+                if (!bar->isVisible() || bar->tabText(i)!=browser->windowTitle()) continue;
+                if (tabs) return 32;
+                tabs=bar;
+                index=i;
+            }
+        }
+        if (!tabs) return 33;
+        const auto point=tabs->tabRect(index).center();
+        if (tabs->tabAt(point)!=index || !tabs->visibleRegion().contains(point)) return 34;
+        QTest::mouseClick(tabs,Qt::LeftButton,Qt::NoModifier,point);
+    }
+    if (browser->visibleRegion().isEmpty() || !inspect("pre-b")) return 35;
     // B 走与打开文件后相同的异步接口，不弹文件框，不把它记为正式 CLI 操作。
     window.requestOpenFile(b);
-    if (!drained()) return 23;
+    if (overlap) {
+        auto jobs=window.findChildren<QFutureWatcherBase*>(QString(),Qt::FindDirectChildrenOnly);
+        if (jobs.size()!=2 || !watcher || jobs.removeAll(watcher.data())!=1 || !gate.finish()) return 39;
+        QPointer<QFutureWatcherBase> successor=jobs.first();
+        if (!inspect("both-ready") || !watcher || !successor || notified || !boards.isEmpty()
+            || !hint() || open->isEnabled() || save->isEnabled() || !close->isEnabled()) return 40;
+        // 两次后台读取已返回。定向交付其中一个 GUI 通知，另一条仍不抽取。
+        const bool firstB=mode=="b-first";
+        QCoreApplication::sendPostedEvents(firstB ? successor.data() : watcher.data(),QEvent::FutureCallOut);
+        if (!inspect("first-result") || notified==firstB || boards.size()!=int(firstB) || !nets.isEmpty()
+            || !netOpen->isEnabled() || browser->netlist() || !close->isEnabled()) return 41;
+        if (firstB) {
+            if (!session.original() || session.original()->filePath!=b || session.revision()!=3 || hint()
+                || !open->isEnabled() || !save->isEnabled() || session.dirty() || session.canUndo() || session.canRedo()) return 42;
+        } else if (session.original() || session.revision()!=2 || !hint() || open->isEnabled() || save->isEnabled()) return 43;
+        const auto source=session.original();
+        const auto working=session.document();
+        if (!drained() || !notified || watcher || successor) return 44;
+        if (firstB && (session.original()!=source || session.document()!=working)) return 45;
+    } else if (!drained()) return 23;
     log("b-settled");
+    if (!inspect("post-b")) return 36;
     const int revision=late ? 4 : 3;
     if (!session.original() || session.original()->filePath!=b || !session.document() || session.revision()!=revision
         || session.document()->workingRevision!=revision || session.document()->tracks.size()!=2
         || session.dirty() || session.canUndo() || session.canRedo() || browser->netlist() || !netOpen->isEnabled()
-        || boards.size()!=1+int(!early) || !boards.last().first().toBool() || nets.size()!=int(nested || mode=="mapped")
+        || boards.size()!=1+int(!early) || !boards.last().first().toBool() || nets.size()!=int(nested || mode=="mapped" || netOnly)
         || !open->isEnabled() || !save->isEnabled() || !close->isEnabled() || commands.size()!=1) return 24;
     const auto text=info->toPlainText();
     if (!text.contains(QStringLiteral("\n工作修订：%1\n当前图元：2；走线：2\n").arg(revision))
@@ -202,6 +318,7 @@ int main(int argc, char** argv) {
         return 28;
     }
     if (!unchanged(a,first) || !unchanged(b,second) || !unchanged(net,network) || !window.close()) return 27;
+    if (treeFailed) return 37;
     log("verified");
     return 0;
 }

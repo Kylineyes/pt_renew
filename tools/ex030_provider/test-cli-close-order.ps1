@@ -38,7 +38,7 @@ $inputs = @($source,$PSCommandPath,$exe) + $product
 $hashes = Get-FileHash -LiteralPath $inputs | Select-Object Path,Hash
 $hashes | ConvertTo-Json | Set-Content -LiteralPath "$evidence/files.json" -Encoding utf8NoBOM
 $failed = 0
-foreach ($case in @('queued','ready','installed','mapped','notify')) {
+foreach ($case in @('queued','ready','installed','mapped','notify','net-only','b-pending','b-first')) {
     $p = Start-Process -FilePath $exe -WorkingDirectory $out -NoNewWindow -PassThru -ArgumentList $case -RedirectStandardOutput "$evidence/$case.jsonl" -RedirectStandardError "$evidence/$case.stderr"
     if (!$p.WaitForExit(20000)) { $p.Kill(); $p.WaitForExit(); throw "离屏检查器超时：$case" }
     $p.WaitForExit()
