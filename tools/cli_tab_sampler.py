@@ -138,6 +138,7 @@ def exchange(mode, fault=None):
                 return
             if fault == 'timeout':
                 require(proc.wait(timeout=4) == 10, '目标未在采样超时后退出')
+                result['elapsed_ms'] = round((time.monotonic()-started)*1000, 3)
                 return
             digest = sha(raw)
             line = f'offline:{seq}:{digest}\n'.encode('ascii')
@@ -151,6 +152,7 @@ def exchange(mode, fault=None):
             if fault:
                 return
             end = parse(receive())
+            require('rejected' not in end, '目标拒绝不稳定样本：'+phase)
             require(end['ack'] == digest and end['seq'] == seq and end['after'] == row['tree']
                     and end['focus'] == row['focus'] and 0 <= end['ms'] < 1500, '前后样本或摘要不一致')
         result['elapsed_ms'] = round((time.monotonic()-started)*1000, 3)
