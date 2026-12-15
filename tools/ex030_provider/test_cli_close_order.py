@@ -1,6 +1,7 @@
 """只读复核离屏启动关板对照，不启动程序，不把修订或状态栏单独当作成功证据。"""
 from copy import deepcopy
 from pathlib import Path
+import subprocess
 import unittest
 
 from guest_runtime import inventory
@@ -19,8 +20,13 @@ def originals(version):
     require(sha(compact(files))==PINS[version],'离屏原件集合变化')
     for entry in parse(read(folder/'files.json')):
         path=Path(entry['Path'])
-        if version=='v2' or path.parent==ROOT/'build/ex030-target':
-            pinned(path,entry['Hash'].lower())
+        expected=entry['Hash'].lower()
+        if version=='v2' and path.parent==ROOT/'tools/ex030_provider':
+            # 两份检查器源码已演进；从原提交复核 LF 原字节，不回写工作树。
+            original=subprocess.check_output(['git','show','cc0d088:'+path.relative_to(ROOT).as_posix()],cwd=ROOT)
+            require(sha(original)==expected,'旧版关板检查器源码不符')
+        elif version=='v2' or path.parent==ROOT/'build/ex030-target':
+            pinned(path,expected)
     return {case:([parse(line) for line in read(folder/(case+'.jsonl')).splitlines()],
                   int(read(folder/(case+'.exit')))) for case in CASES}
 
