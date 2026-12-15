@@ -213,8 +213,15 @@ def check_step(audit,records,item,folder):
 
 
 def check_signals(audit,records,item,folder,phase,guard,mode):
+    destroyed = check_through_destruction(audit,records,item,folder,phase,guard,mode)
+    post = item['post']['qt']
+    need(post in records and destroyed<=post['qpc']<=item['marks']['post'],'缺原框销毁后的独立核验')
+
+
+def check_through_destruction(audit,records,item,folder,phase,guard,mode):
+    # 只核至原框销毁；未取得后继窗口守卫的拒绝批不得补造 post。
     before = item['before']
-    a,b = before['qt'],item['post']['qt']
+    a = before['qt']
     ident = dict(pid=a['pid'])
     second = phase=='exit'
     part = [q for q in records if q['phase']==phase]
@@ -241,7 +248,7 @@ def check_signals(audit,records,item,folder,phase,guard,mode):
     expected += ['pressed','released','finished','clicked','destroyed','close-result' if second else 'outer-read-result']
     need(names==expected,'确认框出现、选择、销毁或结果记录缺失、重复、错序')
     events = {q['event']:q for q in active}
-    need(all(item[k]['qt'] in part for k in ('before','after','final')) and b in records,'缺原始 Qt 前后验')
+    need(all(item[k]['qt'] in part for k in ('before','after','final')),'缺原始 Qt 前置守卫')
     shown = events['shown']
     for q in part[part.index(shown):]:
         check_board(audit,q,mode=mode)
@@ -269,8 +276,9 @@ def check_signals(audit,records,item,folder,phase,guard,mode):
         need(events['pressed']['focus']=='cancel','转焦未记录')
     need(item['action_qpc']['provider_sent']<=issued<=returned<=observed<=item['action_qpc']['provider_received']
          and shown['qpc']<=a['qpc']<=issued<=pressed<=observed<released<=events['finished']['qpc']
-         <=events['clicked']['qpc']<=events['destroyed']['qpc']<=b['qpc']<=item['marks']['post'],
-         '未证明动作后按下、释放前新树及销毁后独立核验')
+         <=events['clicked']['qpc']<=events['destroyed']['qpc'],
+         '未证明动作后按下、释放前新树及原框销毁')
+    return events['destroyed']['qpc']
 
 
 def check_log(audit,records,slot,folder):

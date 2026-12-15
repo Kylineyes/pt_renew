@@ -2,13 +2,13 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) 分项实测已过。[业务放弃后转场](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-transition)Windows 首图超时（505.1 ms），未续行或点击；首批已消费。预热新批仅无窗通过，未签发，无在途。
+[EX-030](docs/exploration-backlog.md#ex-030) 分项实测已过。[业务放弃后转场](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-transition)Windows 两图一次续行及业务放弃已核。焦点回主窗，控制窗未自然在前，拒绝收尾。三批已消费，无在途。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. 重新确认空闲后仅测合成 A 的 `transition` 四图三击。仅用 `live-transition-warm`，先按报告重核。首框销毁后 1500 ms 内须原控制窗自然前景，失败保留 Qt 和 `business.json` 观察。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。未核完整转场不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
+1. 为合成 A 单独开发业务核验后首次显示控制窗的四图三击校准（仅离屏通过）。不能复用旧转场或改写结果。开窗前重新确认空闲。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。未核完整转场不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
 2. CLI 待核加载内展开和关板。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制
