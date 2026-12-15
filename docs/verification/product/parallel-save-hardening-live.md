@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [H2 预热候选](#ex030-h2-warm) · [H2 跨端绑定](#ex030-h2-warm-binding) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [H2 预热候选](#ex030-h2-warm) · [H2 跨端绑定](#ex030-h2-warm-binding) · [H2 预热批资格](#ex030-h2-warm-qualification) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -785,7 +785,7 @@ python -B -m unittest discover -s tools/ex030_provider -p test_h2_warm.py -v
 
 **实测边界与失败。** 实际占用原件并用持有者复制函数生成一份 `model-h2-…` 目录，未执行其中程序。审核的进程身份、就绪与诊断记录仅在内存模拟。首次命令重定向位置错误，Python 语法拒绝，未复制；随后首次副本审核因传入管道名首部少一个反斜杠被拒（`copy.log`）。核实命令传参后只修夹具，用同一副本重核 306 份文件和启动配置通过（`copy-review.log`、`model-copy.json`）。不代表真实管道或现场审核成功。核对活动进程、引用、路径、链接、集合和摘要后删除临时副本 174072063 字节及已被覆盖的中间成功日志 1068 字节，无新增归档，清理净减 174073131 字节。无临时副本、试验进程残留。
 
-**回归。** [跨批专项](../../../tools/ex030_provider/test_h2_warm_binding.py)、资格及故障新增共 13 项，覆盖旧包摘要重新组合、旧资格、混合脚本和 JS、错误控制记录、正式入口默认关闭及包内 CLI 第 1～27 帧非法命令。8 个旧故障槽仅回放时逐槽按原请求完整摘要核对，联合超时另钉住外层原件；不接受旧请求执行，未确认的第一次断管仍拒绝。P2 113、H2 141、文档几何 19，共 273 项通过；见 `checks.log`、`regression.log`。下步核新批真实独立 Pi 资格与准备期交接；仍需独立的正式批准来源、签发回执、当批空闲确认及唯一一次可见验收。只读复核及无目标测试：
+**回归。** [跨批专项](../../../tools/ex030_provider/test_h2_warm_binding.py)、资格及故障新增共 13 项，覆盖旧包摘要重新组合、旧资格、混合脚本和 JS、错误控制记录、正式入口默认关闭及包内 CLI 第 1～27 帧非法命令。8 个旧故障槽仅回放时逐槽按原请求完整摘要核对，联合超时另钉住外层原件；不接受旧请求执行，未确认的第一次断管仍拒绝。P2 113、H2 141、文档几何 19，共 273 项通过；见 `checks.log`、`regression.log`。后续[新批独立 Pi 资格与准备期交接](#ex030-h2-warm-qualification)已完成离线核验；仍需独立的正式批准来源、签发回执、当批空闲确认及唯一一次可见验收。只读复核及无目标测试：
 
 ~~~powershell
 python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve verify
@@ -793,6 +793,37 @@ python -X utf8 -I -S -B tools/ex030_provider/test_h2_warm_build.py --project-pve
 python -X utf8 -I -S -B tools/ex030_provider/h2_runtime.py --project-pve --review
 python -B -m unittest discover -s tools/ex030_provider -p test_h2_warm_binding.py -v
 ~~~
+
+<a id="ex030-h2-warm-qualification"></a>
+
+#### H2 预热批：独立 Pi 资格与准备期跨进程交接
+
+基线 `53ec18f`，协调 Pi `01a27654-035e-72e5-9f94-8e4b8ac7c033`，证据 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/h2-warm-qualification/`。复用[跨端绑定](#ex030-h2-warm-binding)的预热包 `35d196ec…`、冻结清单 `e15febe0…`、126 份来源 `790fd196…`。**仅证明真实资格回执可核对、准备材料可由两个无窗进程共享读取，不能充当现场批准或正式验收。**
+
+**真实 Pi 回执。** 独立会话 `01a27ac0-a52c-769d-ab44-2d433cbf6dc2`，父级按原 JSONL 复核实际模型 `cyxbmw/gpt-6.2-sol`、high、回复及会话连续性。只执行环境检查、一次单独原生 bash 资格命令和一次直接 read；无目标或桌面操作。首次准备测试图的命令含空字节，在工具调用前被拒；改用 bytes(1) 生成每行过滤标记，未重复调用资格或读图。
+
+- `qualify` 原调用行 `40a889c3`，紧邻成功回执 `c257722b`，间隔 3873 ms。调用时日志前缀 40207 字节，SHA-256 `76ae17101830e1b4ad97bfd3180f122a17f36f4765b029670364caaa7bb8e3a7`。核对作用域、操作者、路径、前缀、同批清单及不可投递标志。回执时间 `1797355790282000000` ns 作为资格独立校验的最早合法上界，提前 1 ns 拒绝，不是现场时钟。
+- `sample.png` 是本轮独立生成的 360×240 色图（2186 字节），摘要 `0c6df89c5504b7e9ecb19b8c5662c77c26e6a7daa7e4bc52503628321c56625b`。从上到下、同排从左至右判为橙圆、蓝方、绿方、红圆，与生成内容相符。原 read 回执 `c4a4ad66` 与 PNG 原字节一致，调用至返回 62 ms；资格返回至最终文字答复 15649 ms。固定至答复为止的原日志前缀 46641 字节，摘要 `7f279b494b509639119248eb9de5eae5d184bf11fa35b240a6eddea3edd52d63`，见 `history.log`。这些时间不是现场读图、发动作或首图发布用时。
+
+**Windows 无窗实测。** [交接试验](../../../tools/ex030_provider/test_h2_warm_prepare.py)只允许本脚本的固定 Python 接收端，使用既有 create、receive_parent、parent_identity、verify_wait。两组父级均持续只读占用当前冻结清单、126 项来源和 322 份运行时及资格材料至原等待结束。接收端核原管道、继承句柄、用户、会话、出生时间、请求及 Pi 资格。各用独立 30 秒试验截止，均从父级准备起算；下表是累计毫秒，不可相加。
+
+| 交接原件 | 父→子 | 父级占用完成 | 原等待完成 | 判定 |
+|---|---|---:|---:|---|
+| prepare-current | 12972→13820 | 3096.1998 | 6448.8583 | 0，新批通过；接收端同时只读占用并复核整包 |
+| prepare-previous | 19228→10988 | 3055.1380 | 3377.2278 | 19，旧回执按原批有效，但在复核新包前因“脚本、清单或制品批次变化”拒绝 |
+
+每组保留 7 份原件，集合摘要分别 `a731bbd8adedc980bff89b43cd098732f3726987d9beca7d64af8e932a21ee48`、`382e994fefc7a65e92c129358e2beeccc18199526b2d0d1aa1edc377d7985f0f`。试验没有启动正式等待者、宿主或运行时，未传递任何独立批准；单层等待不替代现场三层等待。`current.log`、`previous.log`。只读复核，不使用已消费的 exercise：
+
+~~~powershell
+python -X utf8 -I -S -B tools/ex030_provider/test_h2_warm_prepare.py --project-pve --review current
+python -X utf8 -I -S -B tools/ex030_provider/test_h2_warm_prepare.py --project-pve --review previous
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_prepare_replay.py -v
+python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve verify
+~~~
+
+**准备边界与剩余条件。** [日志、交接与拒绝回归](../../../tools/ex030_provider/test_h2_prepare_replay.py) 7 项，加上[隔离模型](../../../tools/ex030_provider/test_h2_readiness.py) 3 项。后者仅以内存计划和批准、临时日志、整包占用替身核实等待者的后验顺序：原准备截止前一刻可通过，恰达 300 秒、占用期间新增用户指令或跨批均拒绝。不是实际签发或 300 秒现场验证。P2 113、H2 151、文档及几何 19，共 283 项通过（`checks.log`、`regression.log`）。无试验进程残留，清理已合并中间成功日志 830 字节，归档 0，净减 830 字节。
+
+离线 Pi 已结束，不能指定为正式在用操作者。当前两项批准为空，全局机会未消费。正式批需另行明确独立批准来源，指定持续在线的唯一操作者核当批资格；待准备条件齐全再由签发会话取得当批用户空闲确认、核准计划和独立批准原件、单独完成 inspect。不得将旧确认、本次测试图、离线资格或本机清单当作启动许可。
 
 <a id="ex030-p2-finish"></a>
 
