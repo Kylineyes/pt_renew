@@ -156,6 +156,9 @@ def operate(group,job,folder,env,req,launch,record):
     logs,case = record['children'],req['case']
     readers = prepare(group,job,folder,env,READER,logs)
     holder = launch['child']
+    # collect 在所有原等待后才填 job_owner。采样前先用外层原创建身份，退出时由内核计数复核。
+    require(holder['pid']==os.getpid() and record['owner_birth']==holder['birth'], '持有者创建身份不符')
+    record['job_owner'] = holder['pid']
     record['start'] = tick()
     plan = ticket(folder,req,holder,record['start'])
     owner.claim(folder/'entry.json',plan)
@@ -185,10 +188,15 @@ def operate(group,job,folder,env,req,launch,record):
     auth = authorize(folder.parent,case,req['materials'],req['permit'])
     active(req['input'])
     target = GuardedTarget(child,req,launch)
+    require(log['session']==2 and log['image']==req['materials']['cohort']['target'] and
+            all(r.log['session']==log['session'] and r.log['image']==req['materials']['cohort']['reader']
+                for r in readers.values()), '显示前映像或会话变化')
     ack = 'show:'+log['packet']
     record['show_ns'] = time_ns()
     require(auth['issued_ns']<=record['show_ns']<auth['until_ns'] and
             tick()<min(record['start']+2*HZ,req['start']+10*HZ), '显示前超出确认期限')
+    owner.parent_identity(launch['inherited'],launch['owner'])
+    require(input_stamp()==req['input'], '显示前输入变化')
     child.send(ack.encode()+b'\n')
     log.update(confirmation=ack,confirmed=tick())
     audit.collect_samples(target,readers,folder,record,req['materials']['cohort'])
@@ -315,7 +323,8 @@ def launch_once(slot,case,pin=None):
     owner.validate_clock()
     bundle = materials()
     live = case in MODES
-    require(live==slot.name.startswith('run-') and (live or case in DRILLS),'禁止混用演练与现场')
+    require(slot==location(slot.name) and live==slot.name.startswith('run-') and (live or case in DRILLS),
+            '禁止混用演练与现场')
     if live:
         check_machine(True)
         require(set(inventory(slot))=={'permit.json'},'已使用或非空现场槽')

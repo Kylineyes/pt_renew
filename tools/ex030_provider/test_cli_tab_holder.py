@@ -1,5 +1,8 @@
 """复核显示前中止原件；可见分支只用模拟时钟和虚拟端口，不查询桌面。"""
+from contextlib import ExitStack
 from copy import deepcopy
+import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -14,9 +17,9 @@ from guest_runtime import inventory
 from h2_candidate import parse, read, sha
 from h2_entry_check import compact
 
-SLOT = holder.location('probe-1')
-PIN = '2ad96b510c903eafd20e90367cc88dbef85c90169f48bdf3e14dbb7bed290173'
-BUNDLE = '831b0fb53d126b9858c66305f22e8fc407d27b61951d2e7e1d327bd01baa2f0e'
+SLOT = holder.location('probe-2')
+PIN = 'a7dea86bab6179a59941f2ff43ca82a348fa8a7b2619fa4c410a7ba39c2669fa'
+BUNDLE = '0cc1130f35caa663f3fb053fcf671efb69bb5d0aa4dd472275288507f5745405'
 OP = '00000000-0000-0000-0000-000000000001'
 COORD = '00000000-0000-0000-0000-000000000002'
 NAME = 'run-'+'0'*32
@@ -47,6 +50,18 @@ class Stop(unittest.TestCase):
             self.assertEqual(parse(read(folder/'entry-consumed.json'))['purpose'],'desktop')
             self.assertEqual([record['children'][s]['wait'] for s in holder.STAGES],[24]*9)
             self.assertIsNone(req['permit'])
+
+    def test_first_probe(self):
+        first = holder.location('probe-1')
+        self.assertEqual(sha(compact(inventory(first))),
+                         '2ad96b510c903eafd20e90367cc88dbef85c90169f48bdf3e14dbb7bed290173')
+        prior = subprocess.check_output(['git','show','57433fa:tools/cli_tab_holder.py'],cwd=holder.ROOT)
+        bundle = holder.materials()
+        bundle['scripts']['cli_tab_holder.py'] = sha(prior)
+        self.assertEqual(sha(compact(bundle)),'831b0fb53d126b9858c66305f22e8fc407d27b61951d2e7e1d327bd01baa2f0e')
+        with patch.object(holder,'materials',return_value=bundle):
+            for case,code in holder.DRILLS.items():
+                self.assertEqual(holder.review(first,case),dict(case=case,wait=code,query=False))
 
     def test_no_substitution(self):
         folder,req,parent,record = original('wrong-use')
@@ -88,6 +103,48 @@ class Stop(unittest.TestCase):
                 check(data,now)
         with self.assertRaises(ValueError):
             check(data,pin='0'*64)
+
+
+class EntryOrder(unittest.TestCase):
+    def test_owner_before_collection(self):
+        # 从持有者的空记录开始；只模拟原管道，在采样入口执行真实回执校验。无 Win32 / UIA 调用。
+        with tempfile.TemporaryDirectory(dir=holder.BASE) as tmp,ExitStack() as stack:
+            folder = Path(tmp)/entry.MODEL
+            folder.mkdir()
+            record = dict(children={},owner_birth=12,query=False)
+            launch = dict(child=dict(pid=os.getpid(),birth=12),owner={},inherited=8)
+            req = dict(nonce='0'*32,case='menu',start=1,input=7,permit='model',
+                       materials=dict(cohort=dict(target='qt',reader='read')))
+            writes = []
+            def prepare(group,job,folder,env,image,logs):
+                readers = {}
+                for pid,name in enumerate(holder.STAGES,1):
+                    logs[name] = dict(pid=pid,session=2,image='read')
+                    readers[name] = SimpleNamespace(log=logs[name],proc=SimpleNamespace(poll=lambda:None))
+                return readers
+            def child(group,job,folder,tag,image,args,env,logs):
+                logs[tag] = dict(args=args,pid=10,birth=23,image='qt',session=2)
+                def receive(deadline):
+                    raw = writes[0].removesuffix(b'\n')
+                    (folder/'entry-consumed.json').write_bytes(raw)
+                    return b'consumed:'+sha(raw).encode()
+                return SimpleNamespace(log=logs[tag],send=writes.append,receive=receive,proc=SimpleNamespace(_handle=1))
+            def collect(target,readers,folder,record,cohort):
+                self.assertEqual(record['job_owner'],os.getpid())
+                self.assertNotIn('job_events',record)
+                self.assertEqual(writes[1],b'show:'+holder.audit.check_ticket(folder,record).encode()+b'\n')
+                record['query'] = True
+            for obj,key,fn in [(holder,'prepare',prepare),(holder,'Child',child),
+                               (holder,'GuardedTarget',lambda child,*args:child),(holder,'job_pids',lambda _:set(range(1,11))),
+                               (holder.win,'GetCurrentProcess',lambda:1),(holder.win,'DuplicateHandle',lambda *_:55),
+                               (holder.owner,'parent_identity',lambda *_:None),(holder,'active',lambda _:None),
+                               (holder,'authorize',lambda *_:dict(issued_ns=1,until_ns=100)),(holder,'time_ns',lambda:10),
+                               (holder,'input_stamp',lambda:7),(holder,'tick',iter(range(50,60)).__next__),
+                               (holder.audit,'collect_samples',collect)]:
+                stack.enter_context(patch.object(obj,key,side_effect=fn))
+            holder.operate(None,None,folder,{},req,launch,record)
+            self.assertTrue(record['query'])
+            self.assertEqual(len(writes),2)
 
 
 class Guards(unittest.TestCase):

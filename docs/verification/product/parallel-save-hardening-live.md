@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [关板先后](#ex030-cli-close-order) · [同窗空板与旧回调](#ex030-cli-accessible) · [Windows 字段覆盖](#ex030-cli-uia-fields) · [网表页签焦点](#ex030-cli-tab-focus) · [独立页签采样](#ex030-cli-tab-sampler) · [联合进程](#ex030-cli-tab-joint) · [Windows 资格候选](#ex030-cli-tab-visible) · [受控入口](#ex030-cli-tab-entry) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [H2 预热候选](#ex030-h2-warm) · [H2 跨端绑定](#ex030-h2-warm-binding) · [H2 预热批资格](#ex030-h2-warm-qualification) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [关板先后](#ex030-cli-close-order) · [同窗空板与旧回调](#ex030-cli-accessible) · [Windows 字段覆盖](#ex030-cli-uia-fields) · [网表页签焦点](#ex030-cli-tab-focus) · [独立页签采样](#ex030-cli-tab-sampler) · [联合进程](#ex030-cli-tab-joint) · [Windows 资格候选](#ex030-cli-tab-visible) · [受控入口](#ex030-cli-tab-entry) · [可见持有者](#ex030-cli-tab-holder) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [H2 预热候选](#ex030-h2-warm) · [H2 跨端绑定](#ex030-h2-warm-binding) · [H2 预热批资格](#ex030-h2-warm-qualification) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -1462,13 +1462,39 @@ python -B -m unittest discover -s tools/ex030_provider -p test_cli_tab_visible.p
 
 12 个独立作业各有 9 个读端和 1 个目标，120 对创建、退出事件与原句柄逐项对应；108 个读端仅报 query=false，关闭输入后均为 24。无额外输出、强终止或残留。三正例从九端就绪后建立许可起点到写完确认依次为 **536.4053、32.3202、38.5483 ms**，包括新建目标；入口预算 2 秒。首例超过 500 ms，不能将这段并入采样仍声称合格，也不能据此推断 UIA 耗时。采样交接仍严格小于 500 ms，现场首个守卫至发出动作另核。
 
-[采样与退出复算](../../../tools/audit_cli_tab_run.py)只接收外层已确认的原进程，记录实际发送的请求和回执摘要，按原始行、两端顺序、作业及原等待复算。三条九阶段联测只用历史树、模拟时钟和内存端口；**尚无可见放行命令或真实三方焦点结果**。下一步需核对当批候选和采样代码、现场空闲与放行条件，接上独立可见持有者和外层原等待后再实测。无窗成功不能替代空板、独立 NET、后继 B 与窗口关闭实读；不盲跑 8 MiB。
+[采样与退出复算](../../../tools/audit_cli_tab_run.py)只接收外层已确认的原进程，记录实际发送的请求和回执摘要，按原始行、两端顺序、作业及原等待复算。三条九阶段联测只用历史树、模拟时钟和内存端口；本批没有可见放行命令或真实三方焦点结果。后续[独立持有者与外层](#ex030-cli-tab-holder)已接入，仍待现场实测。无窗成功不能替代空板、独立 NET、后继 B 与窗口关闭实读；不盲跑 8 MiB。
 
 [七项专项测试](../../../tools/ex030_provider/test_cli_tab_entry.py)与相关回归共 84 项通过（regression.log）。核对引用、进程、链接和摘要后清除两件可重建对象，归档 0，净减 543651 字节（cleanup.json）。只读复算：
 
 ~~~powershell
 python -X utf8 -I -S -B tools/cli_tab_entry.py audit v1
 python -B -m unittest discover -s tools/ex030_provider -p test_cli_tab_entry.py -v
+~~~
+
+<a id="ex030-cli-tab-holder"></a>
+
+### 可见校准持有者、现场条件和显示前停止演练
+
+基线 `cc3dd58`，协调 Pi `01a27b48-773c-7673-ae9d-8f79067e6016`，证据 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/cli-tab-holder/`。复用[受控入口 v1](#ex030-cli-tab-entry)及绑定读端，未重新编译。**只实测显示确认前的三个拒绝分支**；未发布现场确认、发送显示帧、初始化 Qt 窗口、向读端提交 HWND 或采集桌面。不是正式 CLI 竞争或 H2，不能证明真实 UIA、焦点、布局或性能。
+
+[独立持有者与外层](../../../tools/cli_tab_holder.py)共用原创建管道和等待见证。九读端就绪后才创建目标，使用隔离环境和同一作业。目标按 desktop 用途消费入口声明；核对原回执和十个活动成员，再决定是否发送显示确认。演练没有现场许可、输入标记或显示分支。每批独立核验 81 份原件，两批共 60 对子进程事件、54 个读端仅报 query=false 且原等待 24，无强制退出、无残留。
+
+| 场景 | 两批目标／持有者原等待 | probe-2 入口至收到消费回执（ms） | 入口至记录目标退出（ms） |
+|---|---|---:|---:|
+| 消费后关闭输入 | 4/4 | 42.5829 | 63.1921 |
+| 误用核验确认 | 13/13 | 36.5337 | 44.9781 |
+| 扣留确认至超时 | 9/9 | 37.2792 | 2007.1593 |
+
+首批 probe-1 按 `57433fa` 复核。初版测试包装器重复提取已耗尽的模拟行触发 IndexError，改为让原端口拒绝第二次调用。首批代码的 job_owner 只在退出收集后填入，但可见路径进入首帧前就需要它，原模型预填曾漏检。probe-2 先核外层创建的持有者 PID 与出生时间，退出再与作业核对。[八项专项测试](../../../tools/ex030_provider/test_cli_tab_holder.py)增加从空记录开始的入口模型，三条九阶段内存回放逐一复算 18 次守卫；在首帧发送确认前模拟输入变化、丢前景、恰满 500 ms，均只发出首次查询，不续行、不请求下一阶段。相关回归 92 项通过（regression.log）。
+
+**现场前提**：先确认专用 PVE 桌面空闲及唯一指定 Pi 操作者的实际会话与模型。协调方须独立核验并交付本批外部确认原件及摘要，工具不签发。每槽仅一个模式，原件绑定任务、运行号、材料摘要、不同的协调与操作会话、空闲确认和最长 120 秒的启动有效期；文件摘要和环境字段只校验一致性，不能替代对来源和实际会话的人工核准。空闲不少于 15 秒、活动会话 2、Default 输入桌面；独占消费后不重试。外层 30 秒预算，10 秒内显示确认、20 秒内完成采样守卫，余下只收尾。每帧仍按 Qt 原交接起点严格小于 500 ms，不能代替正式现场首次守卫双读时限。演练结果不授权。下一步建议先单独校准 letter-b，在同窗观察加载、关板、网表页、菜单与 B，再据结果决定其它模式。禁止盲跑 8 MiB。
+
+probe-2 材料 SHA-256 `0cc1130f35caa663f3fb053fcf671efb69bb5d0aa4dd472275288507f5745405`。只读检查（需本机冻结材料）：
+
+~~~powershell
+python -X utf8 -I -S -B tools/cli_tab_holder.py materials
+python -X utf8 -I -S -B tools/cli_tab_holder.py audit probe-2
+python -B -m unittest discover -s tools/ex030_provider -p test_cli_tab_holder.py -v
 ~~~
 
 <a id="ex030-cli-live-result"></a>
