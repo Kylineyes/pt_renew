@@ -1,12 +1,21 @@
-# 纯离屏关板先后与页签焦点对照，固定同批三库。不运行发行程序或 H2，不接收板图路径。
-param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run, [switch]$TabFocus, [switch]$Sampler)
+# 离屏关板与页签对照，或构建关闭入口的 Windows 校准候选。固定同批三库。不运行发行程序或 H2，不接收板图路径。
+param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run, [switch]$TabFocus, [switch]$Sampler, [switch]$WindowsCandidate)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $PSNativeCommandUseErrorActionPreference = $false
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $qt = Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
 $flags = @()
-if ($Sampler) {
+$entry = @()
+if ($WindowsCandidate) {
+    if ($TabFocus -or $Sampler) { throw '可见候选与离屏入口互斥' }
+    $buildName = 'ex030-cli-tab-visible'
+    $task = 'cli-tab-visible'
+    $name = 'tab-windows'
+    $source = Join-Path $PSScriptRoot 'CliTabFocusTest.cpp'
+    $entry = @((Join-Path $PSScriptRoot 'CliTabClosed.cpp'))
+    $flags = @('/DPT_TAB_SAMPLER','/DPT_TAB_WINDOWS','/GL-')
+} elseif ($Sampler) {
     if ($TabFocus) { throw '独立采样与原焦点测试不能混用' }
     $buildName = 'ex030-cli-tab-sampler'
     $task = 'cli-tab-sampler'
@@ -48,7 +57,7 @@ $env:QT_FORCE_STDERR_LOGGING = '1'
     $libs = $modules | ForEach-Object { "$env:QTDIR/lib/Qt6$_.lib" }
     Push-Location $out
     try {
-        & cl.exe /nologo /MD /O2 /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_WIDGETS_LIB /DQT_GUI_LIB /DQT_CORE_LIB /DQT_TESTLIB_LIB "/I$root/src" "/I$root/tests" "/I$env:QTDIR/include" @includes @flags $source "/Fe$exe" /link /SUBSYSTEM:CONSOLE @product @libs advapi32.lib user32.lib
+        & cl.exe /nologo /MD /O2 /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_WIDGETS_LIB /DQT_GUI_LIB /DQT_CORE_LIB /DQT_TESTLIB_LIB "/I$root/src" "/I$root/tests" "/I$env:QTDIR/include" @includes @flags $source @entry "/Fe$exe" /link /SUBSYSTEM:CONSOLE @product @libs advapi32.lib user32.lib
         if ($LASTEXITCODE -ne 0) { throw '离屏关板对照编译失败' }
     } finally { Pop-Location }
 }
@@ -58,10 +67,16 @@ $inputs = @($source,(Join-Path $PSScriptRoot 'CliProbeCommon.h'),$PSCommandPath,
 if ($Sampler) {
     $inputs += @((Join-Path $PSScriptRoot 'CliTabSampler.h'),(Join-Path $root 'tools/cli_tab_sampler.py'))
 }
+if ($WindowsCandidate) {
+    $inputs += $entry + @((Join-Path $PSScriptRoot 'CliTabSampler.h'),(Join-Path $root 'tests/FileDialogTestEnvironment.h'),
+        (Join-Path $root 'tools/cli_tab_visible.py'),(Join-Path $root 'tools/cli_tab_sampler.py'),(Join-Path $root 'tools/cli_tab_joint.py'),
+        (Join-Path $root 'tools/audit_cli_tab_sampler.py'),(Join-Path $root 'tools/audit_cli_uia_fields.py'))
+}
 $hashes = Get-FileHash -LiteralPath $inputs | Select-Object Path,Hash
 $hashes | ConvertTo-Json | Set-Content -LiteralPath "$evidence/files.json" -Encoding utf8NoBOM
-if ($Sampler) {
-    & python -X utf8 -I -S -B (Join-Path $root 'tools/cli_tab_sampler.py') $Run
+if ($Sampler -or $WindowsCandidate) {
+    $verify = if ($WindowsCandidate) { 'tools/cli_tab_visible.py' } else { 'tools/cli_tab_sampler.py' }
+    & python -X utf8 -I -S -B (Join-Path $root $verify) $Run
     if ($LASTEXITCODE -ne 0) { throw '采样交接离线验证失败' }
     if (Compare-Object $hashes (Get-FileHash -LiteralPath $inputs) -Property Path,Hash) { throw '采样来源发生变化' }
     Test-Cohort

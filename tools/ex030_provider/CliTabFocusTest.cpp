@@ -1,4 +1,4 @@
-// 限离屏：通过顶层 QWindow 路由输入，记录真实接收控件，不强制把焦点移回画布。
+// 通过顶层 QWindow 路由测试输入，不强制移焦。默认限离屏，Windows 构建另链独立入口。
 #include "CliProbeCommon.h"
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -27,8 +27,15 @@ public:
 #include "CliTabSampler.h"
 #endif
 
+#ifdef PT_TAB_WINDOWS
+// 仅由独立入口调用，不能用离屏参数改换平台。
+int tabWindowsBody(int argc,char** argv) {
+    const auto platform=QByteArray("windows");
+#else
 int main(int argc,char** argv) {
-    if (argc!=2 || qgetenv("QT_QPA_PLATFORM")!="offscreen") return 2;
+    const auto platform=QByteArray("offscreen");
+#endif
+    if (argc!=2 || qgetenv("QT_QPA_PLATFORM")!=platform) return 2;
     const QString mode=QString::fromLatin1(argv[1]);
 #ifdef PT_TAB_SAMPLER
     if (mode!="letter-b" && mode!="menu" && mode!="net") return 2;
@@ -36,7 +43,7 @@ int main(int argc,char** argv) {
     const bool escape=mode=="escape", keyboard=mode=="letter-b";
     if (mode!="letter" && mode!="search" && mode!="menu" && mode!="net" && !escape && !keyboard) return 2;
     pt::test::FileDialogTestEnvironment env;
-    if (!env.initialize(argc,argv) || QApplication::platformName()!="offscreen") return 3;
+    if (!env.initialize(argc,argv) || QApplication::platformName()!=QString::fromLatin1(platform)) return 3;
     QTemporaryDir dir;
     const auto a=dir.filePath("A.PCB"), b=dir.filePath("B.PCB"), net=dir.filePath("A.NET");
     const QByteArray first="PCB FILE 4\nFT\n100 100 400 500 10 1\nENDPCB\n";
