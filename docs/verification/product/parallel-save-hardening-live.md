@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -420,12 +420,42 @@ python -B tools/ex030_provider/review_p2.py --mode transition --run ex030-05e22c
 
 **保留的失败。** `v1/build.log` 记录 const 控件指针编译失败；`v2/offline-8b07bad4…` 在启动前因输入清单层级错误停止。修正后 v2 正例通过，v3 增补按下／释放、信号计数及控制窗文案检查后独立构建并重新验证。核对进程、路径、链接、集合与摘要后只清理 v1 空构建目录和 v2 中间产物两件；归档新增 0，删除及净减 1369376 字节，见 `cleanup.json`。
 
-**下一步只做新批离线集成。** 旧 P2 的 [Python 守卫](../../../tools/ex030_provider/p2_finish.py)及[提供方](../../../tools/ex030_provider/finish.ps1)检查的是 `discard` 和 P2 文案；H2 是另一映像、另一文案，声明的 pid 也是字符串而非 P2 整数。七步移动和十二帧退场的既有桥各有自己的第 1 帧握手，不能原样串接。须为同一运行时重新绑定完整动作序列和新窗口生命周期，在可见候选中剥离离屏驱动，核验实读、两级等待及硬时限；未经核准不能启动。以下命令只读，不签发现场计划：
+**与[后续统一通道](#ex030-h2-channel)的边界。** 旧 P2 的 [Python 守卫](../../../tools/ex030_provider/p2_finish.py)及[提供方](../../../tools/ex030_provider/finish.ps1)检查的是 `discard` 和 P2 文案；H2 是另一映像、另一文案，声明的 pid 也是字符串而非 P2 整数。七步移动和十二帧退场的既有桥各有自己的第 1 帧握手，不能原样串接。后续已做单运行时协议模拟与无驱动对象编译，未核准可见启动。以下命令只读，不签发现场计划：
 
 ~~~powershell
 python -X utf8 -I -S -B tools/ex030_provider/h2_late_build.py v3 --verify a0d8c49cc4a936719db65cac66c38aa06b71a6994c342c6a204e97ae96266f8a
 python -X utf8 -I -S -B tools/ex030_provider/h2_late_offline.py --review offline-be08cc01a89343f9b80dde0762a9b154
 python -B -m unittest discover -s tools/ex030_provider -p test_h2_late.py -v
+~~~
+
+<a id="ex030-h2-channel"></a>
+
+#### H2 单运行时集成：26 帧离线模型及无窗握手通过，外部宿主仅编译对象
+
+**范围。** 基线 `7233dbe`，协调 Pi `01a27654-035e-72e5-9f94-8e4b8ac7c033`，本机证据 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/h2-channel/`。本次没有签发现场计划、打开产品、读取桌面原图或投递动作。完整 26 帧只在内存模型执行；真实 Orca 进程只握手 1 帧。没有把两个旧实例的回执拼为 H2 成功。
+
+**线协议。** [单一帧表](../../../tools/ex030_provider/h2_channel.py)按同一目标、同一提供方和侧车编序。原七步到第 15 帧，原转场第 2–12 帧按全局 16–26 编号，不在提交后重启、再握手或改写已收到的 requestId。仅在测试夹具中借用旧请求的字段形状并换为虚构身份。
+
+| 全局帧 | 窗口 | 工作 |
+| --- | --- | --- |
+| 1 | 无 | 唯一能力握手 |
+| 2–7 | 主窗 | 三次独立读，依次选 FT、M、T；菜单不作投递目标 |
+| 8–15 | 移动框 | 四次独立读，依次写 X=20、Tab、写 Y=15、移动；按钮回执仍须属于移动框 |
+| 16–20 | 原业务框 | 续行前原图、授权整树、续行后原图、独立整树、业务放弃；不手工开 B |
+| 21–23 | 首次显示的控制窗 | 控制窗原图、独立整树、正常收尾 |
+| 24–26 | 新退场框 | 退场原图、独立整树、放弃；不得复用原业务框 |
+
+- [CLI](../../../tools/ex030_provider/h2-cli.ts)、[RPC](../../../tools/ex030_provider/h2-rpc.ts)、[侧车](../../../tools/ex030_provider/h2-frame.ts)及[提供方](../../../tools/ex030_provider/h2-channel.ps1)共用表。第 16 帧不能沿用移动框，控制窗字段到第 20 帧必须为零。侧车固定 PID、出生时间、提供方和侧车身份，拒绝窗口换代、混用旧模式和后续重试。提供方全程去重快照；只在 19、22、25 帧给后三击分别准备新树。第 17 帧不是续行文件本身，不产生点击授权。
+- **实际无窗。** [专用包](../../../tools/ex030_provider/h2_channel_build.py) `build/pve30/h2-channel-check/`，清单 `295f6164f883087e48812798a84a4b24f2138ed81d35dc7bb866c48c22e09ed2`，脚本 `62951148ee210c0ec48b96ed691183ba4bf502275b312d2b166feced42d93d45`。首次将两份 C# 分别 Add-Type 时因匿名类型重名失败，改为共享编译单元，移动与退场各用独立树类型和原守卫。资格槽 `ex030-0345288080374b289ae8b2908bf6fb60` 只见原握手请求与响应，17 对作业事件，CLI、运行时、侧车和提供方原等待均 0，零强退和残留。包限定无目标环境，投递开关关闭，无绑定 EXE，不能改环境变量直接用于现场。核活动进程、路径、链接、集合、大小与 SHA-256 后删除资格槽 302 个重复件，删除及净减 173349933 字节，归档新增 0；见上级 `cleanup-channel-hello.json`，清理后仍复核 301 项制品。
+- **无驱动对象。** [派生入口](../../../tools/ex030_provider/h2_external_core.py)只从已钉住的 [v3 离屏源](#ex030-h2-late)剥离自动选线、填写、触发命令、代按按钮和离屏 main，不改旧源。[移动观察器](../../../tools/ex030_provider/H2MoveWitness.h)检查目标 FT、字段次序与移动按下／释放／接受／点击／销毁，原移动框消失后才自动请求 B。记录 QPC 与 GUI 线程，接受父级起点，不从初始化重置总预算。[编译脚本](../../../tools/ex030_provider/compile-h2-core.ps1)仅用 MSVC /c 生成 `build/ex030-h2-external/host.obj`，953604 字节，612 份包含文件，清单 `71c14a8387389f970e05f0c46a7ee0ff3caf60692544bc66ea030eb1b780543e`。没有链接或运行，不能据编译结果推断真实键鼠、窗口或焦点行为。
+- **回归。** [统一协议测试](../../../tools/ex030_provider/test_h2_channel.py)运行实际参数谓词与提供方路由的内存替身，覆盖错帧、错窗、错取图意图、出生时间与侧车变化、拒绝后重试等。P2 113 项、H2 22 项、文档与几何 19 项通过。旧四批、延后显示 Windows 现场和 H2 离屏正例按各自证据复核通过。
+- **仍未放行。** 下一步需另建同批可见入口、独立持有者和两路读取器。协调端须以全局帧号绑定真实运行标识、进程与线程、M/T/Tab 与点击事件、移动框销毁和 B 请求、原图实读与四字段 H2 声明、一次性消费、C 同框拒绝、两层原等待及错误封闭。不能复用旧 P2 的整数 pid、文案或起点；模型计数器和 Qt 定时器不能代替 500 ms 双路核验和独立硬截止。现场前须另行确认桌面空闲。
+
+仅复核本批，不创建新槽：
+
+~~~powershell
+python -X utf8 -I -S -B tools/ex030_provider/h2_external_core.py --verify 71c14a8387389f970e05f0c46a7ee0ff3caf60692544bc66ea030eb1b780543e
+python -B tools/ex030_provider/h2_channel_build.py --project-pve --review
 ~~~
 
 <a id="ex030-p2-finish"></a>

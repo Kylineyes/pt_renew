@@ -1,5 +1,6 @@
 # 离屏 H2 构建清单绑定源文件原始摘要。
 tools/ex030_provider/H2LateHost.cpp text eol=lf
+tools/ex030_provider/H2MoveWitness.h text eol=lf
 
 # 冻结启动器与文件适配器保留原字节，禁止 Git 隐式改写现场摘要。
 tools/Start-LegacyObservationOwner.ps1 -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

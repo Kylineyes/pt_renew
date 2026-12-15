@@ -2,13 +2,13 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) [H2 延后显示](docs/verification/product/parallel-save-hardening-live.md#ex030-h2-late)离屏异步 B、框内 C、保留 A、正常收尾 0/0 已核。此前 Windows 四图三击是合成 A，首图 496.6734 ms；不可拼作 H2。无在途。
+[EX-030](docs/exploration-backlog.md#ex-030) [H2 单运行时](docs/verification/product/parallel-save-hardening-live.md#ex030-h2-channel)26 帧仅内存模型，实包只握手，宿主剥离驱动后仅编译对象。离屏 B/C 与 Windows 合成 A 四图三击不能拼作 H2。无在途。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. 离线集成 H2 单运行时七步移动与四图三击，剥离离屏驱动，另核同批可见映像、启动器及适配器。现场前重新确认空闲。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。未核准不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
+1. 继续离线做同批入口与持有者、双读及全局帧协调端（四图 16/18/21/24，17 续行前独立读），核实事件与硬截止。现场前重新确认空闲。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。未核准不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
 2. CLI 待核加载内展开和关板。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制
@@ -20,7 +20,7 @@
 
 ## 按需查证
 
-`.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/h2-late/v3/`。`e143c828…` 仅离屏；旧候选与入口禁用。
+`.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/h2-channel/`。`295f6164…` 仅无窗，`71c14a83…` 仅对象清单，旧入口禁用。
 
 <a id="history"></a>
 
