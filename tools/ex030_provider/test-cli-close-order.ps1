@@ -1,0 +1,52 @@
+# 纯离屏关板先后对照，固定同批三库。不运行发行程序或 H2，不接收板图路径。
+param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$PSNativeCommandUseErrorActionPreference = $false
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$qt = Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
+$out = Join-Path $root "build/ex030-cli-order/$Run"
+$evidence = Join-Path $root ".local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/cli-close-order/$Run"
+$exe = Join-Path $out 'order.exe'
+$source = Join-Path $PSScriptRoot 'CliCloseOrderTest.cpp'
+$product = 'pt_ui','pt_geometry','pt_core' | ForEach-Object { "$root/build/ex030-target/$_.lib" }
+function Test-Cohort {
+    & python -X utf8 -I -S -B (Join-Path $PSScriptRoot 'h2_candidate.py') --verify bbb6004e91f05bf42db2212a13c06e12ed8b54c88cea9a048e7c79583b1c41e0 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw '产品库和源码同批核验失败' }
+}
+if ((Test-Path $out) -or (Test-Path $evidence)) { throw '保留旧输出，不重复执行同名批次' }
+Test-Cohort
+$null = New-Item -ItemType Directory -Path $out,$evidence
+$env:TEMP = $env:TMP = $out
+$env:QT_QPA_PLATFORM = 'offscreen'
+$env:QT_PLUGIN_PATH = Join-Path $qt 'plugins'
+$env:QT_QPA_PLATFORM_PLUGIN_PATH = Join-Path $qt 'plugins/platforms'
+$env:QT_FORCE_STDERR_LOGGING = '1'
+& (Join-Path $root 'scripts/Enter-QtEnv.ps1') -QtPrefix $qt -BuildAction {
+    $modules = @('Core','Gui','Widgets','Concurrent','Test')
+    $includes = $modules | ForEach-Object { "/I$env:QTDIR/include/Qt$_" }
+    $libs = $modules | ForEach-Object { "$env:QTDIR/lib/Qt6$_.lib" }
+    Push-Location $out
+    try {
+        & cl.exe /nologo /MD /O2 /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_WIDGETS_LIB /DQT_GUI_LIB /DQT_CORE_LIB /DQT_TESTLIB_LIB "/I$root/src" "/I$root/tests" "/I$env:QTDIR/include" @includes $source "/Fe$exe" /link /SUBSYSTEM:CONSOLE @product @libs advapi32.lib user32.lib
+        if ($LASTEXITCODE -ne 0) { throw '离屏关板对照编译失败' }
+    } finally { Pop-Location }
+}
+Test-Cohort
+$env:PATH = "$qt/bin;"+$env:PATH
+$inputs = @($source,$PSCommandPath,$exe) + $product
+$hashes = Get-FileHash -LiteralPath $inputs | Select-Object Path,Hash
+$hashes | ConvertTo-Json | Set-Content -LiteralPath "$evidence/files.json" -Encoding utf8NoBOM
+$failed = 0
+foreach ($case in @('queued','ready','installed','mapped','notify')) {
+    $p = Start-Process -FilePath $exe -WorkingDirectory $out -NoNewWindow -PassThru -ArgumentList $case -RedirectStandardOutput "$evidence/$case.jsonl" -RedirectStandardError "$evidence/$case.stderr"
+    if (!$p.WaitForExit(20000)) { $p.Kill(); $p.WaitForExit(); throw "离屏检查器超时：$case" }
+    $p.WaitForExit()
+    $code = $p.ExitCode
+    [IO.File]::WriteAllText("$evidence/$case.exit",[string]$code)
+    if ($code -ne 0) { $failed++ }
+    Write-Output "$case $code"
+}
+if (Compare-Object $hashes (Get-FileHash -LiteralPath $inputs) -Property Path,Hash) { throw '输入或映像发生变化' }
+Test-Cohort
+if ($failed) { throw "离屏关板对照失败：$failed 项" }
