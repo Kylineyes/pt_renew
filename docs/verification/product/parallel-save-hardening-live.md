@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [关板先后](#ex030-cli-close-order) · [同窗空板与旧回调](#ex030-cli-accessible) · [Windows 字段覆盖](#ex030-cli-uia-fields) · [网表页签焦点](#ex030-cli-tab-focus) · [独立页签采样](#ex030-cli-tab-sampler) · [联合进程](#ex030-cli-tab-joint) · [Windows 资格候选](#ex030-cli-tab-visible) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [H2 预热候选](#ex030-h2-warm) · [H2 跨端绑定](#ex030-h2-warm-binding) · [H2 预热批资格](#ex030-h2-warm-qualification) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [关板先后](#ex030-cli-close-order) · [同窗空板与旧回调](#ex030-cli-accessible) · [Windows 字段覆盖](#ex030-cli-uia-fields) · [网表页签焦点](#ex030-cli-tab-focus) · [独立页签采样](#ex030-cli-tab-sampler) · [联合进程](#ex030-cli-tab-joint) · [Windows 资格候选](#ex030-cli-tab-visible) · [受控入口](#ex030-cli-tab-entry) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [H2 预热候选](#ex030-h2-warm) · [H2 跨端绑定](#ex030-h2-warm-binding) · [H2 预热批资格](#ex030-h2-warm-qualification) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -1438,10 +1438,37 @@ python -B -m unittest discover -s tools/ex030_provider -p test_cli_tab_joint.py 
 - [校验及交接](../../../tools/audit_cli_tab_visible.py)接收既有持有者的子进程端口。请求带阶段、PID、出生、主窗、线程及 Qt 原行摘要；核返回的读取器 PID、原等待及 EOF、原生焦点、UIA 起止焦点、Qt 控件身份、展开状态、页签、空板与 B 摘要等。只接受 100% 缩放，Qt 全局 xywh 转换为 UIA 左上右下，矩形不符或网表项被菜单覆盖不续行；不把隐藏页当无网表。回执使用独立 uia 前缀，绑定 Qt 行和 UIA 行两份 SHA-256，目标回显，父级复算。Qt 管道交接起点、读端起止及父级结束复核共用 10 MHz QPC，达到 500 ms 拒绝；不含此前构建 Qt 投影的时间，**不证明**现场从首次守卫到发出动作满足时限。
 - [八项专项测试](../../../tools/ex030_provider/test_cli_tab_visible.py)含原件复核与模型。用历史 folded、expanded 的 Windows 树结构及离屏原行，内存修改布局、焦点、身份和时钟模拟三条九阶段流程。逐一在九阶段注入错摘要，均未发送该阶段确认或后续请求；另测重叠、选中丢失、错线程、错原等待、双摘要和截止边界。相关回归共 77 项通过，见 regression.log。原离屏 v4 的来源按 `5d04489` 复核。核引用、进程、链接和摘要后删除两个对象，归档 0、净减 464247 字节（cleanup.json）。
 
-下一步须另链有受控启动和退出见证的可见入口，按新映像重新绑定读端、核对整批与时限，并在实际桌面校准前确认现场。不能用本批关闭入口的摘要批准新映像，也不能用模型代替 Windows 读窗。原件只读复核：
+后续[受控入口](#ex030-cli-tab-entry)已重新绑定读端，实际桌面校准前仍须确认现场。不能用本批关闭入口的摘要批准新映像，也不能用模型代替 Windows 读窗。原件只读复核：
 
 ~~~powershell
 python -B -m unittest discover -s tools/ex030_provider -p test_cli_tab_visible.py -v
+~~~
+
+<a id="ex030-cli-tab-entry"></a>
+
+### 受控页签入口、同管道交接与退出复算
+
+基线 `3964f20`，协调 Pi `01a27b48-773c-7673-ae9d-8f79067e6016`，证据 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/cli-tab-entry/`。**实测止于无窗核验确认；未初始化 QApplication、发出显示确认、向读端提交 HWND 或使用桌面。** 与 [H2](#ex030-h2-warm-qualification) 及正式 CLI 竞争分开，不提供批准。
+
+- [独立构建](../../../tools/build-cli-tab-entry.ps1)复用同批 Release 三库、Windows 页签主体和采样头，另链[入口](../../../tools/ex030_provider/CliTabEntry.cpp)。v1 的 tab-windows.exe 为 749568 字节、SHA-256 `2b94d00685edea06f8791fd428de42cedbbfde9254cee3610cb525dab50bf121`；重绑目标路径及摘要的 keys-read.exe 为 17920 字节、SHA-256 `cf78a7aa5e880ac80ce6337020fe5e59ff49409949051fa77c3390534bc91248`。原关闭入口及旧批材料未变。原件复核以 v1 的 321 项清单摘要、构建来源、进程和原流为准。
+- [持有者](../../../tools/cli_tab_entry.py)经外层原父管道和继承句柄交接。九个读端就绪后，以目标的原进程句柄复制父级查询／同步句柄给目标，不按 PID 接管。目标核管道服务端 PID、活动父句柄、父子出生时间、目标自身摘要、专槽、用途和模式，按规范字节核对，独占创建消费回执。**入口不能等 stdin 的 EOF**：后续还要接收九次采样回执。故按换行分帧，回显消费摘要并等待第二帧，任一步失败不释放已消费的许可。核验槽只能确认核验，不能切到显示。该机制证明交接一致，不等于独立签发或授权。
+
+| v1 场景 | 目标／持有者原等待 | 消费结果 |
+|---|---|---|
+| letter-b、menu、net | 各 0/0 | 只确认核验，未进入窗口主体 |
+| 错父句柄、错目标出生、错映像 | 5/5、8/8、7/7 | 无消费 |
+| 已过期、重复帧、预置消费文件 | 9/9、4/4、11/11 | 无新消费，预置原文不变 |
+| 消费后断管、错误确认、扣留确认至超时 | 4/4、13/13、9/9 | 保留原消费，未继续 |
+
+12 个独立作业各有 9 个读端和 1 个目标，120 对创建、退出事件与原句柄逐项对应；108 个读端仅报 query=false，关闭输入后均为 24。无额外输出、强终止或残留。三正例从九端就绪后建立许可起点到写完确认依次为 **536.4053、32.3202、38.5483 ms**，包括新建目标；入口预算 2 秒。首例超过 500 ms，不能将这段并入采样仍声称合格，也不能据此推断 UIA 耗时。采样交接仍严格小于 500 ms，现场首个守卫至发出动作另核。
+
+[采样与退出复算](../../../tools/audit_cli_tab_run.py)只接收外层已确认的原进程，记录实际发送的请求和回执摘要，按原始行、两端顺序、作业及原等待复算。三条九阶段联测只用历史树、模拟时钟和内存端口；**尚无可见放行命令或真实三方焦点结果**。下一步需核对当批候选和采样代码、现场空闲与放行条件，接上独立可见持有者和外层原等待后再实测。无窗成功不能替代空板、独立 NET、后继 B 与窗口关闭实读；不盲跑 8 MiB。
+
+[七项专项测试](../../../tools/ex030_provider/test_cli_tab_entry.py)与相关回归共 84 项通过（regression.log）。核对引用、进程、链接和摘要后清除两件可重建对象，归档 0，净减 543651 字节（cleanup.json）。只读复算：
+
+~~~powershell
+python -X utf8 -I -S -B tools/cli_tab_entry.py audit v1
+python -B -m unittest discover -s tools/ex030_provider -p test_cli_tab_entry.py -v
 ~~~
 
 <a id="ex030-cli-live-result"></a>
