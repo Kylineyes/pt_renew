@@ -6,7 +6,7 @@ from h2_channel import section
 from h2_runtime import DEST as OLD, RUNTIME_PIN
 from p2_check import HELLO_SHA
 import test_h2_runtime
-import test_h2_warm_build as warm
+import h2_warm as warm
 import test_h2_warm_cost as cost
 
 
@@ -29,14 +29,14 @@ def compare_script(old,new):
 class Candidate(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.data=warm.verify(warm.PIN)
+        cls.data=warm.verify(warm.RUNTIME_PIN)
         cls.old=pinned(OLD/'runtime.ps1',parse(pinned(OLD/'manifest.json',RUNTIME_PIN))['script']).decode('utf-8-sig')
         cls.new=pinned(warm.DEST/'runtime.ps1',cls.data['script']).decode('utf-8-sig')
         cls.runner=test_h2_runtime.Runtime()
 
     def test_frozen_hello(self):
-        self.assertEqual(warm.review(),dict(files=301,children=17,remaining=0,dispatch_allowed=False))
-        self.assertNotEqual(warm.PIN,RUNTIME_PIN)
+        self.assertEqual(warm.review(),dict(files=301,children=17,remaining=0,dispatch_allowed=False,binding=warm.binding()))
+        self.assertNotEqual(warm.RUNTIME_PIN,RUNTIME_PIN)
         self.assertNotEqual(warm.HELLO,warm.bound.HELLO)
         with self.assertRaises(ValueError):
             warm.verify(RUNTIME_PIN)
@@ -107,14 +107,14 @@ class Candidate(unittest.TestCase):
         with self.assertRaises(ValueError):
             cost.summary(record['rows'][:-1])
 
-    def test_no_adoption(self):
+    def test_current_binding(self):
         import h2_live_gate as gate
         import h2_live_owner as owner
         import review_h2 as review
         for module in (gate,owner,review):
-            self.assertEqual(module.RUNTIME_PIN,RUNTIME_PIN)
-        self.assertEqual(owner.DEST,OLD)
-        self.assertEqual(review.DEST,OLD)
+            self.assertEqual(module.RUNTIME_PIN,warm.RUNTIME_PIN)
+        self.assertEqual(owner.DEST,warm.DEST)
+        self.assertEqual(review.DEST,warm.DEST)
         with self.assertRaises(ValueError):
             gate.pins()
 

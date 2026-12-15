@@ -22,7 +22,10 @@ class Runtime(unittest.TestCase):
 
     def test_packaged_cli_rejections(self):
         # 直接测包内 Node 和 CLI，不连接运行时，也不复用已结束的资格槽。
-        args=[DEST/prior.NODE_REL,DEST/'orcad/out/cli/index.js','--p2-once']
+        self.check_cli(DEST)
+
+    def check_cli(self,dest):
+        args=[dest/prior.NODE_REL,dest/'orcad/out/cli/index.js','--p2-once']
         with TemporaryDirectory(dir=BASE) as tmp:
             root=Path(tmp)
             env=dict(simple_env(root),EX030_READ='1',EX030_H2='unified',EX030_ROOT=tmp,

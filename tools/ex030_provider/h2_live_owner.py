@@ -22,7 +22,8 @@ from h2_entry_check import BASE as ENTRY, OUT, PIN, PYTHON, compact
 from h2_late_build import INPUT, NAMES, save
 from h2_late_offline import EVIDENCE, PIN as INPUT_PIN, check_inputs
 from h2_observe import Stream
-from h2_runtime import DEST, EXE, IMAGE, RUNTIME_PIN, confirm_caps, verify
+from h2_runtime import EXE, IMAGE
+from h2_warm import DEST, RUNTIME_PIN, check_binding, check_package, confirm_caps, qualification, verify
 from guest_probe import count_processes
 from guest_runtime import digest, inventory, simple_env
 from p1_plan import lifecycle
@@ -71,15 +72,27 @@ def prepare_inputs(stack,slot,entry):
 def runtime_env(env,request,child,entry):
     require(not any(k.upper().startswith('EX030_') for k in env) and child['image']==str(EXE) and
             child['original_handle'] is True and request['image']==IMAGE,'混入旧环境或非原目标')
+    check_binding(request.get('binding'))
     _,root,_,_=locations(request['name'])
     return dict(env,EX030_ROOT=str(root),EX030_READ='1',EX030_H2='unified',EX030_TARGET_PID=str(child['pid']),
                 EX030_TARGET_BIRTH=str(child['birth']),EX030_H2_START=str(request['start']),
                 EX030_H2_ENTRY=sha(entry),EX030_H2_PLAN=request['plan'])
 
 
+def stage_runtime(root,request,data,stack):
+    check_binding(request.get('binding'))
+    check_package(data)
+    dist,node,launcher=stage(root,data,stack,DEST)
+    # 通用 stage 已占用服务端、侧车、版本号等；本批另有启动脚本中的依赖摘要变化。
+    lock_file(stack,regular(dist/'orcad.js'),data['slot']['orcad.js'])
+    return dist,node,launcher
+
+
 class LiveHolder(Holder):
     def __init__(self,request,grant,parent,data):
         require(pins()==(request['plan'],request['grant']),'没有本次双重批准')
+        check_binding(request.get('binding'))
+        check_package(data)
         slot,self.root,_,_=locations(request['name'])
         super().__init__(slot,request,parent,request['start']+1500*HZ)
         self.audit,_,self.active,self.native,self.api=load_checks()
@@ -87,7 +100,7 @@ class LiveHolder(Holder):
         self.grant=grant
         self.data=data
         self.entry=parse(pinned(ENTRY/'manifest.json',PIN))
-        self.record.update(plan_hash=request['plan'],grant=request['grant'],input_stamp=self.stamp,qpc_hz=HZ)
+        self.record.update(binding=request['binding'],plan_hash=request['plan'],grant=request['grant'],input_stamp=self.stamp,qpc_hz=HZ)
 
     @property
     def exit_timeout(self):
@@ -146,7 +159,7 @@ class LiveHolder(Holder):
         require(same(read_authority(r['name']),(r,self.grant)) and
                 same(load(ONCE),r) and not self.root.exists(),'批准变化或运行时槽已用')
         self.prepare_guard()
-        dist,node,launcher=stage(self.root,self.data,stack,DEST)
+        dist,node,launcher=stage_runtime(self.root,r,self.data,stack)
         manifest=prepare_inputs(stack,self.slot,self.entry)
         env=simple_env(self.root)
         self.reader_env=dict(env,EX030_ROOT=str(self.root),EX030_READ='1')
@@ -244,6 +257,9 @@ def settle(request):
     slot,root,_,_=locations(name)
     deadline=request['start']+1500*HZ
     record,result=settlement(slot,request,'holder',command(name),TARGET,deadline,0,MODE)
+    check_binding(request.get('binding'))
+    check_binding(record.get('binding'))
+    check_binding(load(slot/'routing.json').get('binding'))
     require(record['qpc_hz']==HZ and positive(record['thread']) and
             read(regular(slot/'provider-used.sha256'))==digest(slot/'entry-consumed.json').encode() and
             same(load(ONCE),request) and same(load(slot/'holder.once'),proof(load(slot/'holder-created.json'))) and
@@ -278,6 +294,7 @@ def launch(name):
     require(idle(load_checks()[2])==grant['stamp'],'空闲批准后已有输入')
     remaining(request['start'],grant['prepare_until'])
     parent_identity(link['inherited'],link['owner'])
+    check_binding(request.get('binding'))
     claim(ONCE,request)
     with ExitStack() as stack:
         bind_files(stack,name,request)
@@ -302,6 +319,7 @@ def child(name):
             {p.name for p in slot.iterdir()}=={'holder-created.json','holder.log'},'缺全局消费或槽有预置材料')
     check_machine(True)
     data=verify(RUNTIME_PIN)
+    qualification(data)
     with ExitStack() as stack:
         bind_files(stack,name,request)
         return LiveHolder(request,grant,parent,data).execute()

@@ -127,7 +127,7 @@ class Model(unittest.TestCase):
         self.g=dict(plan=sha(self.plan),run=NAME,operator=SESSION,journal=str(self.operator),model='cyxbmw/gpt-6.2-sol',
                     thinking='high',windows_session=2,idle_confirmed=True,issuer=ISSUER,confirmed=start-HZ,start=start,
                     stamp=123,prepare_until=start+300*HZ,confirmation=confirm,readiness=self.ref)
-        self.request=dict(name=NAME,start=start,plan=sha(self.plan),grant=sha(compact(self.g)),image=gate.IMAGE)
+        self.request=dict(name=NAME,start=start,plan=sha(self.plan),grant=sha(compact(self.g)),image=gate.IMAGE,binding=gate.binding())
         cmd='python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve inspect --run '+NAME
         tool=dict(type='toolCall',name='bash',id='invocation',arguments=dict(command=cmd))
         self.call=dict(type='message',id='a',timestamp='2023-11-14T22:13:22Z',message=dict(role='assistant',content=[tool]))
@@ -150,6 +150,24 @@ class Model(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'唯一的独立核对'):
             self.validate()
 
+    def test_cross_batch(self):
+        from h2_runtime import RUNTIME_PIN as old
+        # 就算内存中计划、批准均按旧包重新计算摘要，仍应在资格检查之前拒绝。
+        raw=compact(dict(parse(self.plan),runtime=old))
+        doc=compact(dict(self.g,plan=sha(raw)))
+        with patch.object(gate,'pins',return_value=(sha(raw),sha(doc))), \
+             patch.object(ready,'check_readiness',side_effect=AssertionError),self.assertRaisesRegex(ValueError,'本次 H2'):
+            gate.validate_documents(NAME,raw,doc,SESSION,self.operator,gate.sources(),self.now)
+        # 就算原日志资格工具行与旧批一致，来源和当前清单不能认可旧材料。
+        ref=dict(self.ref,cohort=FROZEN)
+        receipt=deepcopy(self.receipt)
+        receipt['message']['content'][0]['text']=compact(dict(self.qualification,readiness=ref)).decode()
+        self.operator.write_bytes(self.prefix+lines(receipt))
+        other=dict(self.g,readiness=ref)
+        ready.qualification_receipt(other)
+        with patch.object(ready,'location',return_value=self.manifest),self.assertRaisesRegex(ValueError,'冻结原件'):
+            ready.check_readiness(other,gate.sources())
+
     def test_content_locks(self):
         with ExitStack() as stack:
             ready.check_readiness(self.g,gate.sources(),stack=stack)
@@ -164,7 +182,7 @@ class Model(unittest.TestCase):
             ready.check_readiness(self.g,gate.sources())
 
     def test_freeze_never_repairs(self):
-        fixture=dict(self.data,qualification=dict(dispatch_allowed=False))
+        fixture=dict(self.data,qualification=dict(binding=gate.binding(),dispatch_allowed=False))
         with patch('h2_operator.preflight',return_value=fixture),patch.object(ready,'claim',side_effect=AssertionError):
             self.assertEqual(ready.materials(freeze=True)['cohort'],self.pin)
             self.manifest.write_bytes(b'incomplete')

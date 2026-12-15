@@ -11,7 +11,8 @@ from h2_dual import ACTIONS, BUNDLE, HZ, READS, compare, phase
 from h2_entry_check import compact, reader_cmd
 from h2_replay import BUTTONS, CATALOG, SYNTHETIC, channels
 from h2_reviews import request_for, judgment_for
-from h2_runtime import ROOT, HELLO
+from h2_runtime import ROOT
+from h2_warm import HELLO
 from p2_port import grant
 
 

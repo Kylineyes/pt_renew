@@ -13,6 +13,7 @@ import h2_live_gate as gate
 from h2_candidate import parse, read, require, sha
 from h2_entry_check import compact
 from h2_ownership import claim, positive, same
+from h2_warm import binding, check_binding, hold_package
 from p2_continuation import regular
 from pve_probe import lock_file
 from read_route import tick
@@ -25,7 +26,7 @@ COMMAND='python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-
 def cohort(files):
     # 清单不记录时钟、槽名、用户意见或任何现场许可。文件路径和换行均按本机实际字节。
     return dict(scope='h2-cohort-only',sources=sha(compact(files)),files=files,target=gate.IMAGE,
-                candidate=gate.PIN,runtime=gate.RUNTIME_PIN,inputs=gate.INPUT_PIN,dispatch_allowed=False)
+                candidate=gate.PIN,runtime=gate.RUNTIME_PIN,inputs=gate.INPUT_PIN,binding=binding(),dispatch_allowed=False)
 
 
 def location(pin):
@@ -58,8 +59,9 @@ def materials(*,freeze=False):
         for name,digest in data['files'].items():
             lock_file(stack,regular(Path(name)),digest)
         result=preflight()
-        require(all(same(data[k],result[k]) for k in ('target','candidate','runtime','inputs','sources','dispatch_allowed'))
-                and result['qualification']['dispatch_allowed'] is False and gate.sources()==data['sources'],
+        require(all(same(data[k],result[k]) for k in ('target','candidate','runtime','inputs','sources','binding','dispatch_allowed'))
+                and result['qualification']['dispatch_allowed'] is False and
+                same(result['qualification'].get('binding'),data['binding']) and gate.sources()==data['sources'],
                 '预检与冻结批次不一致')
         if freeze:
             require(gate.APPROVED_PLAN_SHA is gate.APPROVED_GRANT_SHA is None,'现场核准后不能重新冻结')
@@ -68,7 +70,7 @@ def materials(*,freeze=False):
                 claim(path,data)
         check_cohort(pin,data['sources'])
     return dict(scope=data['scope'],cohort=pin,sources=data['sources'],files=len(data['files']),
-                qualification=result['qualification'],dispatch_allowed=False)
+                binding=data['binding'],qualification=result['qualification'],dispatch_allowed=False)
 
 
 def journal_prefix(session,journal,length=None):
@@ -149,6 +151,9 @@ def hold_sources(stack,request,grant):
     authority=regular(HERE/'h2_authority.py')
     lock_file(stack,authority,sha(read(authority)))
     check_readiness(grant,parse(read(plan))['sources'],stack=stack)
+    check_binding(request.get('binding'))
+    held=hold_package(stack)
+    check_binding(held.get('binding'))
     gate.confirmation(grant,preparing=True)
 
 

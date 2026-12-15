@@ -184,7 +184,8 @@ class CoordinatorTest(unittest.TestCase):
                     dict(app,confirmed=ctx.start+1),dict(app,windows_session=1),dict(app,entry='0'*64)]:
             with self.assertRaises(ValueError):
                 check_binding(ctx,plan,entry,bad,end-1)
-        for key,value in [('scope','P2'),('scenario','H1'),('target','old'),('runtime','old'),('start',ctx.start),
+        from h2_runtime import RUNTIME_PIN as old
+        for key,value in [('scope','P2'),('scenario','H1'),('target','old'),('runtime',old),('start',ctx.start),
                           ('dispatch_allowed',1)]:
             raw=compact(dict(parse(plan),**{key:value}))
             with self.subTest(key=key),self.assertRaises(ValueError):

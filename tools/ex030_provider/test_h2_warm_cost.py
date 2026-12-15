@@ -13,7 +13,7 @@ from h2_ownership import claim
 from p2_check import HELLO_SHA
 from test_h2_image_provider import render as prior_script
 import test_h2_runtime
-import test_h2_warm_build as warm
+import h2_warm as warm
 
 ORDER=[False,True,True,False]*4
 
@@ -57,7 +57,7 @@ Measure-OnlyAfterEof
 
 def scripts():
     result={}
-    for flag,dest,pin in [(False,warm.bound.DEST,warm.bound.RUNTIME_PIN),(True,warm.DEST,warm.PIN)]:
+    for flag,dest,pin in [(False,warm.bound.DEST,warm.bound.RUNTIME_PIN),(True,warm.DEST,warm.RUNTIME_PIN)]:
         info=parse(pinned(dest/'manifest.json',pin))
         result[flag]=instrument(pinned(dest/'runtime.ps1',info['script']),flag)
     return result

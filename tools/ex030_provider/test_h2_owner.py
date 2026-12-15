@@ -156,7 +156,7 @@ class OwnerTest(unittest.TestCase):
 
     def test_runtime_env(self):
         child=dict(pid=23,image=str(live.EXE),original_handle=True,birth=123456789012345678)
-        request=dict(name=NAME,plan='1'*64,image=live.IMAGE,start=10*HZ)
+        request=dict(name=NAME,plan='1'*64,image=live.IMAGE,start=10*HZ,binding=gate.binding())
         env=live.runtime_env({},request,child,b'model')
         self.assertEqual(env['EX030_H2_START'],str(request['start']))
         self.assertEqual(env['EX030_H2_ENTRY'],sha(b'model'))
