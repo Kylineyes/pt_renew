@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [H2 预热候选](#ex030-h2-warm) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -717,7 +717,7 @@ python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve verif
 | provider.json，握手环境 | 20.65480 | 1.92395 | 24.44385 |
 | prior.json，另含前序筛选 | 15.08385 | 1.92250 | 23.26550 |
 
-末组请求字段处理 5.80525→0.25835 ms、合成 PNG 编码 1.30505→1.22740 ms、按钮筛选 7.97135→0.43520 ms（各自中位数不可相加）。优先验证请求字段与筛选的同函数预热，不应为编码改变格式、尺寸或内容。**13.16135 ms 是模型中位数差，不是现场节省值**；运行时实际 Assert-FinishSnap 仍为原实现，尚未共享试验筛选函数。下一步需独立候选、核对筛选结果和所有拒绝分支、无目标握手及批次重核，不能直接替换现有绑定包。
+末组请求字段处理 5.80525→0.25835 ms、合成 PNG 编码 1.30505→1.22740 ms、按钮筛选 7.97135→0.43520 ms（各自中位数不可相加）。优先验证请求字段与筛选的同函数预热，不应为编码改变格式、尺寸或内容。**13.16135 ms 是模型中位数差，不是现场节省值**；运行时实际 Assert-FinishSnap 仍为原实现，尚未共享试验筛选函数。后续[独立预热候选](#ex030-h2-warm)已做筛选等价对照及无目标握手，未替换现有绑定包。
 
 [专项回归](../../../tools/ex030_provider/test_h2_image_budget.py) 10 项，P2 113、H2 120、文档与几何 19，共 252 项通过。`final.log`、`regression.log`。无遗留临时槽或试验进程；删除已被最终日志覆盖的中间成功日志，净减 847 字节，无新增归档。只读历史与冻结数据复核、临时模型拒绝测试：
 
@@ -725,6 +725,42 @@ python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve verif
 python -X utf8 -I -S -B tools/ex030_provider/test_h2_image_clock.py
 python -B -m unittest discover -s tools/ex030_provider -p test_h2_image_budget.py -v
 python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve verify
+~~~
+
+<a id="ex030-h2-warm"></a>
+
+#### H2 独立预热候选：共享筛选、内容版本复算与无目标握手
+
+接续基线 `5b3b46c`，协调 Pi `01a27654-035e-72e5-9f94-8e4b8ac7c033`，沿用中断会话 `01a27a5c-28c2-72fe-984b-4ef0d5d3dd14` 留下的预热模板。证据 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/h2-warm/`。**仅无目标资格，不是现场包切换或可见 H2 验收。** 现有计划门、持有者和父级仍认原绑定包 `ae051406…`，原 124 项来源及冻结清单 `b063877d…` 未变。
+
+**实现。** [独立构建器](../../../tools/ex030_provider/test_h2_warm_build.py)从原绑定包的已核字节提取两条筛选谓词、唯一性与运行标识检查，嵌入[预热模板](../../../tools/ex030_provider/test-h2-warm.ps1)。[首图时限对照](#ex030-h2-image-budget)中编码收益小，保留原 PNG 初始化；仅在首次握手前增加空请求解析、合成按钮筛选和返回对象引用自检。正式路径的 Assert-FinishSnap 对本次快照调用同一函数，不存按钮、窗口或树索引。放弃后焦点允许变化的条件、控制窗分支、前后守卫、七点时钟、原图完整性、26 帧、500 ms 与总限均不改变。移除预热段并还原两处引用后须逐字节等于原脚本。
+
+**构建与首次拒绝。** 独立目录 `build/pve30/h2-warm/`，清单 `35d196ecdaa146458764bf78a459ae58274f7293674e5062d18ad5e914a70531`，提供方脚本 235828 字节，SHA-256 `4fa0f160c277de2426005296e0e21053bfe21bcf43f96ebf99feb2ced7cb0135`。初次打包成功后，核验仅预期两个差异，实际四个，故拒绝并保存 `build.log`。没有覆盖或重建产物。对同一份字节核明后再验证（`verify.log`）：
+
+- 301 项运行时制品中，297 项完全相同。computer-sidecar.js 和 orcad-server.js 各只替换一处提供方摘要；orcad.js 仅替换一处 orcad-server.js 摘要。另核 Node、原生计时器、入口、目标、两个读取器、帧表和 TypeScript 输入，仅 pipe-policy.ts 变更脚本摘要。
+- .version 并非固定版本。按上游 computeOrcadFullVersion 的 win32-x64 资源顺序（含移动资源，最后追加 agent-browser）核 298 项，`order.json` 摘要 `b0312540…`。原算法及独立逐文件 SHA-256 均得 `0.1.0+419934b49527` → `0.1.0+16411b645b4c`。未进入该版本算法的两个可选工作脚本仍按整包清单比对，不能忽略。
+
+**等价边界。** [PowerShell 对照](../../../tools/ex030_provider/test-h2-warm-equivalence.ps1)把两版快照断言放在同一纯对象环境。10 组字段解析前后一致；6 个正常、逆序、退场、焦点变化与控制窗样本通过，25 个缺失、重复、禁用、同运行标识、错误焦点、截断或图像异常等样本拒绝。逐项比对原因、后验桩顺序与根标识；真实 Win32、UIA 和控制窗检查不在这组测量内。破坏预热任一自检均在就绪前失败。另测无目标模式的越权读请求、重复握手、夹带目标和不完整环境均拒绝。
+
+**唯一的整包资格握手。** 槽 `ex030-1bf23118a47e48318c3563c1d178a562`，`probe.once` 已消费。Windows 会话 2、非提权，只有一次空参握手，原生响应与已核能力基准相同。17 对作业事件，CLI、运行时、提供方、侧车原等待均 0，零强退、零残留。原始 `read.json` 摘要 `d3e43f88…`，10 份 trace 集合摘要 `d964a70d…`。不启动 H2 宿主、不发送窗口读取或动作。
+
+**[纯内存计时](../../../tools/ex030_provider/test_h2_warm_cost.py)。** 两版临时计时脚本各 8 个独立 PowerShell 进程，按原／新／新／原交替四轮。唯一无目标握手 EOF 后先模拟第 15 帧对象筛选，再测空请求与放弃框合成对象。原版抽取相同谓词独立测量，新版直接调共享函数；不包含窗口、进程检查、树读取、PNG 编码或 CLI。`timings.json`（`464af11c…`）中位数如下，各列独立取值：
+
+| 阶段（ms） | 原绑定版 | 独立候选 |
+|---|---:|---:|
+| 握手前测量段（原版仅计时开销） | 0.32390 | 55.52745 |
+| 请求字段 | 5.58085 | 0.09645 |
+| 选择两按钮 | 7.82095 | 0.32695 |
+| 字段与筛选合计 | 13.41615 | 0.43785 |
+
+把部分首调移到准备期，准备段多 55.20355 ms；关键段的 12.97830 ms 中位数差不能直接从历史首图扣除，也不证明端到端加速。正式接入前仍需离线核批准、协调、持有和审核端对新包的一致绑定、拒绝跨批复用，并另核新批来源与操作者。原批准为空，现场前须重新确认空闲。
+
+[回归](../../../tools/ex030_provider/test_h2_warm.py)新增 8 项；P2 113、H2 128、文档与几何 19，共 260 项通过。`final.log`、`regression.log`。核进程、路径、链接、文件集和完整摘要后删资格槽 302 个重复件 173351984 字节及被覆盖的中间成功日志 466 字节，无新增归档，清理净减 173352450 字节；独立候选保留约 167 MiB。见上级 `cleanup-h2-warm-hello.json`。清理后只读复核：
+
+~~~powershell
+python -X utf8 -I -S -B tools/ex030_provider/test_h2_warm_build.py --project-pve verify
+python -X utf8 -I -S -B tools/ex030_provider/test_h2_warm_build.py --project-pve review
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_warm.py -v
 ~~~
 
 <a id="ex030-p2-finish"></a>
