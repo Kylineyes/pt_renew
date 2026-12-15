@@ -12,7 +12,8 @@ from threading import Thread
 from time import perf_counter_ns as tick
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cli_tab_sampler import STAGES, MODES, birth, collect, compile_reader, derive
+from cli_tab_sampler import STAGES, MODES, collect, compile_reader, derive
+import h2_ownership as owner
 from audit_cli_tab_sampler import offline
 from guest_probe import bind_job
 from h2_candidate import ROOT, WAVE, parse, pinned, read, require, sha
@@ -161,8 +162,8 @@ def execute(stack, job, case, folder, dest, env, journal):
     key = None
     for seq, stage in enumerate(STAGES, 1):
         raw = target.receive(tick()+4*NS)
-        row = parse(raw)
         started = tick()
+        row = parse(raw)
         deadline = started + 500_000_000
         current = (row['thread'], row['tree']['root'], row['main'])
         require(key in (None, current) and row['mode']==mode, '进程内主窗或模式变化')
@@ -198,29 +199,37 @@ def execute(stack, job, case, folder, dest, env, journal):
 
 def review(folder, case, record):
     children = record['children']
+    require(case in CASES and record['case']==case, '跨场景记录')
+    build = parse(read(folder.parent/'build.json'))
     require(set(children)=={'target',*STAGES} and record['job_active']==1 and not record['job_terminated']
             and record['query'] is False and 'error' not in record, '作业成员或状态不符')
     counts = event_counts(record['job_events'],record['job_children'],record['job_owner'])
     require(len(counts)==len(children) and all(counts.get(p['pid'])==1 for p in children.values()), '作业事件不完整')
-    for item in children.values():
+    require(set(counts)=={item['pid'] for item in children.values()}, '作业成员与原记录不匹配')
+    for role,item in children.items():
+        require(item['image']==(TARGET_SHA if role=='target' else build['reader']) and item['same_user'] is True
+                and item['medium'] is True and item['session']==children['target']['session'], '映像、会话不符')
         require(item['handle']==item['wait_handle'] and item['object']==item['wait_object'] and item['eof'] is True
                 and not item['extra'] and not item['forced'] and 'close_error' not in item
                 and type(item['wait']) is int and item['started']<=item['created']<item['ended'], '原等待缺失或异常')
     target = children['target']
     lines = read(folder/'target.out').splitlines()
     positive = case in MODES
-    completed = 9 if positive else 4
+    completed = len(STAGES) if positive else 4
+    require(target['args']==[case if positive else 'menu'], '目标参数与场景不符')
     require(target['wait']==(0 if positive else 20) and len(target['sent'])==completed, '目标退出或交接次数不符')
     if positive:
         offline(target, lines)
     else:
         require(len(lines)==9 and parse(lines[-1])['phase']=='pre-b', '失败后继续推进')
     previous = target['created']
+    original = None
     for seq, stage in enumerate(STAGES, 1):
         reader = children[stage]
         output = read(folder/(stage+'.out')).splitlines()
         require(reader['created']<=reader['ready']<=target['started'] and reader['args']==[stage,'offline']
                 and output[0]==f"{stage}-offline:{reader['pid']}:query=false".encode(), '读取器就绪证据错误')
+        require(bool(read(folder/(stage+'.err')))==(seq==5 and case in ('wrong-birth','wrong-seq')), '读取器错误流异常')
         if seq>completed:
             rejected = seq==5 and case!='withhold'
             require(reader['wait']==(31 if rejected else 24) and len(output)==1 and 'ack' not in reader
@@ -229,24 +238,59 @@ def review(folder, case, record):
                 continue
         raw = lines[2*seq-2]
         row = parse(raw)
+        key = (row['thread'],row['main'],row['tree']['root'])
+        require(original in (None,key) and row['mode']==target['args'][0], '样本主窗或模式变化')
+        original = key
         require(reader['request']==sha(request(row,raw,target,seq,case)), '传输原文不符')
         if seq<=completed:
-            require(reader['wait']==0 and len(output)==2 and parse(output[1])==expected_reply(row,sha(raw),reader)
+            after = parse(lines[2*seq-1])
+            require(after.get('ack')==sha(raw) and after['seq']==seq and after['focus']==row['focus']
+                    and owner.same(after['after'], row['tree']), '结束样本不符')
+            require(reader['wait']==0 and len(output)==2 and owner.same(parse(output[1]),expected_reply(row,sha(raw),reader))
                     and reader['begin']>=previous and reader['begin']<=reader['delivered']<=reader['ended']
                     <=reader['ack']<=reader['verified']<reader['begin']+500_000_000
                     and target['sent'][seq-1]==f'offline:{seq}:{sha(raw)}\n', '回执、退出或计时不符')
             previous = reader['verified']
 
 
+def argv(version,case):
+    return [str(owner.PYTHON),'-X','utf8','-I','-S','-B',str(SELF),version,case]
+
+
+def contract(version,case,start):
+    slot = BASE/version
+    build = parse(read(slot/'build.json'))
+    require(case in CASES and build['target']==TARGET_SHA and build['script']==sha(read(SELF))
+            and build['query'] is False and build['source']==sha(reader_code()), '非本批构建')
+    return dict(start=start, case=case, version=version, build=sha(read(slot/'build.json')), query=False)
+
+
+def verify_outer(version,case):
+    slot = BASE/version
+    req = parse(read(slot/(case+'-request.json')))
+    require(owner.same(req,contract(version,case,req['start'])), '场景请求变更')
+    code = 20 if case in FAULTS else 0
+    launch,_ = owner.verify_wait(slot,case,argv(version,case),req,req['start']+30*owner.HZ,code)
+    record = parse(read(slot/case/'joint.json'))
+    require(launch['child']['pid']==record['job_owner'] and launch['child']['birth']==record['owner_birth'],
+            '作业持有者不符')
+    review(slot/case,case,record)
+    return record
+
+
 def worker(version, case):
     folder = BASE/version/case
     dest = BUILD/version
     require(case in CASES and folder.resolve()==folder and dest.resolve()==dest, '非法槽')
+    slot = folder.parent
+    req = parse(read(slot/(case+'-request.json')))
+    launch = owner.receive_parent(slot,case,argv(version,case),req)
+    require(owner.same(req,contract(version,case,req['start'])), '交接请求变更')
     folder.mkdir()
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_PLUGIN_PATH=str(QT/'plugins'),
                QT_QPA_PLATFORM_PLUGIN_PATH=str(QT/'plugins/platforms'), QT_FORCE_STDERR_LOGGING='1',
                TEMP=str(folder), TMP=str(folder), PATH=str(QT/'bin')+';'+os.environ['PATH'])
-    record = dict(case=case, children={}, query=False)
+    record = dict(case=case, children={}, query=False,owner_birth=launch['child']['birth'])
     job = bind_job()
     with ExitStack() as stack:
         events = JobEvents(stack,job)
@@ -262,6 +306,8 @@ def worker(version, case):
             events.collect(record)
             dump(folder/'joint.json',record)
     review(folder,case,record)
+    owner.parent_identity(launch['inherited'],launch['owner'])
+    return record['children']['target']['wait']
 
 
 def main(version):
@@ -273,28 +319,20 @@ def main(version):
     compile_reader(dest,dict(os.environ,TEMP=str(dest),TMP=str(dest)),keys_source=code)
     dump(slot/'build.json',dict(reader=sha(read(dest/'keys-read.exe')),source=sha(code),target=TARGET_SHA,
                                 script=sha(read(SELF)), query=False))
+    owner.validate_clock()
     for case in CASES:
-        with (slot/(case+'.log')).open('xb') as log:
-            proc = sp.Popen([sys.executable,'-X','utf8','-I','-S','-B',SELF,version,case], cwd=slot,
-                            creationflags=sp.CREATE_NO_WINDOW,stdin=sp.DEVNULL,stdout=log,stderr=sp.STDOUT)
-            result = dict(pid=proc.pid, birth=birth(proc), handle=int(proc._handle), wait=None)
-            try:
-                result['wait'] = proc.wait(timeout=30)
-            except sp.TimeoutExpired:
-                proc.kill()
-                result['cleanup'] = proc.wait(timeout=5)
-            finally:
-                dump(slot/(case+'.json'),result)
-        require(result['wait']==0, '独立持有者异常：'+case)
-        record = parse(read(slot/case/'joint.json'))
-        require(result['pid']==record['job_owner'], '持有者身份不符')
-        review(slot/case,case,record)
+        req = contract(version,case,owner.tick())
+        dump(slot/(case+'-request.json'),req)
+        code = owner.create(slot,case,argv(version,case),req,os.environ.copy(),req['start']+30*owner.HZ,
+                            lambda proc,launch: owner.compact(launch))
+        require(code==(20 if case in FAULTS else 0), '独立持有者异常：'+case)
+        record = verify_outer(version,case)
         print(case,record['job_children'],record['children']['target']['wait'],flush=True)
 
 
 if __name__=='__main__':
     require(len(sys.argv) in (2,3) and re.fullmatch(r'v[1-9][0-9]{0,3}',sys.argv[1]), '只接受离屏批号')
     if len(sys.argv)==3:
-        worker(*sys.argv[1:])
+        sys.exit(worker(*sys.argv[1:]))
     else:
         main(sys.argv[1])
