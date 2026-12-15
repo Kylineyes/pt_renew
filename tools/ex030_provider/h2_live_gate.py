@@ -1,0 +1,103 @@
+"""H2 现场前置门。正式批准与计划是两份独立钉住的原件，没有生成批准或计划的功能。"""
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+
+from continuation_review import journal_path
+from h2_authority import APPROVED_GRANT_SHA, APPROVED_PLAN_SHA
+from h2_candidate import WAVE, parse, read, require, sha
+from h2_dual import HZ
+from h2_entry_check import PIN, compact
+from h2_late_offline import PIN as INPUT_PIN
+from h2_ownership import positive, same
+from h2_runtime import BASE, IMAGE, ROOT, RUNTIME_PIN
+from p2_continuation import regular
+from pve_witness import SHELL
+from read_route import tick
+
+ONCE=BASE/'h2-external.once'
+HERE=Path(__file__).resolve().parent
+
+
+def pins():
+    require(all(type(pin) is str and re.fullmatch('[a-f0-9]{64}',pin) for pin in
+                (APPROVED_PLAN_SHA,APPROVED_GRANT_SHA)) and APPROVED_PLAN_SHA!=APPROVED_GRANT_SHA,
+            '未分别核准正式计划与独立现场批准')
+    return APPROVED_PLAN_SHA,APPROVED_GRANT_SHA
+
+
+def sources():
+    # 批准文件只存两项独立摘要，不参与自身的递归摘要计算。
+    paths=[p for p in HERE.glob('*.py') if not p.name.startswith('test_') and p.name!='h2_authority.py']
+    paths.extend((HERE.parent/'async_product_client').glob('*.py'))
+    paths.extend(HERE.parent.glob('audit_h2_*.py'))
+    paths.extend(WAVE/p for p in ('h2_native.py','h2_session.py','ex030-orca/timing/audit_p1.py'))
+    return sha(compact({str(p):sha(read(regular(p))) for p in paths}))
+
+
+def locations(name):
+    require(re.fullmatch('ex030-[a-f0-9]{32}',name),'非正式 H2 槽名')
+    slot,root=BASE/name,ROOT/name
+    require(all(p.resolve()==p and not p.is_symlink() and not p.is_junction() for p in (slot,root)),
+            '正式槽路径重定向')
+    return slot,root,BASE/(name+'.plan.json'),BASE/(name+'.approval.json')
+
+
+def operator(raw,session):
+    require(0<len(raw)<=64*1024*1024 and raw.endswith(b'\n'),'操作者日志不完整或超长')
+    rows=[parse(line) for line in raw.decode('utf-8-sig').encode().splitlines() if line]
+    require(rows and rows[0]['type']=='session' and rows[0]['id']==session and
+            sum(r['type']=='session' for r in rows)==1,'不是本次独立操作者原日志')
+    model=level=None
+    for row in rows:
+        if row['type']=='model_change':
+            model=row['provider'],row['modelId']
+        elif row['type']=='thinking_level_change':
+            level=row['thinkingLevel']
+    require(model==('cyxbmw','gpt-6.2-sol') and level=='high','操作者原模型或推理记录不符')
+
+
+def validate(name,plan,approval,session,journal,source,now):
+    digest,grant=pins()
+    require(sha(plan)==digest and sha(approval)==grant,'计划或独立批准不符')
+    p,g=parse(plan),parse(approval)
+    start=g['start']
+    require(positive(start) and positive(g['confirmed']) and positive(g['prepare_until']) and
+            start-300*HZ<g['confirmed']<=start<=now<g['prepare_until']==start+300*HZ and
+            type(g['stamp']) is int and 0<=g['stamp']<=0xffffffff and
+            all(re.fullmatch('[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}',s) for s in (g['issuer'],session)) and
+            g['issuer']!=session,'自批、输入标记不符或超过准备截止')
+    expected=dict(name=name,scope='h2-external-once',scenario='H2',start=str(start),target=IMAGE,candidate=PIN,
+                  runtime=RUNTIME_PIN,operator=session,journal=str(journal),inputs=INPUT_PIN,sources=source,
+                  dispatch_allowed=True)
+    independent=dict(plan=digest,run=name,operator=session,journal=str(journal),model='cyxbmw/gpt-6.2-sol',
+                     thinking='high',windows_session=2,idle_confirmed=True,issuer=g['issuer'],confirmed=g['confirmed'],
+                     start=start,stamp=g['stamp'],prepare_until=start+300*HZ)
+    require(same(p,expected) and same(g,independent) and plan==compact(p) and approval==compact(g),
+            '不属于本次 H2 或批准、来源及计划字段不完整')
+    return dict(name=name,start=start,plan=digest,grant=grant,image=IMAGE),g
+
+
+def read_authority(name):
+    pins()
+    _,_,plan,approval=locations(name)
+    require(tuple(os.environ.get(k) for k in ('PI_PROVIDER','PI_MODEL','PI_REASONING_LEVEL'))==
+            ('cyxbmw','gpt-6.2-sol','high'),'不是指定现场操作者')
+    journal=regular(journal_path())
+    session=os.environ['PI_SESSION_ID']
+    require(journal.stat().st_size<=64*1024*1024,'操作者日志过大')
+    with journal.open('rb') as stream:
+        operator(stream.read(64*1024*1024+1),session)
+    return validate(name,read(regular(plan)),read(regular(approval)),session,journal,sources(),tick())
+
+
+def no_conflict():
+    # 仅在正式准备期检查项目目标和校准器同名冲突；不记其他进程，不接管旧窗口。
+    script="""$ErrorActionPreference='Stop'
+    $names=@('ex030-host','entry-check','keys-read','discard','pulse','pt-renew')
+    if (Get-Process | Where-Object { $_.ProcessName -in $names }) { exit 3 }
+    exit 0"""
+    r=sp.run([SHELL,'-NoProfile','-NonInteractive','-Command',script],stdin=sp.DEVNULL,capture_output=True,
+             timeout=10,creationflags=sp.CREATE_NO_WINDOW)
+    require(r.returncode==0 and not r.stdout and not r.stderr,'存在冲突进程或查询失败')
