@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import time
 
+from h2_authority import APPROVED_PLAN_SHA
 from h2_candidate import parse, read, require, sha
 from h2_channel import FRAMES, IMAGES
 from h2_dual import ACTIONS, HZ, READS
@@ -17,10 +18,6 @@ from h2_timeline import ORDER, check_events, check_input, number
 from p2_continuation import regular
 from read_main import input_stamp
 from read_route import tick
-
-
-# 由后续现场审批单独钉住；此批不能从本地计划或环境变量自批。
-APPROVED_PLAN_SHA=None
 
 
 @dataclass(frozen=True)
