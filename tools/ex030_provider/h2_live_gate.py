@@ -29,13 +29,18 @@ def pins():
     return APPROVED_PLAN_SHA,APPROVED_GRANT_SHA
 
 
-def sources():
+def source_map():
     # 批准文件只存两项独立摘要，不参与自身的递归摘要计算。
     paths=[p for p in HERE.glob('*.py') if not p.name.startswith('test_') and p.name!='h2_authority.py']
     paths.extend((HERE.parent/'async_product_client').glob('*.py'))
     paths.extend(HERE.parent.glob('audit_h2_*.py'))
-    paths.extend(WAVE/p for p in ('h2_native.py','h2_session.py','ex030-orca/timing/audit_p1.py'))
-    return sha(compact({str(p):sha(read(regular(p))) for p in paths}))
+    paths.extend(WAVE/p for p in ('h2_native.py','h2_session.py','ex030-orca/timing/audit_p1.py',
+                                 'ex030-cache/fixture.py','ex030-external/baseline.py'))
+    return {str(p):sha(read(regular(p))) for p in paths}
+
+
+def sources():
+    return sha(compact(source_map()))
 
 
 def locations(name):
@@ -52,15 +57,33 @@ def operator(raw,session):
     require(rows and rows[0]['type']=='session' and rows[0]['id']==session and
             sum(r['type']=='session' for r in rows)==1,'不是本次独立操作者原日志')
     model=level=None
+    assistants=0
+    ids=set()
     for row in rows:
+        require(row.get('id') and row['id'] not in ids,'操作者日志缺原记录标识或重复')
+        ids.add(row['id'])
         if row['type']=='model_change':
             model=row['provider'],row['modelId']
+            require(model==('cyxbmw','gpt-6.2-sol'),'操作者曾切换模型')
         elif row['type']=='thinking_level_change':
             level=row['thinkingLevel']
-    require(model==('cyxbmw','gpt-6.2-sol') and level=='high','操作者原模型或推理记录不符')
+            require(level=='high','操作者曾切换推理强度')
+        msg=row.get('message',{})
+        if msg.get('role')=='assistant':
+            require(model and level and (msg.get('provider'),msg.get('model'))==model and
+                    msg.get('thinkingLevel')==level,'操作者实际回复与模型或推理记录不符')
+            assistants+=1
+    require(model and level and assistants,'缺少操作者实际模型或推理记录')
 
 
 def validate(name,plan,approval,session,journal,source,now):
+    from h2_readiness import audit_inspection
+    request,grant=validate_documents(name,plan,approval,session,journal,source,now)
+    audit_inspection(request,grant,now)
+    return request,grant
+
+
+def validate_documents(name,plan,approval,session,journal,source,now):
     digest,grant=pins()
     require(sha(plan)==digest and sha(approval)==grant,'计划或独立批准不符')
     p,g=parse(plan),parse(approval)
@@ -76,9 +99,12 @@ def validate(name,plan,approval,session,journal,source,now):
                   dispatch_allowed=True)
     independent=dict(plan=digest,run=name,operator=session,journal=str(journal),model='cyxbmw/gpt-6.2-sol',
                      thinking='high',windows_session=2,idle_confirmed=True,issuer=g['issuer'],confirmed=g['confirmed'],
-                     start=start,stamp=g['stamp'],prepare_until=start+300*HZ,confirmation=g.get('confirmation'))
+                     start=start,stamp=g['stamp'],prepare_until=start+300*HZ,confirmation=g.get('confirmation'),
+                     readiness=g.get('readiness'))
     require(same(p,expected) and same(g,independent) and plan==compact(p) and approval==compact(g),
             '不属于本次 H2 或批准、来源及计划字段不完整')
+    from h2_readiness import check_readiness
+    check_readiness(g,source)
     return dict(name=name,start=start,plan=digest,grant=grant,image=IMAGE),g
 
 
@@ -87,7 +113,7 @@ def operator_session():
             ('cyxbmw','gpt-6.2-sol','high'),'不是指定现场操作者')
     journal=regular(journal_path())
     session=os.environ['PI_SESSION_ID']
-    require(journal.is_relative_to(JOURNALS) and journal.suffix=='.jsonl' and
+    require(journal.is_relative_to(JOURNALS) and journal.name.endswith('_'+session+'.jsonl') and
             journal.stat().st_size<=64*1024*1024,'操作者日志位置不符或过大')
     with journal.open('rb') as stream:
         operator(stream.read(64*1024*1024+1),session)
