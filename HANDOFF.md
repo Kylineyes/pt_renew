@@ -2,13 +2,13 @@
 
 ## 当前状态
 
-[EX-030](docs/exploration-backlog.md#ex-030) 旧三批已消费，放弃后焦点回主窗，未收尾。[延后首次显示](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-late)独立探针已通过离屏及无窗验证，未签发，无在途。
+[EX-030](docs/exploration-backlog.md#ex-030) [延后首次显示](docs/verification/product/parallel-save-hardening-live.md#ex030-p2-late)Windows 合成 A 四图三击及父级复核通过，原等待 0/0，首图 496.6734 ms。旧后台窗未转焦。均已消费，桌面已释放，无在途。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. 新确认空闲后，重核会话 2 和输入，仅测合成 A 四图三击。`transition` 仅认 `live-transition-late`（清单 `69ffa859…`）。独立 Pi 实读，父级复核。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。未核完整转场不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
+1. 先离线为正式 H2 诊断宿主适配业务后验后首次显示控制窗，核准同批新映像、启动器与适配器；现场前重新确认桌面空闲。每步首次守卫前起算 <500 ms 双读并发出；禁回落或重发。未核准不启 H2。禁旧索引、强激活、换通道及改系统、安装、执行策略。
 2. CLI 待核加载内展开和关板。[原生另存](docs/reference/editing/pcb-save-as.md#windows-native-save-dispatch)需一次性 Windows 用户环境、非 Qt 定时器触发及收尾。
 
 ## 有效授权与限制
@@ -20,7 +20,7 @@
 
 ## 按需查证
 
-`.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/`。新 H2 宿主 `91aedd87…` 同批字节核过，未运行；缺核准的新可见启动器及适配器，禁用旧入口。
+`.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/`。H2 候选 `91aedd87…` 仅核过字节，不具新布局，禁用旧入口。
 
 <a id="history"></a>
 

@@ -249,6 +249,24 @@ class Transition(unittest.TestCase):
         send.assert_not_called()
         self.assertEqual([s['focus'] for s in samples],[int(q['main'])]*2)
 
+    def test_late_live_replay_only(self):
+        from p2_plan import fresh,load
+        from review_p2 import review
+        name = 'ex030-05e22c47a13f4d549cc55381b48fc61a'
+        sha = '59577438cd6430bfc95892246ee50694044881877b1c70a0bd0ff915d1f00fbb'
+        permit = load('transition',name,sha,review=True)
+        with self.assertRaises(ValueError):
+            fresh(permit)
+        result = review('transition',name,sha)
+        self.assertFalse(result['dispatch_allowed'])
+        self.assertEqual((result['children'],result['remaining']),(74,0))
+        stages = result['stages']
+        self.assertEqual([s.get('phase') or s.get('action') for s in stages],permit['actions'])
+        self.assertEqual([s['read'] for s in stages if 'read' in s],
+                         ['0a4511ca','587e9e5b','d15acaed','343795cf'])
+        self.assertEqual(max(s.get('published_ms',0) for s in stages),496.6734)
+        self.assertEqual([s['issue_ms'] for s in stages if 'issue_ms' in s],[223.0344,175.8355,172.3559])
+
     def test_live_rejection_is_not_a_pass(self):
         from review_transition_rejection import review_rejection
         result = review_rejection()
