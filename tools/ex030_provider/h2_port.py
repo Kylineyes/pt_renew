@@ -160,6 +160,9 @@ class Stage(Step):
         return result
 
     def recheck(self):
+        if 'final' in self.data:
+            require('preflight' not in self.data,'最终守卫重复')
+            self.data['preflight']=self.data['final']
         final=self.data['final']=self.snapshot()
         stable(self.audit,self.data['after'],final)
         self.left()
@@ -224,6 +227,7 @@ class Stage(Step):
         receipt(self.audit,n,self.native,result,req,reply,cli,c.runtime,qt)
         if n==20:
             self.flow.handover()
+            self.data['transfer']=self.flow.transfer
         self.mark('post')
 
     def left_after_send(self,n,proof):
