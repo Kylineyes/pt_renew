@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -505,11 +505,33 @@ python -B -m unittest discover -s tools/ex030_provider -p test_h2_entry.py -v
 - **实际握手**：`ex030-1387cb82ecea41a998d95c21454fed81`，原始 trace 仅一次握手，CLI／运行时／提供方／侧车等待 0，17 对作业进程事件，零强退、零残留。核进程、链接、完整清单、大小与摘要后删除资格槽 302 个重复制品，净减 173351984 字节，新增归档 0；上级 `cleanup-runtime-hello.json`，保留原始 trace、原等待和构建包。清理后复核 301 项制品通过。
 - [拒绝与回归](../../../tools/ex030_provider/test_h2_runtime.py)：直接启动包内 Node 与 CLI，2–26 各一次仅预热到 `p2-ready:no-query`，输入不存在的命令后全部退出 1；第 1、27 帧在预热前拒绝。没有提交正确参数去接触目标。独立提供方预检中，握手后无目标读请求被拒，再握手也被拒。策略正例仅为内存替身，另实测 QPC 等号边界、错混模式和能力对象变化。P2 113、H2 40、文档及几何 19，共 172 项通过。
 
-**剩余。** 还缺可见专用原持有者、现场独占授权门与完整协调循环。必须接好原始进程等待、Qt／Win32 实时守卫、四次原图实读、一次续行和十次动作的许可与时钟，不能把 25 次 CLI 拒绝当作实际 26 帧完成。桌面空闲仍需另行确认。只读复核：
+**剩余。** [后续协调循环](#ex030-h2-coordinator)已做离线集成，仍缺可见专用原持有者和现场独占授权门。必须接好原始进程等待、Qt／Win32 实时守卫、四次原图实读、一次续行和十次动作的许可与时钟，不能把 25 次 CLI 拒绝当作实际 26 帧完成。桌面空闲仍需另行确认。只读复核：
 
 ~~~powershell
 python -X utf8 -I -S -B tools/ex030_provider/h2_runtime.py --project-pve --review
 python -B -m unittest discover -s tools/ex030_provider -p test_h2_runtime.py -v
+~~~
+
+<a id="ex030-h2-coordinator"></a>
+
+#### H2 协调循环：顺序与失败封闭离线核验，不是可见验收
+
+基线 `8a90fa6`，协调 Pi `01a27654-035e-72e5-9f94-8e4b8ac7c033`。本机日志 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/h2-coordinator/`。**未签发计划、未启动正式映像、没有新的 Windows 输入或读图批准。** 本批没有改宿主、运行时制品或产品。受保护输入和历史现场只读。
+
+- [协调器](../../../tools/ex030_provider/h2_coordinator.py)按[统一帧表](#ex030-h2-channel)运行一次握手、15 次独立读、10 个动作。第 16/18/21/24 帧只交原图；第 17 帧重新双读后才可原样发布一次声明。异常时协调器和帧序同时封闭，不能改用旧树、重发、回到上一帧或二次握手。入口核对上层批准、计划、入口消费回执、原持有者与进程、操作者和准备截止；`APPROVED_PLAN_SHA=None`，本批直接拒绝真实启动，不能由槽内文件自批。
+- [只读采集](../../../tools/ex030_provider/h2_observe.py)按完整 JSONL 行推进，拒绝截短、文件换代、重复字段和时钟倒退；最终复算已读字节。各阶段核对 [44 事件](../../../tools/ex030_provider/h2_timeline.py)应达到的前缀、实际输入计数和到达次序。刚打开移动框但 T 尚未抬起，不算 X 就绪。原线程的前景、活动窗、焦点、可见窗口、归属与 DPI 单独核验，不能靠 Qt 窗口标题或按钮文字认定转焦成功。
+- [端口](../../../tools/ex030_provider/h2_port.py)先预热，再从首次守卫前计时。移动读数按七步阶段使用直接读取器，后段用三阶段系统宿主；两条管道并行排空、各自等待，核验取自原请求、原回复、CLI 和读取器。动作要再核一次同窗状态、原发送进程和输入标记；从同一读帧重算许可，核消费字节及提供方真实发出 QPC。原框回执和业务提交分开判断。迟到结果不能补认。
+- [审核与续行](../../../tools/ex030_provider/h2_reviews.py)把四张图分别绑定到全局帧、原图字节、同槽声明、窗口、RPC 和快照。审核须由原操作者实际 read，并复核原 Pi 日志和独立回执；意见只供紧随的无图双读。首图最多 60 秒、其余各 35 秒，受原框及业务截止约束。图片和请求完整写入后才可发布就绪标记。第 17 帧按 Windows 同目录无覆盖改名，超时、已存在或消费不符都停止；不在正式目录生成测试声明。
+
+**测试边界与故障。** [循环模型](../../../tools/ex030_provider/test_h2_coordinator.py)使用虚构身份和无 IO 端口，26 帧按序到达；在 92 个可中断点各自注入一次失败，均止于相应前缀且不能重新开始。另核 25 个非握手帧的出生时间错误、15 个业务前缀、输入计数、日志改写、授权与四图去重。续行改名仅在自动清理的临时槽测试，不构造 Pi 审核成功记录。
+
+[第 8→9 帧端口联测](../../../tools/ex030_provider/test_h2_port.py)使用隔离槽和历史数据的内存变体，替换进程、时间与桌面 IO，不是向实际应用写 X。首轮暴露继承的 action 字符串遮蔽同名方法，改为 dispatch；后两次拒绝是夹具缺 modal 和 CLI 树标题仍为旧应用名，修正夹具，未放宽产品侧检查。原失败日志 `port-first.log`、`port-recheck.log`、`port-final.log` 保留；修正后 `port-fixed.log`。读取器错误流和末次失焦在发送前拒绝；触及 500 ms 或动作错误流在模拟发出后拒绝，均无重试。回归 P2 113、H2 51、文档及几何 19，共 183 项通过。复核绑定包无窗槽、无窗持有者、历史七步与转场等原证据，均不增加现场授权。
+
+**仍缺**：提供 `check_owner` 和原进程／作业句柄的专用持有者、独立批准及跨进程独占消费、实际入口到观察回调的连接，以及退出后两层原等待复核。循环正常返回也只给 `waits_pending=True`，不得报告现场成功。正式批开始前须重新确认空闲。
+
+~~~powershell
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_coordinator.py -v
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_port.py -v
 ~~~
 
 <a id="ex030-p2-finish"></a>
