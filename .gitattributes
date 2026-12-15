@@ -17,6 +17,9 @@ tools/cli_tab_joint.py text eol=lf
 tools/cli_tab_visible.py text eol=lf
 tools/audit_cli_tab_visible.py text eol=lf
 tools/ex030_provider/CliTabClosed.cpp text eol=lf
+tools/ex030_provider/CliTabEntry.cpp text eol=lf
+tools/build-cli-tab-entry.ps1 text eol=lf
+tools/cli_tab_entry.py text eol=lf
 tools/ex030_provider/test-cli-close-order.ps1 text eol=lf
 
 # 冻结启动器与文件适配器保留原字节，禁止 Git 隐式改写现场摘要。
