@@ -12,7 +12,7 @@ from threading import Thread
 from time import perf_counter_ns as tick
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cli_tab_sampler import STAGES, MODES, collect, compile_reader, derive
+from cli_tab_sampler import STAGES, MODES, birth, collect, compile_reader, derive
 import h2_ownership as owner
 from audit_cli_tab_sampler import offline
 from guest_probe import bind_job
