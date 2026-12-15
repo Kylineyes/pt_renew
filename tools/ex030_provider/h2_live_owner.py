@@ -10,7 +10,8 @@ import time
 SELF=Path(__file__).resolve()
 sys.path.insert(0,str(SELF.parent))
 from h2_owner import Holder, proof
-from h2_ownership import claim, create, load, positive, receive_parent, remaining, same, settlement, validate_clock
+from h2_operator_chain import check_holder, enter
+from h2_ownership import claim, create, load, parent_identity, positive, receive_parent, remaining, same, settlement, validate_clock
 from h2_live_gate import ONCE, locations, no_conflict, pins, read_authority
 from h2_candidate import QT, identity, parse, pinned, read, require, sha
 from h2_channel import FRAMES
@@ -265,22 +266,25 @@ def settle(request):
 
 
 def launch(name):
-    """仅接受两项已独立批准的原件；本批没有可调用的正式命令行入口。"""
+    """只接受已核准等待者的原管道交接，不接受操作者直接在此发起。"""
     pins()
     validate_clock()
     check_machine(True)
     request,grant=read_authority(name)
+    link=enter(request,'outer')
     slot,root,_,_=locations(name)
     require(not slot.exists() and not root.exists() and not ONCE.exists(),'机会已消费或旧槽')
     no_conflict()
     require(idle(load_checks()[2])==grant['stamp'],'空闲批准后已有输入')
     remaining(request['start'],grant['prepare_until'])
+    parent_identity(link['inherited'],link['owner'])
     claim(ONCE,request)
     with ExitStack() as stack:
         bind_files(stack,name,request)
         slot.mkdir(mode=0o700)
         code=create(slot,'holder',command(name),request,None,request['start']+1500*HZ,lambda proc,h:compact(h))
         require(code==0,'原持有者异常，不重试')
+        parent_identity(link['inherited'],link['owner'])
         result=settle(request)
         remaining(request['start'],request['start']+1500*HZ)
         save(slot/'settled.json',result)
@@ -293,6 +297,7 @@ def child(name):
     slot,root,_,_=locations(name)
     request,grant=read_authority(name)
     parent=receive_parent(slot,'holder',command(name),request)
+    check_holder(request,parent)
     require(same(load(ONCE),request) and not root.exists() and
             {p.name for p in slot.iterdir()}=={'holder-created.json','holder.log'},'缺全局消费或槽有预置材料')
     check_machine(True)

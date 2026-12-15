@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 import subprocess as sp
+import time
 
 from continuation_review import journal_path
 from h2_authority import APPROVED_GRANT_SHA, APPROVED_PLAN_SHA
@@ -17,6 +18,7 @@ from pve_witness import SHELL
 from read_route import tick
 
 ONCE=BASE/'h2-external.once'
+JOURNALS=Path.home()/'.pi/agent/sessions'
 HERE=Path(__file__).resolve().parent
 
 
@@ -63,7 +65,8 @@ def validate(name,plan,approval,session,journal,source,now):
     require(sha(plan)==digest and sha(approval)==grant,'计划或独立批准不符')
     p,g=parse(plan),parse(approval)
     start=g['start']
-    require(positive(start) and positive(g['confirmed']) and positive(g['prepare_until']) and
+    require(type(g.get('confirmation')) is dict and g['confirmation'] and positive(start) and
+            positive(g['confirmed']) and positive(g['prepare_until']) and
             start-300*HZ<g['confirmed']<=start<=now<g['prepare_until']==start+300*HZ and
             type(g['stamp']) is int and 0<=g['stamp']<=0xffffffff and
             all(re.fullmatch('[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}',s) for s in (g['issuer'],session)) and
@@ -73,23 +76,70 @@ def validate(name,plan,approval,session,journal,source,now):
                   dispatch_allowed=True)
     independent=dict(plan=digest,run=name,operator=session,journal=str(journal),model='cyxbmw/gpt-6.2-sol',
                      thinking='high',windows_session=2,idle_confirmed=True,issuer=g['issuer'],confirmed=g['confirmed'],
-                     start=start,stamp=g['stamp'],prepare_until=start+300*HZ)
+                     start=start,stamp=g['stamp'],prepare_until=start+300*HZ,confirmation=g.get('confirmation'))
     require(same(p,expected) and same(g,independent) and plan==compact(p) and approval==compact(g),
             '不属于本次 H2 或批准、来源及计划字段不完整')
     return dict(name=name,start=start,plan=digest,grant=grant,image=IMAGE),g
 
 
-def read_authority(name):
-    pins()
-    _,_,plan,approval=locations(name)
+def operator_session():
     require(tuple(os.environ.get(k) for k in ('PI_PROVIDER','PI_MODEL','PI_REASONING_LEVEL'))==
             ('cyxbmw','gpt-6.2-sol','high'),'不是指定现场操作者')
     journal=regular(journal_path())
     session=os.environ['PI_SESSION_ID']
-    require(journal.stat().st_size<=64*1024*1024,'操作者日志过大')
+    require(journal.is_relative_to(JOURNALS) and journal.suffix=='.jsonl' and
+            journal.stat().st_size<=64*1024*1024,'操作者日志位置不符或过大')
     with journal.open('rb') as stream:
         operator(stream.read(64*1024*1024+1),session)
-    return validate(name,read(regular(plan)),read(regular(approval)),session,journal,sources(),tick())
+    return session,journal
+
+
+def confirmation(grant,*,preparing):
+    """只读签发会话的指定用户原行。回放核原时钟，不以今天的时间重发许可。"""
+    from async_product_client.review import wall_ns
+    ref=grant['confirmation']
+    path=regular(Path(ref['journal']))
+    offset,length=ref['offset'],ref['length']
+    require(path.is_relative_to(JOURNALS) and path.name.endswith(grant['issuer']+'.jsonl') and
+            path!=Path(grant['journal']) and positive(offset) and positive(length) and length<=16384 and
+            positive(ref['start_wall_ns']) and set(ref)=={'journal','offset','length','sha256','id','start_wall_ns'},
+            '空闲确认没有独立原件')
+    with path.open('rb') as f:
+        header=parse(f.readline(65536))
+        f.seek(offset-1)
+        require(header['type']=='session' and header['id']==grant['issuer'] and f.read(1)==b'\n','确认来源不属于签发会话')
+        line=f.readline(length+1)
+        require(len(line)==length and line.endswith(b'\n') and sha(line)==ref['sha256'],'确认原行已改变')
+        if preparing:
+            tail=f.read(4*1024*1024+1)
+            require(len(tail)<=4*1024*1024 and (not tail or tail.endswith(b'\n')) and
+                    not any(parse(row).get('message',{}).get('role')=='user' for row in tail.splitlines() if row),
+                    '空闲确认后有新用户指令或签发记录不完整')
+    row=parse(line)
+    message=row['message']
+    parts=message['content']
+    require(row['type']=='message' and row['id']==ref['id'] and message['role']=='user' and
+            len(parts)==1 and parts[0]['type']=='text' and parts[0]['text'].strip().rstrip('。') in
+            ('保持空闲','桌面空闲','确认桌面空闲','确认桌面空闲，允许本次 H2'),
+            '不是本批明确的桌面空闲确认')
+    wall=wall_ns(row['timestamp'])
+    start_wall=ref['start_wall_ns']
+    require(positive(message['timestamp']) and abs(message['timestamp']*1_000_000-wall)<=1_000_000_000 and
+            0<=start_wall-wall<300_000_000_000 and
+            abs(start_wall-wall-(grant['start']-grant['confirmed'])*100)<=1_000_000_000,'确认时间早于本批准窗口或时钟不符')
+    if preparing:
+        now=tick()
+        require(grant['start']<=now<grant['prepare_until'] and
+                abs(time.time_ns()-start_wall-(now-grant['start'])*100)<=1_000_000_000,'准备期已过或原时钟变化')
+
+
+def read_authority(name):
+    pins()
+    _,_,plan,approval=locations(name)
+    session,journal=operator_session()
+    request,grant=validate(name,read(regular(plan)),read(regular(approval)),session,journal,sources(),tick())
+    confirmation(grant,preparing=True)
+    return request,grant
 
 
 def no_conflict():

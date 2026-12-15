@@ -108,7 +108,8 @@ class OwnerTest(unittest.TestCase):
                   candidate=PIN,runtime=gate.RUNTIME_PIN,operator=SESSION,journal='model',inputs=gate.INPUT_PIN,
                   sources=source,dispatch_allowed=True)
         grant=dict(run=NAME,operator=SESSION,journal='model',model='cyxbmw/gpt-6.2-sol',thinking='high',windows_session=2,
-                   idle_confirmed=True,issuer=ISSUER,confirmed=start-1,start=start,stamp=123,prepare_until=start+300*HZ)
+                   idle_confirmed=True,issuer=ISSUER,confirmed=start-1,start=start,stamp=123,prepare_until=start+300*HZ,
+                   confirmation=dict(journal='issuer-model'))
         def check(p,g,at=start):
             raw=compact(p)
             doc=compact(dict(g,plan=sha(raw)))
