@@ -35,12 +35,23 @@ def dump(path, data):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
+def replace_unused_window_code(source):
+    # 本批只需批量缓存预热。移除窗口、焦点和树读取方法，避免离屏请求误入读窗路径。
+    start = source.index('    [StructLayout')
+    end = source.index('    static readonly string image=')
+    source = source[:start]+'    static int pid; static long birth; static uint thread;\n'+source[end:]
+    source = source[:source.index('    static List<Dictionary')] + source[source.index('    static void Check'):]
+    source = source[:source.index('    static void Identity()')] + source[source.index('    [MTAThread]'):]
+    return source.replace('        cached=args[1]=="batch";', '')
+
+
 def reader_code():
     # 复用原读端预热、参数及映像核对。替换整个请求处理段，不保留可调用的读窗分支。
     source = derive(TARGET, TARGET_SHA).decode('utf-8')
     marker = "        var parts=line.Split(':');"
     require(source.count(marker) == 1, '独立读取器锚点变化')
     prefix = source.split(marker)[0].replace('args[1]!="batch"', 'args[1]!="offline"')
+    prefix = replace_unused_window_code(prefix)
     return (prefix + '''        var packet=json.Deserialize<Dictionary<string,object>>(line);
         var raw=Convert.FromBase64String((string)packet["raw"]);
         string digest;
@@ -70,8 +81,8 @@ class Child:
         self.out = stack.enter_context((folder/(tag+'.out')).open('xb'))
         err = stack.enter_context((folder/(tag+'.err')).open('xb'))
         self.events = Queue()
-        self.proc = sp.Popen([image, *args], cwd=folder, env=env, stdin=sp.PIPE, stdout=sp.PIPE,
-                             stderr=err, creationflags=sp.CREATE_NO_WINDOW)
+        # 持有者已用 CREATE_NO_WINDOW，子进程共享该无窗控制台，三条流仍各自隔离。
+        self.proc = sp.Popen([image, *args], cwd=folder, env=env, stdin=sp.PIPE, stdout=sp.PIPE, stderr=err)
         self.worker = Thread(target=collect, args=(self.proc,self.events), daemon=True)
         self.worker.start()
         stack.callback(self.finish)
