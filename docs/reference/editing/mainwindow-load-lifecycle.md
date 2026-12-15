@@ -60,6 +60,8 @@
 
 在全新空窗、输入均有效且无其它编辑或重置的限定下，先清空再装入 B 的可见工作修订为 3，先装入 A、清空、再装入 B 为 4。但若 A 已装入而关板未生效，直接打开 B 也为 3。因此需要在 B 之前独立验证空板，不可由最终修订或没有 NET 反推关板成功。[五组离屏对照](../../verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)不替代[EX-030](../../exploration-backlog.md#ex-030) 的正式 CLI 自然竞争验证。
 
+[同窗无障碍对照](../../verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)进一步区分三件事：文件面板与文件菜单能显示没有 PCB，但不能排除另行打开的外部 NET；验证无网表需要检查当前网表页的来源、状态和按钮。旧 PCB 请求仍排队时，界面可以和它回收后完全相同。受控先交付旧 A 的 GUI 结果没有解锁 B 的加载状态；先交付 B 后再排空 A 也未替换 B。不能从无变化的界面反推回调已结束。
+
 <a id="track-command-target"></a>
 
 ### 移动和删除不能在重入后改到另一条自由走线

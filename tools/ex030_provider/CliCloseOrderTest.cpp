@@ -111,7 +111,8 @@ int main(int argc, char** argv) {
     if (argc!=2 || qgetenv("QT_QPA_PLATFORM")!="offscreen") return 2;
     const QString mode=QString::fromLatin1(argv[1]);
     const bool netOnly=mode=="net-only";
-    const bool early=mode=="queued" || mode=="ready" || netOnly;
+    const bool overlap=mode=="b-pending" || mode=="b-first";
+    const bool early=mode=="queued" || mode=="ready" || netOnly || overlap;
     const bool nested=mode=="notify";
     const bool late=mode=="installed" || mode=="mapped";
     if (!early && !nested && !late) return 2;
@@ -154,7 +155,7 @@ int main(int argc, char** argv) {
             {"watchers",int(window.findChildren<QFutureWatcherBase*>().size())}};
         const QByteArray stage(phase);
         if (stage=="expanded" || stage=="before-c" || stage=="still-queued" || stage=="post-close"
-            || stage=="pre-b" || stage=="post-b") {
+            || stage=="pre-b" || stage=="post-b" || stage=="both-ready" || stage=="first-result") {
             const auto tree=snapshot(window);
             row["tree"]=tree;
             if (tree.value("fields").toObject().size()!=10) treeFailed=true;
@@ -238,8 +239,12 @@ int main(int argc, char** argv) {
         if (!inspect("still-queued") || !watcher || notified) return 29;
         if (!(workerDone=gate.finish())) return 18;
     }
-    if (!workerDone || !drained() || !notified || watcher) return 19;
-    log("settled");
+    if (overlap) {
+        if (!watcher || notified || workerDone) return 38;
+    } else {
+        if (!workerDone || !drained() || !notified || watcher) return 19;
+        log("settled");
+    }
     if (boards.size()!=int(!early) || nets.size()!=int(nested || mode=="mapped") || !netOpen->isEnabled()) return 20;
     if (nested) {
         if (!session.original() || session.original()->filePath!=a || !browser->netlist() || session.revision()!=2) return 21;
@@ -270,7 +275,26 @@ int main(int argc, char** argv) {
     if (browser->visibleRegion().isEmpty() || !inspect("pre-b")) return 35;
     // B 走与打开文件后相同的异步接口，不弹文件框，不把它记为正式 CLI 操作。
     window.requestOpenFile(b);
-    if (!drained()) return 23;
+    if (overlap) {
+        auto jobs=window.findChildren<QFutureWatcherBase*>(QString(),Qt::FindDirectChildrenOnly);
+        if (jobs.size()!=2 || !watcher || jobs.removeAll(watcher.data())!=1 || !gate.finish()) return 39;
+        QPointer<QFutureWatcherBase> successor=jobs.first();
+        if (!inspect("both-ready") || !watcher || !successor || notified || !boards.isEmpty()
+            || !hint() || open->isEnabled() || save->isEnabled() || !close->isEnabled()) return 40;
+        // 两次后台读取已返回。定向交付其中一个 GUI 通知，另一条仍不抽取。
+        const bool firstB=mode=="b-first";
+        QCoreApplication::sendPostedEvents(firstB ? successor.data() : watcher.data(),QEvent::FutureCallOut);
+        if (!inspect("first-result") || notified==firstB || boards.size()!=int(firstB) || !nets.isEmpty()
+            || !netOpen->isEnabled() || browser->netlist() || !close->isEnabled()) return 41;
+        if (firstB) {
+            if (!session.original() || session.original()->filePath!=b || session.revision()!=3 || hint()
+                || !open->isEnabled() || !save->isEnabled() || session.dirty() || session.canUndo() || session.canRedo()) return 42;
+        } else if (session.original() || session.revision()!=2 || !hint() || open->isEnabled() || save->isEnabled()) return 43;
+        const auto source=session.original();
+        const auto working=session.document();
+        if (!drained() || !notified || watcher || successor) return 44;
+        if (firstB && (session.original()!=source || session.document()!=working)) return 45;
+    } else if (!drained()) return 23;
     log("b-settled");
     if (!inspect("post-b")) return 36;
     const int revision=late ? 4 : 3;
