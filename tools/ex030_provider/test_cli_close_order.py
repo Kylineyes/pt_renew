@@ -27,7 +27,7 @@ def originals(version):
         cases+=('net-only',)
     if version=='v6':
         cases+=('b-pending','b-first')
-    archived={'v2':'cc0d088','v3':'92581ef','v4':'92581ef','v5':'92581ef'}.get(version)
+    archived={'v2':'cc0d088','v3':'92581ef','v4':'92581ef','v5':'92581ef','v6':'3e0340f'}.get(version)
     for entry in parse(read(folder/'files.json')):
         path=Path(entry['Path'])
         expected=entry['Hash'].lower()
