@@ -243,10 +243,37 @@ class Transition(unittest.TestCase):
             return True
         user.GetGUIThreadInfo.side_effect = sample
         samples = []
-        with patch('read_main.input_stamp',return_value=42),patch('p2_live.time.sleep'),              patch('p2_port.publish') as send,self.assertRaisesRegex(ValueError,'探针已拒绝'):
+        with (patch('read_main.input_stamp',return_value=42),patch('p2_live.time.sleep'),
+              patch('p2_port.publish') as send,self.assertRaisesRegex(ValueError,'探针已拒绝')):
             Owner.await_state(owner,'control',transfer=samples)
         send.assert_not_called()
         self.assertEqual([s['focus'] for s in samples],[int(q['main'])]*2)
+
+    def test_live_rejection_is_not_a_pass(self):
+        from review_transition_rejection import review_rejection
+        result = review_rejection()
+        self.assertFalse(result['passed'])
+        self.assertFalse(result['dispatch_allowed'])
+        self.assertEqual(result['focus']['win32_samples'],73)
+        self.assertEqual(result['focus']['qt_samples'],38)
+        self.assertEqual(len(result['stages']),4)
+
+    def test_live_rejection_requires_both_observers(self):
+        from review_transition_rejection import focus_rejection,RUN
+        slot = BASE/RUN
+        records = self.audit.marks((slot/'qt.jsonl').read_bytes())
+        item = self.audit.read(slot/'business.json')
+        def check():
+            focus_rejection(self.audit,records,item,ROOT/RUN/'trace')
+        main = int(records[-1]['main'])
+        panel = int(records[-1]['control'])
+        self.assertNotEqual(main,panel)
+        for row,change in [(records[-1],dict(error='其他拒绝')),(records[-2],dict(focus='finish')),
+                           (records[-4],dict(undo=False)),(records[-2],dict(closeCalls=1)),
+                           (item['transfer'][5],dict(active=panel)),(item['transfer'][10],dict(ok=False)),
+                           (item,dict(post=self.control)),(item,dict(transfer=item['transfer'][:-1]))]:
+            with self.subTest(change=next(iter(change))),patch.dict(row,change),self.assertRaises(ValueError):
+                check()
 
     def test_system_focus_witness(self):
         from p2_transition import check_transfer
@@ -276,7 +303,8 @@ class Transition(unittest.TestCase):
         from p2_transition import check_handover
         first = next(r for r in rows if r['event']=='destroyed')
         found = next(r for r in rows if r['phase']=='retained')
-        with patch.dict(first,qpc=1),patch.dict(found,qpc=15000001),patch.dict(self.control['qt'],qpc=16000000),              self.assertRaisesRegex(ValueError,'1500 ms'):
+        with (patch.dict(first,qpc=1),patch.dict(found,qpc=15000001),patch.dict(self.control['qt'],qpc=16000000),
+              self.assertRaisesRegex(ValueError,'1500 ms')):
             check_handover(self.audit,rows,self.control)
         (self.slot/'discard-original.observe').write_text('1,2')
         with self.assertRaises(ValueError):
