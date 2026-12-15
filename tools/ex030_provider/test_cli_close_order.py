@@ -15,7 +15,8 @@ PINS={'v1':'d8834cc773287f4b676edf843c5c24168d6e5bf559e0a0b59ac7634b2e417a78',
       'v3':'856e93b926f4e906ebac3558bc21a191f661eb67136a7f2bfe375008bd44c78e',
       'v4':'62d533a4c9ba0910b2dc80ec9f3237e3b0190354aeb7c0c8c559b08e770feb51',
       'v5':'3d6158dd3e19fae103b10900ef91bd13b2b26e0d31b85cb3e6e32fc0754e4287',
-      'v6':'7391f9de3654ca23fb37439916faca0b57ac6d1cf771fef10fee6bf3a37c6584'}
+      'v6':'7391f9de3654ca23fb37439916faca0b57ac6d1cf771fef10fee6bf3a37c6584',
+      'v7':'46d9b12af6a89e9e11b569f79d3f7d077c7028a430c52ad9e3845801f769e0c0'}
 
 
 def originals(version):
@@ -25,22 +26,27 @@ def originals(version):
     cases=CASES
     if version not in ('v1','v2'):
         cases+=('net-only',)
-    if version=='v6':
+    if version in ('v6','v7'):
         cases+=('b-pending','b-first')
-    archived={'v2':'cc0d088','v3':'92581ef','v4':'92581ef','v5':'92581ef'}.get(version)
+    archived={'v2':'cc0d088','v3':'92581ef','v4':'92581ef','v5':'92581ef','v6':'3e0340f'}.get(version)
+    check_files(folder,archived)
+    return {case:([parse(line) for line in read(folder/(case+'.jsonl')).splitlines()],
+                  int(read(folder/(case+'.exit')))) for case in cases}
+
+
+def check_files(folder,archived):
+    version=folder.name
     for entry in parse(read(folder/'files.json')):
         path=Path(entry['Path'])
         expected=entry['Hash'].lower()
-        if version in ('v3','v4') and path.suffix=='.cpp':
+        if folder.parent==BASE and version in ('v3','v4') and path.suffix=='.cpp':
             pinned(BASE/(version+'.cpp'),expected)
         elif archived and path.parent==ROOT/'tools/ex030_provider':
             # 两份检查器源码已演进；从原提交复核 LF 原字节，不回写工作树。
             original=subprocess.check_output(['git','show',archived+':'+path.relative_to(ROOT).as_posix()],cwd=ROOT)
             require(sha(original)==expected,'旧版关板检查器源码不符')
-        elif version!='v1' or path.parent==ROOT/'build/ex030-target':
+        elif folder!=BASE/'v1' or path.parent==ROOT/'build/ex030-target':
             pinned(path,expected)
-    return {case:([parse(line) for line in read(folder/(case+'.jsonl')).splitlines()],
-                  int(read(folder/(case+'.exit')))) for case in cases}
 
 
 def observed(rows):
