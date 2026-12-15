@@ -123,6 +123,9 @@ class Reviews:
         budget(n,marks,ctx.start,modal_start=modal_start)
         require(not ack.exists() and marks['image_published']<limit,'提前审核或原图发布越界')
         save(marker,str(marks['image_published']).encode('ascii'))
+        marks['image_ready']=tick()
+        require(marks['image_published']<=marks['image_ready']<min(limit,marks['start']+HZ//2),
+                '原图就绪标记写完时已到截止，不接受后续意见')
         print('请直接 read 原图并据实判断：',item['path'],flush=True)
         while not ack.exists():
             require(tick()<item['deadline'],'等待原图意见超时')
@@ -133,7 +136,7 @@ class Reviews:
         raw={p:read(regular(p)) for p in (image,request,marker,ack)}
         result=parse(raw[ack])
         require(raw[image]==png and ctx.audit.eq(parse(raw[request]),item) and
-                raw[marker]==str(marks['image_published']).encode('ascii') and result['qpc']>marks['image_published'],
+                raw[marker]==str(marks['image_published']).encode('ascii') and result['qpc']>marks['image_ready'],
                 '意见早于完整发布或原图、请求发生变化')
         check_ack(ctx.audit,item,result,ctx.journal,marks['received'])
         distinct(self.history,result)
