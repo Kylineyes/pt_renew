@@ -108,6 +108,16 @@ class Replay(unittest.TestCase):
             with self.subTest(case=case,file=file),patch.object(faults,'load',side_effect=altered),self.assertRaises(ValueError):
                 faults.review(SLOTS[case][0])
 
+    def test_historical_request_replay_only(self):
+        for name in faults.HISTORY:
+            slot=faults.folder(name)
+            r=faults.model(slot,replay=True)
+            with self.subTest(name=name),self.assertRaisesRegex(ValueError,'来源漂移'):
+                faults.model(slot)
+            for key in ('sources','script','start'):
+                with patch.object(faults,'load',return_value=dict(r,**{key:'other'})),self.assertRaises(ValueError):
+                    faults.model(slot,replay=True)
+
     def test_no_other_target_or_live_name(self):
         for name in ('ex030-'+'0'*32,'check-'+'0'*32,'../'+MISSED):
             with self.assertRaises(ValueError):

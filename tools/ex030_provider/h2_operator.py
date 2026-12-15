@@ -11,6 +11,7 @@ sys.path.insert(0,str(SELF.parent))
 from h2_candidate import parse, pinned, read, require, sha
 from h2_channel import IMAGES
 from h2_coordinator import Context, check_binding
+from h2_warm import RUNTIME_PIN, check_binding as check_runtime, review
 from h2_dual import HZ
 from h2_entry_check import BASE as ENTRY, PIN
 from h2_live_gate import (ONCE, confirmation, locations, no_conflict, operator_session, pins, read_authority,
@@ -47,6 +48,8 @@ def live_context(request,g):
     holder=load(slot/'holder-created.json')
     check_holder(request,holder)
     record=load(slot/'routing.json')
+    check_runtime(request.get('binding'))
+    check_runtime(record.get('binding'))
     target=load(slot/'target-created.json')
     entry=read(regular(slot/'entry-consumed.json'))
     require(same(load(ONCE),request) and record['grant']==request['grant'] and record['plan_hash']==request['plan']
@@ -187,19 +190,20 @@ def audit_operator(request):
 
 def preflight():
     """只读本批运行材料；不查询目标窗口、不读取桌面空闲时刻、不产生计划或槽。"""
-    from h2_runtime import IMAGE, RUNTIME_PIN, review
+    from h2_runtime import IMAGE
     from h2_live_owner import INPUT, INPUT_PIN, NAMES, EVIDENCE
     from h2_candidate import identity
     validate_clock()
     check_machine(True)
     require(not ONCE.exists(),'H2 全局机会已消费')
     qualified=review()
+    check_runtime(qualified.get('binding'))
     evidence=parse(pinned(EVIDENCE/'manifest.json',INPUT_PIN))
     require(all(identity(read(INPUT/name))==evidence['cohort']['inputs'][name] for name in NAMES),'合成输入变化')
     load_checks()
     no_conflict()
     return dict(scope='h2-operator-preflight-only',sources=sources(),candidate=PIN,runtime=RUNTIME_PIN,target=IMAGE,
-                inputs=INPUT_PIN,qualification=qualified,dispatch_allowed=False)
+                inputs=INPUT_PIN,binding=qualified['binding'],qualification=qualified,dispatch_allowed=False)
 
 
 def run(action,name,frame=None,judgment=None):

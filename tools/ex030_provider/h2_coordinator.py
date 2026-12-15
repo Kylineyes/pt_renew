@@ -13,7 +13,8 @@ from h2_entry_build import LIVE
 from h2_observe import LAST, Stream, check_prefix_input, observe, original_focus, prefix
 from h2_receipt import Ledger
 from h2_reviews import Reviews
-from h2_runtime import BASE, ROOT, IMAGE, RUNTIME_PIN, confirm_caps
+from h2_runtime import BASE, ROOT, IMAGE
+from h2_warm import RUNTIME_PIN, check_binding as check_runtime, check_package, confirm_caps
 from h2_timeline import ORDER, check_events, check_input, number
 from p2_continuation import regular
 from read_main import input_stamp
@@ -141,6 +142,8 @@ class Coordinator:
         # 本地 manifest 或 entry-consumed 均非启动授权，必须由原持有者另传批准。
         require(APPROVED_PLAN_SHA is not None and c.plan_hash==APPROVED_PLAN_SHA,'没有独立核准的正式现场计划')
         o.check_owner()
+        check_runtime(o.record.get('binding'))
+        check_package(o.data)
         entry=read(regular(c.slot/'entry-consumed.json'))
         check_binding(c,read(regular(BASE/(c.slot.name+'.plan.json'))),entry,o.approval,self.now())
         require(read(regular(c.slot/'provider-used.sha256'))==sha(entry).encode() and o.slot==c.slot and

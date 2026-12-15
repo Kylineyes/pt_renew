@@ -96,12 +96,12 @@ class Audit(unittest.TestCase):
         def files(path):
             return inventory(source/'orcad' if path==root/'orcad' else path)
         with patch.object(parent,'digest',side_effect=pin),patch.object(parent,'inventory',side_effect=files):
-            self.assertEqual(parent.runtime(root,data,record),record['ready']['runtimeId'])
+            self.assertEqual(parent.runtime_layout(root,data,record),record['ready']['runtimeId'])
             with self.assertRaises(ValueError):
-                parent.runtime(root,dict(data,script='0'*64),record)
+                parent.runtime_layout(root,dict(data,script='0'*64),record)
             record['identities']['provider']['image']='0'*64
             with self.assertRaises(ValueError):
-                parent.runtime(root,data,record)
+                parent.runtime_layout(root,data,record)
 
     def test_expected_set(self):
         slot,used,trace=expected_files()

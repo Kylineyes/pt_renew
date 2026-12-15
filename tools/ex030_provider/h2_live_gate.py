@@ -12,7 +12,8 @@ from h2_dual import HZ
 from h2_entry_check import PIN, compact
 from h2_late_offline import PIN as INPUT_PIN
 from h2_ownership import positive, same
-from h2_runtime import BASE, IMAGE, ROOT, RUNTIME_PIN
+from h2_runtime import BASE, IMAGE, ROOT
+from h2_warm import RUNTIME_PIN, TEMPLATE, binding
 from p2_continuation import regular
 from pve_witness import SHELL
 from read_route import tick
@@ -32,6 +33,7 @@ def pins():
 def source_map():
     # 批准文件只存两项独立摘要，不参与自身的递归摘要计算。
     paths=[p for p in HERE.glob('*.py') if not p.name.startswith('test_') and p.name!='h2_authority.py']
+    paths.append(HERE/TEMPLATE)
     paths.extend((HERE.parent/'async_product_client').glob('*.py'))
     paths.extend(HERE.parent.glob('audit_h2_*.py'))
     paths.extend(WAVE/p for p in ('h2_native.py','h2_session.py','ex030-orca/timing/audit_p1.py',
@@ -105,7 +107,7 @@ def validate_documents(name,plan,approval,session,journal,source,now):
             '不属于本次 H2 或批准、来源及计划字段不完整')
     from h2_readiness import check_readiness
     check_readiness(g,source)
-    return dict(name=name,start=start,plan=digest,grant=grant,image=IMAGE),g
+    return dict(name=name,start=start,plan=digest,grant=grant,image=IMAGE,binding=binding()),g
 
 
 def operator_session():

@@ -37,10 +37,17 @@ CASES={'eof':(41,51,'ConnectionAbortedError'),'broken':(42,52,'OSError'),
        'timeout':(None,53,'TimeoutExpired'),'late':(0,54,'Reject'),'stderr':(0,55,None)}
 EARLY={'truncated':56,'lost':57}
 LIMIT={'target':3,'holder':12,'outer':15}
-# 仅供原四槽读回；首个 broken 未取得异常号，不在此名单内。
-FIRST='d40f8f18e0d9dc63351995333f11d04d7fb1b866f55dd6bb54ddd6bdf0c65fcc'
-ORIGINAL={'fault-833afc626a7b450fa0f168ad0f7d285c':'eof','fault-686b9f9396354609bf940937c21154dc':'timeout',
-          'fault-b111124bb6994e92a9c06c0e71d56432':'late','fault-f5870db0748b4655b2a4df5936a17d2d':'stderr'}
+# 只读回放逐槽绑定原请求全部字节，包含当时脚本、来源、故障与起点；首个未确认断管不在内。
+HISTORY={
+    'fault-44ef25d7276e42f792199c75942a5395':'4bf125611c8a264cb398a5afded5affc95a52e10f29bad9b6e1fff86067e670d',
+    'fault-686b9f9396354609bf940937c21154dc':'81eba5682e63704d7faf48a5f40311869c02ccd8b69dcbd3b8b9ef499a7fa3cb',
+    'fault-6c9a530f3019458cb54eed807214a727':'96bcfa6d8cf3b3bdcf40516e11c847568cb99f68766a901ccb316fe253146c2c',
+    'fault-833afc626a7b450fa0f168ad0f7d285c':'c524990cd5b2d1cf2fb6312cd29ef9297eeb55dbb7dc50cd92616261b0c3ba66',
+    'fault-8f3068780d11418caef783dda01624e0':'9e39267b3234adb610d84e82336cf32d47e11073610fa00c549faacc3614eaae',
+    'fault-a825bc51f7b147c58502716a78037ebf':'e80a63cb836766446c6cb9cb68ca630e7428cb0cb7b98ce752cdce2e2b3f5c7c',
+    'fault-b111124bb6994e92a9c06c0e71d56432':'b62305711914b17e5c9d43cc5abce23c9acee54c46f8aa41801de78f3a20463f',
+    'fault-f5870db0748b4655b2a4df5936a17d2d':'0363dd08bb476b407aff0a8e90063c096e20e482dbcb3bfb55f55a9b0ddc72e6',
+}
 DIAGNOSTIC='测试目标错误流，不得按成功结算。\n'.encode()
 
 
@@ -183,11 +190,12 @@ def launch(slot,r,role):
 
 
 def model(slot,*,replay=False):
-    r=load(slot/'request.json')
-    expected=request(slot.name,r['case'],r['start'])
-    if replay and ORIGINAL.get(slot.name)==r['case']:
-        expected['script']=FIRST
-    require(same(r,expected),'试验来源漂移')
+    path=slot/'request.json'
+    r=load(path)
+    if replay and slot.name in HISTORY:
+        require(sha(read(regular(path)))==sha(compact(r))==HISTORY[slot.name],'历史故障原请求漂移')
+    else:
+        require(same(r,request(slot.name,r['case'],r['start'])),'试验来源漂移')
     return r
 
 

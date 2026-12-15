@@ -8,7 +8,7 @@ from h2_observe import LAST, NAMES, check_prefix_input, prefix
 from h2_ownership import positive, same
 from h2_receipt import Ledger, receipt
 from h2_reviews import distinct, request_for
-from h2_runtime import confirm_caps
+from h2_warm import confirm_caps
 from h2_sample import guard, pair
 from h2_timeline import check_events, check_input, number
 from p2_continuation import regular

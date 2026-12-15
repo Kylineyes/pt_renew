@@ -51,9 +51,15 @@ def observe(slot,role,r):
 
 def review(name):
     slot=f.folder(name)
-    r=f.model(slot)
-    envelope=load(slot/'joint.json')
-    require(r['case']=='timeout' and same(envelope,joint(r)),'不是本批联合原等待试验')
+    r=f.model(slot,replay=True)
+    path=slot/'joint.json'
+    envelope=load(path)
+    if name=='fault-a825bc51f7b147c58502716a78037ebf':
+        require(sha(read(regular(path)))==sha(compact(envelope))==
+                '1d3d6550d6da3b430b50b7dd59a5771f2be42bbfc52bbee6ca8f0350d8275fb1' and
+                envelope['inner']==sha(compact(r)),'联合原请求漂移')
+    else:
+        require(r['case']=='timeout' and same(envelope,joint(r)),'不是本批联合原等待试验')
     cutoff=r['start']+f.LIMIT['target']*f.HZ
     last=None
     pids=[]

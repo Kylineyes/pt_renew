@@ -19,7 +19,9 @@ from h2_operator import audit_operator
 from h2_operator_chain import folder, read_start
 from h2_replay import BUTTONS, CATALOG, STREAMS, Replay, blob, channels, obj, order
 from h2_reviews import EXPECTED, CONSUMED, declaration
-from h2_runtime import DEST, HELLO, ROOT, RUNTIME_PIN, review as check_qualification
+from h2_runtime import ROOT
+from h2_warm import (DEST, HELLO, RUNTIME_PIN, RECORD, check_binding as check_runtime,
+                     check_package, qualification, verify)
 from guest_probe import accept_ready
 from guest_runtime import digest, inventory
 from p2_continuation import regular
@@ -84,6 +86,12 @@ def seal(slot,root):
 
 
 def runtime(root,data,record):
+    check_runtime(record.get('binding'))
+    check_package(data)
+    return runtime_layout(root,data,record)
+
+
+def runtime_layout(root,data,record):
     ready=record['ready']
     ids=record['identities']
     server=record['runtime']
@@ -92,7 +100,7 @@ def runtime(root,data,record):
     trace=root/'trace'
     require(pid==ready['pid']==record['server']==ids['runtime']['pid'] and server['original_handle'] is True and
             positive(server['handle']) and server['birth']==ids['runtime']['birth'] and Path(server['image'])==root/NODE_REL
-            and ids['provider']['image']==obj(ROOT/HELLO/'read.json')['identities']['provider']['image'] and
+            and ids['provider']['image']==parse(pinned(regular(ROOT/HELLO/'read.json'),RECORD))['identities']['provider']['image'] and
             ids['runtime']['image']==ids['sidecar']['image']==data['node'] and
             record['launcher']['image']==data['slot']['bin/orca.exe'],'常驻身份、握手进程或管道变化')
     cfg=f"node={root/NODE_REL}\ncli={root/'orcad/out/cli/index.js'}\nuser-data={root/'profile'}\n".encode()
@@ -123,8 +131,9 @@ def authority(name):
 def review(name):
     slot,root,plan,request,approval=authority(name)
     before=seal(slot,root)
-    check_qualification()
-    data=parse(pinned(DEST/'manifest.json',RUNTIME_PIN))
+    check_runtime(request.get('binding'))
+    data=verify(RUNTIME_PIN)
+    qualification(data)
     check_inputs(slot,parse(pinned(EVIDENCE/'manifest.json',INPUT_PIN)))
     waits=settle(request)
     outer_wait=audit_operator(request)

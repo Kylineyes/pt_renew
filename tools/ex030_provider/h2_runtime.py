@@ -115,10 +115,14 @@ HELLO='ex030-1387cb82ecea41a998d95c21454fed81'
 
 def confirm_caps(audit,cli,native,runtime_id):
     """实际启动时只能比无目标握手多三种操作与原图；没有还原、前置、索引回落能力。"""
+    from p2_continuation import regular
+    check_capabilities(audit,cli,native,runtime_id,regular(ROOT/HELLO/'trace/response-1.raw'))
+
+
+def check_capabilities(audit,cli,native,runtime_id,path):
     from p2_check import HELLO_SHA
-    path=ROOT/HELLO/'trace/response-1.raw'
-    need(digest(path)==HELLO_SHA,'无目标能力基准已变')
-    expected=audit.read(path)
+    from h2_candidate import parse, pinned
+    expected=parse(pinned(path,HELLO_SHA))
     supports=expected['capabilities']['supports']
     supports['actions'].update(click=True,pressKey=True,setValue=True)
     supports['observation']['screenshot']=True

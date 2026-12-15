@@ -6,6 +6,7 @@ tools/ex030_provider/build-h2-entry.ps1 text eol=lf
 tools/ex030_provider/h2_entry_check.py text eol=lf
 # 按原字节核对离线冻结工具，避免首次合并转换换行。
 tools/ex030_provider/h2_readiness.py text eol=lf
+tools/ex030_provider/h2_warm.py text eol=lf
 
 # 冻结启动器与文件适配器保留原字节，禁止 Git 隐式改写现场摘要。
 tools/Start-LegacyObservationOwner.ps1 -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
