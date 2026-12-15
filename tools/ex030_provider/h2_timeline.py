@@ -112,7 +112,18 @@ def check_events(events, *, target, slot, start, thread, declaration, issued, pu
 
 def check_input(rows, target, thread, handles, issued, xy):
     """按实际入站事件核对画布与三对键；不把 QWidget 冒泡算作额外入站。"""
+    count=check_input_prefix(rows,target,thread,handles,issued,xy)
+    require(count==11,'未观察到完整选线、按键与清除选择')
+
+
+def check_input_prefix(rows,target,thread,handles,issued,xy,*,until=None):
+    # 只允许在已知的前缀末端暂缺下一动作。不得拿未来时间替补已发生动作的发出时刻。
     order=['selection','mouse','selection','mouse']+['key']*6+['selection']
+    def bound(n):
+        if n in issued:
+            return issued[n]
+        require(type(until) is int and until>0,'缺下一动作的发出时刻')
+        return until
     last=0
     counts=dict(mouse=0,keys=0,changes=0)
     i=0
@@ -129,14 +140,14 @@ def check_input(rows, target, thread, handles, issued, xy):
                 down=i==2
                 require(row['down'] is down and row['button']==1 and row['buttons']==int(down) and row['modifiers']==0
                         and row['source']==0 and row['spontaneous'] is True and row['exact'] is True and
-                        (row['px'],row['py'])==xy and issued[3]<=qpc<issued[5],'画布点击来源、坐标或顺序不符')
+                        (row['px'],row['py'])==xy and 3 in issued and issued[3]<=qpc<bound(5),'画布点击来源、坐标或顺序不符')
                 counts['mouse']+=1
             elif kind=='selection':
                 selected=i==3
                 if i==1:
-                    require(qpc<issued[3] and row['modal']==row['popup']=='0','初次清空选择晚于选线或处于模态')
+                    require(qpc<bound(3) and row['modal']==row['popup']=='0','初次清空选择晚于选线或处于模态')
                 else:
-                    require(issued[3]<=qpc<issued[5] if selected else issued[15]<=qpc<issued[20],
+                    require(issued[3]<=qpc<bound(5) if selected else 15 in issued and issued[15]<=qpc<bound(20),
                             '选择变化与提交不符')
                 require(row['selected'] is selected and row['empty'] is not selected,'实际选择与预期不符')
                 counts['changes']+=1
@@ -146,7 +157,7 @@ def check_input(rows, target, thread, handles, issued, xy):
                 routes=[('main',),('main','menu'),('main','menu'),('main','menu','dialog'),('dialog',),('dialog',)]
                 require(row['vk']==vk and row['key']==key and row['route'] in routes[k] and row['down'] is (k%2==0)
                         and row['repeat'] is False and row['modifiers']==0 and row['spontaneous'] is True and
-                        issued[n]<=qpc<issued[n+2],'按键、路由或先后顺序不符')
+                        n in issued and issued[n]<=qpc<bound(n+2),'按键、路由或先后顺序不符')
                 counts['keys']+=1
         require(all(type(row[k]) is int and row[k]==v for k,v in counts.items()),'输入计数变化')
-    require(i==len(order),'未观察到完整选线、按键与清除选择')
+    return i
