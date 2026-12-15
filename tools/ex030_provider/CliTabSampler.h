@@ -54,7 +54,11 @@ bool pairedSample(QJsonObject row, pt::MainWindow& window, QMenu* menu, QTabBar*
         if (!expected.startsWith(received)) return false;
         if (received!=expected) continue;
         const auto after=snapshot(window);
-        if (after!=row["tree"].toObject() || !stable() || clock.elapsed()>=1500) return false;
+        if (after!=row["tree"].toObject() || !stable() || clock.elapsed()>=1500) {
+            const QJsonObject failure{{"rejected",row["phase"]},{"after",after},{"ms",clock.elapsed()}};
+            writeSample(QJsonDocument(failure).toJson(QJsonDocument::Compact));
+            return false;
+        }
         QJsonObject end{{"ack",QString::fromLatin1(digest)},{"seq",row["seq"]},{"after",after},
             {"focus",name(QApplication::focusWidget())},{"ms",clock.elapsed()}};
         return writeSample(QJsonDocument(end).toJson(QJsonDocument::Compact));
