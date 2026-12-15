@@ -10,7 +10,7 @@ if ($TabFocus) {
     $task = 'cli-tab-focus'
     $name = 'tab-focus'
     $source = Join-Path $PSScriptRoot 'CliTabFocusTest.cpp'
-    $cases = @('letter','search','menu','net','windows')
+    $cases = @('letter','search','menu','net','escape','windows')
 } else {
     $buildName = 'ex030-cli-order'
     $task = 'cli-close-order'

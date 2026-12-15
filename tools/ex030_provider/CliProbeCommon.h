@@ -9,6 +9,7 @@
 #include <QAction>
 #include <QFile>
 #include <QFutureWatcher>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMenu>
@@ -74,6 +75,8 @@ QJsonObject snapshot(pt::MainWindow& window) {
             const auto state=item->state();
             QJsonObject node{{"role",int(item->role())},{"name",item->text(QAccessible::Name)},
                 {"enabled",!state.disabled},{"visible",!state.invisible && !state.offscreen && bounds.intersects(item->rect())}};
+            const auto box=item->rect();
+            node["rect"]=QJsonArray{box.x(),box.y(),box.width(),box.height()};
             if (key=="fileInfoText") {
                 auto* text=item->textInterface();
                 if (!text) return false;

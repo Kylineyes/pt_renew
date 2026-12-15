@@ -1,6 +1,5 @@
 // 限离屏：通过顶层 QWindow 路由输入，记录真实接收控件，不强制把焦点移回画布。
 #include "CliProbeCommon.h"
-#include <QJsonArray>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenuBar>
@@ -27,7 +26,8 @@ public:
 int main(int argc,char** argv) {
     if (argc!=2 || qgetenv("QT_QPA_PLATFORM")!="offscreen") return 2;
     const QString mode=QString::fromLatin1(argv[1]);
-    if (mode!="letter" && mode!="search" && mode!="menu" && mode!="net") return 2;
+    const bool escape=mode=="escape";
+    if (mode!="letter" && mode!="search" && mode!="menu" && mode!="net" && !escape) return 2;
     pt::test::FileDialogTestEnvironment env;
     if (!env.initialize(argc,argv) || QApplication::platformName()!="offscreen") return 3;
     QTemporaryDir dir;
@@ -76,7 +76,9 @@ int main(int argc,char** argv) {
                 selected.append(child->text(QAccessible::Name));
         }
         const auto tree=snapshot(window);
-        QJsonObject row{{"mode",mode},{"seq",++sequence},{"phase",stage},{"tree",tree},
+        const auto pos=browser->mapToGlobal(QPoint());
+        const QJsonArray dock{pos.x(),pos.y(),browser->width(),browser->height()};
+        QJsonObject row{{"mode",mode},{"seq",++sequence},{"phase",stage},{"tree",tree},{"dock",dock},
             {"focus",name(QApplication::focusWidget())},{"receiver",name(receiver.first)},
             {"current",tabs->tabText(tabs->currentIndex())},{"selected",selected},{"query",search->text()},
             {"popup",menu->isVisible() && QApplication::activePopupWidget()==menu},{"shows",int(shown.size())},
@@ -111,6 +113,8 @@ int main(int argc,char** argv) {
     const auto point=tabs->tabRect(index).center();
     if (tabs->tabAt(point)!=index || !click(tabs,point) || !record("tab") || tabs->currentIndex()!=index
         || browser->visibleRegion().isEmpty()) return 12;
+    QTest::qWait(50);
+    if (!record("tab-settled") || tabs->currentIndex()!=index) return 24;
     if (mode=="search" || mode=="letter") {
         if (mode=="search" && (!click(search,search->rect().center()) || !record("search"))) return 13;
         auto* focus=QApplication::focusWidget();
@@ -122,15 +126,15 @@ int main(int argc,char** argv) {
             if (QApplication::activePopupWidget()!=menu || shown.size()!=2) return 17;
             QTest::keyClick(menu->windowHandle(),Qt::Key_Escape);
         } else if (QApplication::activePopupWidget() || shown.size()!=1) return 18;
+        QTest::qWait(50);
+        if (!record("after-letter")) return 25;
     } else {
         auto inspect=[&](const char* phase) {
             const auto pos=bar->actionGeometry(menu->menuAction()).center();
             if (bar->actionAt(pos)!=menu->menuAction() || !click(bar,pos) || !record(phase)
                 || QApplication::activePopupWidget()!=menu || tabs->currentIndex()!=index) return false;
             QTest::keyClick(menu->windowHandle(),Qt::Key_Escape);
-            const bool ok=receiver.first==menu && !QApplication::activePopupWidget();
-            receiver.first.clear();
-            return ok;
+            return receiver.first==menu && !QApplication::activePopupWidget();
         };
         if (mode=="net") {
             window.openNetlist(net);
@@ -138,6 +142,15 @@ int main(int argc,char** argv) {
         }
         // net 是专门的反例，继续装 B 用于证明其终态不能反推先前无 NET。
         if (!inspect("pre-b") || !record("dismissed") || session.original() || session.revision()!=2) return 20;
+        QTest::qWait(50);
+        if (!record("dismissed-settled")) return 26;
+        // 单独的键盘退出对照；不在其它用例中自动补发或强制设焦。
+        if (escape) {
+            if (QApplication::activePopupWidget() || QApplication::focusWidget()!=bar) return 27;
+            QTest::keyClick(window.windowHandle(),Qt::Key_Escape);
+            QTest::qWait(50);
+            if (receiver.first!=bar || !record("bar-escape")) return 28;
+        }
         window.requestOpenFile(b);
         if (!drain() || !inspect("post-b") || !record("settled")) return 21;
         if (!session.original() || session.original()->filePath!=b || session.revision()!=3 || session.dirty()
