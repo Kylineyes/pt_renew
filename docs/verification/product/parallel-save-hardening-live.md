@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -449,13 +449,48 @@ python -B -m unittest discover -s tools/ex030_provider -p test_h2_late.py -v
 - **实际无窗。** [专用包](../../../tools/ex030_provider/h2_channel_build.py) `build/pve30/h2-channel-check/`，清单 `295f6164f883087e48812798a84a4b24f2138ed81d35dc7bb866c48c22e09ed2`，脚本 `62951148ee210c0ec48b96ed691183ba4bf502275b312d2b166feced42d93d45`。首次将两份 C# 分别 Add-Type 时因匿名类型重名失败，改为共享编译单元，移动与退场各用独立树类型和原守卫。资格槽 `ex030-0345288080374b289ae8b2908bf6fb60` 只见原握手请求与响应，17 对作业事件，CLI、运行时、侧车和提供方原等待均 0，零强退和残留。包限定无目标环境，投递开关关闭，无绑定 EXE，不能改环境变量直接用于现场。核活动进程、路径、链接、集合、大小与 SHA-256 后删除资格槽 302 个重复件，删除及净减 173349933 字节，归档新增 0；见上级 `cleanup-channel-hello.json`，清理后仍复核 301 项制品。
 - **无驱动对象。** [派生入口](../../../tools/ex030_provider/h2_external_core.py)只从已钉住的 [v3 离屏源](#ex030-h2-late)剥离自动选线、填写、触发命令、代按按钮和离屏 main，不改旧源。[移动观察器](../../../tools/ex030_provider/H2MoveWitness.h)检查目标 FT、字段次序与移动按下／释放／接受／点击／销毁，原移动框消失后才自动请求 B。记录 QPC 与 GUI 线程，接受父级起点，不从初始化重置总预算。[编译脚本](../../../tools/ex030_provider/compile-h2-core.ps1)仅用 MSVC /c 生成 `build/ex030-h2-external/host.obj`，953604 字节，612 份包含文件，清单 `71c14a8387389f970e05f0c46a7ee0ff3caf60692544bc66ea030eb1b780543e`。没有链接或运行，不能据编译结果推断真实键鼠、窗口或焦点行为。
 - **回归。** [统一协议测试](../../../tools/ex030_provider/test_h2_channel.py)运行实际参数谓词与提供方路由的内存替身，覆盖错帧、错窗、错取图意图、出生时间与侧车变化、拒绝后重试等。P2 113 项、H2 22 项、文档与几何 19 项通过。旧四批、延后显示 Windows 现场和 H2 离屏正例按各自证据复核通过。
-- **仍未放行。** 下一步需另建同批可见入口、独立持有者和两路读取器。协调端须以全局帧号绑定真实运行标识、进程与线程、M/T/Tab 与点击事件、移动框销毁和 B 请求、原图实读与四字段 H2 声明、一次性消费、C 同框拒绝、两层原等待及错误封闭。不能复用旧 P2 的整数 pid、文案或起点；模型计数器和 Qt 定时器不能代替 500 ms 双路核验和独立硬截止。现场前须另行确认桌面空闲。
+- **仍未放行。** [后续同批入口](#ex030-h2-entry)已链接候选、验证无窗持有者与读取器预热，未启动正式候选。协调端须以全局帧号绑定真实运行标识、进程与线程、M/T/Tab 与点击事件、移动框销毁和 B 请求、原图实读与四字段 H2 声明、一次性消费、C 同框拒绝、两层原等待及错误封闭。不能复用旧 P2 的整数 pid、文案或起点；模型计数器和 Qt 定时器不能代替 500 ms 双路核验和独立硬截止。现场前须另行确认桌面空闲。
 
 仅复核本批，不创建新槽：
 
 ~~~powershell
 python -X utf8 -I -S -B tools/ex030_provider/h2_external_core.py --verify 71c14a8387389f970e05f0c46a7ee0ff3caf60692544bc66ea030eb1b780543e
 python -B tools/ex030_provider/h2_channel_build.py --project-pve --review
+~~~
+
+<a id="ex030-h2-entry"></a>
+
+#### H2 同批候选、独立持有者及双读核验：仅无窗入口和离屏观察器实跑
+
+基线 `e541851`，协调 Pi `01a27654-035e-72e5-9f94-8e4b8ac7c033`。证据目录 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/h2-entry/`。**未启动正式候选，未签发可见计划；没有新桌面读图、键鼠或 UIA 投递。** 以下分三种链接和一组内存模型，不是四次现场。
+
+**链接边界。** [构建核验](../../../tools/ex030_provider/h2_entry_build.py)在 [MSVC 独立脚本](../../../tools/ex030_provider/build-h2-entry.ps1)前后复算原核心清单 `71c14a83…`、同批产品库、SDK、Qt 模块、命令及入口的 605 份包含文件。新清单 `552879f0f06b4b5ec71e97681bb7d1e70b2886d73e985812bf7ff42b5142e1c2`，根目录 `build/ex030-h2-entry/`；和旧候选、离屏 v3 都不能互换。
+
+| 映像 | 直接链接内容 | 本轮实际边界 |
+| --- | --- | --- |
+| `v1/ex030-host.exe` | [公共入口](../../../tools/ex030_provider/H2Entry.cpp) + [Qt 观察对象](../../../tools/ex030_provider/H2EntryWindows.cpp) + 无驱动 host.obj、同批三库 | 781312 字节，SHA-256 `8f45bf43a1eae7896b25779da585b461b603ba901abd6e5234c02ccf90f079b1`，只核字节与 PE，不启动 |
+| `v1/entry-check.exe` | 同一个 H2Entry.obj + [无窗端](../../../tools/ex030_provider/H2EntryCheck.cpp)，不链接产品、Qt GUI 或 Widgets | 真 Windows 两层创建与原等待；不构造 QApplication |
+| `pulse1/pulse.exe` | 同一个 H2EntryWindows.obj + [仅离屏测试驱动](../../../tools/ex030_provider/H2EntryPulseTest.cpp) | 无正式入口及业务核心；只用合成 A 测初载和移动信号，不请求 B |
+
+**入口。** 公共对象在创建 Qt 应用前核对链接端用途、平台、唯一参数、标准输入管道创建者 PID、继承的查询／等待句柄及出生时间、映像摘要、槽身份和父级起点；读到 EOF，按规范字节核对含目标 PID 和出生时间的原创建消息。拒绝预置续行、重放及达到 5 分钟的起点。`entry-consumed.json` 独占新建，只证明本次创建交接，**不是**桌面授权或业务框的一次性续行。正式启动还须从外部核过的批准、同批计划和原持有者进入，不能把本地文件视为授权。
+
+- [无窗持有者](../../../tools/ex030_provider/h2_entry_check.py)只允许 `entry-check.exe`。正例 `check-8fd6d8299ddd409d8b6c1881e682bed4`，原创建链 17056 → 6320 → 17848，核验端／持有者原等待 0/0。反例依次为无效原持有者句柄 5/5、错映像 7/7、目标出生时间错误及重复字段各 8/8、过期 9/9、预置续行 10/10、已有消费文件 11/11。七项均保留实际非零等待，无覆盖或重试。
+- 两个批量读取器各自绑定正式候选路径和摘要；七个移动阶段直接 MTA，业务、控制、退场三阶段用系统宿主。十次均只预热到 `query=false`，关闭输入后原等待 24，未发目标参数。八个独立入口槽及十项无查询结果共 76 份文件，集合摘要 `380e94db831332087f19ea100d5b2f1b042ff84102be297cfc6a3b749bb93710`。
+- [实测观察对象](../../../tools/ex030_provider/h2_pulse_test.py)的离屏输出 `v1/pulse1/pulse.jsonl` 为 34 行，摘要 `79781bc004609d2ce6b459d51628b86a8757debd8668f8f97309fc80b7732704`。**初载也清空一次选择**：[画布](../../../src/ui/BoardCanvas.cpp)的 setDocument 会调用 clearSelection，后者无条件发信号。初载空选、画布按下选中、提交后清空的累计计数是 **1/2/3**，不是原 P2 忽略初载时的 0/1/2。观察到 M 按下在主窗、抬起在菜单，T 按下在菜单、抬起在移动框，Tab 在原框；原生虚拟键码全为 0，Windows 审核必须拒绝。该测试没有证明 Win32 前景或自然聚焦。
+
+**数据接口，不是投递器。** [双路原始回执](../../../tools/ex030_provider/h2_sample.py)检查原进程与完整 stdout/stderr、两次守卫、原线程前景／活动／焦点、窗口集合、DPI 及输入标记；[双树](../../../tools/ex030_provider/h2_dual.py)使用 `ex030-host` 和 H2 专属文案。原图只返回待审核字节，不给动作索引；第 17 帧只标记需核 H2 声明。500 ms 包含首次守卫至原图与请求完整发布、续行改名完成或动作实际发出；独立读数、回执或预热均不重置起点。末 7 分钟仅允许第 21 帧起的收尾。原框声明还受 120 秒上限约束。
+
+- [连续帧与动作回执](../../../tools/ex030_provider/h2_receipt.py)核一次握手、运行时／侧车／提供方、窗口角色、全局帧号和快照唯一；[事件复核](../../../tools/ex030_provider/h2_timeline.py)核 44 个外部事件、输入来源和次序、A/B/C 路径、几何／历史、单 watcher 排空、自然转焦两路均小于 1500 ms 和关窗后至少 4100 ms。仍须另接真实两层原等待、现场实读与一次性发布。
+- [11 项回归](../../../tools/ex030_provider/test_h2_entry.py)中，15 个双读阶段的 461 个节点、十个动作、26 帧连续身份及 44 个宿主事件均是**内存模型**；独立变体借旧树和离屏数据结构，不能跨槽拼作新现场。P2 113、H2 33、文档及几何 19，合计 165 项通过，见 `regression.log`。核活动进程、目录、链接、集合及摘要后删除独立测试中间对象、重复命令及两个已合并验证日志，净减 100176 字节，新增归档 0，见 `cleanup.json`。
+
+**下一步仍离线。** 原 `295f6164…` 资格包未绑定目标，策略只准握手，不能复用。需另核绑定新映像的 Orca 包及最小能力、可见专用持有者和全程协调循环，接入 Qt 实时记录、独立 Win32 采集、许可与收发计时、真实实读回执、硬截止和两层原等待。原合成 A 首图仅余 3.3266 ms，不外推性能。完成离线核准后再确认桌面空闲。
+
+只读复核，不生成新槽：
+
+~~~powershell
+python -X utf8 -I -S -B tools/ex030_provider/h2_entry_build.py v1 --verify 552879f0f06b4b5ec71e97681bb7d1e70b2886d73e985812bf7ff42b5142e1c2
+python -X utf8 -I -S -B tools/ex030_provider/h2_entry_check.py --review check-8fd6d8299ddd409d8b6c1881e682bed4
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_entry.py -v
 ~~~
 
 <a id="ex030-p2-finish"></a>
