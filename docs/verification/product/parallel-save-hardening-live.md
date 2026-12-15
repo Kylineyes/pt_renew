@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -394,6 +394,38 @@ python -X utf8 -I -S -B tools/ex030_provider/h2_candidate.py --verify bbb6004e91
 
 ~~~powershell
 python -B tools/ex030_provider/review_p2.py --mode transition --run ex030-05e22c47a13f4d549cc55381b48fc61a --plan-hash 59577438cd6430bfc95892246ee50694044881877b1c70a0bd0ff915d1f00fbb
+~~~
+
+<a id="ex030-h2-late"></a>
+
+#### H2 异步 B／框内 C 与延后首次显示：离屏通过，未放行可见场景
+
+**结论。** [上面的 Windows 实测](#ex030-p2-late)已验证外部四图三击，但业务是同步重读 A；[历史 H2 离屏宿主](#ex030-current-host)在业务成功后直接收尾，没有验证首次显示。此次把真实产品异步重入与延后显示接在同一进程，使用 Qt 离屏控件驱动和独立持有者发布续行。已验证模型和事件顺序，**未进行真实桌面取图、外部投递或 Win32 前景验收**。不把两批结果拼接为可见 H2 通过。
+
+- 基线 `c0b8958`，本机材料在 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/h2-late/`。[新宿主](../../../tools/ex030_provider/H2LateHost.cpp)只接受 `--offline-h2` 和 `offscreen`，无 H1 或真实桌面入口。[编译与复核](../../../tools/ex030_provider/h2_late_build.py)核对原候选及受保护输入，复用 `build/ex030-target/` 三库与已固定的构建脚本，实际编译参数只更换宿主源和输出目录。独立 `build/ex030-h2-late/v3/ex030-host.exe` 742912 字节，SHA-256 `e143c82833fa0c800e3e67cc54dad336042001027fe6068bd3c666944f0674b8`。`v3/manifest.json` 绑定实际编译日志、611 份包含文件及映像与对象；`visible_allowed=false`。保留对象以复算。原宿主及冻结启动器未改。
+- [离屏启动与复核](../../../tools/ex030_provider/h2_late_offline.py)逐例独占新槽，四个合成输入独立拷贝，真实加载 Qt 6.12.0 的 Core、Gui、Widgets 及 qoffscreen。新槽正例 `v3/offline-be08cc01a89343f9b80dde0762a9b154/`，原始 `events.jsonl` 35 行，SHA-256 `2456f7a02fd2491e3f7fa77deeefc045dae206f2515ce07d3db069ffb22317c1`。原创建者 18296 → 持有者 2932 → 宿主 12044，核对创建时间、原句柄、原 Popen 对象及等待次序，目标／直接持有者原等待 **0/0**。
+- **业务因果。** 真实移动框将第二条自由 FT 从 (600,100)→(900,100) 移至 (620,115)→(920,115)。记录修订 3 后 **70.1 µs** 宿主已记 `request(B-discard)` 并自行调用 `requestOpenFile(B)`，不能把中间的独立截图设为操作前提。原业务框内，持有者检查同槽声明的 PID、FILETIME、场景和随机数，按原字节一次发布。消费后调用 `inspectFile(C)` 返回 false，仍是原框、默认取消。C 使旧载入代次失效；选择放弃后，B 的观察者完成但未发布板图或网表信号。工作文档与原始文档身份、修订、三线几何、画布、已修改、可撤销不可重做和无另存摘要均保留。A/B/C 文件字节相同，靠路径、请求事件、原对象与修订共同区分，不能仅比输入摘要。
+
+| 以首框销毁为零点 | 本次离屏时刻 ms |
+| --- | ---: |
+| 观察到同一 B watcher 的 finished / destroyed | 0.1220 / 1.2125 |
+| 连续两轮确认排空，业务通过 | 13.3533 |
+| 控制窗首次显示 | 13.6078 |
+| Qt 自然聚焦“正常收尾” | 22.8406 |
+| 按钮按下及释放后唯一 user-stop，随后首次 pre-close | 22.9410 / 23.0129 |
+| 新退场框就绪，默认取消 | 53.6614 |
+| 独立放弃后主窗、控制窗依次关闭 | 54.0844 / 54.1054 |
+
+关闭后继续观察 4108.9413 ms。[原槽与内存反例](../../../tools/ex030_provider/test_h2_late.py)绑定 6 个离屏槽的 87 份文件。`v3/regression.log`：正例退出 0，错误 P2 场景、第二框取消、提前显示、预置续行各以 10 拒绝，错误可见参数在 Qt 初始化前退出 2；后五例持有者返回 0 只表示预期拒绝。另验事件乱序、身份、工作历史、超时边界、原等待记录等突变。新 H2 只读 6 项、P2 113 项、既有候选 10 项及文档与几何 19 项回归通过。没有执行旧 control/H1。
+
+**保留的失败。** `v1/build.log` 记录 const 控件指针编译失败；`v2/offline-8b07bad4…` 在启动前因输入清单层级错误停止。修正后 v2 正例通过，v3 增补按下／释放、信号计数及控制窗文案检查后独立构建并重新验证。核对进程、路径、链接、集合与摘要后只清理 v1 空构建目录和 v2 中间产物两件；归档新增 0，删除及净减 1369376 字节，见 `cleanup.json`。
+
+**下一步只做新批离线集成。** 旧 P2 的 [Python 守卫](../../../tools/ex030_provider/p2_finish.py)及[提供方](../../../tools/ex030_provider/finish.ps1)检查的是 `discard` 和 P2 文案；H2 是另一映像、另一文案，声明的 pid 也是字符串而非 P2 整数。七步移动和十二帧退场的既有桥各有自己的第 1 帧握手，不能原样串接。须为同一运行时重新绑定完整动作序列和新窗口生命周期，在可见候选中剥离离屏驱动，核验实读、两级等待及硬时限；未经核准不能启动。以下命令只读，不签发现场计划：
+
+~~~powershell
+python -X utf8 -I -S -B tools/ex030_provider/h2_late_build.py v3 --verify a0d8c49cc4a936719db65cac66c38aa06b71a6994c342c6a204e97ae96266f8a
+python -X utf8 -I -S -B tools/ex030_provider/h2_late_offline.py --review offline-be08cc01a89343f9b80dde0762a9b154
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_late.py -v
 ~~~
 
 <a id="ex030-p2-finish"></a>
