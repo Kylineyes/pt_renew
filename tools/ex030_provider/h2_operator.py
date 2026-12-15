@@ -160,7 +160,9 @@ def answer(request,g,n,judgment):
 
 
 def audit_operator(request):
-    slot,_,_,_=locations(request['name'])
+    from h2_readiness import journal_prefix
+    slot,_,_,approval=locations(request['name'])
+    grant=parse(pinned(regular(approval),request['grant']))
     work=folder(request['name'])
     first,last=verify_outer(request)
     check_holder(request,load(slot/'holder-created.json'))
@@ -168,6 +170,7 @@ def audit_operator(request):
             not (work/'declined.json').exists(),
             '外层等待早于持有者或操作者已经拒绝')
     previous=first['created']
+    length=grant['readiness']['prefix']['length']
     for label in IMAGES.values():
         item=load(slot/(label+'.request.json'))
         ack=load(slot/(label+'.ack.json'))
@@ -175,7 +178,10 @@ def audit_operator(request):
         marks=load(slot/(label+'.json'))['marks']
         require(previous<=item['qpc']<=marks['image_ready']<=offered and ack['qpc']<last['end'],
                 '读图交接、原意见或外层等待错序')
+        require(positive(ack['length']) and length<ack['length'],'读图原日志没有从核准前缀继续追加')
+        length=ack['length']
         previous=ack['qpc']
+    journal_prefix(grant['operator'],Path(grant['journal']),length)
     return last['original_wait']
 
 
@@ -206,7 +212,11 @@ def run(action,name,frame=None,judgment=None):
     if action in ('watch','start'):
         request,g=read_authority(name)
         if action=='watch':
-            sys.exit(watch(request))
+            from contextlib import ExitStack
+            from h2_readiness import hold_sources
+            with ExitStack() as stack:
+                hold_sources(stack,request,g)
+                sys.exit(watch(request))
         check_machine(True)
         slot,root,_,_=locations(name)
         require(not any(p.exists() for p in (slot,root,ONCE,folder(name))),'正式机会已消费或目录不新')

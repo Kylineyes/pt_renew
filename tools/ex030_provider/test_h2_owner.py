@@ -109,12 +109,12 @@ class OwnerTest(unittest.TestCase):
                   sources=source,dispatch_allowed=True)
         grant=dict(run=NAME,operator=SESSION,journal='model',model='cyxbmw/gpt-6.2-sol',thinking='high',windows_session=2,
                    idle_confirmed=True,issuer=ISSUER,confirmed=start-1,start=start,stamp=123,prepare_until=start+300*HZ,
-                   confirmation=dict(journal='issuer-model'))
+                   confirmation=dict(journal='issuer-model'),readiness=dict(scope='model'))
         def check(p,g,at=start):
             raw=compact(p)
             doc=compact(dict(g,plan=sha(raw)))
-            with patch.object(gate,'pins',return_value=(sha(raw),sha(doc))):
-                return gate.validate(NAME,raw,doc,SESSION,'model',source,at)
+            with patch.object(gate,'pins',return_value=(sha(raw),sha(doc))),patch('h2_readiness.check_readiness'):
+                return gate.validate_documents(NAME,raw,doc,SESSION,'model',source,at)
         request,_=check(plan,grant,start+300*HZ-1)
         self.assertEqual(request['start'],start)
         for t in (start-1,start+300*HZ):
@@ -132,8 +132,9 @@ class OwnerTest(unittest.TestCase):
 
     def test_operator(self):
         rows=[dict(type='session',id=SESSION),dict(type='model_change',provider='cyxbmw',modelId='gpt-6.2-sol'),
-              dict(type='thinking_level_change',thinkingLevel='high')]
-        raw=b''.join(compact(row)+b'\n' for row in rows)
+              dict(type='thinking_level_change',thinkingLevel='high'),
+              dict(type='message',message=dict(role='assistant',provider='cyxbmw',model='gpt-6.2-sol',thinkingLevel='high'))]
+        raw=b''.join(compact(dict(row,id=row.get('id',str(i))))+b'\n' for i,row in enumerate(rows))
         gate.operator(raw,SESSION)
         for bad in (raw[:-1],raw+raw,raw+compact(dict(rows[1],provider='other'))+b'\n',
                     raw+compact(dict(rows[2],thinkingLevel='low'))+b'\n'):
