@@ -1,0 +1,64 @@
+#pragma once
+// 离屏采样交接。只在原 stdin 管道等待当前样本，不读取桌面或接受目标、输入路径。
+#include <QCryptographicHash>
+#include <QElapsedTimer>
+
+namespace {
+bool writeSample(const QByteArray& data) {
+    const auto line=data+'\n';
+    return std::fwrite(line.constData(),1,size_t(line.size()),stdout)==size_t(line.size()) && std::fflush(stdout)==0;
+}
+
+bool pairedSample(QJsonObject row, pt::MainWindow& window, QMenu* menu, QTabBar* tabs) {
+    const auto pipe=GetStdHandle(STD_INPUT_HANDLE);
+    if (GetFileType(pipe)!=FILE_TYPE_PIPE) return false;
+    DWORD available=0;
+    if (!PeekNamedPipe(pipe,nullptr,0,nullptr,&available,nullptr) || available) return false;
+    auto* focus=QApplication::focusWidget();
+    const int index=tabs->currentIndex();
+    const auto popup=QApplication::activePopupWidget();
+    FILETIME birth,exitTime,kernel,user;
+    if (!GetProcessTimes(GetCurrentProcess(),&birth,&exitTime,&kernel,&user)) return false;
+    row["birth"]=QString::number((quint64(birth.dwHighDateTime)<<32)|birth.dwLowDateTime);
+    row["thread"]=int(GetCurrentThreadId());
+    row["platform"]=QApplication::platformName();
+    row["main"]=QString::number(quintptr(window.winId()));
+    row["other"]=QString::number(popup ? quintptr(popup->winId()) : 0);
+    row["scale"]=window.devicePixelRatioF();
+    auto stable=[&] {
+        return window.isVisible() && window.isActiveWindow() && !QApplication::activeModalWidget()
+            && focus && focus==QApplication::focusWidget() && index==tabs->currentIndex()
+            && popup==QApplication::activePopupWidget() && (popup==nullptr || popup==menu)
+            && row["popup"].toBool()==menu->isVisible()
+            && row["main"].toString()==QString::number(quintptr(window.winId()))
+            && row["other"].toString()==QString::number(popup ? quintptr(popup->winId()) : 0)
+            && row["scale"].toDouble()==window.devicePixelRatioF();
+    };
+    if (!stable()) return false;
+    const auto data=QJsonDocument(row).toJson(QJsonDocument::Compact);
+    const auto digest=QCryptographicHash::hash(data,QCryptographicHash::Sha256).toHex();
+    const auto expected=QByteArray("offline:")+QByteArray::number(row["seq"].toInt())+':'+digest+'\n';
+    QElapsedTimer clock;
+    clock.start();
+    if (!writeSample(data)) return false;
+    // 本界限仅用于离屏进程联测；不是 Windows 动作时限。
+    QByteArray received;
+    while (clock.elapsed()<1500) {
+        QTest::qWait(2);
+        if (!stable() || !PeekNamedPipe(pipe,nullptr,0,nullptr,&available,nullptr)) return false;
+        if (!available) continue;
+        char buf[96];
+        DWORD size=0;
+        if (available>sizeof(buf) || !ReadFile(pipe,buf,available,&size,nullptr) || !size) return false;
+        received.append(buf,size);
+        if (!expected.startsWith(received)) return false;
+        if (received!=expected) continue;
+        const auto after=snapshot(window);
+        if (after!=row["tree"].toObject() || !stable() || clock.elapsed()>=1500) return false;
+        QJsonObject end{{"ack",QString::fromLatin1(digest)},{"seq",row["seq"]},{"after",after},
+            {"focus",name(QApplication::focusWidget())},{"ms",clock.elapsed()}};
+        return writeSample(QJsonDocument(end).toJson(QJsonDocument::Compact));
+    }
+    return false;
+}
+}
