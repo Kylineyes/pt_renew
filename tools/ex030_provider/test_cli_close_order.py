@@ -28,7 +28,7 @@ def originals(version):
         cases+=('net-only',)
     if version in ('v6','v7'):
         cases+=('b-pending','b-first')
-    archived={'v2':'cc0d088','v3':'92581ef','v4':'92581ef','v5':'92581ef','v6':'3e0340f'}.get(version)
+    archived={'v2':'cc0d088','v3':'92581ef','v4':'92581ef','v5':'92581ef','v6':'3e0340f','v7':'b181b6d'}.get(version)
     check_files(folder,archived)
     return {case:([parse(line) for line in read(folder/(case+'.jsonl')).splitlines()],
                   int(read(folder/(case+'.exit')))) for case in cases}

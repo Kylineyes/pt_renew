@@ -23,9 +23,16 @@ public:
 };
 }
 
+#ifdef PT_TAB_SAMPLER
+#include "CliTabSampler.h"
+#endif
+
 int main(int argc,char** argv) {
     if (argc!=2 || qgetenv("QT_QPA_PLATFORM")!="offscreen") return 2;
     const QString mode=QString::fromLatin1(argv[1]);
+#ifdef PT_TAB_SAMPLER
+    if (mode!="letter-b" && mode!="menu" && mode!="net") return 2;
+#endif
     const bool escape=mode=="escape", keyboard=mode=="letter-b";
     if (mode!="letter" && mode!="search" && mode!="menu" && mode!="net" && !escape && !keyboard) return 2;
     pt::test::FileDialogTestEnvironment env;
@@ -88,11 +95,17 @@ int main(int argc,char** argv) {
             const auto box=menu->frameGeometry();
             row["popupRect"]=QJsonArray{box.x(),box.y(),box.width(),box.height()};
         }
+#ifdef PT_TAB_SAMPLER
+        receiver.first.clear();
+        return !tree.isEmpty() && selected.size()==1 && selected.first().toString()==tabs->tabText(tabs->currentIndex())
+            && pairedSample(row,window,menu,tabs);
+#else
         const auto raw=QJsonDocument(row).toJson(QJsonDocument::Compact)+'\n';
         std::fwrite(raw.constData(),1,size_t(raw.size()),stdout);
         std::fflush(stdout);
         receiver.first.clear();
         return !tree.isEmpty() && selected.size()==1 && selected.first().toString()==tabs->tabText(tabs->currentIndex());
+#endif
     };
     auto click=[&](QWidget* target,QPoint point) {
         if (QApplication::activePopupWidget() || !target->visibleRegion().contains(point)) return false;
@@ -134,6 +147,13 @@ int main(int argc,char** argv) {
         if (!record("after-letter")) return 25;
     } else {
         auto inspect=[&](const char* phase) {
+#ifdef PT_TAB_SAMPLER
+            // 后台完成不表示标签换行及停靠区布局已落定。只在首次请求前处理布局，不重采已发样本。
+            QTest::qWait(30);
+            const auto layout=snapshot(window);
+            QTest::qWait(30);
+            if (layout.isEmpty() || layout!=snapshot(window) || QApplication::activePopupWidget()) return false;
+#endif
             if (keyboard) {
                 if (QApplication::activePopupWidget() || QApplication::focusWidget()!=canvas) return false;
                 QTest::keyClick(window.windowHandle(),Qt::Key_F);

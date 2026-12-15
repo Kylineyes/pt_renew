@@ -12,7 +12,7 @@ from test_cli_close_order import BASE, check_files
 BATCHES = {
     'v1': ('711c525', 'e656d3dee779e0286963bd687b2bfffbb044a976ce5077d762e709064a79e7ba'),
     'v2': ('69f506b', 'a07c56c4243e21d766148b220e209d40e5e79951c221e586b7f8654ee00e954e'),
-    'v3': (None, '36ffed1f994d121cca6228ed401c0e3d940ba7ef70f8fff7c5b3ceaff354eccd'),
+    'v3': ('b181b6d', '36ffed1f994d121cca6228ed401c0e3d940ba7ef70f8fff7c5b3ceaff354eccd'),
 }
 TAB = '网表与引脚映射（只读）'
 NET = ('netlistOpen', 'netlistClear', 'netlistSource', 'netlistStatus')
