@@ -246,6 +246,62 @@ class Model(unittest.TestCase):
                 hold.assert_called_once()
         self.assertFalse(plan.exists() or approval.exists())
 
+    def prepare_model(self,after):
+        # 仅在临时夹具中测等待者的核验顺序。计划和批准没有磁盘文件，整包占用单独实测。
+        base=self.operator.parent
+        plan,grant=base/'unused-plan',base/'unused-grant'
+        docs={plan:self.plan,grant:compact(self.g)}
+        regular,lock=ready.regular,ready.lock_file
+        def model_lock(stack,path,pin):
+            if path in docs:
+                self.assertEqual(sha(docs[path]),pin)
+            else:
+                lock(stack,path,pin)
+        def occupy(stack):
+            # 到这里必须仍占用模型来源和冻结清单；操作对象仅为临时文件。
+            for p in (self.script,self.manifest):
+                with self.assertRaises(PermissionError),p.open('ab'):
+                    pass
+            return after()
+        with ExitStack() as stack,patch.object(gate,'pins',return_value=(self.request['plan'],self.request['grant'])), \
+             patch.object(gate,'locations',return_value=(None,None,plan,grant)), \
+             patch.object(ready,'read',side_effect=lambda p:docs[p] if p in docs else read(p)), \
+             patch.object(ready,'regular',side_effect=lambda p:p if p in docs else regular(p)), \
+             patch.object(ready,'lock_file',side_effect=model_lock),patch.object(ready,'hold_package',side_effect=occupy), \
+             patch.object(gate,'tick',side_effect=lambda:self.now), \
+             patch.object(gate.time,'time_ns',side_effect=lambda:self.g['confirmation']['start_wall_ns']+
+                          (self.now-self.request['start'])*100),patch.object(ready,'claim',side_effect=AssertionError):
+            ready.hold_sources(stack,self.request,self.g)
+        self.assertFalse(plan.exists() or grant.exists())
+
+    def test_expiry_during_occupation(self):
+        self.validate()
+        end=self.g['prepare_until']
+        def finish(at):
+            self.now=at
+            return dict(binding=gate.binding())
+        self.prepare_model(lambda:finish(end-1))
+        self.now=self.request['start']+4*HZ
+        with self.assertRaisesRegex(ValueError,'准备期已过'):
+            self.prepare_model(lambda:finish(end))
+
+    def test_new_input_during_occupation(self):
+        self.validate()
+        def change():
+            with self.issuer.open('ab') as stream:
+                stream.write(lines(dict(type='message',id='next',message=dict(role='user'))))
+            return dict(binding=gate.binding())
+        with self.assertRaisesRegex(ValueError,'新用户指令'):
+            self.prepare_model(change)
+
+    def test_crossed_occupation(self):
+        self.validate()
+        with self.assertRaisesRegex(ValueError,'跨批'):
+            self.prepare_model(lambda:dict(binding=dict(gate.binding(),hello='previous')))
+        self.request['binding']=None
+        with self.assertRaisesRegex(ValueError,'跨批'):
+            self.prepare_model(lambda:self.fail('不应占用整包'))
+
     def test_unique_inspection(self):
         wrong=deepcopy(self.call)
         wrong['message']['content'][0]['arguments']['command']+=' --other'
