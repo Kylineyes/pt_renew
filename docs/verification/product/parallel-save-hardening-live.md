@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -387,7 +387,7 @@ python -X utf8 -I -S -B tools/ex030_provider/h2_candidate.py --verify bbb6004e91
 | 10 | 新退场框原图 | 219.4021 | 223.5678 | `343795cf` |
 | 11→12 | 退场放弃 | 136.0863 | 172.3559 | 20.2836 ms |
 
-- **时限与图像。** 以首次守卫前为起点。首图提供方耗时 378.0167 ms，双路汇合 486.1244 ms，完整发布距离 500 ms 只余 **3.3266 ms**，不能推断下次稳定通过。三个确认框图像文件都是 9460 字节、摘要相同，控制窗 9337 字节。前两次取自同一原框，末图取自不同的新框；四次请求、快照、文件和实际读取回执各自独立，不能按图像摘要去重或重用索引。表中原窗新树耗时自各自点击发出起算，均早于按钮释放。
+- **时限与图像。** 以首次守卫前为起点。首图提供方耗时 378.0167 ms，双路汇合 486.1244 ms，原图和请求写完距离 500 ms 只余 **3.3266 ms**，未记录标记写完时钟；见[H2 首图时限](#ex030-h2-image-budget)，不能推断下次稳定通过。三个确认框图像文件都是 9460 字节、摘要相同，控制窗 9337 字节。前两次取自同一原框，末图取自不同的新框；四次请求、快照、文件和实际读取回执各自独立，不能按图像摘要去重或重用索引。表中原窗新树耗时自各自点击发出起算，均早于按钮释放。
 - **转焦实测。** 主窗 6029992，业务框 2359454，业务放弃发出后 124.6165 ms 原框销毁。以销毁为零点：1.4979 ms 外层重读返回 false；6.1788 ms 核完原 A、工作副本、三线几何、修订 3、已修改、可撤销不可重做且无挂起，此时控制窗句柄和显示次数均为 0。10.3291 ms 首次显示控制窗 7341328，前景已到控制窗但 Qt 焦点仍记为画布，**不能据此点击**。20.7376 ms 首次取得一致的 Win32 观察，46.2126 ms Qt 确认“正常收尾”焦点，86.7141 ms 记录就绪，103.7721 ms 独立原线程复核完成。`business.json` 的 7 个样本中，后 5 个前后前景、活动窗与线程焦点都指向新控制窗。
 - **自然退出。** 唯一 `user-stop` 后排空，由主窗直接拥有新退场框 2556062，默认取消。独立点击放弃后主窗先关闭，控制窗随后关闭，再观察 4119.8073 ms。共 2179 条 Qt 事件、12 对请求响应、74 对作业进程事件。目标／直接持有者／外层原等待 0／0／0，零强退、零残留，输入未改。旧后台窗路径仍受阻；本次并未运行异步 B 或框内 C。正式 H2 须另行使诊断宿主支持此布局，核准同批新映像、启动器和适配器，不得直接套用本次合成 A 结果。
 - **只读复核。** 原槽在 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/`，原帧在 `build/pve30/<槽名>/trace/`。核过活动进程、路径、链接、完整集合、大小和摘要后移除 302 个运行时重复件，归档新增 0，删除及净减 173340468 字节，见 `transition/cleanup-late-live.json`。清理后 [P2 回归](../../../tools/ex030_provider/test_transition.py)共 113 项、候选 10 项、文档与几何 19 项通过，旧四批及原后台窗拒绝按各自证据复核。下列命令只读复核本批，结果不授予投递权限。
@@ -678,6 +678,52 @@ python -B -m unittest discover -s tools/ex030_provider -p test_h2_readiness.py -
 ~~~powershell
 python -B -m unittest discover -s tools/ex030_provider -p test_h2_fault_replay.py -v
 python -X utf8 -I -S -B tools/ex030_provider/test_h2_joint_wait.py --project-pve --review fault-a825bc51f7b147c58502716a78037ebf
+python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve verify
+~~~
+
+<a id="ex030-h2-image-budget"></a>
+
+#### H2 首图时限：历史关键路径、离线汇合后成本与纯内存预热对照
+
+基线 `f3f8984`，协调 Pi `01a27654-035e-72e5-9f94-8e4b8ac7c033`，证据 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/h2-image-budget/`。**结论：先验证提供方的纯内存预热候选，不改 500 ms 限制。** 本轮没有读桌面、发动作、签发计划或运行可见 H2；没有改写既有运行时。以下三种时钟不可拼成现场耗时。
+
+**1. [原槽复算](../../../tools/ex030_provider/test_h2_image_clock.py)。** 四个 P2 槽共七帧，核对原进程、双路原流、CLI 与侧车、目录空查询、目标窗口、快照、PNG 及已存在的发布记录。时间单位 ms，均从首次守卫前起算。两路并行，独立读取器都先完成，不加到 CLI 耗时上。冷批 505.1000 是原等待而非完成，预热批 501.7840 是核验，读数优化批 445.8260 是请求起点而非发布完成。三次旧失败均不追认。
+
+[延后首次显示成功批](#ex030-p2-late)的首图：
+
+| 时段 | 本段 ms | 累计 ms |
+|---|---:|---:|
+| 首次守卫前至 CLI 发布 | 3.5428 | 3.5428 |
+| 至运行时收到 RPC（含两项目录空查询） | 26.3281 | 29.8709 |
+| 至提供方发出 | 5.0744 | 34.9453 |
+| 提供方往返 | 378.0167 | 412.9620 |
+| 至 CLI 首字节 | 6.5408 | 419.5028 |
+| 首字节至 stdout EOF | 65.5428 | 485.0456 |
+| 两管道、原等待全部完成并汇合 | 1.0788 | 486.1244 |
+| 双路核验 | 6.9594 | 493.0838 |
+| 最终守卫、原图和请求写完 | 3.5896 | 496.6734 |
+
+独立读取器在 113.1548 ms 完成。首图比同框次图多 247.7597 ms，其中提供方差 234.0892 ms；首图提供方占总时间 76.1%。两个有七点时钟的首图中，读数优化批与延后批从截图调用前到快照验证前分别 59.7062 和 100.5973 ms，包含线程和矩形重核、采集、编码及快照组装，不能单独归因于 PNG 或渲染。见[计时点](../../../tools/ex030_provider/transition_build.py)。P2 在写完请求后记 image_published，之后才写就绪标记；[H2](../../../tools/ex030_provider/h2_reviews.py)另核 image_ready。不能把 P2 的 3.3266 ms 直接视作 H2 的可用余量。
+
+**2. [第 16 帧离线探针](../../../tools/ex030_provider/test_h2_image_tail.py)。** 先回放模型第 1～15 帧。临时目录内以虚构时钟和进程、既有 PNG 字节、模拟双路返回与焦点观测，走 Stage.sample、两次业务及输入前缀核验、真实原件读取、双树比对、末次守卫和 Reviews.ask。只在汇合后量实际 10 MHz QPC 差值，到就绪标记写完为止。提示截留在内存，首次等待前停止，无意见或续行。没有计入真实进程、管道存活、输入桌面、前景、原线程和窗口查询，也没有覆盖长时累积的 Qt 脉冲规模。
+
+40 份样本 `measurement.json`（`cc3564e0…`）中位数 7.34955 ms、最近秩 P95 11.4294、最大 12.5676。就绪标记阶段中位数 0.2949，最大 1.0160。对照旧汇合后剩余 13.8756 ms，最慢样本差额仅 1.3080 ms，**不代表现场可通过**。模拟请求写完恰达 500 ms、标记写完恰达 500 ms、标记写失败和 PNG 不匹配，均保留当时已有的原流、等待和阶段时钟，不出现读图提示。标记写完才超时的反例中，文件确实存在，故不能只凭其存在交图。
+
+**3. [纯内存](../../../tools/ex030_provider/test_h2_image_memory.py)与[提供方启动环境](../../../tools/ex030_provider/test_h2_image_provider.py)对照。** 三组各 12 个独立 Windows PowerShell 进程，每组按原、预热、预热、原顺序交替三轮。不含真实窗口参数、UIA 读取、抓图或许可。两臂均保留既有 8×8 初始化；额外预热只用空请求字段、383×158 合成位图和合成按钮对象。后两组为临时脚本，握手前预热，唯一无目标握手 EOF 后测量；握手响应去除行尾与绑定包历史回执相同，动作与截图能力关闭。最后一组两臂先走移动阶段的三条 Where-Object 筛选，避免把通用筛选首次开销都计入收益。
+
+| 样本组 | 原中位 ms | 预热后中位 ms | 预热臂准备片段中位 ms |
+|---|---:|---:|---:|
+| memory.json，独立纯函数 | 25.50455 | 1.71630 | 24.45980 |
+| provider.json，握手环境 | 20.65480 | 1.92395 | 24.44385 |
+| prior.json，另含前序筛选 | 15.08385 | 1.92250 | 23.26550 |
+
+末组请求字段处理 5.80525→0.25835 ms、合成 PNG 编码 1.30505→1.22740 ms、按钮筛选 7.97135→0.43520 ms（各自中位数不可相加）。优先验证请求字段与筛选的同函数预热，不应为编码改变格式、尺寸或内容。**13.16135 ms 是模型中位数差，不是现场节省值**；运行时实际 Assert-FinishSnap 仍为原实现，尚未共享试验筛选函数。下一步需独立候选、核对筛选结果和所有拒绝分支、无目标握手及批次重核，不能直接替换现有绑定包。
+
+[专项回归](../../../tools/ex030_provider/test_h2_image_budget.py) 10 项，P2 113、H2 120、文档与几何 19，共 252 项通过。`final.log`、`regression.log`。无遗留临时槽或试验进程；删除已被最终日志覆盖的中间成功日志，净减 847 字节，无新增归档。只读历史与冻结数据复核、临时模型拒绝测试：
+
+~~~powershell
+python -X utf8 -I -S -B tools/ex030_provider/test_h2_image_clock.py
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_image_budget.py -v
 python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve verify
 ~~~
 
