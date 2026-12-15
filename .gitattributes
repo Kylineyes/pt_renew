@@ -21,6 +21,9 @@ tools/ex030_provider/CliTabEntry.cpp text eol=lf
 tools/build-cli-tab-entry.ps1 text eol=lf
 tools/cli_tab_entry.py text eol=lf
 tools/cli_tab_holder.py text eol=lf
+tools/cli_tab_timing.py text eol=lf
+tools/build-cli-tab-timing.ps1 text eol=lf
+tools/ex030_provider/CliTabTimed.h text eol=lf
 tools/ex030_provider/test-cli-close-order.ps1 text eol=lf
 
 # 冻结启动器与文件适配器保留原字节，禁止 Git 隐式改写现场摘要。
