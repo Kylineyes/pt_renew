@@ -770,7 +770,7 @@ struct Scene {
         return true;
     }
 
-    bool observeQt(bool dirty,bool tab) {
+    bool observeQt(bool dirty,bool tab,const QString& binding={}) {
         CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
         browser->show();browser->raise();QTest::qWait(75);
         CHECK(ours(&w) && QApplication::focusWidget()==canvas);
@@ -781,6 +781,11 @@ struct Scene {
             const auto tid=qint64(GetCurrentThreadId());
             auto* box=qobject_cast<QMessageBox*>(top);
             QJsonArray frameButtons;
+            int generation=0;
+            QObject focusWatch;
+            if (!binding.isEmpty()) {
+                QObject::connect(qApp,&QApplication::focusChanged,&focusWatch,[&](QWidget*,QWidget*) { ++generation; });
+            }
             if (tab) {
                 QJsonArray initial;
                 CHECK(buttons(box,false,initial) && key(box,Qt::Key_Tab));
@@ -804,29 +809,60 @@ struct Scene {
             QTimer monitor;
             bool valid=true;
             int samples=0;
+            QByteArray challenge;
+            const int needed=binding=="uia-abort"?2:4;
             auto witness=[&]() {
                 if (!dirty) return true;
                 QJsonArray current;
                 CHECK(buttons(box,tab,current) && current==frameButtons);
                 // 四次同步点只读取状态。读端不向窗口发送按键或消息。
-                if (samples==4) return true;
+                if (samples==needed) {
+                    if (binding.isEmpty() || !challenge.isEmpty() || !QFileInfo::exists("refresh.done")) return true;
+                    QFile file("refresh");
+                    if (!file.open(QIODevice::ReadOnly)) {
+                        note({{"失败行",__LINE__},{"刷新读取失败",file.errorString()}});
+                        return false;
+                    }
+                    challenge=file.read(65);
+                    file.close();
+                    CHECK(challenge.size()==64 && challenge.startsWith(nonce) && generation==0);
+                    // 仅负对照：故意在读端退出后切走再切回。最终焦点与最初相同，但代次已变化。
+                    if (binding=="uia-cycle") {
+                        QJsonArray away,back;
+                        CHECK(key(box,Qt::Key_Tab) && buttons(box,true,away) && generation==1);
+                        note({{"phase","away"},{"generation",generation},{"buttons",away}});
+                        CHECK(key(box,Qt::Key_Tab) && buttons(box,false,back) && back==frameButtons && generation==2);
+                    }
+                    CHECK(ours(box) && QApplication::focusWidget()==before && edit.dirty() && edit.revision()==3);
+                    note({{"phase","refresh"},{"generation",generation},{"challenge",QString::fromLatin1(challenge)},
+                          {"front",front},{"main",main},{"thread",tid},{"buttons",frameButtons},{"revision",3}});
+                    CHECK(create("refreshed",challenge) && create("refreshed.done",{}));
+                    return true;
+                }
                 const auto prefix=QString("sample-%1").arg(samples);
                 if (!QFileInfo::exists(prefix+".ask")) return true;
                 CHECK(unchanged(prefix+".ask",nonce));
-                note({{"sample",samples},{"buttons",current},{"front",front},{"thread",tid}});
+                CHECK(binding.isEmpty() || generation==0);
+                note({{"sample",samples},{"generation",generation},{"buttons",current},{"front",front},{"thread",tid}});
                 CHECK(create(prefix+".tmp",nonce) && QFile::rename(prefix+".tmp",prefix+".ack"));
                 ++samples;
                 return true;
             };
             QObject::connect(&monitor,&QTimer::timeout,&loop,[&]{
                 valid=valid && ours(top) && QApplication::focusWidget()==before && tick()-start<55000000 && witness();
-                if (!valid || QFileInfo::exists("observed")) loop.quit();
+                if (!valid || QFileInfo::exists(binding.isEmpty()?"observed":"settle.done")) loop.quit();
             });
             monitor.start(10);
             loop.exec();
             monitor.stop();
-            CHECK(valid && unchanged("observed",nonce) && ours(top) && QApplication::focusWidget()==before
-                  && (!dirty || (samples==4 && witness())));
+            CHECK(valid && ours(top) && QApplication::focusWidget()==before && (!dirty || (samples==needed && witness())));
+            if (!binding.isEmpty()) {
+                CHECK(!challenge.isEmpty() && unchanged("settle",challenge) && !QFileInfo::exists("observed")
+                      && generation==(binding=="uia-cycle"?2:0));
+                note({{"phase","settled"},{"generation",generation},{"front",front},{"main",main}});
+                return true;
+            }
+            CHECK(unchanged("observed",nonce));
             note({{"phase","observed"},{"main",main},{"front",front}});
             return true;
         };
@@ -837,9 +873,22 @@ struct Scene {
         QObject witness{nullptr};
         QTimer::singleShot(85,&witness,[&] {
             auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            if (!box || !observe(box) || !ours(box) || box!=QApplication::activeModalWidget()) return;
+            if (!box) return;
+            if (!observe(box)) {
+                // 保留失败，避免父端在窗口已经停止取样后继续空等。
+                if (!binding.isEmpty() && ours(box) && box==QApplication::activeModalWidget()
+                    && box->parentWidget()==&w && box->objectName()=="discardChangesDialog") box->reject();
+                return;
+            }
+            if (!ours(box) || box!=QApplication::activeModalWidget()) return;
             QJsonArray restored;
             if ((tab && !key(box,Qt::Key_Tab)) || !buttons(box,false,restored)) return;
+            if (!binding.isEmpty()) {
+                // 诊断无任何放行分支，由本进程直接拒绝对话框，绝不根据文件执行按钮动作。
+                box->reject();
+                seen=!box->isVisible();
+                return;
+            }
             auto* cancel=box->defaultButton();
             seen=cancel && box->buttonRole(cancel)==QMessageBox::RejectRole && click(box,cancel,cancel->rect().center());
         });
@@ -1321,6 +1370,8 @@ bool run(const QString& mode,const QString& path) {
     bool ok=false;
 #ifdef PT_COLD_UIA
     if (mode=="uia-main" || mode=="uia-dirty" || mode=="uia-tab") ok=scene.observeQt(mode!="uia-main",mode=="uia-tab");
+    else if (mode=="uia-bound" || mode=="uia-cycle" || mode=="uia-stale" || mode=="uia-abort")
+        ok=scene.observeQt(true,false,mode);
     else if (mode=="native-uia-net") ok=scene.observeFile();
 #elif defined(PT_WORKER_WINDOW)
     if (mode=="net-control" || mode=="net-delete" || mode=="copper-control" || mode=="copper-delete")

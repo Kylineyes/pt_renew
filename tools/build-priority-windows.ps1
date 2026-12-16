@@ -35,7 +35,8 @@ if ($WorkerWindow) {
 }
 if ($ColdUia) {
     if ($WorkerWindow -or $OfflineSession) { throw '只读冷探针不混用其它诊断构建' }
-    $files+=@("$PSScriptRoot/PriorityUia.cpp","$PSScriptRoot/priority_uia.py","$qt/bin/Qt6Core.dll")
+    $files+=@("$PSScriptRoot/PriorityUia.cpp","$PSScriptRoot/priority_uia.py","$qt/bin/Qt6Core.dll",
+              "$PSScriptRoot/priority_uia_fields.py","$PSScriptRoot/priority_binding.py")
 }
 $initial=Get-FileHash -LiteralPath $files | Select-Object Path,Hash
 $null=New-Item -ItemType Directory -Path $build,$slot,"$build/tmp"
