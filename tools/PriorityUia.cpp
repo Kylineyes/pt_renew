@@ -32,6 +32,11 @@ struct Handle {
 };
 struct Ticket {
     DWORD pid=0,stamp=0,thread=0,parentId=0;
+    const QString mode=QDir::current().dirName();
+    const bool passive=mode.startsWith("uia-read-");
+    const bool canvas=passive || mode.startsWith("uia-canvas-");
+    const bool library=canvas && (mode.endsWith("-lib") || mode.endsWith("-libclear"));
+    const HWND initial=passive?GetForegroundWindow():nullptr;
     quint64 born=0,parentBorn=0;
     HWND main=nullptr,front=nullptr;
     qint64 deadline=0;
@@ -39,7 +44,10 @@ struct Ticket {
     void guard() const {
         LASTINPUTINFO input{sizeof(input)};
         MUST(now()<deadline && parent.matches(parentId,parentBorn) && target.matches(pid,born));
-        MUST(GetLastInputInfo(&input) && input.dwTime==stamp && GetForegroundWindow()==front);
+        MUST(GetLastInputInfo(&input) && input.dwTime==stamp);
+        if (passive) {
+            MUST(initial && initial!=main && initial!=front && GetForegroundWindow()==initial);
+        } else MUST(GetForegroundWindow()==front);
     }
     void bind(int argc,char** argv,Object& output) {
         DWORD server=0,n=0;
@@ -113,12 +121,17 @@ Object native(const Ticket& t) {
         RECT rect{};wchar_t name[1024]{},cls[256]{};
         MUST(GetWindowThreadProcessId(h,&pid)==t.thread && pid==t.pid && GetWindowRect(h,&rect));
         MUST(GetWindowTextW(h,name,1024)>0 && GetClassNameW(h,cls,256)>0);
-        MUST(GetWindow(h,GW_OWNER)==(h==t.main?nullptr:t.main) && bool(IsWindowEnabled(h))==(h==t.front));
+        MUST(GetWindow(h,GW_OWNER)==(h==t.main?nullptr:t.main) && bool(IsWindowEnabled(h))==(h==t.front || t.library));
         windows.append(Object{{"hwnd",id(h)},{"owner",id(GetWindow(h,GW_OWNER))},{"enabled",bool(IsWindowEnabled(h))},
             {"name",QString::fromWCharArray(name)},{"class",QString::fromWCharArray(cls)},{"rect",box(rect)},
             {"dpi",int(GetDpiForWindow(h))}});
     }
     GUITHREADINFO gui{sizeof(gui)};
+    if (t.passive) {
+        MUST(GetGUIThreadInfo(t.thread,&gui) && !gui.hwndActive && !gui.hwndFocus);
+        t.guard();
+        return {{"windows",windows},{"front",0},{"focus",0},{"passive",true}};
+    }
     MUST(GetGUIThreadInfo(t.thread,&gui) && gui.hwndActive==t.front && gui.hwndFocus
         && (gui.hwndFocus==t.front || IsChild(t.front,gui.hwndFocus)));
     Object result{{"windows",windows},{"front",id(t.front)},{"focus",id(gui.hwndFocus)}};
@@ -180,7 +193,8 @@ struct Tree {
         const bool fileButton=shell && (nameId.toString()=="1" || nameId.toString()=="2") && type==UIA_ButtonControlTypeId;
         const bool field=netState && (name=="netlistStatus" || name=="netlistDetails" || name=="fileInfoText"
                                      || name=="netlistClear" || name=="netlistSearch" || name=="boardCanvas");
-        if (!depth || field || filename || fileButton || (!shell && (focus.toBool() || name=="boardCanvas" || name=="netlistOpen"
+        const bool area=ticket.canvas && (name=="boardCanvas" || name=="libraryPreview");
+        if (!depth || field || area || filename || fileButton || (!shell && (focus.toBool() || name=="boardCanvas" || name=="netlistOpen"
                 || name=="copperAnalyze" || (ticket.main!=ticket.front && type==UIA_ButtonControlTypeId && depth<=5)))) {
             RECT rect{};UIA_HWND hwnd{};
             CALL(item->get_CachedBoundingRectangle(&rect));CALL(item->get_CachedNativeWindowHandle(&hwnd));
@@ -195,7 +209,8 @@ struct Tree {
                 row["fallbackOffscreen"]=current(item,UIA_IsOffscreenPropertyId,false);
                 row["currentState"]=current(item,UIA_LegacyIAccessibleStatePropertyId,true);
             }
-            if (field) {
+            if (area) row["description"]=property(item,UIA_FullDescriptionPropertyId);
+            if (field || area) {
                 row["value"]=property(item,UIA_ValueValuePropertyId);
                 row["readOnly"]=property(item,UIA_ValueIsReadOnlyPropertyId);
                 row["legacyValue"]=property(item,UIA_LegacyIAccessibleValuePropertyId);
@@ -240,10 +255,16 @@ void observe(const Ticket& t,Object& output) {
     auto focused=[&]() {
         t.guard();
         ComPtr<IUIAutomationElement> element;
+        if (t.passive) return QJsonValue(QJsonValue::Null); // 不查询其它进程的焦点对象
         CALL(uia->GetFocusedElementBuildCache(focusCache.Get(),&element));MUST(element);
         int pid=0;CALL(element->get_CachedProcessId(&pid));MUST(DWORD(pid)==t.pid);
         return property(element.Get(),UIA_RuntimeIdPropertyId);
     };
+    if (t.canvas) {
+        MUST(t.library==(t.main!=t.front));
+        for (auto key:{UIA_FullDescriptionPropertyId,UIA_HelpTextPropertyId,UIA_ValueValuePropertyId,
+                       UIA_LegacyIAccessibleValuePropertyId,UIA_ValueIsReadOnlyPropertyId}) CALL(cache->AddProperty(key));
+    }
     ComPtr<IUIAutomationCacheRequest> modalCache,shellCache;
     CALL(cache->Clone(&modalCache));
     CALL(modalCache->put_AutomationElementMode(AutomationElementMode_Full));
@@ -266,17 +287,17 @@ void observe(const Ticket& t,Object& output) {
             if (!windows.empty() && h==t.main) break;
             t.guard();
             ComPtr<IUIAutomationElement> root;
-            const bool modal=h!=t.main;
+            const bool modal=h!=t.main && !t.library;
             const bool shell=modal && before["windows"].toArray().last().toObject()["class"].toString()=="#32770";
             const auto nonce=output["nonce"].toString().toLatin1();
-            if (netState || (modal && !shell)) sample(t,i*2,nonce);
+            if (netState || (modal && !shell) || (t.canvas && h==t.main)) sample(t,i*2,nonce);
             const auto begin=now();
             auto* request=shell?shellCache.Get():(modal?modalCache.Get():cache.Get());
             CALL(uia->ElementFromHandleBuildCache(h,request,&root));MUST(root);
             const auto cached=now();
             Tree tree{t,shell,modal,netState};tree.walk(root.Get(),0);
             const auto walked=now();
-            if (netState || (modal && !shell)) sample(t,i*2+1,nonce);
+            if (netState || (modal && !shell) || (t.canvas && h==t.front)) sample(t,i*2+1,nonce);
             timings.append(Object{{"hwnd",id(h)},{"begin",begin},{"cached",cached},{"walked",walked}});
             output["timings"]=timings;
             windows.append(Object{{"hwnd",id(h)},{"count",tree.count},{"depth",tree.maxDepth},{"nodes",tree.nodes}});

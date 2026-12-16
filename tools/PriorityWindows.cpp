@@ -66,10 +66,21 @@ bool ours(QWidget* w) {
 }
 #define CHECK(x) do { if (!(x)) { note({{"失败行",__LINE__},{"条件",#x}}); return false; } } while (false)
 
+// 被动测量只允许未激活的本进程 Qt 窗口；与前景测试分批，不接受任何输入。
+bool passiveWindow(QWidget* window,HWND initial) {
+    LASTINPUTINFO input{sizeof(input)};
+    DWORD pid=0;
+    return live && initial && GetForegroundWindow()==initial && GetLastInputInfo(&input) && input.dwTime==stamp
+        && window && window->testAttribute(Qt::WA_ShowWithoutActivating) && window->isVisible()
+        && window->windowHandle() && window->windowHandle()->isExposed() && !QApplication::focusWidget()
+        && !QApplication::activeWindow() && !GetActiveWindow() && !GetFocus()
+        && GetWindowThreadProcessId(HWND(window->winId()),&pid)==GetCurrentThreadId() && pid==GetCurrentProcessId();
+}
+
 // 只抓当前测试窗口的 Qt 客户区，禁止回落到桌面或其它窗口。
-bool capture(QWidget* w,const QString& phase,QJsonObject record={}) {
+bool capture(QWidget* w,const QString& phase,QJsonObject record={},HWND passive=nullptr) {
     const auto begin=tick();
-    CHECK(ours(w));
+    CHECK(passive ? passiveWindow(w,passive) : ours(w));
     record["phase"]=phase;
     record["hwnd"]=QString::number(w->winId());
     record["focus"]=QApplication::focusWidget()?QApplication::focusWidget()->objectName():QString();
@@ -81,7 +92,7 @@ bool capture(QWidget* w,const QString& phase,QJsonObject record={}) {
         CHECK(file.open(QIODevice::ReadOnly));
         record["sha"]=QString::fromLatin1(QCryptographicHash::hash(file.readAll(),QCryptographicHash::Sha256).toHex());
     }
-    CHECK(ours(w));
+    CHECK(passive ? passiveWindow(w,passive) : ours(w));
     record["elapsed"]=tick()-begin;
     CHECK(record["elapsed"].toInteger()<5000000);
     note(record);
@@ -523,11 +534,14 @@ struct Scene {
     const BoardEditSession& edit=w.editSession();
     QSignalSpy boards{&w,&MainWindow::boardLoadFinished}, commands{&w,&MainWindow::commandInvoked};
     QAction* action(const char* name) {return w.findChild<QAction*>(name);}
-    bool expose() {
+    bool expose(bool waitForActive=false) {
         w.show();
         CHECK(canvas && browser && info && attr && why && QTest::qWaitForWindowExposed(&w,1500));
+        // 窗口暴露不等于激活。只等自然激活，仍在主窗声明的原期限内核前景和输入戳。
+        if (waitForActive) CHECK(QTest::qWaitForWindowActive(&w,500));
         QTest::qWait(60);
-        CHECK(ours(&w) && QApplication::focusWidget()==canvas);
+        CHECK(ours(&w));
+        CHECK(QApplication::focusWidget()==canvas);
         return true;
     }
     bool frame(const QString& stage,QJsonObject record={}) {
@@ -1233,12 +1247,118 @@ struct Scene {
         return true;
     }
 
+    // 同一个文档切换前后保留控件身份。库是非模态窗口，主板仍应持有自己的说明。
+    bool canvasProjection(QJsonObject& record,LibraryBrowser* lib) {
+        CHECK(!edit.dirty() && !edit.canUndo() && !edit.canRedo() && canvas->document()==edit.document().get());
+        record={{"revision",qint64(edit.revision())},{"mainTitle",w.windowTitle()}};
+        auto field=[&](BoardCanvas* area) {
+            CHECK(area && area->devicePixelRatioF()==1);
+            auto* node=QAccessible::queryAccessibleInterface(area);
+            CHECK(node && node->isValid() && node->object()==area && node->role()==QAccessible::Client);
+            const auto r=node->rect();
+            const auto* doc=area->document();
+            const auto text=area->documentNotice();
+            const auto description=node->text(QAccessible::Description);
+            CHECK(description==QString(text).replace('\n'," · ") && node->text(QAccessible::Name)=="板图工作区");
+            CHECK(!area->isVisible() || (!r.isEmpty() && r==QRect(area->mapToGlobal(QPoint()),area->size())));
+            const auto id=area->selection();
+            record[area->objectName()]=QJsonObject{{"id",qint64(QAccessible::uniqueId(node))},
+                {"enabled",area->isEnabled()},{"focus",area->hasFocus()},{"visible",area->isVisible()},
+                {"rect",QJsonArray{r.x(),r.y(),r.x()+r.width(),r.y()+r.height()}},
+                {"notice",text},{"description",description},{"hash",doc?doc->sha256:QString()},
+                {"hit",id && id->kind==PrimitiveKind::Track && id->index==0}};
+            return true;
+        };
+        return field(canvas) && (!lib || field(lib->findChild<BoardCanvas*>("libraryPreview")));
+    }
+
+    bool prepareCanvas(const QString& mode,LibraryBrowser*& lib) {
+        CHECK(selectFirst({250,300}));
+        QTest::qWait(45);
+        if (mode=="uia-canvas-board") return true;
+        QJsonObject initial;
+        CHECK(canvasProjection(initial,nullptr) && frame("before",{{"projection",initial}}));
+        if (mode=="uia-canvas-swap") {
+            CHECK(w.inspectFile(QFileInfo("MIXED.PCB").absoluteFilePath()));
+            QTest::qWait(60);
+            CHECK(edit.revision()==3 && selectFirst({1000,1012}));
+            QTest::qWait(45);
+            return true;
+        }
+        if (mode=="uia-canvas-clear") {
+            auto* close=action("file.close");
+            CHECK(close && close->isEnabled());
+            close->trigger();
+            QTest::qWait(60);
+            return !edit.document() && edit.revision()==3 && canvas->hasFocus();
+        }
+        lib=w.findChild<LibraryBrowser*>();
+        CHECK(lib && (mode=="uia-canvas-lib" || mode=="uia-canvas-libclear"));
+        w.openLibrary(QFileInfo("OWN.LIB").absoluteFilePath());
+        CHECK(drain(w) && lib->library() && QTest::qWaitForWindowExposed(lib,1200));
+        QTest::qWait(80);
+        auto* area=lib->findChild<BoardCanvas*>("libraryPreview");
+        CHECK(area && area->document() && click(lib,area,area->boardToScreen({0,0}).toPoint()));
+        QTest::qWait(45);
+        CHECK(area->hasFocus() && area->selection() && area->selection()->kind==PrimitiveKind::Track
+              && area->selection()->index==0);
+        if (mode=="uia-canvas-libclear") {
+            QJsonObject loaded;
+            CHECK(canvasProjection(loaded,lib) && capture(lib,"loaded",{{"projection",loaded}}));
+            auto* close=lib->findChild<QPushButton*>("libraryClose");
+            auto* search=lib->findChild<QLineEdit*>("librarySearch");
+            CHECK(close && search && click(lib,close,close->rect().center()));
+            QTest::qWait(60);
+            CHECK(!lib->library() && !area->document() && !area->isVisible() && click(lib,search,search->rect().center()));
+        }
+        return edit.revision()==2;
+    }
+
+    bool passiveCanvas(const QString& mode,LibraryBrowser*& lib,HWND initial) {
+        CHECK(initial && live && canvas && browser && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()));
+        w.setAttribute(Qt::WA_ShowWithoutActivating);
+        w.show();
+        CHECK(QTest::qWaitForWindowExposed(&w,1200) && passiveWindow(&w,initial));
+        QTest::qWait(75);
+        if (mode=="uia-read-board") return true;
+        QJsonObject before;
+        CHECK(canvasProjection(before,nullptr) && capture(&w,"before",{{"projection",before}},initial));
+        if (mode=="uia-read-swap") {
+            CHECK(w.inspectFile(QFileInfo("MIXED.PCB").absoluteFilePath()));
+        } else if (mode=="uia-read-clear") {
+            auto* close=action("file.close");
+            CHECK(close && close->isEnabled() && !edit.dirty());
+            close->trigger(); // 仅初始化本进程无修改文档的关闭状态，不投递按键或点击。
+            CHECK(!edit.document());
+        } else {
+            lib=w.findChild<LibraryBrowser*>();
+            CHECK(lib && lib->loadLibrary(QFileInfo("OWN.LIB").absoluteFilePath()));
+            lib->setAttribute(Qt::WA_ShowWithoutActivating);
+            lib->show();
+            CHECK(QTest::qWaitForWindowExposed(lib,1200) && passiveWindow(lib,initial));
+            if (mode=="uia-read-libclear") {
+                QTest::qWait(60);
+                QJsonObject loaded;
+                CHECK(canvasProjection(loaded,lib) && capture(lib,"loaded",{{"projection",loaded}},initial));
+                lib->clearLibrary();
+            }
+        }
+        QTest::qWait(75);
+        return passiveWindow(&w,initial) && (!lib || passiveWindow(lib,initial));
+    }
+
     bool observeQt(bool dirty,bool tab,const QString& binding={},const QString& netMode={}) {
         const bool project=!netMode.isEmpty();
-        if (netMode=="uia-state-narrow") w.resize(1100,760);
-        CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
+        const bool passive=netMode.startsWith("uia-read-");
+        const HWND initial=passive?GetForegroundWindow():nullptr;
+        const bool areaMode=passive || netMode.startsWith("uia-canvas-");
+        LibraryBrowser* lib=nullptr;
+        if (areaMode || netMode=="uia-state-narrow") w.resize(1100,760);
+        if (passive) {
+            CHECK(!dirty && !tab && binding.isEmpty() && passiveCanvas(netMode,lib,initial));
+        } else CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose(areaMode));
         QJsonArray results;
-        if (project) {
+        if (project && !areaMode) {
             CHECK(!dirty && !tab && binding.isEmpty() && !browser->netlist());
             QObject witness;
             QObject::connect(browser,&NetlistBrowser::netlistLoaded,&witness,[&](bool ok){results.append(ok);});
@@ -1259,10 +1379,17 @@ struct Scene {
                 }
             }
         }
-        browser->show();browser->raise();QTest::qWait(75);
-        CHECK(ours(&w) && QApplication::focusWidget()==canvas);
+        if (!passive) {
+            browser->show();browser->raise();QTest::qWait(75);
+            CHECK(ours(&w) && QApplication::focusWidget()==canvas);
+            if (areaMode) CHECK(prepareCanvas(netMode,lib));
+        }
+        auto projection=[&](QJsonObject& state) {
+            return areaMode ? canvasProjection(state,lib) : netProjection(state);
+        };
         auto observe=[&](QWidget* top) {
-            CHECK(ours(top) && !QApplication::activePopupWidget());
+            auto validWindow=[&] { return passive ? passiveWindow(top,initial) : ours(top); };
+            CHECK(validWindow() && !QApplication::activePopupWidget());
             const auto nonce=QCoreApplication::arguments().at(2).toLatin1();
             const auto main=QString::number(w.winId()),front=QString::number(top->winId());
             const auto tid=qint64(GetCurrentThreadId());
@@ -1279,7 +1406,7 @@ struct Scene {
                 CHECK(buttons(box,false,initial) && key(box,Qt::Key_Tab));
             }
             const auto before=QApplication::focusWidget();
-            CHECK(before && before->window()==top);
+            CHECK(passive ? !before : before && before->window()==top);
             if (dirty) {
                 const auto begin=tick();
                 QJsonArray after;
@@ -1287,12 +1414,13 @@ struct Scene {
                     {"focusIsDefault",before==box->defaultButton()},{"title",box->windowTitle()},{"buttons",frameButtons}})
                     && buttons(box,tab,after) && after==frameButtons && tick()-begin<5000000);
             } else {
-                if (project) CHECK(netProjection(projected));
-                CHECK(frame("canvas",{{"title",w.windowTitle()},{"canvasName",canvas->accessibleName()},
-                                      {"projection",projected},{"results",results}}));
+                if (project) CHECK(projection(projected));
+                if (lib || passive) CHECK(capture(top,"canvas",{{"title",top->windowTitle()},{"projection",projected}},initial));
+                else CHECK(frame("canvas",{{"title",w.windowTitle()},{"canvasName",canvas->accessibleName()},
+                                           {"projection",projected},{"results",results}}));
             }
             const auto start=tick();
-            note({{"phase","ready"},{"main",main},{"front",front},{"thread",tid},{"title",w.windowTitle()}});
+            note({{"phase","ready"},{"main",main},{"front",front},{"thread",tid},{"title",w.windowTitle()},{"passive",passive}});
             CHECK(create("ready.tmp",nonce) && QFile::rename("ready.tmp","ready"));
             // 保持 GUI 事件分派；不在每次处理完队列后让 GUI 线程休眠。
             QEventLoop loop;
@@ -1307,7 +1435,7 @@ struct Scene {
                     const auto prefix=QString("sample-%1").arg(samples);
                     if (!QFileInfo::exists(prefix+".ask")) return true;
                     QJsonObject current;
-                    CHECK(unchanged(prefix+".ask",nonce) && netProjection(current) && current==projected && generation==0);
+                    CHECK(unchanged(prefix+".ask",nonce) && projection(current) && current==projected && generation==0);
                     note({{"sample",samples},{"generation",generation},{"projection",current},{"front",front},{"thread",tid}});
                     CHECK(create(prefix+".tmp",nonce) && QFile::rename(prefix+".tmp",prefix+".ack"));
                     ++samples;
@@ -1350,13 +1478,13 @@ struct Scene {
                 return true;
             };
             QObject::connect(&monitor,&QTimer::timeout,&loop,[&]{
-                valid=valid && ours(top) && QApplication::focusWidget()==before && tick()-start<55000000 && witness();
+                valid=valid && validWindow() && QApplication::focusWidget()==before && tick()-start<55000000 && witness();
                 if (!valid || QFileInfo::exists(binding.isEmpty()?"observed":"settle.done")) loop.quit();
             });
             monitor.start(10);
             loop.exec();
             monitor.stop();
-            CHECK(valid && ours(top) && QApplication::focusWidget()==before && (!dirty || (samples==needed && witness())));
+            CHECK(valid && validWindow() && QApplication::focusWidget()==before && (!dirty || (samples==needed && witness())));
             if (!binding.isEmpty()) {
                 CHECK(!challenge.isEmpty() && unchanged("settle",challenge) && !QFileInfo::exists("observed")
                       && generation==(binding=="uia-cycle"?2:0));
@@ -1366,11 +1494,12 @@ struct Scene {
             CHECK(unchanged("observed",nonce));
             if (project) {
                 QJsonObject current;
-                CHECK(samples==needed && generation==0 && netProjection(current) && current==projected);
+                CHECK(samples==needed && generation==0 && projection(current) && current==projected);
             }
             note({{"phase","observed"},{"main",main},{"front",front}});
             return true;
         };
+        if (areaMode) return lib ? observe(lib) && lib->close() : observe(&w);
         if (!dirty) return observe(&w) && !edit.dirty() && edit.revision()==2;
         CHECK(selectFirst({250,300}) && key(&w,Qt::Key_Delete) && edit.dirty() && edit.revision()==3);
         const auto changed=edit.document();
@@ -1875,6 +2004,10 @@ bool run(const QString& mode,const QString& path) {
     bool ok=false;
 #ifdef PT_COLD_UIA
     if (mode=="uia-main" || mode=="uia-dirty" || mode=="uia-tab") ok=scene.observeQt(mode!="uia-main",mode=="uia-tab");
+    else if (mode=="uia-read-board" || mode=="uia-read-swap" || mode=="uia-read-clear"
+             || mode=="uia-read-lib" || mode=="uia-read-libclear") ok=scene.observeQt(false,false,{},mode);
+    else if (mode=="uia-canvas-board" || mode=="uia-canvas-swap" || mode=="uia-canvas-clear"
+             || mode=="uia-canvas-lib" || mode=="uia-canvas-libclear") ok=scene.observeQt(false,false,{},mode);
     else if (mode=="uia-state-empty" || mode=="uia-state-loaded" || mode=="uia-state-retained"
              || mode=="uia-state-cleared" || mode=="uia-state-narrow") ok=scene.observeQt(false,false,{},mode);
     else if (mode=="uia-bound" || mode=="uia-cycle" || mode=="uia-stale" || mode=="uia-abort")
