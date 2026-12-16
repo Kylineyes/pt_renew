@@ -8,6 +8,7 @@ from test_cli_priority_windows import BASE, ROOT, digest, phases
 from test_cli_library_dialog import inventory
 import priority_windows as host
 from priority_uia import audit_reader
+from priority_uia_fields import field_conflicts, modal_focus, BUTTON
 from h2_candidate import require
 from async_product_client.commands import COMMANDS
 from async_product_client.native import ReadOnlyUia
@@ -117,6 +118,23 @@ class PolicyTests(unittest.TestCase):
         self.assertIs(legacy.element(control)['offscreen'],False)
         self.assertIsNone(control.IsOffscreen)
 
+    def test_effective_default_evidence(self):
+        # 焦点和显式设置不能补齐 Legacy 默认位；按钮同 ID，按精确的树、类型、名称区分。
+        def button(name, index, state):
+            return dict(id=BUTTON, type=50000, name=name, hwnd=0, enabled=True, offscreen=False,
+                        focus=index == 2, runtime=[42, 10, 4, index], state=state,
+                        rect=[index * 10, 0, index * 10 + 9, 10], **{'class':'QPushButton'})
+        close = dict(id=None, type=50000, name='关闭', state=0, focus=False, **{'class':None})
+        for left, right, issues in [(0, 260, set()), (0, 4, {'未证实唯一默认取消'}),
+                                    (256, 260, {'未证实唯一默认取消'}), (256, 4, {'未证实唯一默认取消'}),
+                                    (0, None, {'默认位未知', '取消状态未知'})]:
+            with self.subTest(discard=left, cancel=right):
+                cancel = button('取消', 2, right)
+                nodes = [dict(rect=[0,0,30,20]), close, cancel, button('放弃更改', 1, left)]
+                found = set()
+                self.assertIs(modal_focus(dict(nodes=nodes, hwnd=10), found), cancel)
+                self.assertEqual(found, issues)
+
     def test_unknown_default(self):
         nodes=[dict(type=50000,name='放弃更改',state=0),dict(type=50000,name='取消',state=256)]
         self.assertEqual(defaults(nodes),['取消'])
@@ -137,6 +155,7 @@ class ColdUia(unittest.TestCase):
                    '0aec9ba8db9baf923a5958f24d5b4fd108be6e81bff50a98c660884a8f99bcfe',
                    'ac19806b1407470ac5f529dba0dc2aa9c5cf8e11f292f65b8491b2a7e0fdcf8e')
         data,qt=sample(self,exe,folder,'uia-main',['canvas','ready','observed'])
+        self.assertEqual(field_conflicts('uia-main', data, qt['ready']), set())
         windows,focus=projection(data)
         self.assertEqual(conflicts(data),{'root-id','root-class','canvas','netlistOpen','copperAnalyze'})
         self.assertEqual(qt['canvas']['focus'],'boardCanvas')
@@ -164,6 +183,8 @@ class ColdUia(unittest.TestCase):
                    '658bfb4c3be7659df96b59dd10de3be0e2c6a9d26b7a1e4710296ede401f2ccd',
                    '20545165433b52a427d9397a56512e041ba701257a9775634e8a28f7dca92237')
         data,qt=sample(self,exe,folder,'uia-dirty',['dialog','ready','observed','preserved'])
+        self.assertEqual(field_conflicts('uia-dirty', data, qt['ready']),
+                         {'主窗启用状态冲突', '未证实唯一默认取消'})
         self.assertEqual(qt['dialog']['default'],'取消')
         self.assertTrue(qt['dialog']['focusIsDefault'])
         self.assertEqual(qt['preserved']['revision'],3)
@@ -193,6 +214,8 @@ class ColdUia(unittest.TestCase):
                    '658bfb4c3be7659df96b59dd10de3be0e2c6a9d26b7a1e4710296ede401f2ccd',
                    '0ae39ef08c967106c68a8fcaf364debe261439e9f4451143549e15072622ce44')
         data,qt=sample(self,exe,folder,'native-uia-net',['before-file','ready','observed','cancelled'])
+        self.assertEqual(field_conflicts('native-uia-net', data, qt['ready']),
+                         {'主窗启用状态冲突', '窗口根可见性未知', '文件名(N):可见性未知'})
         self.assertEqual(qt['cancelled']['loaded'],0)
         self.assertEqual(qt['before-file']['file'],qt['cancelled']['file'])
         self.assertEqual(qt['cancelled']['revision'],2)
@@ -225,6 +248,61 @@ class ColdUia(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'根与原生窗口不符'):
             projection(data)
 
+    def test_identity_not_suffix_or_focus_flag(self):
+        folder = 'v25/windows-cold/uia-main'
+        original = host.load(BASE/folder/'uia.json')
+        ready = phases(folder)['ready']
+        for change in (dict(id='boardCanvas'), dict(type=50033), dict(rect=[0,0,4,4]),
+                       dict(runtime=[42,3,4,1]), dict(enabled=1), dict(state=False), dict(focus=False)):
+            broken = deepcopy(original)
+            for view in broken['rounds']:
+                canvas, = [n for n in view['windows'][0]['nodes'] if n['class'] == 'pt::BoardCanvas']
+                canvas.update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                field_conflicts('uia-main', broken, ready)
+        broken = deepcopy(original)
+        broken['rounds'][1]['windows'][0]['nodes'][0]['offscreen'] = 0
+        with self.assertRaisesRegex(ValueError, '双轮'):
+            field_conflicts('uia-main', broken, ready)
+
+    def test_owned_window_and_focus_must_match(self):
+        for folder, mode in [('v26/windows-modal/uia-dirty','uia-dirty'),
+                             ('v26/windows-netdialog/native-uia-net','native-uia-net')]:
+            data = host.load(BASE/folder/'uia.json')
+            ready = phases(folder)['ready']
+            for field, value in [('owner',0), ('dpi',120), ('enabled',False)]:
+                broken = deepcopy(data)
+                broken['native']['windows'][1][field] = value
+                with self.subTest(mode=mode, field=field), self.assertRaises(ValueError):
+                    field_conflicts(mode, broken, ready)
+            for problem in ('重复', '焦点漂移', '焦点错误', '背景状态'):
+                broken = deepcopy(data)
+                for view in broken['rounds']:
+                    main, dialog = view['windows']
+                    if problem == '重复':
+                        dialog['nodes'].append(deepcopy(dialog['nodes'][-1]))
+                    elif problem == '焦点漂移':
+                        view['after'] = [42, dialog['hwnd']]
+                    elif problem == '焦点错误':
+                        view['after'] = view['focus'] = [42, dialog['hwnd']]
+                    else:
+                        main['nodes'][0]['state'] &= ~1
+                with self.subTest(mode=mode, problem=problem), self.assertRaises(ValueError):
+                    field_conflicts(mode, broken, ready)
+
+    def test_file_edit_unknown_is_not_false(self):
+        folder = 'v26/windows-netdialog/native-uia-net'
+        ready = phases(folder)['ready']
+        original = host.load(BASE/folder/'uia.json')
+        for change in (dict(offscreen=0), dict(offscreen=True), dict(readOnly=None),
+                       dict(type=50033), dict(value='A.NET'), dict(hwnd=0)):
+            broken = deepcopy(original)
+            for view in broken['rounds']:
+                edit, = [n for n in view['windows'][1]['nodes'] if n['id'] == '1148']
+                edit.update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                field_conflicts('native-uia-net', broken, ready)
+
     def test_observer_binding(self):
         slot=BASE/'v26/windows-modal/uia-dirty'
         exe=ROOT/'build/priority-one/v26/priority.exe'
@@ -242,6 +320,8 @@ class ColdUia(unittest.TestCase):
         slot=BASE/folder
         data=host.load(slot/'uia.json')
         receipt=host.load(slot/'observer-exit.json')
+        with self.assertRaisesRegex(ValueError, '双轮'):
+            field_conflicts('uia-dirty', data, phases(folder)['ready'])
         self.assertTrue(receipt['late'])
         self.assertIsNone(receipt['original_wait'])
         self.assertGreater(data['finished'],data['deadline'])
