@@ -677,6 +677,59 @@ struct Scene {
     }
 #endif
 
+#ifdef PT_COLD_UIA
+    // 单个目标只服务一次冷读。原父进程核验读端退出后才允许目标正常收尾。
+    bool observeQt(bool dirty) {
+        CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
+        browser->show();browser->raise();QTest::qWait(75);
+        CHECK(ours(&w) && QApplication::focusWidget()==canvas);
+        auto observe=[&](QWidget* top) {
+            CHECK(ours(top) && !QApplication::activePopupWidget());
+            const auto nonce=QCoreApplication::arguments().at(2).toLatin1();
+            const auto main=QString::number(w.winId()),front=QString::number(top->winId());
+            const auto tid=qint64(GetCurrentThreadId());
+            const auto before=QApplication::focusWidget();
+            CHECK(before && before->window()==top);
+            if (dirty) {
+                auto* box=qobject_cast<QMessageBox*>(top);
+                CHECK(box && box->objectName()=="discardChangesDialog" && box->parentWidget()==&w
+                      && box->defaultButton() && box->defaultButton()==box->escapeButton()
+                      && box->buttonRole(box->defaultButton())==QMessageBox::RejectRole);
+                CHECK(capture(box,"dialog",{{"default",box->defaultButton()->text()},
+                    {"focusIsDefault",before==box->defaultButton()},{"title",box->windowTitle()}}));
+            } else {
+                CHECK(frame("canvas",{{"title",w.windowTitle()},{"canvasName",canvas->accessibleName()}}));
+            }
+            const auto start=tick();
+            note({{"phase","ready"},{"main",main},{"front",front},{"thread",tid},{"title",w.windowTitle()}});
+            CHECK(create("ready.tmp",nonce) && QFile::rename("ready.tmp","ready"));
+            while (!QFileInfo::exists("observed")) {
+                CHECK(ours(top) && QApplication::focusWidget()==before && tick()-start<55000000);
+                QTest::qWait(10);
+            }
+            CHECK(unchanged("observed",nonce) && ours(top) && QApplication::focusWidget()==before);
+            note({{"phase","observed"},{"main",main},{"front",front}});
+            return true;
+        };
+        if (!dirty) return observe(&w) && !edit.dirty() && edit.revision()==2;
+        CHECK(selectFirst({250,300}) && key(&w,Qt::Key_Delete) && edit.dirty() && edit.revision()==3);
+        const auto changed=edit.document();
+        bool seen=false;
+        QObject witness{nullptr};
+        QTimer::singleShot(85,&witness,[&] {
+            auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box || !observe(box) || !ours(box) || box!=QApplication::activeModalWidget()) return;
+            auto* cancel=box->defaultButton();
+            seen=cancel && box->buttonRole(cancel)==QMessageBox::RejectRole && click(box,cancel,cancel->rect().center());
+        });
+        CHECK(!w.close() && seen && !QApplication::activeModalWidget() && edit.document()==changed && edit.canUndo());
+        QTest::qWait(75);
+        CHECK(ours(&w) && edit.dirty() && edit.revision()==3 && frame("preserved"));
+        CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && edit.revision()==4 && !edit.dirty());
+        return true;
+    }
+#endif
+
     bool session(bool discard) {
         CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
         auto hwnd=HWND(w.winId());
@@ -1145,7 +1198,9 @@ struct Scene {
 bool run(const QString& mode,const QString& path) {
     Scene scene;
     bool ok=false;
-#ifdef PT_WORKER_WINDOW
+#ifdef PT_COLD_UIA
+    if (mode=="uia-main" || mode=="uia-dirty") ok=scene.observeQt(mode=="uia-dirty");
+#elif defined(PT_WORKER_WINDOW)
     if (mode=="net-control" || mode=="net-delete" || mode=="copper-control" || mode=="copper-delete")
         ok=scene.workerWindow(mode);
 #else
@@ -1225,7 +1280,17 @@ int main(int argc,char** argv) {
         else if (!since) since=tick();
         else if (tick()-since>4000000) {note({{"超时",modal->objectName()}});modal->reject();}
     });
+#ifdef PT_COLD_UIA
+    if (!live) return 3;
+    // 保留 GUI 事件循环；本组外部观察期间不使用其它用例的短模态守卫。
+    QTimer::singleShot(7600,[]{
+        if (auto* modal=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+            note({{"超时",modal->objectName()}});modal->reject();
+        }
+    });
+#else
     if (!native) guard.start();
+#endif
     bool ok=run(args[1],args[3]);
     note({{"closed",ok}});
     qInstallMessageHandler(nullptr);
