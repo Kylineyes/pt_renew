@@ -12,6 +12,22 @@
 
 namespace pt {
 
+namespace {
+struct Notice {
+    QString summary, limit;
+    QString text() const { return summary+QStringLiteral(" · ")+limit; }
+};
+
+Notice noticeFor(const BoardDocument& document) {
+    if (!document.sourceContext.isEmpty()) {
+        return {QStringLiteral("LIB 只读预览 · %1 个图元").arg(document.primitiveCount()),
+                QStringLiteral("未放置到板图，不支持编辑或保存")};
+    }
+    return {QStringLiteral("当前工作副本 · %1 个图元 · 可另存为新 PCB").arg(document.primitiveCount()),
+            QStringLiteral("轮廓近似，不可用于生产输出")};
+}
+}
+
 BoardCanvas::BoardCanvas(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("boardCanvas"));
     setFocusPolicy(Qt::StrongFocus);
@@ -32,6 +48,9 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     m_panning=false;
     m_hitTester.setDocument(m_document);
     m_snapIndex.setDocument(m_document.get());
+    // 同步槽也能读到新文档的完整说明；视觉换行不改变无障碍文本。
+    setAccessibleDescription(m_document ? noticeFor(*m_document).text() : QString());
+    if (generation != m_documentGeneration) return;
     m_measurementSnap = preserveView && snap;
     clearSnapPreview();
     setMouseTracking(false);
@@ -236,15 +255,10 @@ void BoardCanvas::zoomAt(qreal factor, const QPointF& anchor) {
 
 QString BoardCanvas::documentNotice() const {
     if (!m_document) return {};
-    const bool library=!m_document->sourceContext.isEmpty();
-    const auto summary=(library ? QStringLiteral("LIB 只读预览 · %1 个图元")
-                                : QStringLiteral("当前工作副本 · %1 个图元 · 可另存为新 PCB"))
-                           .arg(m_document->primitiveCount());
-    const auto limit=library ? QStringLiteral("未放置到板图，不支持编辑或保存")
-                             : QStringLiteral("轮廓近似，不可用于生产输出");
-    const auto line=summary+QStringLiteral(" · ")+limit;
+    const auto notice=noticeFor(*m_document);
+    const auto line=notice.text();
     // 优先将完整限制语移到下一行，避免裁掉“不可”或只露出半句。
-    return fontMetrics().horizontalAdvance(line)<=width()-32 ? line : summary+QLatin1Char('\n')+limit;
+    return fontMetrics().horizontalAdvance(line)<=width()-32 ? line : notice.summary+QLatin1Char('\n')+notice.limit;
 }
 
 void BoardCanvas::paintEvent(QPaintEvent*) {

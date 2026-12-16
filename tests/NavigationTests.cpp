@@ -4,6 +4,7 @@
 #include "ui/BoardCanvas.h"
 #include "ui/ComponentBrowser.h"
 #include "ui/MainWindow.h"
+#include <QAccessible>
 #include <QAction>
 #include <QFile>
 #include <QLineEdit>
@@ -64,6 +65,11 @@ private slots:
         for (int pixels : {13,16}) {
             auto font=canvas.font();font.setPixelSize(pixels);canvas.setFont(font);
             const auto notice=canvas.documentNotice();
+            auto* node=QAccessible::queryAccessibleInterface(&canvas);
+            QVERIFY(node && node->isValid());
+            QCOMPARE(node->text(QAccessible::Name),QStringLiteral("板图工作区"));
+            QCOMPARE(node->role(),QAccessible::Client);
+            QCOMPARE(node->text(QAccessible::Description),expected);
             QCOMPARE(QString(notice).replace(QLatin1Char('\n'),QStringLiteral(" · ")),expected);
             const int available=width-32;
             const auto fm=canvas.fontMetrics();
@@ -78,6 +84,31 @@ private slots:
         QVERIFY(canvas.selection() && canvas.selection()->kind==pt::PrimitiveKind::Pad && canvas.selection()->index==0);
         canvas.setDocument(nullptr);
         QVERIFY(canvas.documentNotice().isEmpty());
+        QVERIFY(canvas.accessibleDescription().isEmpty());
+    }
+    void accessibleNoticeFollowsDocument() {
+        pt::BoardCanvas canvas;
+        auto* node=QAccessible::queryAccessibleInterface(&canvas);
+        QVERIFY(node && node->isValid());
+        auto description=[&]{return node->text(QAccessible::Description);};
+        QVERIFY(description().isEmpty());
+        canvas.setDocument(board());
+        auto edited=board();
+        edited->pads.removeLast();
+        canvas.setDocument(edited,true);
+        QCOMPARE(description(),QStringLiteral("当前工作副本 · 1 个图元 · 可另存为新 PCB · 轮廓近似，不可用于生产输出"));
+        auto preview=board();
+        preview->sourceContext=QStringLiteral("LIB 封装 TEST");
+        connect(&canvas,&pt::BoardCanvas::selectionChanged,&canvas,[&]{
+            if (canvas.document()!=preview.get()) return;
+            QCOMPARE(description(),QStringLiteral("LIB 只读预览 · 2 个图元 · 未放置到板图，不支持编辑或保存"));
+            canvas.setDocument(nullptr);
+        });
+        canvas.setDocument(preview);
+        QVERIFY(!canvas.document());
+        QVERIFY(description().isEmpty());
+        canvas.setDocument(board());
+        QCOMPARE(description(),QStringLiteral("当前工作副本 · 2 个图元 · 可另存为新 PCB · 轮廓近似，不可用于生产输出"));
     }
     void componentModelAndSourceIndexes() {
         pt::ComponentTableModel model; QCOMPARE(model.rowCount(),0);
