@@ -567,6 +567,121 @@ struct Scene {
         return frame("successor");
     }
 
+    bool stacked() {
+        // 先在完整布局中取消排队请求。只在空板上整理停靠窗，不占用关板动作的时限。
+        QueueGate gate;
+        QSignalSpy nets(browser,&NetlistBrowser::netlistLoaded);
+        CHECK(gate.block());
+        const auto path=QFileInfo("B.PCB").absoluteFilePath();
+        w.requestOpenFileWithNetlist(path,QFileInfo("A.NET").absoluteFilePath());
+        auto* menu=w.findChild<QMenu*>("menu.F");
+        CHECK(menu && expose() && key(&w,Qt::Key_F));
+        const auto start=tick();
+        const auto loading=snapshot(w);
+        const auto busy=loading["fields"].toObject();
+        CHECK(ours(&w) && QApplication::activePopupWidget()==menu && QApplication::focusWidget()==canvas
+            && busy.size()==10 && busy["status"].toObject()["name"].toString().startsWith("正在后台读取板图")
+            && !action("file.open")->isEnabled() && !action("file.save_as")->isEnabled() && action("file.close")->isEnabled());
+        note({{"phase","queued"},{"tree",loading}});
+        CHECK(tick()-start<5000000);
+        QTest::keyClick(menu->windowHandle(),Qt::Key_C);
+        CHECK(commands.size()==1 && commands.first().first().toString()=="file.close" && !QApplication::activePopupWidget());
+        CHECK(gate.finish() && drain(w) && !edit.document() && edit.revision()==2 && boards.isEmpty() && nets.isEmpty());
+        auto* dock=w.findChild<QDockWidget*>("selectionDock");
+        auto* layers=w.findChild<QDockWidget*>("layerDock");
+        CHECK(layers && dock && w.dockWidgetArea(dock)==Qt::RightDockWidgetArea && dock->isVisible());
+        auto rect=[](const QRect& r) { return QJsonArray{r.x(),r.y(),r.width(),r.height()}; };
+        auto bounds=[](QWidget* v) { return QRect(v->mapToGlobal(QPoint()),v->size()); };
+        QTest::qWait(55);
+        // 只拖现有图元属性窗的标题栏；不调用 splitDockWidget、resizeDocks 或更改布局选项。
+        const QPoint from=dock->mapTo(&w,QPoint(dock->width()/3,dock->widget()->y()/2));
+        const QPoint to=layers->mapTo(&w,QPoint(layers->width()/2,5));
+        CHECK(w.childAt(from)==dock && w.childAt(to)==layers && !QApplication::activePopupWidget());
+        CHECK(frame("empty",{{"from",QJsonArray{from.x(),from.y()}},{"to",QJsonArray{to.x(),to.y()}},
+                             {"selection",rect(bounds(dock))},{"layers",rect(bounds(layers))}}));
+        CHECK(ours(&w));
+        QTest::mousePress(w.windowHandle(),Qt::LeftButton,Qt::NoModifier,from);
+        QTest::mouseMove(w.windowHandle(),from-QPoint(32,0));
+        QTest::mouseMove(w.windowHandle(),to);
+        QTest::mouseRelease(w.windowHandle(),Qt::LeftButton,Qt::NoModifier,to);
+        QTest::qWait(350);
+        note({{"phase","drop"},{"area",int(w.dockWidgetArea(dock))},{"floating",dock->isFloating()},
+              {"selection",rect(bounds(dock))},{"layers",rect(bounds(layers))},{"ours",ours(&w)}});
+        CHECK(ours(&w) && !dock->isFloating() && w.dockWidgetArea(dock)==Qt::LeftDockWidgetArea
+              && bounds(dock).bottom()<bounds(layers).top() && bounds(&w).contains(bounds(dock)));
+        QTabBar* bar=nullptr;
+        for (auto* b:w.findChildren<QTabBar*>()) if (b->isVisible() && b->count()==3 && b->tabText(2)==browser->windowTitle()) {
+            CHECK(!bar);bar=b;
+        }
+        CHECK(bar && bar->currentIndex()==0 && bar->tabText(0)==layers->windowTitle()
+              && bar->tabText(1)=="元件检索与定位（只读）" && bar->tabAt(bar->tabRect(2).center())==2);
+        // 拖动标题栏会改变焦点。固定点击空画布一次，不强制激活或依赖旧焦点。
+        CHECK(frame("docked") && !edit.document() && click(&w,canvas,canvas->rect().center()));
+        QTest::qWait(65);
+        auto* current=QApplication::focusWidget();
+        note({{"phase","canvas"},{"active",w.isActiveWindow()},{"main",QApplication::activeWindow()==&w},
+              {"focus",current?current->objectName():QStringLiteral("无焦点")},{"selected",bool(canvas->selection())}});
+        CHECK(ours(&w) && w.isActiveWindow() && current==canvas && !canvas->selection());
+        CHECK(click(&w,bar,bar->tabRect(2).center()));
+        auto inspect=[&](const QString& stage,bool loaded) {
+            QTest::qWait(75);
+            const auto before=snapshot(w);
+            QTest::qWait(75);
+            const auto after=snapshot(w);
+            note({{"phase",stage+"-stable"},{"tree",after},{"stable",before==after},
+                  {"focus",QApplication::focusWidget()?QApplication::focusWidget()->objectName():QString()},
+                  {"index",bar->currentIndex()},{"boards",qint64(boards.size())},{"nets",qint64(nets.size())}});
+            CHECK(!before.isEmpty() && before==after && browser->isVisible() && bar->currentIndex()==2);
+            CHECK(!browser->netlist() && !edit.dirty() && !edit.canUndo() && !edit.canRedo());
+            CHECK(QApplication::focusWidget()==canvas && nets.isEmpty() && boards.size()==int(loaded));
+            CHECK(key(&w,Qt::Key_F) && QApplication::activePopupWidget()==menu && menu->isVisible());
+            const auto at=tick();
+            const auto tree=snapshot(w);
+            const auto fields=tree["fields"].toObject();
+            const QRect popup=menu->frameGeometry();
+            CHECK(ours(&w) && fields.size()==10 && bounds(&w).contains(popup) && !popup.intersects(bounds(info))
+                && fields["netlistSource"].toObject()["value"]=="尚无网络来源"
+                && fields["netlistStatus"].toObject()["name"].toString().startsWith("尚无网表。")
+                && action("file.open")->isEnabled() && action("file.close")->isEnabled()==loaded
+                && action("file.save_as")->isEnabled()==loaded && edit.revision()==(loaded?3:2));
+            QJsonArray tabs;
+            auto* iface=QAccessible::queryAccessibleInterface(bar);
+            CHECK(iface && bar->count()==3 && bounds(&w).contains(bounds(bar)));
+            for (int i=0;i<3;++i) {
+                const auto box=bar->tabRect(i);
+                const auto name=bar->tabText(i);
+                const int need=bar->fontMetrics().horizontalAdvance(name);
+                auto* node=iface->child(i);
+                CHECK(node && node->role()==QAccessible::PageTab && node->text(QAccessible::Name)==name
+                    && node->state().selected==(i==2) && bar->rect().contains(box) && box.width()>=need
+                    && bar->tabAt(box.center())==i && w.childAt(bar->mapTo(&w,box.center()))==bar);
+                for (auto* button:bar->findChildren<QToolButton*>()) CHECK(!button->isVisible());
+                tabs.append(QJsonObject{{"name",name},{"width",box.width()},{"text",need},{"selected",i==2}});
+            }
+            int gap=w.height();
+            for (auto name:{"netlistOpen","netlistClear","netlistSource","netlistStatus"}) {
+                auto* child=browser->findChild<QWidget*>(name);
+                CHECK(child && child->isVisible() && QRegion(child->rect()).subtracted(child->visibleRegion()).isEmpty());
+                const auto box=bounds(child);
+                CHECK(bounds(browser).contains(box) && !popup.intersects(box) && fields[name].toObject()["rect"].toArray()==rect(box));
+                gap=qMin(gap,box.top()-popup.bottom()-1);
+            }
+            CHECK(gap>0 && !popup.intersects(bounds(bar)) && bounds(dock).bottom()<bounds(browser).top());
+            note({{"phase",stage},{"tree",tree},{"menu",rect(popup)},{"dock",rect(bounds(browser))},
+                  {"bar",rect(bounds(bar))},{"tabs",tabs},{"gap",gap},{"revision",qint64(edit.revision())}});
+            CHECK(ours(&w) && menu==QApplication::activePopupWidget() && QApplication::focusWidget()==canvas
+                  && tick()-at<5000000);
+            QTest::keyClick(menu->windowHandle(),Qt::Key_Escape);
+            QTest::qWait(75);
+            CHECK(!QApplication::activePopupWidget() && QApplication::focusWidget()==canvas && commands.size()==1);
+            return frame(stage+"-dismissed");
+        };
+        CHECK(inspect("pre-b",false));
+        w.requestOpenFile(path);
+        CHECK(drain(w) && edit.original() && edit.original()->filePath==path);
+        return inspect("post-b",true);
+    }
+
     bool tabs() {
         CHECK(expose());
         QTabBar* bar=nullptr;
@@ -630,6 +745,7 @@ bool run(const QString& mode,const QString& path) {
     else if (mode=="session-allow" || mode=="session-cancel") ok=scene.session(mode=="session-allow");
     else if (mode=="early" || mode=="late") ok=scene.cancelWindow(mode=="early",path);
     else if (mode=="tabs") ok=scene.tabs();
+    else if (mode=="stacked") ok=scene.stacked();
     else if (mode=="native-cancel" || mode=="native-replace") ok=scene.nativeSave(mode=="native-replace");
     CHECK(ok && !scene.edit.dirty() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
     CHECK(drain(scene.w) && scene.w.close());

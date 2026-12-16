@@ -24,7 +24,9 @@ PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12
         'MIXED.PCB':'a8752c9ae844904d05dd2fdcd909365b59d76daba2686a2bf287e8314f315840',
         'OWN.LIB':'44dba6001867150936b95b071109ff847d459914cabd8f27eb589088bb897818'}
 OFFLINE = ('extreme','placement','tabs','early','late','edges')
-VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace')
+# 离屏后端拖动后不恢复活动窗。仅显式诊断该拒绝，不加入默认离屏回归。
+OFFLINE_DIAGNOSTICS = ('stacked',)
+VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace','stacked')
 
 
 def input_file(name):
@@ -140,7 +142,7 @@ if __name__=='__main__':
         print(cohort(version)[1])
     elif action=='offline' and args:
         selected=args[1:] or OFFLINE
-        require(set(selected)<=set(OFFLINE) and len(set(selected))==len(selected),'未知离屏实验')
+        require(set(selected)<=set(OFFLINE+OFFLINE_DIAGNOSTICS) and len(set(selected))==len(selected),'未知离屏实验')
         run(version,args[0],offline_cases=selected)
     elif action=='windows' and len(args)==2:
         run(version,*args)
