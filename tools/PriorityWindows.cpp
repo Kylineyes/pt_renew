@@ -9,7 +9,10 @@
 #endif
 #include "ui/LibraryBrowser.h"
 #include <QCryptographicHash>
+#include <QClipboard>
 #include <QCompleter>
+#include <QScrollBar>
+#include <QSplitter>
 #include <functional>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -546,6 +549,90 @@ struct Scene {
         QTest::qWait(35);
         CHECK(canvas->zoom()==1.0 && !commands.isEmpty() && commands.last().first().toString()=="view.reset");
         return true;
+    }
+    // 桌面仅滚动和选取本窗口文本。复制只在 Qt 离屏插件的独立进程内验证。
+    bool inspectDigest(QWidget* window,QPlainTextEdit* text,const QString& hash) {
+        CHECK(text && text->isReadOnly() && hash.size()==64 && text->toPlainText().count(hash)==1);
+        CHECK(click(window,text->viewport(),text->viewport()->rect().center()) && QApplication::focusWidget()==text);
+        auto* bar=text->verticalScrollBar();
+        bar->triggerAction(QAbstractSlider::SliderToMaximum);
+        const int bottom=bar->value();
+        bar->triggerAction(QAbstractSlider::SliderToMinimum);
+        CHECK(bottom==bar->maximum() && bar->value()==0);
+        const auto cursor=text->document()->find(hash);
+        CHECK(cursor.hasSelection() && cursor.selectedText()==hash);
+        text->setTextCursor(cursor);
+        text->ensureCursorVisible();
+        QTest::qWait(40);
+        const auto viewport=text->viewport()->rect();
+        auto probe=cursor;
+        int visible=0;
+        for (int i=cursor.selectionStart();i<=cursor.selectionEnd();++i) {
+            probe.setPosition(i);
+            if (viewport.contains(text->cursorRect(probe))) ++visible;
+        }
+        QString copied;
+        if (!live) {
+            CHECK(QApplication::platformName()=="offscreen" && key(window,Qt::Key_C,Qt::ControlModifier));
+            copied=QApplication::clipboard()->text();
+        }
+        note({{"field",text->objectName()},{"hash",text->textCursor().selectedText()},{"copied",copied},
+              {"visible",visible},{"bottom",bottom},{"scroll",bar->value()},{"height",viewport.height()}});
+        CHECK(ours(window) && visible==65 && text->textCursor().selectedText()==hash && (live || copied==hash));
+        return true;
+    }
+    bool noticeWindows(bool narrow) {
+        if (narrow) w.resize(1100,760);
+        CHECK(w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && browser && expose());
+        CHECK(browser->loadFile(QFileInfo("A.NET").absoluteFilePath()));
+        browser->show();browser->raise();QTest::qWait(80);
+        const auto doc=edit.document();
+        auto* details=browser->findChild<QPlainTextEdit*>("netlistDetails");
+        auto* lib=w.findChild<LibraryBrowser*>();
+        CHECK(lib && details && doc && browser->netlist() && browser->mapping().resolved==2);
+        auto shot=[&](QWidget* window,BoardCanvas* area,QPointF position,const QString& phase) {
+            const auto text=area->documentNotice();
+            const auto fm=area->fontMetrics();
+            const auto bounds=fm.boundingRect(QRect(0,0,area->width()-32,28),Qt::TextWordWrap,text);
+            const auto point=area->mapTo(window,area->boardToScreen(position).toPoint());
+            const auto at=area->mapTo(window,QPoint());
+            const auto id=area->selection();
+            CHECK(edit.document()==doc && edit.revision()==2 && !edit.dirty() && !edit.canUndo() && !edit.canRedo()
+                  && commands.isEmpty() && boards.isEmpty() && window->childAt(point)==area);
+            CHECK(capture(window,phase,{{"notice",text},{"window",QJsonArray{window->width(),window->height()}},
+                {"area",QJsonArray{at.x(),at.y(),area->width(),area->height()}},
+                {"ink",QJsonArray{bounds.width(),bounds.height()}},{"single",fm.horizontalAdvance(QString(text).replace('\n'," · "))},
+                {"point",QJsonArray{point.x(),point.y()}},{"track",id && id->kind==PrimitiveKind::Track && id->index==0},
+                {"revision",qint64(edit.revision())},{"hash",area->document()->sha256}}));
+            return bounds.width()<=area->width()-32 && bounds.height()+6<=50;
+        };
+        const QPointF track(250,300);
+        const auto boardPoint=canvas->mapTo(&w,canvas->boardToScreen(track).toPoint());
+        CHECK(shot(&w,canvas,track,"board"));
+        CHECK(inspectDigest(&w,info,doc->sha256) && inspectDigest(&w,details,browser->netlist()->sha256));
+        CHECK(shot(&w,canvas,track,"board-digests") && click(&w,canvas,canvas->mapFrom(&w,boardPoint)));
+        QTest::qWait(45);
+        CHECK(canvas->selection() && shot(&w,canvas,track,"board-hit"));
+        if (narrow) lib->resize(700,680);
+        w.openLibrary(QFileInfo("OWN.LIB").absoluteFilePath());
+        CHECK(drain(w) && lib->library() && QTest::qWaitForWindowExposed(lib,1200));
+        auto* preview=lib->findChild<BoardCanvas*>("libraryPreview");
+        auto* source=lib->findChild<QPlainTextEdit*>("libraryDetails");
+        CHECK(preview && preview->document() && preview->document()->tracks.size()==1);
+        if (narrow) {
+            auto* split=qobject_cast<QSplitter*>(preview->parentWidget()->parentWidget());
+            CHECK(split && split->orientation()==Qt::Horizontal && split->count()==2);
+            split->setSizes({split->width()-split->handleWidth()-360,360});
+        }
+        QTest::qWait(80);
+        const auto libPoint=preview->mapTo(lib,preview->boardToScreen({0,0}).toPoint());
+        CHECK(shot(lib,preview,{},"library") && click(lib,preview,preview->mapFrom(lib,libPoint)));
+        QTest::qWait(45);
+        CHECK(preview->selection() && shot(lib,preview,{},"library-hit"));
+        CHECK(inspectDigest(lib,source,lib->library()->sha256) && shot(lib,preview,{},"library-digest"));
+        CHECK(lib->close());
+        QTest::qWait(75);
+        return shot(&w,canvas,track,"returned");
     }
     bool extreme() {
         CHECK(w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
@@ -1736,6 +1823,7 @@ bool run(const QString& mode,const QString& path) {
 #else
     if (mode=="extreme") ok=scene.extreme();
     else if (mode=="placement") ok=scene.placement();
+    else if (mode=="notice-wide" || mode=="notice-narrow") ok=scene.noticeWindows(mode=="notice-narrow");
     else if (mode=="edges") ok=scene.focusEdges();
     else if (mode=="session-allow" || mode=="session-cancel") ok=scene.session(mode=="session-allow");
 #ifdef PT_OFFLINE_SESSION

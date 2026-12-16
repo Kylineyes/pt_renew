@@ -27,7 +27,8 @@ PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12
         'OWN.LIB':'44dba6001867150936b95b071109ff847d459914cabd8f27eb589088bb897818'}
 OFFLINE = ('extreme','placement','tabs','early','late','edges')
 # 离屏后端拖动后不恢复活动窗。仅显式诊断该拒绝，不加入默认离屏回归。
-OFFLINE_DIAGNOSTICS = ('stacked','lib-choose','switch-preview','switch-params')
+NOTICES = ('notice-wide','notice-narrow')
+OFFLINE_DIAGNOSTICS = ('stacked','lib-choose','switch-preview','switch-params') + NOTICES
 UIA_CASES = ('uia-main','uia-dirty','uia-tab','native-uia-net') + tuple(
     case for case in BINDING_CASES if case not in NET_LOSS) + NET_LOSS
 WORKER_CASES = ('net-control','net-delete','copper-control','copper-delete')
@@ -39,7 +40,7 @@ LAYOUT_PINS = {**SELECTION_PINS,LONG_NET:WORKER_PINS['A.NET']}
 SELECTION_CASES = tuple(TARGETS) + LAYOUT
 SESSION_CASES = ('session-clean','session-dirty')
 VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace','stacked',
-           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params') + WORKER_CASES + UIA_CASES + SELECTION_CASES
+           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params') + WORKER_CASES + UIA_CASES + SELECTION_CASES + NOTICES
 
 
 def input_file(name):
@@ -127,6 +128,43 @@ def selection_pins(mode):
     return SELECTION_PINS
 
 
+def audit_notice(rows, mode, live):
+    narrow=mode=='notice-narrow'
+    stages=[r for r in rows if 'phase' in r or 'field' in r]
+    require(mode in NOTICES and [r.get('phase',r.get('field')) for r in stages]==[
+        'board','fileInfoText','netlistDetails','board-digests','board-hit',
+        'library','library-hit','libraryDetails','library-digest','returned'], '画布或摘要阶段不符')
+    keys=[r for r in rows if 'key' in r]
+    require([r['focus'] for r in keys]==([] if live else ['fileInfoText','netlistDetails','libraryDetails'])
+            and all(r['key']==67 and r['modifiers']==0x04000000 and r['active'] is True and r['popup'] is False
+                    for r in keys), '离屏复制目标或现场按键不符')
+    for i,name in [(1,'B.PCB'),(2,'A.NET'),(7,'OWN.LIB')]:
+        r=stages[i]
+        require(r['hash']==PINS[name] and r['copied']==('' if live else PINS[name]) and r['visible']==65
+                and 0<=r['scroll']<=r['bottom'] and r['height']>0, '摘要未完整选中或复制方式不符')
+    require(stages[0]['window']==([1100,760] if narrow else [1440,850])
+            and stages[0]['hwnd']!=stages[5]['hwnd'], '主窗或库窗口不符')
+    for indices,source,expected in [
+            ((0,3,4,9),'B.PCB','当前工作副本 · 5 个图元 · 可另存为新 PCB · 轮廓近似，不可用于生产输出'),
+            ((5,6,8),'OWN.LIB','LIB 只读预览 · 1 个图元 · 未放置到板图，不支持编辑或保存')]:
+        first=stages[indices[0]]
+        x,y,w,h=first['area']
+        px,py=first['point']
+        iw,ih=first['ink']
+        # 同样的主窗尺寸，离屏和 Windows 样式的停靠区与分隔条宽度不同。
+        narrow_width=(402 if live else 424) if source=='B.PCB' else 360
+        require(all(type(v) is int for v in (x,y,w,h,px,py,iw,ih,first['single']))
+                and 0<=x<=px<x+w<=first['window'][0] and 0<=y<=py<y+h<=first['window'][1]
+                and 0<iw<=w-32 and 0<ih<=44 and (w==narrow_width if narrow else w>=700), '提示越界或窗口宽度不符')
+        text=first['notice']
+        require(text.replace('\n',' · ')==expected and text.count('\n')==int(first['single']>w-32), '说明缺字或分行错误')
+        for i in indices:
+            r=stages[i]
+            require(r['revision']==2 and r['hash']==PINS[source] and r['track'] is (i in (4,6,8,9))
+                    and all(r[k]==first[k] for k in ('hwnd','notice','window','area','point','ink','single')),
+                    '画布、来源或点选变化')
+
+
 def audit(slot, mode, exe, materials, live):
     req = load(slot/'request.json')
     require(req['materials']==materials and req['live'] is live and req['mode']==mode and
@@ -146,6 +184,8 @@ def audit(slot, mode, exe, materials, live):
     require(actual==({r['phase']:r['sha'] for r in shots} if live else {}) and
             (not live or len(actual)==len(shots)), '截图不符')
     pins=WORKER_PINS if mode in WORKER_CASES else PINS
+    if mode in NOTICES:
+        audit_notice(rows,mode,live)
     if mode in SELECTION_CASES:
         require(live, '原生选入仅适用 Windows')
         pins=selection_pins(mode)

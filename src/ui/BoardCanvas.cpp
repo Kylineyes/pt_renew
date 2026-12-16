@@ -234,6 +234,19 @@ void BoardCanvas::zoomAt(qreal factor, const QPointF& anchor) {
     emit viewChanged();
 }
 
+QString BoardCanvas::documentNotice() const {
+    if (!m_document) return {};
+    const bool library=!m_document->sourceContext.isEmpty();
+    const auto summary=(library ? QStringLiteral("LIB 只读预览 · %1 个图元")
+                                : QStringLiteral("当前工作副本 · %1 个图元 · 可另存为新 PCB"))
+                           .arg(m_document->primitiveCount());
+    const auto limit=library ? QStringLiteral("未放置到板图，不支持编辑或保存")
+                             : QStringLiteral("轮廓近似，不可用于生产输出");
+    const auto line=summary+QStringLiteral(" · ")+limit;
+    // 优先将完整限制语移到下一行，避免裁掉“不可”或只露出半句。
+    return fontMetrics().horizontalAdvance(line)<=width()-32 ? line : summary+QLatin1Char('\n')+limit;
+}
+
 void BoardCanvas::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.fillRect(rect(), QColor(26, 30, 35));
@@ -306,13 +319,13 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             const auto point = boardToScreen(m_snapPreview->position);
             painter.drawRect(QRectF(point - QPointF(6, 6), QSizeF(12, 12)));
         }
+        const auto notice=documentNotice();
+        const int flags=Qt::AlignVCenter | Qt::TextWordWrap;
+        QRect textRect(16,6,width()-32,28);
+        textRect.setHeight(qMax(textRect.height(),painter.boundingRect(textRect,flags,notice).height()));
         painter.setPen(QColor(214,220,229));
-        painter.fillRect(QRect(8, 6, width()-16, 28), QColor(26,30,35,230));
-        painter.drawText(QRect(16,6,width()-32,28), Qt::AlignVCenter,
-            (m_document->sourceContext.isEmpty()
-                ? QStringLiteral("当前工作副本 · %1 个图元 · 可另存为新 PCB · 轮廓近似，不可用于生产输出")
-                : QStringLiteral("LIB 只读预览 · %1 个图元 · 未放置到板图，不支持编辑或保存"))
-                .arg(m_document->primitiveCount()));
+        painter.fillRect(textRect.adjusted(-8,0,8,0),QColor(26,30,35,230));
+        painter.drawText(textRect,flags,notice);
         return;
     }
     const QRect banner(20, 20, std::max(100, width() - 40), 100);
