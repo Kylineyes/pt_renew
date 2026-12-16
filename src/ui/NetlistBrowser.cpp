@@ -90,7 +90,10 @@ NetlistBrowser::NetlistBrowser(QWidget* parent):QDockWidget(QStringLiteral("网�
 }
 void NetlistBrowser::setBoard(std::shared_ptr<const BoardDocument> board, bool preserveExternal) {
     ++m_generation;m_board=std::move(board);
-    if (!preserveExternal) m_external.reset();
+    if (!preserveExternal) {
+        m_external.reset();
+        m_loadingGeneration.reset();
+    }
     m_notice = preserveExternal
         ? (m_loadingGeneration ? QStringLiteral("工作文档已更新；正在读取的 NET 结果已放弃，请重新打开 NET。已有网表已重新映射，旧铜层结论已清除。")
                      : QStringLiteral("工作文档已更新；已有网表已重新映射，旧铜层结论已清除，请重新分析。"))
@@ -112,7 +115,7 @@ void NetlistBrowser::requestFile(const QString& path) {
     m_copper->setEnabled(false);
     m_open->setEnabled(false);
     m_clear->setEnabled(true);
-    m_status->setText(QStringLiteral("正在后台读取网表；移除外部网表可放弃结果。"));
+    updateStatus();
     auto* watcher=new QFutureWatcher<NetlistReadResult>(this);
     connect(watcher,&QFutureWatcher<NetlistReadResult>::finished,this,[this,watcher,generation] {
         const auto result=watcher->result();
@@ -144,7 +147,14 @@ bool NetlistBrowser::apply(const NetlistReadResult& result) {
     m_external=result.netlist; m_useExternal=true;
     m_error.clear();m_notice.clear();rebuild();emit netlistLoaded(true);return true;
 }
-void NetlistBrowser::clearExternal() { ++m_generation;m_external.reset();m_error.clear();m_notice.clear();rebuild(); }
+void NetlistBrowser::clearExternal() {
+    ++m_generation;
+    m_loadingGeneration.reset();
+    m_external.reset();
+    m_error.clear();
+    m_notice.clear();
+    rebuild();
+}
 void NetlistBrowser::focusSearch() { show();raise();m_search->setFocus(Qt::ShortcutFocusReason);m_search->selectAll(); }
 void NetlistBrowser::clearHighlight() {
     m_nets->setCurrentRow(-1);m_nodes->clear();emit padsHighlighted({});
@@ -199,6 +209,7 @@ void NetlistBrowser::rebuild() {
     }}
     m_clear->setEnabled(m_external!=nullptr || m_loadingGeneration);
     m_search->clear();filter();showCurrent();
+    m_open->setEnabled(!m_loadingGeneration);
 }
 void NetlistBrowser::filter() {
     QListWidgetItem* first=nullptr;
@@ -212,6 +223,11 @@ void NetlistBrowser::filter() {
     else if (!m_nets->currentItem() || m_nets->currentItem()->isHidden()) m_nets->setCurrentItem(first);
 }
 void NetlistBrowser::updateStatus() {
+    // 筛选旧来源也会刷新文字；只有当前代读取可占用状态提示。
+    if (m_loadingGeneration == m_generation) {
+        m_status->setText(QStringLiteral("正在后台读取网表；移除外部网表可放弃结果。"));
+        return;
+    }
     int count=0;
     for (int i=0;i<m_nets->count();++i) if (!m_nets->item(i)->isHidden()) ++count;
     QString text;

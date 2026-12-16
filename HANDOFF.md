@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v48 在研 027 载入性能、030 交付时序，会话与分支见待办。H2 未启动。
+[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v48 已优化载入、拦截满板新增、修复 NET 重选和提示。无在途，H2 未启动。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v47（phases、windowsChooser、pi）、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
+`.local-analysis/priority-one/`：v48（baseline、capacity、full_windows、net_layout、pi）、v47、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
 
 <a id="history"></a>
 

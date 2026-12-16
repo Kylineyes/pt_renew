@@ -47,7 +47,7 @@ ENDPCB 边界由原 `Reader::run` 的顶层语法分支产生。文字内容、�
 
 <a id="explore-ex-010"></a>
 
-`isValid()` 只表达语法候选是否存在。`originalSoftwareInsertionVerified` 当前始终为 `false`；`unverifiedReasons` 记录原软件插入布局以及新增 FT 默认字段、附加属性和换行编码尚未核定。只有存在尾部候选时才附加尾部 NETDEF 的未验证说明，不把交错输入描述成仍有尾部候选。本阶段未改变 writer 的新增拒绝规则、编辑模型或产品界面。
+`isValid()` 只表达语法候选是否存在。`originalSoftwareInsertionVerified` 始终为 `false`；`unverifiedReasons` 提醒通用布局、字段及编码未核定。仅尾部候选附加尾部 NETDEF 说明。后续[受限纯 FT 子集](../editing/track-placement-ui.md#restricted-product-candidate)已有独立往返依据，不改变这里的通用结论。`readFileWithLayout` 复用文件大小和读取错误保护，成功时提供同一次严格解析的文档和布局；不能用它代替编辑后的插入预检。
 
 [探索 EX-010](../../exploration-backlog.md#ex-010)。
 

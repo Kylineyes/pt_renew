@@ -204,7 +204,7 @@ def audit(slot, mode, exe, materials, live):
     if mode in SELECTION_CASES:
         require(live, '原生选入仅适用 Windows')
         pins=selection_pins(mode)
-        audit_selection(rows,slot,mode,pins)
+        audit_selection(rows,slot,mode,pins,materials=materials)
     require(all(digest(slot/k)==v for k,v in pins.items() if k!='A.PCB'), '副本变化')
     return [r['phase'] for r in rows if 'phase' in r]
 

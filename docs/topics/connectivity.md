@@ -18,7 +18,7 @@
 
 **启动、独立载入和换板需分别核验。** dev 通过 [requestOpenFileWithNetlist](../../src/main.cpp) 把随板启动的 NET 限定在该次 PCB 请求内。[文件框与旧读取的代次保护](../reference/editing/mainwindow-load-lifecycle.md#net-owner-generation)防止过期选择覆盖新来源，也避免旧任务挡住后继板附带的 NET。NET 也可以单独打开，因此不能用空画布证明无外部网表。核对时选中网表页，查看来源、状态和移除按钮。启动请求作废属 [EX-030](../exploration-backlog.md#ex-030)，已经发出的 NET 或铜分析迟到分别属 [EX-033](../exploration-backlog.md#ex-033)、[EX-034](../exploration-backlog.md#ex-034)。
 
-网表状态按停靠区现有宽度换行。无效候选保留已有网表、筛选和映射；在已验常规窗和窄窗内，长文件名和报错不再把画布挤窄。见[布局与原坐标命中验证](../verification/async/async-product-file-dialog.md#net-status-layout)。
+网表状态按停靠区现有宽度换行。dev 在后台读取时保留进度提示，移除、关板或换板后可[立即手动重选](../reference/editing/mainwindow-load-lifecycle.md#net-manual-reopen)。无效候选保留已有网表、筛选和映射；在已验常规窗和窄窗内，长文件名和报错不再把画布挤窄。见[布局与原坐标命中验证](../verification/async/async-product-file-dialog.md#net-status-layout)。
 
 ## 第二层分析：从声明到几何报告
 

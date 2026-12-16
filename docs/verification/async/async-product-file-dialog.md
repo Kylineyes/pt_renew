@@ -131,6 +131,18 @@ Windows 控制台自然前景下，A.PCB 启动成功后请求 B.PCB 和 NEW.NET
 
 证据 `.local-analysis/priority-one/v47/` 下 `phasesChooser/result.log` 和 `windowsChooser/`。Pi `01a280b2-de43-77c7-bc17-6a09add7550e`（cyxbmw/gpt-6.2-sol high）逐张读取 `chooser.png`（ad2f8f20…）和 `retained.png`（7575f94a…），实际图像载荷逐字节核对相同。选框仅证明文件名与选中行，主窗仅证明最终可见状态；目录栏有省略，原输入记录数未完整显示，均不作证。Qt 退出时报私有临时设置目录未自动清空，保留原警告。核对目录归属、时间、链接和进程后清除该目录内三份设置文件 61440 字节及本批编译对象 676392 字节，新增归档 0，净减逻辑大小 737832 字节。此结果不替代[外部链](../../exploration-backlog.md#ex-035)或真实原生框重入。
 
+<a id="net-manual-reopen"></a>
+
+### 同次 NET 读取期间的筛选、移除与重选（v48）
+
+本批验证[按钮归属和读取状态](../../reference/editing/mainwindow-load-lifecycle.md#net-manual-reopen)。离屏 Qt 文件框定向测试使用主窗、私有设置与合成输入。用单线程池排队旧请求，并在放行前分别经按钮或菜单重选，核对 `fileSelected` 及两个 watcher 共存。筛选组则读取不存在的文件，核失败后仍保留原来源和筛选。四个场景原先都失败；修复后四组与 v47 的八组均通过，新增四组另重复三轮。首次编译缺 `QLabel` 头文件，补齐后才取得红测。首轮复验的 `selectFile`／`accept` 驱动停在换板组，150 秒后被终止；未确定卡住原因，不计作产品结果。改用实际文件名字段、核对完整路径、点 Open，增加独立 4 秒失败收尾。证据 `.local-analysis/priority-one/v48/` 的 `net-red.txt`、`net-green.txt`（超时前部分记录）、`net-verified.txt`、`net-repeat-*`。
+
+Windows 独立诊断链接真实入口与 Release 三库。5000 条走线板上，A.NET 为 GND，B.NET 在测试进程的线程池内排队。自然前景下经 Ctrl+Alt+N 进入网络，输入 GND，列表仍可筛选且状态保留读取提示；点击移除后打开按钮立即可用。旧 watcher 尚在时经接口提交 C.NET，两个 watcher 均回收，只有一次成功信号，来源为 C.NET 的 NEW。合成板没有对应焊盘，两个节点缺失。板图修订始终为 2，原件摘要和系统输入戳不变。此处是进程内 QtTest 与接口组合，不是原生文件框、外部键鼠或 EX-033 正式放行。
+
+`net_windows/cleared.png` 立即抓取时末行被裁；`net_layout/` 再测同一窗口，点击同步槽中状态区高 16、所需 33，120 ms 后高 33、所需 33。应等实际布局稳定再判读，不能以首次截取推断持续截断。Pi `01a280c6-48c2-71c4-b9a5-6aa9cdc6bdf7`（cyxbmw/gpt-6.2-sol high）逐张核对两批八图，刷新后末句“自动查看内嵌网络。”完整，协调者核对图片载荷与原件一致。
+
+v33 的[原生切板记录](#net-selection)仍严格按原材料摘要要求打开按钮禁用；[本版回放](../../../tools/priority_net_selection.py)要求切板后打开按钮启用，旧 watcher 仍为 1、无来源且无结果信号。两个方向互换均拒绝。新原生诊断只编译，未重跑验收。
+
 <a id="net-status-layout"></a>
 
 ### 网表状态文字与画布布局

@@ -1,15 +1,25 @@
 #pragma once
 
+#include "domain/BoardDocument.h"
 #include "io/LegacyFreeTrackCodec.h"
 
 namespace pt {
-
-struct BoardDocument;
 
 // 固定版本兼容对照支持的正式新增用途，不推断原软件的通用默认值。
 namespace TrackCreationPolicy {
 constexpr int widthMil = 12;
 bool acceptsLayer(int layer);
+
+struct CheckedBoard {
+    BoardReadResult read;
+    QString rejection;
+};
+
+// 仅供载入时判断入口；另存仍须重新核验原件和编辑结果。
+CheckedBoard readForEditing(const QString& path);
+
+// 仅用于已通过源策略的纯自由走线板，按当前工作副本计算余量。
+QString capacityRejection(const BoardDocument& current);
 
 // 空字符串表示适用；检查冻结字节，不读取宿主路径或工作副本的派生内容。
 QString sourceRejection(const BoardDocument& original);

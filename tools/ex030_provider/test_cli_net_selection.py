@@ -145,6 +145,27 @@ class WindowsSelection(unittest.TestCase):
             with self.subTest(stage=stage, changes=changes), self.assertRaises(ValueError):
                 audit_selection(copy, BASE/FOLDER/mode, mode, host.SELECTION_PINS)
 
+    def test_switch_distinguishes_retired_watcher_from_current_busy(self):
+        mode = 'native-select-switch'
+        slot = BASE/FOLDER/mode
+        rows = events(FOLDER+'/'+mode)
+        switched = next(r for r in rows if r.get('phase') == 'switched')
+        self.assertIs(switched['open'], False)
+        self.assertEqual(switched['watchers'], 1)
+        audit_selection(rows, slot, mode, host.SELECTION_PINS, materials=MATERIALS)
+        with self.assertRaisesRegex(ValueError, '缺少材料摘要'):
+            audit_selection(rows, slot, mode, host.SELECTION_PINS)
+        synthetic = 'a' * 64
+        with self.assertRaisesRegex(ValueError, 'switched'):
+            audit_selection(rows, slot, mode, host.SELECTION_PINS, materials=synthetic)
+        switched['open'] = True
+        audit_selection(rows, slot, mode, host.SELECTION_PINS, materials=synthetic)
+        with self.assertRaisesRegex(ValueError, 'switched'):
+            audit_selection(rows, slot, mode, host.SELECTION_PINS, materials=MATERIALS)
+        switched['watchers'] = 0
+        with self.assertRaisesRegex(ValueError, 'switched'):
+            audit_selection(rows, slot, mode, host.SELECTION_PINS, materials=synthetic)
+
     def test_switch_must_not_publish_the_old_result(self):
         mode = 'native-select-switch'
         rows = events(FOLDER+'/'+mode)
@@ -152,5 +173,6 @@ class WindowsSelection(unittest.TestCase):
                         dict(path='B.NET'), dict(watchers=1), dict(details='来自旧板')]:
             copy = deepcopy(rows)
             next(r for r in copy if r.get('phase') == 'settled').update(changes)
-            with self.subTest(changes=changes), self.assertRaises(ValueError):
-                audit_selection(copy, BASE/FOLDER/mode, mode, host.SELECTION_PINS)
+            reason = '切板后旧结果污染新板' if 'details' in changes else 'settled'
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, reason):
+                audit_selection(copy, BASE/FOLDER/mode, mode, host.SELECTION_PINS, materials=MATERIALS)

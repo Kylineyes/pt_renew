@@ -65,6 +65,14 @@
 
 修复前普通组通过，五组旧选择均多一个 watcher，两个后继组均少一个 watcher。修复后八行全部通过（另含初始化、清理），Release CTest 26/26。证据 `.local-analysis/priority-one/v47/` 的 `red.txt`、`green.txt`、`full.xml`。另见 [Windows 文件框内换板实测](../../verification/async/async-product-file-dialog.md#net-owner-switch)和[启动旧回收对照](../../verification/product/editing-stability-windows.md#startup-reclamation)。
 
+<a id="net-manual-reopen"></a>
+
+### 移除、关板和换板后手动重选 NET
+
+v48 区分工作线程是否回收与当前界面能否接受新请求。v47 已允许新板附带 NET，但 `chooseFile()` 和打开按钮仍等待旧 watcher。现在明确移除、关板和替换板图时同步解除旧 NET 对按钮的占用，旧任务仍可正常结束；其回调只回收自身，不能解锁后继读取或覆盖新来源。用户仍可在无 PCB 时单独查看 NET。普通编辑保留外部来源的路径不同：失效通知和旧来源重映射仍保留，不能据此推定读取已结束。
+
+当前代读取期间，筛选框仍可筛选已有来源，但 `updateStatus()` 不再用旧来源统计或错误覆盖“正在后台读取网表”。读取失败后恢复错误和保留状态。定向 [netReadControls](../../../tests/MainWindowReentryTests.cpp) 修前四行失败，修后分别核失败保留筛选、明确移除后用按钮、换板及关板后用菜单重选，在首个任务仍排队时确认新文件框确实返回 NEW.NET，最终仅新来源安装一次。见 [Windows 实测及回放](../../verification/async/async-product-file-dialog.md#net-manual-reopen)。
+
 <a id="startup-close-order"></a>
 
 ### 启动关板的通知、清空和修订不是同一件事

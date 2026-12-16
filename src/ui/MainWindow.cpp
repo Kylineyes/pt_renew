@@ -1,9 +1,7 @@
 #include "ui/MainWindow.h"
 
 #include "application/CommandCatalog.h"
-#include "application/TrackCreationPolicy.h"
 #include "application/Version.h"
-#include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
 #include "ui/BoardRenderer.h"
 #include <QListWidget>
@@ -337,7 +335,8 @@ QString MainWindow::trackPlacementEntryRejection(bool requireNonModal) const {
         return QStringLiteral("当前视图不是正在编辑的板图，不能新增走线。");
     if (requireNonModal && QApplication::activeModalWidget()) return QStringLiteral("请先关闭当前对话框再新增走线。");
     if (m_trackPolicyOriginal.lock() != original) return QStringLiteral("尚未核验当前原输入，不能新增走线。");
-    return m_trackPolicyRejection;
+    if (!m_trackPolicyRejection.isEmpty()) return m_trackPolicyRejection;
+    return TrackCreationPolicy::capacityRejection(*m_editSession.document());
 }
 
 void MainWindow::trackPlacementDialog() {
@@ -581,8 +580,8 @@ void MainWindow::requestBoardRead(const QString& path, std::optional<QString> ne
     if (m_loading) return;
     const quint64 generation = ++m_loadGeneration;
     if (!updateLoadState(generation, true)) return;
-    auto* watcher = new QFutureWatcher<BoardReadResult>(this);
-    connect(watcher, &QFutureWatcher<BoardReadResult>::finished, this,
+    auto* watcher = new QFutureWatcher<TrackCreationPolicy::CheckedBoard>(this);
+    connect(watcher, &QFutureWatcher<TrackCreationPolicy::CheckedBoard>::finished, this,
         [this, watcher, generation, path, netlistPath = std::move(netlistPath)] {
         const auto result = watcher->result();
         watcher->deleteLater();
@@ -594,7 +593,7 @@ void MainWindow::requestBoardRead(const QString& path, std::optional<QString> ne
         if (success && netlistPath) openNetlist(*netlistPath);
         if (generation == m_loadGeneration) emit boardLoadFinished(success);
     });
-    watcher->setFuture(QtConcurrent::run([path] { return LegacyPcbReader::readFile(path); }));
+    watcher->setFuture(QtConcurrent::run([path] { return TrackCreationPolicy::readForEditing(path); }));
 }
 
 bool MainWindow::updateLoadState(quint64 generation, bool loading) {
@@ -624,11 +623,12 @@ bool MainWindow::inspectFile(const QString& path) {
     cancelTrackPlacement();
     if (!invalidatePendingLoad()) return false;
     const auto generation = m_loadGeneration;
-    return applyReadResult(LegacyPcbReader::readFile(path), path, generation);
+    return applyReadResult(TrackCreationPolicy::readForEditing(path), path, generation);
 }
 
-bool MainWindow::applyReadResult(const BoardReadResult& result, const QString& path, quint64 generation) {
+bool MainWindow::applyReadResult(const TrackCreationPolicy::CheckedBoard& checked, const QString& path, quint64 generation) {
     if (generation != m_loadGeneration) return false;
+    const auto& result = checked.read;
     if (!result.succeeded()) {
         statusBar()->showMessage(QStringLiteral("读取失败：%1；当前工作副本和历史已保留。").arg(result.error), 15000);
         if (generation != m_loadGeneration) return false;
@@ -646,7 +646,7 @@ bool MainWindow::applyReadResult(const BoardReadResult& result, const QString& p
     }
     m_editSession.reset(result.document);
     m_trackPolicyOriginal = result.document;
-    m_trackPolicyRejection = TrackCreationPolicy::sourceRejection(*result.document);
+    m_trackPolicyRejection = checked.rejection;
     m_savedPath.clear(); m_savedSha256.clear(); m_savedBytes = 0;
     const auto installed = fileState();
     refreshBoardViews(false);

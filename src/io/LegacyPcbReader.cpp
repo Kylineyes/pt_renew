@@ -10,7 +10,6 @@ namespace pt {
 namespace {
 constexpr qint64 maximumBytes = 64 * 1024 * 1024;
 constexpr int maximumCoordinate = 1000000;
-constexpr qsizetype maximumRecords = 200000;
 
 struct ParseError { QString message; };
 
@@ -28,7 +27,8 @@ public:
             if (tag.isEmpty()) continue;
             const qsizetype recordLine = m_line;
             const PrimitiveSource source{recordLine, inComponent ? m_board->components.size()-1 : -1};
-            if (++m_records > maximumRecords) fail(QStringLiteral("记录数超过 200000 的安全限制。"));
+            if (++m_records > LegacyPcbReader::maximumRecords)
+                fail(QStringLiteral("记录数超过 %1 的安全限制。").arg(LegacyPcbReader::maximumRecords));
             if (tag == "ENDPCB") {
                 if (inComponent) fail(QStringLiteral("元件尚未以 ENDCOMP 结束。"));
                 m_layout.endPcbOffset = recordOffset;
@@ -302,11 +302,16 @@ LegacyPcbLayoutReadResult LegacyPcbReader::parseWithLayout(const QByteArray& byt
 }
 
 BoardReadResult LegacyPcbReader::readFile(const QString& path) {
+    const auto result = readFileWithLayout(path);
+    return {result.document, result.error};
+}
+
+LegacyPcbLayoutReadResult LegacyPcbReader::readFileWithLayout(const QString& path) {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) return {{}, QStringLiteral("无法读取板图：%1").arg(file.errorString())};
-    if (file.size() > maximumBytes) return {{}, QStringLiteral("文件超过 64 MiB 安全限制。")};
+    if (!file.open(QIODevice::ReadOnly)) return {{}, {}, QStringLiteral("无法读取板图：%1").arg(file.errorString())};
+    if (file.size() > maximumBytes) return {{}, {}, QStringLiteral("文件超过 64 MiB 安全限制。")};
     const auto bytes = file.read(maximumBytes + 1);
-    if (file.error() != QFileDevice::NoError) return {{}, QStringLiteral("读取板图失败：%1").arg(file.errorString())};
-    return parse(bytes, QFileInfo(file).absoluteFilePath());
+    if (file.error() != QFileDevice::NoError) return {{}, {}, QStringLiteral("读取板图失败：%1").arg(file.errorString())};
+    return parseWithLayout(bytes, QFileInfo(file).absoluteFilePath());
 }
 }

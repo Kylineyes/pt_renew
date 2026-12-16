@@ -431,6 +431,84 @@ private slots:
         QVERIFY(!place->isEnabled()); QVERIFY(!w.editSession().dirty());
     }
 
+    void checkedLoadBindsEligibilityToBytesNotPath() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("SAME.PCB"));
+        const auto canonical = header + QByteArray("FT\r\n-1000000 0 -1000000 0 12 6 1\r\n") + endTag;
+        QVERIFY(writeFile(path, canonical));
+        pt::MainWindow w;
+        QVERIFY(w.inspectFile(path));
+        auto* place = action(w, "place.track");
+        QVERIFY(place->isEnabled());
+        const auto first = w.editSession().original();
+        QCOMPARE(first->sourceBytes, canonical);
+        QVERIFY(QFile::rename(path, dir.filePath(QStringLiteral("ORIGINAL.PCB"))));
+        const auto lf = QByteArray(canonical).replace("\r\n", "\n");
+        QVERIFY(writeFile(path, lf));
+        QSignalSpy loaded(&w, &pt::MainWindow::boardLoadFinished);
+        w.requestOpenFile(path);
+        QTRY_COMPARE(loaded.size(), 1);
+        QVERIFY(loaded.first().first().toBool());
+        const auto second = w.editSession().original();
+        QCOMPARE(second->sourceBytes, lf);
+        QCOMPARE(second->filePath, first->filePath);
+        QCOMPARE(place->toolTip(), pt::TrackCreationPolicy::sourceRejection(*second));
+        checkUnavailable(w, QStringLiteral("规范 CRLF"));
+        QVERIFY(pt::TrackCreationPolicy::sourceRejection(*first).isEmpty());
+        QVERIFY(QFile::rename(path, dir.filePath(QStringLiteral("LF.PCB"))));
+        w.requestOpenFile(path);
+        QTRY_COMPARE(loaded.size(), 2);
+        QVERIFY(!loaded.last().first().toBool());
+        QCOMPARE(w.editSession().original(), second);
+        checkUnavailable(w, QStringLiteral("规范 CRLF"));
+        QVERIFY(writeFile(path, header + endTag));
+        w.requestOpenFile(path);
+        QTRY_COMPARE(loaded.size(), 3);
+        QVERIFY(loaded.last().first().toBool() && place->isEnabled());
+        QVERIFY(w.editSession().document()->tracks.isEmpty());
+    }
+
+    void checkedLoadDoesNotReplaceSaveValidation() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("INPUT.PCB"));
+        QVERIFY(writeFile(path, header + nativeTrack + endTag));
+        const auto checked = pt::TrackCreationPolicy::readForEditing(path);
+        QVERIFY(checked.read.succeeded() && checked.rejection.isEmpty());
+        const auto& original = *checked.read.document;
+        auto forged = original;
+        ++forged.byteSize;
+        QVERIFY(!pt::TrackCreationPolicy::saveRejection(forged, original).isEmpty());
+        forged = original;
+        forged.sha256.clear();
+        QVERIFY(!pt::TrackCreationPolicy::saveRejection(forged, original).isEmpty());
+        forged = original;
+        ++forged.tracks[0].width;
+        QVERIFY(pt::TrackCreationPolicy::sourceRejection(forged).isEmpty());
+        QVERIFY(!pt::LegacyPcbWriter::prepare(forged, forged).succeeded());
+    }
+
+    void fullSimpleBoardDoesNotOfferUnwritableTrack() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("FULL.PCB"));
+        QVERIFY(writeFile(path, header + nativeTrack.repeated(199999) + endTag));
+        pt::MainWindow w; QVERIFY(w.inspectFile(path));
+        checkUnavailable(w, QStringLiteral("200000"));
+        QVERIFY(canvas(w)->focusPrimitive({pt::PrimitiveKind::Track, 0}));
+        QVERIFY(w.deleteSelectedTrack());
+        auto* place = action(w, "place.track");
+        QVERIFY(place->isEnabled());
+        action(w, "edit.undo")->trigger();
+        checkUnavailable(w, QStringLiteral("200000"));
+        action(w, "edit.redo")->trigger();
+        QVERIFY(place->isEnabled());
+        QVERIFY(w.beginTrackPlacement(12, 1));
+        QVERIFY(w.pickTrackPlacementPoint({1, 1}));
+        QVERIFY(w.pickTrackPlacementPoint({2, 2}));
+        checkUnavailable(w, QStringLiteral("200000"));
+        action(w, "edit.undo")->trigger();
+        QVERIFY(place->isEnabled());
+    }
+
     void unsupportedSourceStillSupportsLegacySave_data() {
         QTest::addColumn<QByteArray>("bytes");
         const auto simple = header + nativeTrack + endTag;
