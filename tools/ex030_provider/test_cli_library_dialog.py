@@ -51,3 +51,65 @@ class LibraryDialogs(unittest.TestCase):
             changed[field][key]=value
             with self.subTest(key=key),self.assertRaises(ValueError):
                 selection(changed,path)
+
+    def test_windows(self):
+        batch='v20/windows-lib'
+        self.assertEqual(inventory(batch),'c3f813cc500a6e4664a94b70a1f13fbc70fee76fe70184a6afa3723736d7e918')
+        permit=host.load(BASE/batch/'permit.json')
+        self.assertEqual(permit['cases'],['lib-choose','native-lib'])
+        self.assertEqual(permit['materials'],MATERIALS)
+        for mode in permit['cases']:
+            with self.subTest(mode=mode):
+                self.check_live(batch,mode)
+
+    def check_live(self,batch,mode):
+        base=BASE/batch
+        permit=host.load(base/'permit.json')
+        consumed=host.load(base/'consumed.json')
+        self.assertEqual(permit['operator'],'01a27d2f-33f5-725b-ab59-ef7c4cd33792')
+        self.assertEqual(permit['coordinator'],'01a27b48-773c-7673-ae9d-8f79067e6016')
+        self.assertIn(mode,permit['cases'])
+        self.assertEqual(consumed['pin'],digest(base/'permit.json'))
+        self.assertTrue(permit['issued']<=consumed['at']<permit['until']<=permit['issued']+120_000_000_000)
+        self.assertEqual(host.load(base/mode/'request.json')['stamp'],consumed['stamp'])
+        exe=ROOT/'build/priority-one'/base.parent.name/'priority.exe'
+        self.assertEqual(digest(exe),(base.parent/'image.txt').read_text().strip().lower())
+        names=host.audit(base/mode,mode,exe,permit['materials'],True)
+        native=mode=='native-lib'
+        middle=['filtered','shortcut','native','dispatch','cancelled'] if native else ['completion','qt-open','selected','filtered']
+        self.assertEqual(names,['preview',*middle,'cleared','retained','redone','clean'])
+        rows=phases(batch+'/'+mode)
+        path=(base/mode/'OWN.LIB').as_posix()
+        self.assertEqual(rows['filtered']['hash'],host.PINS['OWN.LIB'])
+        self.assertEqual(rows['filtered']['path'],path)
+        self.assertIn('匹配 1 / 1',rows['filtered']['status'])
+        self.assertTrue(rows['filtered']['query'])
+        self.assertIn('尚未打开 LIB',rows['cleared']['status'])
+        self.assertEqual(rows['cleared']['hwnd'],rows['filtered']['hwnd'])
+        self.assertNotEqual(rows['filtered']['hwnd'],rows['preview']['hwnd'])
+        for key,rev,count,dirty,undo,redo in [('preview',5,2,True,True,True),('retained',5,2,True,True,True),
+                                             ('redone',6,1,True,True,False),('clean',8,3,False,False,True)]:
+            row=rows[key]
+            self.assertEqual(row['hwnd'],rows['preview']['hwnd'])
+            self.assertEqual((row['revision'],row['dirty'],row['undo'],row['redo'],row['boards']),(rev,dirty,undo,redo,0))
+            self.assertIn(f'当前图元：{count}；走线：{count}',row['file'])
+            self.assertIn(host.PINS['MIXED.PCB'],row['file'])
+            self.assertNotIn('最近另存为：',row['file'])
+        self.assertEqual(rows['preview']['file'],rows['retained']['file'])
+        commands=3 if native else 4
+        self.assertEqual([rows[k]['commands'] for k in ('preview','retained','redone','clean')],
+                         [3,commands,commands+1,commands+3])
+        if not native:
+            selection(rows,path)
+            return
+        self.assertEqual(rows['shortcut']['focus'],'librarySearch')
+        self.assertEqual((rows['shortcut']['key'],rows['shortcut']['modifiers']),(ord('O'),0x04000000))
+        dialog,dispatch=rows['native'],rows['dispatch']
+        self.assertEqual(dialog['class'],'#32770')
+        self.assertEqual(dialog['title'],'打开旧封装库（只读）')
+        self.assertEqual(str(dialog['owner']),rows['filtered']['hwnd'])
+        self.assertEqual((dialog['revision'],dialog['focus'],dialog['name']),(5,'Edit',''))
+        self.assertIs(dispatch['accept'],False)
+        self.assertTrue(0<dispatch['duration']<host.HZ//2)
+        for key in ('hwnd','focus','query','status'):
+            self.assertEqual(rows['cancelled'][key],rows['filtered'][key])

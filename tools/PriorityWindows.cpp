@@ -3,6 +3,7 @@
 #include "ui/LibraryBrowser.h"
 #include <QCryptographicHash>
 #include <QCompleter>
+#include <functional>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QLabel>
@@ -632,6 +633,84 @@ struct Scene {
         return frame("clean");
     }
 
+    bool switchBoard(bool parameters) {
+        CHECK(w.inspectFile(QFileInfo("MIXED.PCB").absoluteFilePath()) && expose());
+        const auto path=QFileInfo("B.PCB").absoluteFilePath();
+        auto* place=action("place.track");
+        auto* commit=w.findChild<QPushButton*>("trackPlacementCommit");
+        const auto before=edit.document();
+        CHECK(place && commit && place->isEnabled() && edit.revision()==2 && frame("original"));
+        auto busy=[&] {
+            return edit.document()==before && !canvas->trackPlacementMode() && !commit->isEnabled()
+                && why->text().contains("正在读取") && !place->isEnabled() && !action("file.open")->isEnabled()
+                && !action("file.save_as")->isEnabled() && w.statusBar()->currentMessage().startsWith("正在后台读取板图")
+                && boards.isEmpty() && !edit.dirty() && edit.revision()==2;
+        };
+        auto installed=[&] {
+            return boards.size()==1 && boards.first().first().toBool() && edit.original() && edit.original()->filePath==path
+                && edit.document()!=before && edit.revision()==3 && edit.document()->tracks.size()==3
+                && !canvas->trackPlacementMode() && !commit->isEnabled() && !place->isEnabled()
+                && why->text().contains("规范 CRLF") && !edit.dirty() && !edit.canUndo() && !edit.canRedo();
+        };
+        if (parameters) {
+            // 同一个模态参数框内启动小板真实异步请求，等安装完成再接受旧参数。
+            QPointer<QDialog> dialog;
+            bool requested=false,accepted=false;
+            QObject witness{nullptr};
+            QObject::connect(&w,&MainWindow::boardLoadFinished,&witness,[&](bool ok) {
+                if (!ok || !requested || !dialog || QApplication::activeModalWidget()!=dialog || !installed()) return;
+                QTimer::singleShot(20,&witness,[&]{
+                    if (!dialog || QApplication::activeModalWidget()!=dialog || !ours(dialog) || !installed()) return;
+                    auto* layer=dialog->findChild<QLineEdit*>("trackLayer");
+                    if (!layer || QApplication::focusWidget()!=layer || !key(dialog,Qt::Key_1) || layer->text()!="1") return;
+                    if (!capture(dialog,"installed",{{"revision",3},{"path",path},{"reason",why->text()}})) return;
+                    accepted=key(dialog,Qt::Key_Return);
+                });
+            });
+            QTimer::singleShot(55,&witness,[&]{
+                dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || !ours(dialog) || dialog->objectName()!="trackPlacementDialog") return;
+                w.requestOpenFile(path);
+                if (!busy()) return;
+                note({{"phase","requested"},{"revision",2},{"hint",w.statusBar()->currentMessage()}});
+                requested=true;
+            });
+            CHECK(key(&w,Qt::Key_F3) && requested && accepted && commands.size()==1
+                && commands.first().first().toString()=="place.track" && !QApplication::activeModalWidget());
+            CHECK(w.statusBar()->currentMessage().contains("选择参数期间板图或读取状态已变化"));
+        } else {
+            CHECK(w.beginTrackPlacement(12,1) && w.setTrackPlacementStart({1040,1040})
+                  && w.previewTrackPlacementEnd({1175,1070}) && commit->isEnabled());
+            QTest::qWait(65);
+            CHECK(ours(&w) && canvas->trackPlacementMode() && frame("preview"));
+            // 不阻塞线程池。发键前与画布真实收到 F3 时都要仍处于读取态。
+            struct Watch final:QObject {
+                BoardCanvas* canvas=nullptr;
+                std::function<bool()> loading;
+                int keys=0;
+                bool matched=false;
+                bool eventFilter(QObject* receiver,QEvent* event) override {
+                    if (receiver==canvas && event->type()==QEvent::KeyPress
+                        && static_cast<QKeyEvent*>(event)->key()==Qt::Key_F3) {
+                        ++keys;matched=loading();
+                        note({{"phase","received"},{"busy",matched},{"focus",QApplication::focusWidget()==canvas}});
+                    }
+                    return false;
+                }
+            } watch;
+            watch.canvas=canvas;
+            watch.loading=[&]{return busy() && ours(&w) && QApplication::focusWidget()==canvas;};
+            canvas->installEventFilter(&watch);
+            w.requestOpenFile(path);
+            CHECK(busy() && QApplication::focusWidget()==canvas && commands.isEmpty());
+            note({{"phase","requested"},{"revision",2},{"hint",w.statusBar()->currentMessage()}});
+            CHECK(key(&w,Qt::Key_F3) && watch.keys==1 && watch.matched && commands.isEmpty());
+        }
+        CHECK(drain(w) && installed() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
+        QTest::qWait(60);
+        return frame("result");
+    }
+
     bool nativeSave(bool replace) {
         const auto a=QFileInfo("B.PCB").absoluteFilePath(),b=QFileInfo("MIXED.PCB").absoluteFilePath();
         const auto output=QFileInfo("B-edited.pcb").absoluteFilePath();
@@ -868,6 +947,7 @@ bool run(const QString& mode,const QString& path) {
     else if (mode=="tabs") ok=scene.tabs();
     else if (mode=="stacked") ok=scene.stacked();
     else if (mode=="lib-choose" || mode=="native-lib") ok=scene.libraryDialog(mode=="native-lib");
+    else if (mode=="switch-params" || mode=="switch-preview") ok=scene.switchBoard(mode=="switch-params");
     else if (mode=="native-cancel" || mode=="native-replace") ok=scene.nativeSave(mode=="native-replace");
     CHECK(ok && !scene.edit.dirty() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
     CHECK(drain(scene.w) && scene.w.close());
