@@ -16,6 +16,8 @@
 
 外部 NET 与内嵌 NETDEF 明确切换来源，不自动合并。节点按完整组合键精确匹配；封装或注释差异只报告，不自动替换。自由焊盘不会凭空获得元件归属。
 
+**启动、独立载入和换板需分别核验。** dev 通过 [requestOpenFileWithNetlist](../../src/main.cpp) 把随板启动的 NET 限定在该次 PCB 请求内。NET 也可以单独打开，因此不能用空画布证明无外部网表。核对时选中网表页，查看来源、状态和移除按钮。启动请求作废属 [EX-030](../exploration-backlog.md#ex-030)，已经发出的 NET 或铜分析迟到分别属 [EX-033](../exploration-backlog.md#ex-033)、[EX-034](../exploration-backlog.md#ex-034)。
+
 ## 第二层分析：从声明到几何报告
 
 | 实现入口 | 职责 |

@@ -64,6 +64,8 @@
 
 [Windows 同窗校准](../../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-timed-live)已在合成 A 受控排队时确认关板清空、网表页选中及未遮挡时无网表。再次从画布按 F 后，文件菜单实际覆盖移除按钮和来源框各 82×26 像素。此时虽能读到字段，也不能由旧帧外推本帧可见状态；本批在打开 B 前中止，不代替正式 CLI 自然竞争。[避让布局对照](../../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout)只在诊断宿主首显前增加网表内容上边距，后续[布局版 Windows 九帧](../../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)验证键盘路径打开 B 前后菜单与网表控件净距均为 35 像素。B 前已独立核到空板且无网表，载入后修订 3、两条走线。该结果依赖诊断布局、受控排队及内部打开 B，不是发行默认布局或自然竞争证据。
 
+[自然加载离屏计时](../../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)将“打开重新启用”和“板图载入成功”分开。开发版在 GUI 收到结果后先解除加载状态，再安装文档、检查新增策略、刷新面板及发起附带网表读取。旧请求已进入安装时，即使尚未发成功信号，也不能推断可通过关板作废。仅凭界面耗时、最终修订或 NET 为空都不能证明正式命令送达时序。
+
 <a id="track-command-target"></a>
 
 ### 移动和删除不能在重入后改到另一条自由走线

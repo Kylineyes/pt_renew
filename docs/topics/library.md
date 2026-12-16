@@ -38,6 +38,8 @@ LIB 可以在独立窗口只读浏览、筛选、缩放并查看图元字节来�
 
 [探索 EX-018](../exploration-backlog.md#ex-018)。
 
+**用户入口边界。** [菜单对照](interaction.md#command-coverage)中的 L→B、L→F 只打开浏览器或只读库；库预览不能作为新增走线的工作板。主板与库窗口同时存在时，已有[焦点与禁用原因验证](../verification/product/track-placement-live-verification.md#visible-reason-live-result)，未覆盖的窗口命令继续由 [EX-029](../exploration-backlog.md#ex-029) 跟踪。
+
 ## 下一步怎样推进
 
 <a id="explore-ex-019"></a>

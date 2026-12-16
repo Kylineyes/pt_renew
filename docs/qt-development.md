@@ -147,7 +147,9 @@ ninja --version
 
 ## 已完成的验证
 
-使用隔离临时工程，未开发正式 PCB 功能：
+以下是历史工具链冒烟，不是产品进度。产品构建与验证范围见[工程主题](topics/engineering.md)；[版本能力](../PROGRESS.md)单列 main、dev 和已发布附件。
+
+当时使用隔离临时工程，未开发正式 PCB 功能：
 
 1. `qmake -query` 与 `qtpaths --qt-version` 均返回 **6.12.0**，所有安装路径指向实际 SDK。
 2. CMake 成功发现 Qt Core、Gui、Widgets、Test、SVG、PrintSupport。
@@ -166,7 +168,7 @@ ninja --version
 
 <a id="explore-ex-040"></a>
 
-- 尚未在 Windows 10 实机或未安装开发工具的干净机器上验证。
+- 开发机上运行通过、从 PATH 排除 SDK 后的部署冒烟，均不能代替 Windows 10 实机或未安装开发工具的干净机器验证。
 
 [探索 EX-040](exploration-backlog.md#ex-040)。
 - Qt 6.12 官方 Windows 平台文档仍列出 Windows 10 1809 及以后版本，并注明这是最后一个支持 Windows 10 的 Qt 次版本系列。以后升级 Qt 必须重新核对平台支持矩阵，不能无条件跟随最新版。

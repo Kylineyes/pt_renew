@@ -1,6 +1,6 @@
 # 架构、构建与验证
 
-[v0.12.0-alpha GUI验收](../releases/v0.12.0-alpha-verification.md#gui-matrix)：当前固定候选完成48项本机合成场景，原始截图、动作、身份、退出及材料摘要经父审；干净Windows、所有格式和无限并发不在此结论范围。
+[v0.12.0-alpha GUI验收](../releases/v0.12.0-alpha-verification.md#gui-matrix)：该历史固定候选完成 48 项本机合成场景，原始截图、动作、身份、退出及材料摘要经父审；干净Windows、所有格式和无限并发不在此结论范围。
 
 [文档导航](../README.md) · [接手步骤](../../HANDOFF.md) · [完整资料索引](../reference-index.md)
 
@@ -26,7 +26,7 @@
 
 在独立 PowerShell 终端按[统一构建步骤](../qt-development.md#build-presets)运行。配置与编译都要放在 `-BuildAction` 回调里。每个工作树的构建目录独立，勿覆盖冻结产物。环境与旧工具链的差异见[实机记录](../qt-development.md#msvc-build-verified)。
 
-桌面程序无需 Python；Python 用于研究和诊断。发布包使用方法见[发布说明](../releases/v0.11.0-alpha.md)，打包步骤见[构建与打包](../releases/v0.11.0-alpha-build.md)。dev 编辑功能不自动进入已有 alpha 压缩包。
+桌面程序无需 Python；Python 用于研究和诊断。发布包使用方法见[发布说明](../releases/v0.11.0-alpha.md)，打包步骤见[构建与打包](../releases/v0.11.0-alpha-build.md)。main 的基础编辑和 dev 的受限新增都不在已发布的只读压缩包中。
 
 ## 第三层分析：怎样解释“通过”
 
@@ -39,6 +39,8 @@
 | <a id="explore-ex-035"></a> 控制驱动假环境／离线测试 | 门禁、时限和材料逻辑 | GUI 成功或目标实际退出  [探索 EX-035](../exploration-backlog.md#ex-035) |
 
 [固定版本验收](../releases/v0.12.0-alpha-verification.md#gui-matrix)、[开发版主窗回归](../verification/product/parallel-save-hardening-live.md#ex030-target-windows)和[原软件菜单实测](../verification/legacy/native-menu-click-audit.md#live-menu-conclusion)分别对应不同目标与证据，不能叠加为全产品通过。
+
+**加载验收的例子。** [正式 CLI 旧样本](../verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只有正常载入正对照，未命中启动作废；[Windows 九帧](../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)走诊断布局与受控排队；[自然加载](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)只用离屏进程测时和几何。三者不可合并为一次实际取消成功。诊断工具的 Python 回放需要对应本地原件，不是随源码交付的全量 CTest。
 
 ## 下一步怎样推进
 

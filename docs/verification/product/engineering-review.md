@@ -8,6 +8,8 @@
 
 详情见[环境验证](../../qt-development.md#msvc-build-verified)、[修复与父集成](#cpp-fix-integration)、[修正版真实窗口](#fixed-live-acceptance)和[原生单线保存重开结论](../legacy/native-ft-created-roundtrip.md#native-single-track-result)。
 
+**阅读后续进度**：下文 P2、P3 的行号和缺陷描述对应修复前的基线，处理结果见[四项修复](#cpp-fix-integration)。启动 NET 的[主窗回归](../../reference/editing/mainwindow-load-lifecycle.md#startup-dock-generation)、[Windows 诊断九帧](parallel-save-hardening-live.md#ex030-cli-tab-layout-live)及[自然加载离屏测量](parallel-save-hardening-live.md#ex030-cli-natural-window)各有独立取样条件。现行范围以[能力概览](../../../PROGRESS.md)为准。
+
 ## 结论摘要
 
 | 工程面 | 已有成果 | 本轮结果／剩余卡点 |

@@ -2,6 +2,8 @@
 
 **使用软件**：[版本与下载](../README.md) · [操作指南](usage.md) · [源码构建](qt-development.md#build-presets)
 
+**查工程进度**：[已经能做什么](../PROGRESS.md#implemented) · [下一步验证什么](../PROGRESS.md#next) · [哪些功能还没有](../PROGRESS.md#remaining) · [命令对照](topics/interaction.md#command-coverage)
+
 **接手开发**：先看[唯一交接](../HANDOFF.md)，再选相关主题。查能力看[概览](../PROGRESS.md)，领任务看[待办](exploration-backlog.md)和[探索规则](exploration-workflow.md)。不需要通读历史。
 
 | 想解决的问题 | 从这里开始 |

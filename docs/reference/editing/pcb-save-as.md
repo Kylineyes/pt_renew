@@ -1,5 +1,7 @@
 # 自由走线编辑与受限另存为
 
+本文说明 dev 源码。main 已开放既有自由走线的编辑及另存，未开放新增入口；[已发布只读包](../../releases/v0.11.0-alpha.md)没有另存功能。
+
 主窗只允许另存到新文件。无新增段时用默认写出器；有新增段时先检查[受限新增策略](track-placement-ui.md#restricted-product-candidate)，再调用[显式写出路径](track-explicit-output.md)。两条路径都不能覆盖已有文件。
 
 ## 用户操作
@@ -48,6 +50,8 @@
 <a id="windows-native-save-dispatch"></a>
 
 ### Windows 原生另存的事件分派限制
+
+待验证的是**选框仍打开时文档已变化**的处理，不是普通另存是否存在。受控关板、换板和菜单核验没有进入原生选框，不能代替这一项。
 
 产品 `MainWindow::saveAsDialog` 使用静态 `QFileDialog::getSaveFileName`。Qt 6.12.0 的[该接口文档与实现](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/dialogs/qfiledialog.cpp#L2439-L2466)明确说明：在 Windows 原生框的阻塞模态循环中不派发 `QTimer`。Windows 平台助手的 [exec](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowsdialoghelpers.cpp#L310-L318) 调用原生对象，[doExec](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowsdialoghelpers.cpp#L902-L916) 等待 `IFileDialog::Show` 返回后再派发接受或拒绝。这个结论仅针对该静态原生路径；不意味着所有 Windows 通知或所有 Qt 回调都被禁止。
 

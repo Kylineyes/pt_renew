@@ -1,6 +1,6 @@
 # PT Renew
 
-**v0.12.0-alpha 轻量编辑源码已合入 main，标签和公开发行附件尚未发布**，见[候选范围与验证](docs/releases/v0.12.0-alpha.md)：历史固定 C 候选通过独立 Release 构建、24/24 组自动测试及[48 项 GUI 验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)，正式新增仍禁用。2026-12-10 HTTPS 只读查询确认远端基线与上述状态；下方下载仍为 v0.11.0-alpha 只读发行包。本轮环境缺口、两项 JS 修复和待复现风险见[全工程审查](docs/verification/product/engineering-review.md)。
+**公开下载的是 v0.11.0-alpha 只读版。** 要移动、删除自由走线并另存新文件，请构建 `main` 或 `dev`；要在规范简单板上新增走线，请构建 `dev`。`main` 已合入 [v0.12.0-alpha 轻量编辑源码](docs/releases/v0.12.0-alpha.md)，尚未发布对应标签和下载包。
 
 使用 **C++ + Qt 6** 重建 DOS 版 Protel AUTOTRAX 的 Windows 桌面工作流。支持 PCB、LIB、NET 查看和测量；开发分支还支持自由走线编辑、受限新增和保留原件的另存为。
 
@@ -11,7 +11,7 @@
 | 版本或路径 | 可以使用的能力 | 当前限制 |
 | --- | --- | --- |
 | 已发布 v0.11.0-alpha | PCB / LIB / NET 只读查看，选择、定位、测量及端点捕捉，受限铜分析 | 不含编辑、保存或新增；见[发布说明](docs/releases/v0.11.0-alpha.md) |
-| dev | 已载入自由 FT 的整数整线移动、删除、撤销重做、保存点及另存全新 PCB | 不覆盖原件或已有目标，Ctrl+S 未开放 |
+| main 和 dev 源码 | 已载入自由走线（FT）的整数整线移动、删除、撤销重做、保存点及另存全新 PCB | 不覆盖原件或已有目标，Ctrl+S 未开放；[48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)对应固定编辑候选 |
 | dev 受限新增 | 符合[源文件条件](docs/reference/editing/track-placement-ui.md#restricted-product-candidate)的简单板可新增 12 mil 顶层／底层自由走线 | 未随只读包发布，不适用于含 NETDEF 的板；见[操作指南](docs/usage.md)和[验收边界](docs/topics/editing.md) |
 
 文字与部分轮廓为近似显示，旧格式覆盖受限。网络引脚映射与铜几何接触各有独立边界；当前不提供完整 DRC、断短路确认、交互布线、元件放置或生产输出。
@@ -23,6 +23,8 @@
 从源码构建：先在独立 PowerShell 终端按 [Qt 环境与构建步骤](docs/qt-development.md#build-presets)配置、编译并运行测试。通过后在同一终端执行 `& ./build/release/pt-renew.exe`。打包说明见[发布构建](docs/releases/v0.11.0-alpha-build.md)。
 
 ## 逐步了解软件
+
+[已实现的功能](PROGRESS.md#implemented) · [下一阶段](PROGRESS.md#next) · [尚未开放](PROGRESS.md#remaining) · [17 个菜单逐项对照](docs/topics/interaction.md#command-coverage)
 
 [文档导航](docs/README.md)按“能力概览 → 软件主题 → 实现与验证 → 原始报告”组织。可直接选择[板图](docs/topics/board.md)、[交互测量](docs/topics/interaction.md)、[编辑保存](docs/topics/editing.md)、[封装库](docs/topics/library.md)、[网络检查](docs/topics/connectivity.md)、[原软件研究](docs/topics/legacy.md)或[工程验证](docs/topics/engineering.md)。
 
