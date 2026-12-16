@@ -14,7 +14,7 @@ from guest_runtime import digest
 from h2_candidate import parse, read, require, sha
 from h2_late_offline import environment
 from h2_ownership import claim, compact, create, HZ, load, tick, validate_clock, verify_wait
-from priority_uia import BINDING_CASES, NET_LOSS
+from priority_uia import BINDING_CASES, NET_LOSS, STATE_CASES
 from priority_net_selection import TARGETS, INVALID, LAYOUT, LONG_NET, audit_selection
 
 BASE = ROOT/'.local-analysis/priority-one'
@@ -30,11 +30,12 @@ OFFLINE = ('extreme','placement','tabs','early','late','edges')
 NOTICES = ('notice-wide','notice-narrow')
 OFFLINE_DIAGNOSTICS = ('stacked','lib-choose','switch-preview','switch-params') + NOTICES
 UIA_CASES = ('uia-main','uia-dirty','uia-tab','native-uia-net') + tuple(
-    case for case in BINDING_CASES if case not in NET_LOSS) + NET_LOSS
+    case for case in BINDING_CASES if case not in NET_LOSS) + NET_LOSS + STATE_CASES
 WORKER_CASES = ('net-control','net-delete','copper-control','copper-delete')
 WORKER_PINS = {'ONE.PCB':'70ef48d9fac7fd03f5e11a417e07f6aa052b6e007397ae0c7cdb67db3a0d4dfc',
                'A.NET':'0da80a2084c51afccae3a1d7ef37077bf8b784556057afa215057e2a16f93049',
                'B.NET':'40d88df3f67044fbd76a8a7b320c77bd82269e8664a6d4e709836a0ab0151aa5'}
+STATE_PINS = {**PINS, 'INVALID.NET':sha(INVALID)}
 SELECTION_PINS = {**WORKER_PINS, 'B.PCB':PINS['B.PCB'], 'INVALID.NET':sha(INVALID)}
 LAYOUT_PINS = {**SELECTION_PINS,LONG_NET:WORKER_PINS['A.NET']}
 SELECTION_CASES = tuple(TARGETS) + LAYOUT
@@ -99,7 +100,11 @@ def cohort(version):
     deps = {str(p):digest(p) for p in [SELF, *sources(), SELF.parent/'ex030_provider/h2_late_offline.py']}
     if len(files)==19:
         deps[str(reader)]=digest(reader)
+        for path in (SELF.parent/'priority_candidate.py', SELF.parent/'priority_net_selection.py'):
+            deps[str(path)]=digest(path)
     inputs=LAYOUT_PINS if len(files)==16 else WORKER_PINS if len(files)==21 else PINS
+    if len(files)==19:
+        inputs=STATE_PINS
     return exe, sha(compact(dict(files=files, exe=digest(exe), inputs=inputs, deps=deps)))
 
 
@@ -117,6 +122,12 @@ def approve(base, batch, pin, materials, worker_build=False, cold=False, selecti
             and all((case in WORKER_CASES)==worker_build and (case in UIA_CASES)==cold
                     and (case in SELECTION_CASES)==selection for case in permit['cases'])
             and permit['cases']==[case for case in VISIBLE if case in permit['cases']], '操作者、许可或期限不符')
+    if any(case in STATE_CASES for case in permit['cases']):
+        from priority_candidate import verify
+        require(all(case in STATE_CASES for case in permit['cases']), '当前状态对照不得混批')
+        exe=ROOT/'build/priority-one'/base.parent.name/'priority.exe'
+        verify(base.parent/'comparison.json',permit['comparison'],exe,materials)
+        require(time.time_ns()<permit['until'], '比对后许可已过期')
     stamp = active()
     claim(base/'consumed.json', dict(pin=pin,stamp=stamp,at=now))
     return stamp, permit['cases']
@@ -184,6 +195,9 @@ def audit(slot, mode, exe, materials, live):
     require(actual==({r['phase']:r['sha'] for r in shots} if live else {}) and
             (not live or len(actual)==len(shots)), '截图不符')
     pins=WORKER_PINS if mode in WORKER_CASES else PINS
+    if mode in STATE_CASES:
+        require(live, '外部状态对照仅适用于 Windows')
+        pins=STATE_PINS
     if mode in NOTICES:
         audit_notice(rows,mode,live)
     if mode in SELECTION_CASES:
@@ -221,6 +235,8 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     for mode in cases:
         if selection:
             pins=selection_pins(mode)
+        elif mode in STATE_CASES:
+            pins=STATE_PINS
         slot=base/mode
         slot.mkdir()
         for k,v in pins.items():
@@ -273,6 +289,11 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
             print(mode,audit_binding(slot,exe,req),flush=True)
         print(mode,phases,flush=True)
         require(cohort(version)==(exe,materials), '探针或材料变化')
+    if any(case in STATE_CASES for case in cases):
+        from priority_candidate import verify
+        permit=read(base/'permit.json')
+        require(sha(permit)==pin,'状态对照许可变化')
+        verify(base.parent/'comparison.json',parse(permit)['comparison'],exe,materials)
     if any(case in NET_LOSS for case in cases):
         # 仅负对照矩阵全部核完才返回 10；不能被上层误当作正常观察成功。
         print('无回执对照已核，原观察仍失败',flush=True)
@@ -283,6 +304,14 @@ if __name__=='__main__':
     action,version,*args=sys.argv[1:]
     if action=='materials' and not args:
         print(cohort(version)[1])
+    elif action=='compare' and not args:
+        from priority_candidate import snapshot
+        exe,materials=cohort(version)
+        base=BASE/version
+        require(len(load(base/'files.json'))==19,'需要独立双进程冷读构建')
+        path=base/'comparison.json'
+        claim(path,snapshot(exe,materials))
+        print(digest(path))
     elif action=='derive' and not args:
         worker_sources(version,write=True)
     elif action=='offline' and args:

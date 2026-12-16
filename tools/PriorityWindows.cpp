@@ -1205,8 +1205,60 @@ struct Scene {
         return true;
     }
 
-    bool observeQt(bool dirty,bool tab,const QString& binding={}) {
+    // 在每轮外部缓存前后各取一次本窗口状态，区分当前网表与失败的候选。
+    bool netProjection(QJsonObject& record) {
+        CHECK(ours(&w) && w.devicePixelRatioF()==1 && QApplication::focusWidget()==canvas
+              && edit.document() && edit.document().get()==canvas->document() && edit.revision()==2
+              && !edit.dirty() && !edit.canUndo() && !edit.canRedo() && commands.isEmpty() && boards.isEmpty());
+        const auto* net=browser->netlist();
+        QJsonObject fields;
+        for (const auto name:{"boardCanvas","netlistStatus","netlistDetails","netlistSearch","fileInfoText",
+                              "netlistOpen","netlistClear","copperAnalyze"}) {
+            auto* widget=w.findChild<QWidget*>(name);
+            CHECK(widget && widget->isVisible() && widget->window()==&w);
+            auto* node=QAccessible::queryAccessibleInterface(widget);
+            CHECK(node && node->isValid() && node->object()==widget);
+            const auto r=node->rect();
+            CHECK(!r.isEmpty() && r==QRect(widget->mapToGlobal(QPoint()),widget->size()));
+            QJsonObject field{{"id",qint64(QAccessible::uniqueId(node))},{"enabled",widget->isEnabled()},
+                              {"focus",widget->hasFocus()},{"rect",QJsonArray{r.x(),r.y(),r.x()+r.width(),r.y()+r.height()}}};
+            if (auto* label=qobject_cast<QLabel*>(widget)) field["text"]=label->text();
+            if (auto* box=qobject_cast<QPlainTextEdit*>(widget)) field["text"]=box->toPlainText();
+            if (auto* search=qobject_cast<QLineEdit*>(widget)) field["text"]=search->text();
+            fields[name]=field;
+        }
+        record={{"fields",fields},{"notice",canvas->documentNotice()},{"revision",2},
+                {"board",edit.document()->sha256},{"net",net?net->sha256:QString()},
+                {"resolved",browser->mapping().resolved}};
+        return true;
+    }
+
+    bool observeQt(bool dirty,bool tab,const QString& binding={},const QString& netMode={}) {
+        const bool project=!netMode.isEmpty();
+        if (netMode=="uia-state-narrow") w.resize(1100,760);
         CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
+        QJsonArray results;
+        if (project) {
+            CHECK(!dirty && !tab && binding.isEmpty() && !browser->netlist());
+            QObject witness;
+            QObject::connect(browser,&NetlistBrowser::netlistLoaded,&witness,[&](bool ok){results.append(ok);});
+            if (netMode!="uia-state-empty") {
+                browser->requestFile(QFileInfo("A.NET").absoluteFilePath());
+                CHECK(drain(w) && results==QJsonArray{true} && browser->netlist() && browser->mapping().resolved==2);
+                if (netMode=="uia-state-retained" || netMode=="uia-state-narrow") {
+                    const auto* original=browser->netlist();
+                    auto* search=browser->findChild<QLineEdit*>("netlistSearch");
+                    CHECK(search);
+                    search->setText("GND");
+                    browser->requestFile(QFileInfo("INVALID.NET").absoluteFilePath());
+                    CHECK(drain(w) && results.size()==2 && !results.last().toBool() && browser->netlist()==original
+                          && search->text()=="GND" && browser->mapping().resolved==2);
+                } else if (netMode=="uia-state-cleared") {
+                    browser->clearExternal();
+                    CHECK(!browser->netlist() && !browser->mapping().resolved);
+                }
+            }
+        }
         browser->show();browser->raise();QTest::qWait(75);
         CHECK(ours(&w) && QApplication::focusWidget()==canvas);
         auto observe=[&](QWidget* top) {
@@ -1216,9 +1268,10 @@ struct Scene {
             const auto tid=qint64(GetCurrentThreadId());
             auto* box=qobject_cast<QMessageBox*>(top);
             QJsonArray frameButtons;
+            QJsonObject projected;
             int generation=0;
             QObject focusWatch;
-            if (!binding.isEmpty()) {
+            if (!binding.isEmpty() || project) {
                 QObject::connect(qApp,&QApplication::focusChanged,&focusWatch,[&](QWidget*,QWidget*) { ++generation; });
             }
             if (tab) {
@@ -1234,7 +1287,9 @@ struct Scene {
                     {"focusIsDefault",before==box->defaultButton()},{"title",box->windowTitle()},{"buttons",frameButtons}})
                     && buttons(box,tab,after) && after==frameButtons && tick()-begin<5000000);
             } else {
-                CHECK(frame("canvas",{{"title",w.windowTitle()},{"canvasName",canvas->accessibleName()}}));
+                if (project) CHECK(netProjection(projected));
+                CHECK(frame("canvas",{{"title",w.windowTitle()},{"canvasName",canvas->accessibleName()},
+                                      {"projection",projected},{"results",results}}));
             }
             const auto start=tick();
             note({{"phase","ready"},{"main",main},{"front",front},{"thread",tid},{"title",w.windowTitle()}});
@@ -1247,6 +1302,17 @@ struct Scene {
             QByteArray challenge;
             const int needed=binding=="uia-abort"?2:4;
             auto witness=[&]() {
+                if (project) {
+                    if (samples==needed) return true;
+                    const auto prefix=QString("sample-%1").arg(samples);
+                    if (!QFileInfo::exists(prefix+".ask")) return true;
+                    QJsonObject current;
+                    CHECK(unchanged(prefix+".ask",nonce) && netProjection(current) && current==projected && generation==0);
+                    note({{"sample",samples},{"generation",generation},{"projection",current},{"front",front},{"thread",tid}});
+                    CHECK(create(prefix+".tmp",nonce) && QFile::rename(prefix+".tmp",prefix+".ack"));
+                    ++samples;
+                    return true;
+                }
                 if (!dirty) return true;
                 QJsonArray current;
                 CHECK(buttons(box,tab,current) && current==frameButtons);
@@ -1298,6 +1364,10 @@ struct Scene {
                 return true;
             }
             CHECK(unchanged("observed",nonce));
+            if (project) {
+                QJsonObject current;
+                CHECK(samples==needed && generation==0 && netProjection(current) && current==projected);
+            }
             note({{"phase","observed"},{"main",main},{"front",front}});
             return true;
         };
@@ -1805,6 +1875,8 @@ bool run(const QString& mode,const QString& path) {
     bool ok=false;
 #ifdef PT_COLD_UIA
     if (mode=="uia-main" || mode=="uia-dirty" || mode=="uia-tab") ok=scene.observeQt(mode!="uia-main",mode=="uia-tab");
+    else if (mode=="uia-state-empty" || mode=="uia-state-loaded" || mode=="uia-state-retained"
+             || mode=="uia-state-cleared" || mode=="uia-state-narrow") ok=scene.observeQt(false,false,{},mode);
     else if (mode=="uia-bound" || mode=="uia-cycle" || mode=="uia-stale" || mode=="uia-abort")
         ok=scene.observeQt(true,false,mode);
     else if (mode=="native-uia-net" || mode=="native-net-bound" || mode=="native-net-focus"

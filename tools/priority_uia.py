@@ -6,6 +6,7 @@ from h2_candidate import parse, read, require
 from h2_ownership import API, HZ, claim, create, load, same, tick, verify_wait
 
 
+STATE_CASES = ('uia-state-empty','uia-state-loaded','uia-state-retained','uia-state-cleared','uia-state-narrow')
 NET_LOSS = ('native-loss-empty', 'native-loss-error', 'native-loss-settle', 'native-loss-timeout')
 NET_WATCH = ('native-net-watch', 'native-net-refocus', 'native-net-revert', 'native-net-abort', 'native-loss-settle')
 INTERRUPTIONS = ('uia-abort', 'native-net-abort')
@@ -33,7 +34,7 @@ def _reader(slot,exe,req,expected_code):
     require(data['initialized'] in (0,1) and data['uninitialized'] is True and data['restored'] is True,
             'COM 或 DPI 收尾不符')
     main,front=int(ready['main']),int(ready['front'])
-    expected=[main] if req['mode']=='uia-main' else [main,front]
+    expected=[main] if req['mode'] in ('uia-main', *STATE_CASES) else [main,front]
     require(len(set(expected))==len(expected) and data['native']['front']==front
             and [w['hwnd'] for w in data['native']['windows']]==expected,'前景与主窗、模态归属不符')
     rounds=data['rounds']
@@ -49,7 +50,25 @@ def _reader(slot,exe,req,expected_code):
 
 
 def audit_reader(slot,exe,req):
-    return _reader(slot,exe,req,0)
+    data=_reader(slot,exe,req,0)
+    if req['mode'] in STATE_CASES:
+        rows=[parse(line) for line in read(slot/'events.jsonl').splitlines()]
+        frame,=[r for r in rows if r.get('phase')=='canvas']
+        samples=[r for r in rows if 'sample' in r]
+        require(slot.name==req['mode'] and len(samples)==4 and len(data['timings'])==2,
+                '缺少主窗状态样本')
+        for i,row in enumerate(samples):
+            require(row['pid']==data['pid'] and row['thread']==data['thread'] and row['front']==frame['hwnd']
+                    and same(row['sample'],i) and same(row['generation'],0)
+                    and same(row['projection'],frame['projection']) and all(
+                        read(slot/f'sample-{i}.{suffix}')==req['nonce'].encode() for suffix in ('ask','ack')),
+                    '主窗、焦点代次、同步凭据或状态发生变化')
+        for i,timing in enumerate(data['timings']):
+            previous=data['started'] if not i else samples[1]['tick']
+            require(timing['hwnd']==int(frame['hwnd']) and frame['tick']<previous<samples[i*2]['tick']
+                    <timing['begin']<timing['cached']<timing['walked']<samples[i*2+1]['tick']<data['finished'],
+                    '主窗状态取样未夹住冷读')
+    return data
 
 
 def audit_interruption(slot,exe,req):

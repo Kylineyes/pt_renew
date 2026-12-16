@@ -73,7 +73,7 @@ struct Windows {
         return TRUE;
     }
 };
-// 只对本槽已绑定的 Qt 模态请求取样，文件名不携带动作，全部等待计入原五秒。
+// 只对本槽已绑定的 Qt 窗口请求取样，文件名不携带动作，全部等待计入原五秒。
 void sample(const Ticket& t,int index,const QByteArray& nonce) {
     t.guard();
     const auto prefix=QString("sample-%1").arg(index);
@@ -163,7 +163,7 @@ QJsonValue current(IUIAutomationElement* element,PROPERTYID key,bool strict) {
 }
 struct Tree {
     const Ticket& ticket;
-    bool shell=false,modal=false;
+    bool shell=false,modal=false,netState=false;
     int count=0,maxDepth=0;
     Array nodes;
     void walk(IUIAutomationElement* item,int depth) {
@@ -178,7 +178,9 @@ struct Tree {
         const auto name=nameId.toString().section('.',-1);
         const bool filename=shell && nameId.toString()=="1148" && type==UIA_EditControlTypeId;
         const bool fileButton=shell && (nameId.toString()=="1" || nameId.toString()=="2") && type==UIA_ButtonControlTypeId;
-        if (!depth || filename || fileButton || (!shell && (focus.toBool() || name=="boardCanvas" || name=="netlistOpen"
+        const bool field=netState && (name=="netlistStatus" || name=="netlistDetails" || name=="fileInfoText"
+                                     || name=="netlistClear" || name=="netlistSearch" || name=="boardCanvas");
+        if (!depth || field || filename || fileButton || (!shell && (focus.toBool() || name=="boardCanvas" || name=="netlistOpen"
                 || name=="copperAnalyze" || (ticket.main!=ticket.front && type==UIA_ButtonControlTypeId && depth<=5)))) {
             RECT rect{};UIA_HWND hwnd{};
             CALL(item->get_CachedBoundingRectangle(&rect));CALL(item->get_CachedNativeWindowHandle(&hwnd));
@@ -192,6 +194,12 @@ struct Tree {
                 row["currentOffscreen"]=current(item,UIA_IsOffscreenPropertyId,true);
                 row["fallbackOffscreen"]=current(item,UIA_IsOffscreenPropertyId,false);
                 row["currentState"]=current(item,UIA_LegacyIAccessibleStatePropertyId,true);
+            }
+            if (field) {
+                row["value"]=property(item,UIA_ValueValuePropertyId);
+                row["readOnly"]=property(item,UIA_ValueIsReadOnlyPropertyId);
+                row["legacyValue"]=property(item,UIA_LegacyIAccessibleValuePropertyId);
+                row["help"]=property(item,UIA_HelpTextPropertyId);
             }
             if (filename) {
                 const auto value=property(item,UIA_ValueValuePropertyId);
@@ -242,6 +250,12 @@ void observe(const Ticket& t,Object& output) {
     CALL(modalCache->Clone(&shellCache));
     CALL(shellCache->AddProperty(UIA_ValueValuePropertyId));
     CALL(shellCache->AddProperty(UIA_ValueIsReadOnlyPropertyId));
+    const bool netState=QDir::current().dirName().startsWith("uia-state-");
+    if (netState) {
+        MUST(t.main==t.front);
+        for (auto key:{UIA_ValueValuePropertyId,UIA_ValueIsReadOnlyPropertyId,
+                       UIA_LegacyIAccessibleValuePropertyId,UIA_HelpTextPropertyId}) CALL(cache->AddProperty(key));
+    }
     const auto before=native(t);
     output["native"]=before;
     Array rounds,timings;
@@ -255,14 +269,14 @@ void observe(const Ticket& t,Object& output) {
             const bool modal=h!=t.main;
             const bool shell=modal && before["windows"].toArray().last().toObject()["class"].toString()=="#32770";
             const auto nonce=output["nonce"].toString().toLatin1();
-            if (modal && !shell) sample(t,i*2,nonce);
+            if (netState || (modal && !shell)) sample(t,i*2,nonce);
             const auto begin=now();
             auto* request=shell?shellCache.Get():(modal?modalCache.Get():cache.Get());
             CALL(uia->ElementFromHandleBuildCache(h,request,&root));MUST(root);
             const auto cached=now();
-            Tree tree{t,shell,modal};tree.walk(root.Get(),0);
+            Tree tree{t,shell,modal,netState};tree.walk(root.Get(),0);
             const auto walked=now();
-            if (modal && !shell) sample(t,i*2+1,nonce);
+            if (netState || (modal && !shell)) sample(t,i*2+1,nonce);
             timings.append(Object{{"hwnd",id(h)},{"begin",begin},{"cached",cached},{"walked",walked}});
             output["timings"]=timings;
             windows.append(Object{{"hwnd",id(h)},{"count",tree.count},{"depth",tree.maxDepth},{"nodes",tree.nodes}});
