@@ -70,4 +70,4 @@ Debug 与 Release 四组报告均为：菜单 18 项、PCB 29 项、选择 18 �
 
 本阶段只验证导航和自由测量。后续功能分见[端点捕捉](measurement-snap.md)、[编辑保存](../../topics/editing.md)、[封装库](../../topics/library.md)和[网表分析](../../topics/connectivity.md)。端点捕捉不等于网格捕捉、多段测量或尺寸标注。
 
-[探索 EX-028](../../exploration-backlog.md#ex-028)。
+自由取点误差、单位显示、折线路径和制造判定的边界见[取点与精度契约](../editing/free-track-creation-design.md#point-contract)。
