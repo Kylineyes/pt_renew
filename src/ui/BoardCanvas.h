@@ -13,6 +13,7 @@ class BoardCanvas final : public QWidget {
     Q_OBJECT
 public:
     explicit BoardCanvas(QWidget* parent = nullptr);
+    QString documentNotice() const;
     bool gridVisible() const { return m_gridVisible; }
     qreal zoom() const { return m_zoom; }
     void setGridVisible(bool visible);

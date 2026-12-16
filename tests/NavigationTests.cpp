@@ -39,6 +39,46 @@ private:
         QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->boardToScreen(p).toPoint());
     }
 private slots:
+    void documentNoticeFits_data() {
+        QTest::addColumn<bool>("library");
+        QTest::addColumn<int>("width");
+        for (bool library : {false,true}) {
+            for (int width : {360,402,742}) QTest::addRow("%s-%d",library?"lib":"pcb",width) << library << width;
+        }
+    }
+    void documentNoticeFits() {
+        QFETCH(bool,library);
+        QFETCH(int,width);
+        pt::BoardCanvas canvas;
+        canvas.resize(width,420);
+        auto doc=board();
+        if (library) doc->sourceContext=QStringLiteral("LIB 封装 TEST");
+        canvas.setDocument(doc);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        const auto size=canvas.size();
+        const auto point=canvas.boardToScreen({100,100}).toPoint();
+        const auto expected=library
+            ? QStringLiteral("LIB 只读预览 · 2 个图元 · 未放置到板图，不支持编辑或保存")
+            : QStringLiteral("当前工作副本 · 2 个图元 · 可另存为新 PCB · 轮廓近似，不可用于生产输出");
+        for (int pixels : {13,16}) {
+            auto font=canvas.font();font.setPixelSize(pixels);canvas.setFont(font);
+            const auto notice=canvas.documentNotice();
+            QCOMPARE(QString(notice).replace(QLatin1Char('\n'),QStringLiteral(" · ")),expected);
+            const int available=width-32;
+            const auto fm=canvas.fontMetrics();
+            QCOMPARE(notice.contains(QLatin1Char('\n')),fm.horizontalAdvance(expected)>available);
+            const auto bounds=fm.boundingRect(QRect(0,0,available,canvas.height()),Qt::TextWordWrap,notice);
+            QVERIFY(bounds.width()<=available && bounds.height()+6<canvas.height());
+            QVERIFY(!canvas.grab().isNull());
+            QCOMPARE(canvas.size(),size);
+            QCOMPARE(canvas.boardToScreen({100,100}).toPoint(),point);
+        }
+        QTest::mouseClick(&canvas,Qt::LeftButton,Qt::NoModifier,point);
+        QVERIFY(canvas.selection() && canvas.selection()->kind==pt::PrimitiveKind::Pad && canvas.selection()->index==0);
+        canvas.setDocument(nullptr);
+        QVERIFY(canvas.documentNotice().isEmpty());
+    }
     void componentModelAndSourceIndexes() {
         pt::ComponentTableModel model; QCOMPARE(model.rowCount(),0);
         model.setDocument(board()); QCOMPARE(model.rowCount(),2); QCOMPARE(model.columnCount(),3);

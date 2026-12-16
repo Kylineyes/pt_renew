@@ -67,7 +67,6 @@
 | [EX-041](#ex-041) | OVR 可达控制流、间接调用与模块职责 | 静态逻辑 |
 | [EX-042](#ex-042) | 覆盖保存与扩展写入的身份、原件和冲突策略 | 工程设计 |
 | [EX-043](#ex-043) | 走线属性及其它图元编辑的身份与精确写出 | 工程设计 |
-| [EX-045](#ex-045) | 窄窗画布顶端说明与来源摘要可读性 | 验证缺口 |
 
 编号不表示优先级。已有负责人时先核实占用；旧会话、旧批准和历史时间窗不能直接复用。
 
@@ -375,7 +374,7 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：受阻；负责人：协调 Pi；分支：test/cli-two-tabs；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/v18/windows-stack/`。待外部 UIA 与 CLI 自然送达；H2 缺签发方当批用户空闲原行及双批准。
+- 状态：受阻；负责人：协调 Pi；分支：test/cli-two-tabs；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/v18/windows-stack/`。待外部 UIA 与 CLI 自然送达；H2 当前源码偏离冻结检出，另缺签发方当批用户空闲原行及双批准。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
 - 已知：[产品主窗](verification/product/parallel-save-hardening-live.md#ex030-target-windows)及[同批离线宿主](verification/product/parallel-save-hardening-live.md#ex030-target-host)已核部分重入保护。[正式 CLI 旧样本](verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只完成正常载入；[关板先后](verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)及[旧回调对照](verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)表明，B 的修订、空板、无网表和旧任务回收须分别取证。[Windows 诊断九帧](verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核受控关板到 B 和正常退出，不是默认布局。[自然加载计时](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[早晚送达、页签拖动](verification/product/editing-stability-windows.md#timing)排除用安装耗时或裁切页签补证。[属性窗上移](verification/product/editing-stability-windows.md#stacked)在 Windows 受控关板后保留三页签，展开文件菜单与网表项净距 286 px。[H2 转场](verification/product/parallel-save-hardening-live.md#ex030-p2-late)是同步对照，[异步宿主](verification/product/parallel-save-hardening-live.md#ex030-h2-late)和[独立资格](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)不代替正式外部验收。[修复版现场链](verification/product/parallel-save-hardening-live.md#h2-renew-readiness)已核冻结、操作者原资格及无窗交接，未签发。[Windows 原生框](reference/editing/pcb-save-as.md#native-save-result)已核取消及同步换板后接受新路径拒写。
@@ -513,17 +512,6 @@
 - 已知：自由 FT 可整线移动／删除，规范简单板还支持受限新增。修改宽、层、extra、其他图元或内嵌网络仍被拒绝。
 - 要回答：线宽／层修改、拖拽和焊盘／过孔／圆弧／填充／文字编辑如何维护精确字段、对象身份、历史、网络和失败保护？
 - 完成条件：按具体图元定义最小编辑与原字节补丁契约、未解释字段拒绝策略及目标软件往返；不要从近似渲染重建未改原记录。
-
-<a id="ex-045"></a>
-
-### EX-045 窄窗画布顶端说明与来源摘要可读性
-
-- 状态：研究中；负责人：协调 Pi；分支：fix/canvas-notice；会话／证据：`01a27fdb-1dec-7149-bbf1-81f84de56119`，`.local-analysis/priority-one/v35/`。
-- 类型：验证缺口。依赖：无；可复用网表布局窗口、库预览和合成板。
-- 原文细节：[窄窗读图边界](verification/async/async-product-file-dialog.md#explore-ex-045)。
-- 已知：1100×760 主窗下，402 宽画布顶端说明尾部被截断。文件和网络详情只露出部分摘要；未验证滚动、选择或复制能否无损取全。
-- 要回答：如何在窄画布完整呈现生产限制和库预览只读边界，又不挤压画布、遮挡命中或丢失摘要？
-- 完成条件：对照常规窗和窄窗、主板与库预览，核文字边界、原坐标点击、滚动与复制所得摘要，必要时修正并做交互回归。
 
 ## 新事项模板
 
