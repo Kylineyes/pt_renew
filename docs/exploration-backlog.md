@@ -363,7 +363,7 @@
 
 ### EX-029 正式新增默认策略、统一入口与真实交互验收
 
-- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核 Windows QtTest 上下文；原外部工具 F3 不支持，未覆盖全部系统输入及库文件框。
+- 状态：研究中；负责人：协调 Pi；分支：test/library-dialog-isolation；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。验证 LIB 文件选择、预览取消及主板历史隔离。
 - 类型：产品接入。依赖：[原生单线结论](verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)、[EX-009](#ex-009)。
 - 原文细节：[能力门](reference/editing/track-placement-ui.md#explore-ex-029)；[菜单验收](verification/product/track-placement-live-verification.md#explore-ex-029)；[编辑主题](topics/editing.md#explore-ex-029)；[焦点验收](verification/product/track-placement-live-verification.md#explore-ex-029-2)；[并行集成](history/editing/parallel-track-native-output.md#explore-ex-029)。
 - 已知：规范简单板的菜单新增、普通另存和双重重开已验。小写 p→t、参数框 IME、画布 F3 与铜层焦点、[拒绝理由及 LIB 隔离](verification/product/track-placement-live-verification.md#visible-reason-live-result)分候选成立。[本批输入与重入](verification/product/editing-stability-windows.md#focus)另核 F3、LIB 双向历史和旧参数保护，修复新载入提示被覆盖。
