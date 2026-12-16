@@ -1,6 +1,7 @@
 #pragma once
 #include "application/NetlistMapping.h"
 #include <QDockWidget>
+#include <optional>
 class QListWidget;
 class QComboBox;
 class QLineEdit;
@@ -54,7 +55,7 @@ private:
     QString m_copperReport;
     quint64 m_copperGeneration=0;
     bool m_analyzing=false;
-    bool m_loading=false;
+    std::optional<quint64> m_loadingGeneration;
     quint64 m_generation=0;
     QString m_error, m_notice;
 };
