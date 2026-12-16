@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：044～047 已结；v44 RDP 前景五组通过（QtTest 点击、外部 UIA）。无在途，H2 未启动。
+[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。主会话推进 027/028；H2 未启动。
 
 <a id="plan"></a>
 
@@ -11,8 +11,8 @@
 
 ## 有效授权与限制
 
-- 长程并行，独占前查 `.local-analysis/desktop-authorization.md`，限本机，非专项批准。关闭 PVE 后控制台 2 活动，主屏 1280×800，VDD 副屏 1920×1080；无人 GUI 未验。
-- PVE 已准验收，勿建账号、快照或嵌套。ETW 可选，仅独立监测可申请提权，Orca 与采集器不提权。子任务 Pi `cyxbmw/gpt-6.2-sol`、high，至多 5 个不冲突，仅一人操作桌面。旧会话只读，旧许可不复用。
+- 长程并行，独占前查 `.local-analysis/desktop-authorization.md`，限本机，非专项批准。用户指定子任务统一 Pi `anthropic/claude-opus-5`、high，至多 5 个不冲突，仅一人操作桌面。v45 三次请求均 403，未替换。
+- PVE 已准验收，勿建账号、快照或嵌套。ETW 可选，仅独立监测可申请提权，Orca 与采集器不提权。旧会话只读，旧许可不复用。
 - 可见 H2 仅一次，新槽 25 分钟；前 5 分钟准备未通过即停，末 7 分钟只收尾。移动后自动请求 B，不手动开 B，不重跑 control/H1。
 
 <a id="evidence"></a>
