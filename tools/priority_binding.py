@@ -190,6 +190,10 @@ def settle(slot, exe, req, deadline, guard, launch):
     require(tick() < deadline and (record['result'] != '仅只读关联' or tick()-record['start'] < MAX_AGE),
             '核验期间超时或样本已过期')
     require(same(load(slot/'target-created.json'), launch), '判定时目标已改变')
+    if mode == 'native-loss-settle':
+        # 故意不发布 binding/settle，只保留父端失败。不得向目标交接任何动作。
+        require(record['result'] == '仅只读关联', '缺收尾对照在刷新阶段已失败')
+        return record
     claim(slot/'binding.json', record)
     # 标记仅让目标自行拒绝或取消；没有按钮、文件或命令参数。
     guard()

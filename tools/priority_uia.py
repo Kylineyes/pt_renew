@@ -6,7 +6,8 @@ from h2_candidate import parse, read, require
 from h2_ownership import API, HZ, claim, create, load, same, tick, verify_wait
 
 
-NET_WATCH = ('native-net-watch', 'native-net-refocus', 'native-net-revert', 'native-net-abort')
+NET_LOSS = ('native-loss-empty', 'native-loss-error', 'native-loss-settle', 'native-loss-timeout')
+NET_WATCH = ('native-net-watch', 'native-net-refocus', 'native-net-revert', 'native-net-abort', 'native-loss-settle')
 INTERRUPTIONS = ('uia-abort', 'native-net-abort')
 NET_CASES = ('native-net-bound', 'native-net-focus', 'native-net-path', 'native-net-stale') + NET_WATCH
 BINDING_CASES = ('uia-bound', 'uia-cycle', 'uia-stale', 'uia-abort') + NET_CASES
@@ -82,6 +83,10 @@ def observe(slot,exe,req,env,proc,launch,active):
         fields=(req['nonce'],observer.pid,owner['pid'],owner['birth'],record['inherited'],proc.pid,
                 child['birth'],ready['thread'],ready['main'],ready['front'],req['stamp'],deadline)
         return ':'.join(map(str,fields)).encode('ascii')
+    if req['mode'] in NET_LOSS:
+        from priority_net_failure import fail_observation
+        fail_observation(slot,exe,req,args,plan,env,deadline,packet,guard,launch)
+        return
     code=create(slot,'observer',args,plan,env,deadline,packet)
     if req['mode'] in BINDING_CASES:
         from priority_binding import settle

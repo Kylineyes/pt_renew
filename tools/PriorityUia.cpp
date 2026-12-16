@@ -305,6 +305,23 @@ int main(int argc,char** argv) {
         if (!restored) code=4;
     }
     output["finished"]=now();
+    // 负对照在实际采集、释放 COM 和恢复 DPI 后丢弃结果。只留故障标记，绝不作为 UIA 回执。
+    const auto mode=QDir::current().dirName();
+    if (code==0 && (mode=="native-loss-empty" || mode=="native-loss-error" || mode=="native-loss-timeout")) {
+        if (!output.value("same").toBool() || output.value("rounds").toArray().size()!=2) return 8;
+        const Object fault{{"mode",mode},{"nonce",output.value("nonce")},{"reader",output.value("reader")},
+                           {"pid",output.value("pid")},{"deadline",ticket.deadline},{"finished",output.value("finished")}};
+        QFile marker("fault.json");
+        const auto bytes=QJsonDocument(fault).toJson(QJsonDocument::Compact);
+        if (!marker.open(QIODevice::WriteOnly|QIODevice::NewOnly) || marker.write(bytes)!=bytes.size() || !marker.flush()) return 5;
+        marker.close();
+        if (mode=="native-loss-empty") return 0;
+        if (mode=="native-loss-error") return 7;
+        // 此时不再触碰 GUI。让原等待真实超时，有界自退仅供创建者回收。
+        const auto remaining=ticket.deadline+2500000-now();
+        if (remaining>0) Sleep(DWORD(remaining/10000+1));
+        return 8;
+    }
     QFile result("uia.json");
     const auto bytes=QJsonDocument(output).toJson(QJsonDocument::Compact);
     if (!result.open(QIODevice::WriteOnly|QIODevice::NewOnly) || result.write(bytes)!=bytes.size() || !result.flush()) return 5;
