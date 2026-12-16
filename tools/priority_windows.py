@@ -188,7 +188,7 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
                 try:
                     observe(slot,exe,req,env,proc,launch,active)
                 finally:
-                    if mode=='native-uia-net':
+                    if mode.startswith('native-'):
                         bound_native(proc,launch,raw)
         code=create(slot,'target',args,req,env,req['start']+12*HZ,packet,after=after)
         require(code==0, f'{mode} 探针退出 {code}')

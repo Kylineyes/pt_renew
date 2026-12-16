@@ -6,7 +6,8 @@ from h2_candidate import parse, read, require
 from h2_ownership import API, HZ, claim, create, load, same, tick, verify_wait
 
 
-BINDING_CASES = ('uia-bound', 'uia-cycle', 'uia-stale', 'uia-abort')
+NET_CASES = ('native-net-bound', 'native-net-focus', 'native-net-path', 'native-net-stale')
+BINDING_CASES = ('uia-bound', 'uia-cycle', 'uia-stale', 'uia-abort') + NET_CASES
 
 
 def _reader(slot,exe,req,expected_code):
