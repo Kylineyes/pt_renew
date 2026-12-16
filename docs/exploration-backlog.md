@@ -374,7 +374,7 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。缩窄会截断页签；正式 CLI、一次性原生框环境、H2 重新绑定和双批准未就绪。
+- 状态：研究中；负责人：协调 Pi；分支：test/priority-one-authorized；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。本机独立环境原生另存，H2 新来源和独立审批预核。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
 - 已知：[产品主窗](verification/product/parallel-save-hardening-live.md#ex030-target-windows)及[同批离线宿主](verification/product/parallel-save-hardening-live.md#ex030-target-host)已核部分重入保护。[正式 CLI 旧样本](verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只完成正常载入；[关板先后](verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)及[旧回调对照](verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)表明，B 的修订、空板、无网表和旧任务回收须分别取证。[Windows 诊断九帧](verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核受控关板到 B 和正常退出，不是默认布局。[自然加载计时](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[早晚送达、页签拖动](verification/product/editing-stability-windows.md#timing)排除用安装耗时或裁切页签补证。[H2 转场](verification/product/parallel-save-hardening-live.md#ex030-p2-late)是同步对照，[异步宿主](verification/product/parallel-save-hardening-live.md#ex030-h2-late)和[独立资格](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)不代替正式外部验收。Qt 文件框不能代替 Windows 原生框。
@@ -418,7 +418,7 @@
 
 ### EX-035 真实 Qt／UIA、冷探针时限与完整客户端链
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：协调 Pi；分支：test/priority-one-authorized；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。补齐 Scoop Python 的 MCP SDK 并复核序列化。
 - 类型：运行兼容。依赖：无，可先独立研究。
 - 原文细节：[对象生命周期](history/async/uia-object-lifecycle-worker.md#explore-ex-035)；[时限](verification/async/async-product-deadlines.md#explore-ex-035)；[探针](verification/async/async-product-probe-runtime.md#explore-ex-035)；[证据边界](topics/engineering.md#explore-ex-035)；[门闩](verification/async/async-product-gate-binding.md#explore-ex-035)；[驱动](verification/async/async-product-drivers.md#explore-ex-035)；[文件框](verification/async/async-product-file-dialog.md#explore-ex-035)。
 - 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。当前基础解释器还缺 mcp，模拟连接的 SDK 序列化未通过；见[本机验证边界](verification/product/editing-stability-windows.md#复核与失败保留)。
