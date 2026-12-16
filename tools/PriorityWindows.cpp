@@ -17,6 +17,7 @@
 #include <QMessageBox>
 #include <QSessionManager>
 #include <QTimer>
+#include <QEventLoop>
 #include <QWheelEvent>
 #include <QWindow>
 #include <QToolButton>
@@ -129,6 +130,40 @@ struct NativeDispatch {
     bool busy=false,failed=false,sent=false,warned=false;
     QObject observer{nullptr};
     QStringList selections;
+#ifdef PT_COLD_UIA
+    NetlistBrowser* net=nullptr;
+    HWND edit=nullptr;
+    bool observeNet(HWND h,HWND owner,qint64 start) {
+        const auto focus=GetFocus(),button=GetDlgItem(h,IDCANCEL);
+        CHECK(net && !library && !replace && h==dialog && foreground(h,owner) && nativeText(h,true)=="#32770"
+              && nativeText(h)=="只读载入 Protel 网表" && focus && IsChild(h,focus) && nativeText(focus,true)=="Edit"
+              && nativeText(focus).isEmpty() && IsWindowEnabled(focus) && IsWindowVisible(focus)
+              && button && IsWindowEnabled(button) && IsWindowVisible(button) && nativeText(button)=="取消");
+        const auto nonce=QCoreApplication::arguments().at(2).toLatin1();
+        if (!edit) {
+            const auto dialogs=w.findChildren<QFileDialog*>();
+            CHECK(dialogs.size()==1 && dialogs.first()->parentWidget()==net && dialogs.first()->fileMode()==QFileDialog::ExistingFile
+                  && dialogs.first()->acceptMode()==QFileDialog::AcceptOpen);
+            QObject::connect(dialogs.first(),&QFileDialog::fileSelected,&observer,[this](const QString& path) {
+                selections.append(path);
+            });
+            edit=focus;
+            note({{"phase","ready"},{"main",QString::number(quintptr(owner))},{"front",QString::number(quintptr(h))},
+                  {"thread",qint64(GetCurrentThreadId())},{"title",w.windowTitle()},{"edit",qint64(quintptr(edit))},
+                  {"dialogTitle",nativeText(h)},{"cancel",nativeText(button)}});
+            CHECK(create("ready.tmp",nonce) && QFile::rename("ready.tmp","ready"));
+            return true;
+        }
+        CHECK(focus==edit);
+        if (!QFileInfo::exists("observed")) return true;
+        CHECK(unchanged("observed",nonce) && selections.isEmpty() && foreground(h,owner) && GetFocus()==edit
+              && button==GetDlgItem(h,IDCANCEL) && tick()-start<5000000);
+        sent=true;
+        note({{"phase","observed"},{"main",QString::number(quintptr(owner))},{"front",QString::number(quintptr(h))}});
+        SendMessageW(button,BM_CLICK,0,0);
+        return true;
+    }
+#endif
     static void CALLBACK step(HWND,UINT,UINT_PTR id,DWORD) {
         auto* p=current;
         if (!p || p->timer!=id || p->busy || p->failed || p->warned) return;
@@ -139,7 +174,11 @@ struct NativeDispatch {
     bool dispatch() {
         const auto start=tick();
         const auto owner=HWND(library?library->winId():w.winId()), h=GetForegroundWindow();
+#ifdef PT_COLD_UIA
+        CHECK(net && start-begin<50000000);
+#else
         CHECK(start-begin<50000000);
+#endif
         if (sent) {
             if (!replace) return true;
             auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
@@ -153,12 +192,19 @@ struct NativeDispatch {
         }
         if (!dialog) {
             if (!foreground(h,owner)) return true;
+#ifdef PT_COLD_UIA
+            CHECK(nativeText(h,true)=="#32770" && nativeText(h)=="只读载入 Protel 网表");
+#else
             CHECK(nativeText(h,true)=="#32770" && nativeText(h)==(library?"打开旧封装库（只读）":"另存为新 PCB（不覆盖已有文件）"));
+#endif
             dialog=h;seen=start;
             return true;
         }
         CHECK(h==dialog && foreground(h,owner));
         if (start-seen<1200000) return true;
+#ifdef PT_COLD_UIA
+        if (net) return observeNet(h,owner,start);
+#endif
         const auto focus=GetFocus();
         const bool accept=replace || openingLibrary();
         const auto button=GetDlgItem(h,accept?IDOK:IDCANCEL);
@@ -678,6 +724,23 @@ struct Scene {
 #endif
 
 #ifdef PT_COLD_UIA
+    bool observeFile() {
+        CHECK(live && !QApplication::testAttribute(Qt::AA_DontUseNativeDialogs));
+        CHECK(w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
+        browser->show();browser->raise();QTest::qWait(80);
+        auto* button=browser->findChild<QPushButton*>("netlistOpen");
+        CHECK(button && button->isEnabled() && !browser->netlist() && frame("before-file"));
+        const auto doc=edit.document();
+        QSignalSpy signalsSeen(browser,&NetlistBrowser::netlistLoaded);
+        NativeDispatch cancel{w,false,{}, {}};
+        cancel.net=browser;
+        CHECK(cancel.invoke(action("netlist.load")));
+        QTest::qWait(85);
+        CHECK(drain(w) && ours(&w) && !QApplication::activeModalWidget() && !browser->netlist()
+              && signalsSeen.isEmpty() && edit.document()==doc && !edit.dirty() && edit.revision()==2);
+        return frame("cancelled",{{"loaded",signalsSeen.size()}});
+    }
+
     // 单个目标只服务一次冷读。原父进程核验读端退出后才允许目标正常收尾。
     bool observeQt(bool dirty) {
         CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
@@ -703,11 +766,18 @@ struct Scene {
             const auto start=tick();
             note({{"phase","ready"},{"main",main},{"front",front},{"thread",tid},{"title",w.windowTitle()}});
             CHECK(create("ready.tmp",nonce) && QFile::rename("ready.tmp","ready"));
-            while (!QFileInfo::exists("observed")) {
-                CHECK(ours(top) && QApplication::focusWidget()==before && tick()-start<55000000);
-                QTest::qWait(10);
-            }
-            CHECK(unchanged("observed",nonce) && ours(top) && QApplication::focusWidget()==before);
+            // 保持 GUI 事件分派；不在每次处理完队列后让 GUI 线程休眠。
+            QEventLoop loop;
+            QTimer monitor;
+            bool valid=true;
+            QObject::connect(&monitor,&QTimer::timeout,&loop,[&]{
+                valid=ours(top) && QApplication::focusWidget()==before && tick()-start<55000000;
+                if (!valid || QFileInfo::exists("observed")) loop.quit();
+            });
+            monitor.start(10);
+            loop.exec();
+            monitor.stop();
+            CHECK(valid && unchanged("observed",nonce) && ours(top) && QApplication::focusWidget()==before);
             note({{"phase","observed"},{"main",main},{"front",front}});
             return true;
         };
@@ -1200,6 +1270,7 @@ bool run(const QString& mode,const QString& path) {
     bool ok=false;
 #ifdef PT_COLD_UIA
     if (mode=="uia-main" || mode=="uia-dirty") ok=scene.observeQt(mode=="uia-dirty");
+    else if (mode=="native-uia-net") ok=scene.observeFile();
 #elif defined(PT_WORKER_WINDOW)
     if (mode=="net-control" || mode=="net-delete" || mode=="copper-control" || mode=="copper-delete")
         ok=scene.workerWindow(mode);

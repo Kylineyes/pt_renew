@@ -3,7 +3,7 @@ from pathlib import Path
 import time
 
 from h2_candidate import parse, read, require
-from h2_ownership import API, HZ, claim, compact, create, load, tick, verify_wait
+from h2_ownership import API, HZ, claim, create, load, tick, verify_wait
 
 
 def audit_reader(slot,exe,req):

@@ -124,10 +124,11 @@ QJsonValue property(IUIAutomationElement* element,PROPERTYID key) {
 }
 struct Tree {
     const Ticket& ticket;
+    bool shell=false;
     int count=0,maxDepth=0;
     Array nodes;
     void walk(IUIAutomationElement* item,int depth) {
-        MUST(++count<=2048 && depth<=16);
+        MUST(++count<=(shell?256:2048) && depth<=(shell?8:16));
         if (count%64==1) ticket.guard();
         maxDepth=std::max(depth,maxDepth);
         int pid=0,type=0;
@@ -136,15 +137,24 @@ struct Tree {
         const auto nameId=property(item,UIA_AutomationIdPropertyId);
         const auto focus=property(item,UIA_HasKeyboardFocusPropertyId);
         const auto name=nameId.toString().section('.',-1);
-        if (!depth || focus.toBool() || name=="boardCanvas" || name=="netlistOpen" || name=="copperAnalyze"
-                || (ticket.main!=ticket.front && type==UIA_ButtonControlTypeId && depth<=5)) {
+        const bool filename=shell && nameId.toString()=="1148" && type==UIA_EditControlTypeId;
+        const bool fileButton=shell && (nameId.toString()=="1" || nameId.toString()=="2") && type==UIA_ButtonControlTypeId;
+        if (!depth || filename || fileButton || (!shell && (focus.toBool() || name=="boardCanvas" || name=="netlistOpen"
+                || name=="copperAnalyze" || (ticket.main!=ticket.front && type==UIA_ButtonControlTypeId && depth<=5)))) {
             RECT rect{};UIA_HWND hwnd{};
             CALL(item->get_CachedBoundingRectangle(&rect));CALL(item->get_CachedNativeWindowHandle(&hwnd));
-            nodes.append(Object{{"depth",depth},{"runtime",property(item,UIA_RuntimeIdPropertyId)},{"hwnd",id(hwnd)},{"type",type},{"id",nameId},{"focus",focus},
+            Object row{{"depth",depth},{"runtime",property(item,UIA_RuntimeIdPropertyId)},{"hwnd",id(hwnd)},{"type",type},{"id",nameId},{"focus",focus},
                 {"name",property(item,UIA_NamePropertyId)},{"class",property(item,UIA_ClassNamePropertyId)},
                 {"enabled",property(item,UIA_IsEnabledPropertyId)},{"offscreen",property(item,UIA_IsOffscreenPropertyId)},
                 {"modal",property(item,UIA_WindowIsModalPropertyId)},{"state",property(item,UIA_LegacyIAccessibleStatePropertyId)},
-                {"rect",box(rect)}});
+                {"rect",box(rect)}};
+            if (filename) {
+                const auto value=property(item,UIA_ValueValuePropertyId);
+                MUST(value.isString() && value.toString().isEmpty());
+                row["value"]=value;
+                row["readOnly"]=property(item,UIA_ValueIsReadOnlyPropertyId);
+            }
+            nodes.append(row);
         }
         ComPtr<IUIAutomationElementArray> children;
         CALL(item->GetCachedChildren(&children));
@@ -181,9 +191,13 @@ void observe(const Ticket& t,Object& output) {
         int pid=0;CALL(element->get_CachedProcessId(&pid));MUST(DWORD(pid)==t.pid);
         return property(element.Get(),UIA_RuntimeIdPropertyId);
     };
+    ComPtr<IUIAutomationCacheRequest> shellCache;
+    CALL(cache->Clone(&shellCache));
+    CALL(shellCache->AddProperty(UIA_ValueValuePropertyId));
+    CALL(shellCache->AddProperty(UIA_ValueIsReadOnlyPropertyId));
     const auto before=native(t);
     output["native"]=before;
-    Array rounds;
+    Array rounds,timings;
     for (int i=0;i<2;++i) {
         const auto focus=focused();
         Array windows;
@@ -191,8 +205,13 @@ void observe(const Ticket& t,Object& output) {
             if (!windows.empty() && h==t.main) break;
             t.guard();
             ComPtr<IUIAutomationElement> root;
-            CALL(uia->ElementFromHandleBuildCache(h,cache.Get(),&root));MUST(root);
-            Tree tree{t};tree.walk(root.Get(),0);
+            const auto begin=now();
+            const bool shell=h!=t.main && before["windows"].toArray().last().toObject()["class"].toString()=="#32770";
+            CALL(uia->ElementFromHandleBuildCache(h,shell?shellCache.Get():cache.Get(),&root));MUST(root);
+            const auto cached=now();
+            Tree tree{t,shell};tree.walk(root.Get(),0);
+            timings.append(Object{{"hwnd",id(h)},{"begin",begin},{"cached",cached},{"walked",now()}});
+            output["timings"]=timings;
             windows.append(Object{{"hwnd",id(h)},{"count",tree.count},{"depth",tree.maxDepth},{"nodes",tree.nodes}});
             MUST(native(t)==before);
         }

@@ -1,5 +1,6 @@
 """只读回放开发版 Qt 与独立冷读端；与客户端的精确字段相比较，不授权输入。"""
 from copy import deepcopy
+from unittest.mock import patch
 import unittest
 
 from test_cli_priority_windows import BASE, ROOT, digest, phases
@@ -35,6 +36,7 @@ def common(test,version,folder,cases,materials,pin):
     used=host.load(base/'consumed.json')
     test.assertEqual(permit['operator'],'01a27d2f-33f5-725b-ab59-ef7c4cd33792')
     test.assertEqual(permit['coordinator'],'01a27b48-773c-7673-ae9d-8f79067e6016')
+    test.assertEqual((permit['task'],permit['batch']),('priority-one',base.name))
     test.assertEqual(permit['cases'],cases)
     test.assertEqual(permit['materials'],materials)
     test.assertEqual(used['pin'],digest(base/'permit.json'))
@@ -55,6 +57,11 @@ def sample(test,exe,folder,mode,names):
     test.assertEqual(host.audit(slot,mode,exe,pin,True),names)
     data=audit_reader(slot,exe,req)
     original=host.load(slot/'observer-exit.json')
+    if 'timings' in data:
+        steps=data['timings']
+        test.assertEqual([s['hwnd'] for s in steps],[w['hwnd'] for w in data['native']['windows']]*2)
+        stamps=[data['started']]+[s[k] for s in steps for k in ('begin','cached','walked')]+[data['finished']]
+        test.assertEqual(stamps,sorted(set(stamps)))
     qt=phases(path)
     test.assertLess(original['end'],qt['observed']['tick'])
     for k in ('main','front'):
@@ -75,7 +82,8 @@ def conflicts(data):
     if root['class']!=QT_CLASS: failed.add('root-class')
     if root['modal'] is not False: failed.add('root-modal')
     if len(rows)==1:
-        focus=[n for n in nodes if n['focus'] is True]
+        runtime=data['rounds'][0]['focus']
+        focus=[n for n in nodes if runtime and n['runtime']==runtime and n['focus'] is True]
         if len(focus)!=1 or (focus[0]['id'],focus[0]['name'],focus[0]['type'])!=('boardCanvas','板图工作区',50033):
             failed.add('canvas')
         for key,name in COMMANDS.items():
@@ -132,6 +140,85 @@ class ColdUia(unittest.TestCase):
                 view[field]=value
             with self.assertRaises(ValueError):
                 projection(broken)
+
+    def test_modal(self):
+        folder='v26/windows-modal'
+        exe=common(self,'v26',folder,['uia-dirty'],
+                   '658bfb4c3be7659df96b59dd10de3be0e2c6a9d26b7a1e4710296ede401f2ccd',
+                   '20545165433b52a427d9397a56512e041ba701257a9775634e8a28f7dca92237')
+        data,qt=sample(self,exe,folder,'uia-dirty',['dialog','ready','observed','preserved'])
+        self.assertEqual(qt['dialog']['default'],'取消')
+        self.assertTrue(qt['dialog']['focusIsDefault'])
+        self.assertEqual(qt['preserved']['revision'],3)
+        self.assertTrue(qt['preserved']['dirty'] and qt['preserved']['undo'])
+        main,modal=data['native']['windows']
+        self.assertEqual(modal['owner'],main['hwnd'])
+        self.assertFalse(main['enabled'])
+        self.assertEqual(modal['name'],'放弃工作副本更改？')
+        view=data['rounds'][0]
+        primary,dialog=view['windows']
+        self.assertIs(primary['nodes'][0]['enabled'],True)
+        self.assertIs(dialog['nodes'][0]['modal'],True)
+        self.assertEqual(view['focus'],view['after'])
+        focused,=[n for n in dialog['nodes'] if n['runtime']==view['focus']]
+        self.assertTrue(focused['focus'])
+        self.assertEqual(focused['name'],'取消')
+        self.assertEqual(focused['state'],1048580)
+        self.assertEqual(qt['preserved']['focus'],'boardCanvas')
+        self.assertIn('当前图元：4；走线：2',qt['preserved']['file'])
+        self.assertEqual(defaults(dialog['nodes']),[])
+        with self.assertRaisesRegex(ValueError,'根与原生窗口不符'):
+            projection(data)
+
+    def test_file_dialog(self):
+        folder='v26/windows-netdialog'
+        exe=common(self,'v26',folder,['native-uia-net'],
+                   '658bfb4c3be7659df96b59dd10de3be0e2c6a9d26b7a1e4710296ede401f2ccd',
+                   '0ae39ef08c967106c68a8fcaf364debe261439e9f4451143549e15072622ce44')
+        data,qt=sample(self,exe,folder,'native-uia-net',['before-file','ready','observed','cancelled'])
+        self.assertEqual(qt['cancelled']['loaded'],0)
+        self.assertEqual(qt['before-file']['file'],qt['cancelled']['file'])
+        self.assertEqual(qt['cancelled']['revision'],2)
+        self.assertFalse(qt['cancelled']['dirty'])
+        main,dialog=data['native']['windows']
+        self.assertEqual((dialog['class'],dialog['name'],dialog['owner']),('#32770','只读载入 Protel 网表',main['hwnd']))
+        self.assertFalse(main['enabled'])
+        self.assertEqual(data['native']['focus'],qt['ready']['edit'])
+        view=data['rounds'][0]
+        shell=view['windows'][1]
+        self.assertLessEqual(shell['count'],256)
+        self.assertLessEqual(shell['depth'],8)
+        self.assertEqual(view['focus'],view['after'])
+        fields=shell['nodes'][1:]
+        self.assertEqual(len(fields),3)
+        table={n['id']:n for n in fields}
+        self.assertEqual(set(table),{'1','2','1148'})
+        self.assertEqual(table['1148']['runtime'],view['focus'])
+        self.assertEqual(table['1148']['value'],'')
+        self.assertIs(table['1148']['readOnly'],False)
+        self.assertEqual(table['2']['name'],'取消')
+        self.assertEqual(table['1']['name'],'打开(O)')
+        self.assertTrue(shell['nodes'][0]['modal'])
+        self.assertEqual((table['1148']['class'],table['1148']['type']),('Edit',50004))
+        self.assertEqual(table['1148']['hwnd'],data['native']['focus'])
+        self.assertIsNone(table['1148']['offscreen'])
+        self.assertTrue(all(table[key]['offscreen'] is False for key in ('1','2')))
+        self.assertEqual(qt['cancelled']['focus'],'boardCanvas')
+        self.assertEqual({n['type'] for n in view['windows'][0]['nodes'] if n['id']=='1148'},{50004,50033})
+        with self.assertRaisesRegex(ValueError,'根与原生窗口不符'):
+            projection(data)
+
+    def test_observer_binding(self):
+        slot=BASE/'v26/windows-modal/uia-dirty'
+        exe=ROOT/'build/priority-one/v26/priority.exe'
+        req=host.load(slot/'request.json')
+        data=host.load(slot/'uia.json')
+        for key,bad in [('restored',False),('uninitialized',False),('birth','0'),('reader',0),
+                        ('nonce','0'*32),('finished',data['deadline']),('same',False),('rounds',data['rounds'][:1])]:
+            def altered(path):
+                return dict(data,**{key:bad}) if path.name=='uia.json' else host.load(path)
+            with self.subTest(field=key),patch('priority_uia.load',side_effect=altered),self.assertRaises(ValueError):
+                audit_reader(slot,exe,req)
 
     def test_dirty_timeout(self):
         folder='v25/windows-cold/uia-dirty'
