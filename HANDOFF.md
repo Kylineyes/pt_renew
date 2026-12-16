@@ -2,14 +2,14 @@
 
 ## 当前状态
 
-[优先级一](docs/verification/product/editing-stability-windows.md)：远移、加载提示已修，桌面已释放。H2 未启动。
+[优先级一](docs/verification/product/editing-stability-windows.md)：H2 未启动。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. [待办](docs/exploration-backlog.md#ex-029)：029 外部输入；030 正式 CLI 缩窄会裁切，勿盲跑 8 MiB；原生另存、032 使用本机现有隔离环境，不建账号，须独立收尾。033/034 离屏已核，先补 035（当前缺 mcp，异步回归 201/202）。
-2. H2 旧冻结 e15febe0… 因源码变化拒绝，先重绑；用户已准独立 Pi 审核签发、另一个 Pi 操作；需在用唯一操作者资格、双批准和签发方原回执。未核准不启。先审后清。现场前核空闲。每步首次守卫前起算 <500 ms 双读并发出；禁回落、重发、旧索引、强激活、换通道及改系统、执行策略。仅准 Scoop Python 补包。
+1. [待办](docs/exploration-backlog.md#ex-029)：029 外部输入；030 正式 CLI 缩窄会裁切，勿盲跑 8 MiB；原生另存换板拒写已核。032 用本机隔离环境，不建账号，需带外收尾。033/034 离屏已核，035 补齐 MCP，异步回归 202/202，完整客户端待验。
+2. [H2 新入口](docs/verification/product/parallel-save-hardening-live.md#h2-renew)整包无目标已核，待现场链重绑与冻结。用户已准独立 Pi 审核签发（预审 01a27d90-4424-71d4-9a97-50d19823e1d9）、另一 Pi 操作；需在用唯一操作者资格、签发方当批用户空闲原行、双批准和原回执。未核准不启。先审后清。现场前核空闲。每步首次守卫前起算 <500 ms 双读并发出；禁回落、重发、旧索引、强激活、换通道及改系统、执行策略。仅准 Scoop Python 补包。
 
 ## 有效授权与限制
 
@@ -21,7 +21,7 @@
 
 ## 按需查证
 
-`.local-analysis/priority-one/`。旧 H2 证据在 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/`。
+`.local-analysis/priority-one/`：sdk、h2/renew1。
 
 <a id="history"></a>
 

@@ -51,7 +51,7 @@
 
 ### Windows 原生另存的事件分派限制
 
-待验证的是**选框仍打开时文档已变化**的处理，不是普通另存是否存在。受控关板、换板和菜单核验没有进入原生选框，不能代替这一项。
+**后续开发版已验证一种原生重入**：在本机产品库主窗的 Windows 原生另存框里同步换板，再接受原建议的全新路径，旧保存被拒绝，换入的板图仍在。见[原生实测与失败保留](#native-save-result)。下述为试验前的接口分析，不代表异步换板或全部系统文件框已通过。
 
 产品 `MainWindow::saveAsDialog` 使用静态 `QFileDialog::getSaveFileName`。Qt 6.12.0 的[该接口文档与实现](https://github.com/qt/qtbase/blob/v6.12.0/src/widgets/dialogs/qfiledialog.cpp#L2439-L2466)明确说明：在 Windows 原生框的阻塞模态循环中不派发 `QTimer`。Windows 平台助手的 [exec](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowsdialoghelpers.cpp#L310-L318) 调用原生对象，[doExec](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowsdialoghelpers.cpp#L902-L916) 等待 `IFileDialog::Show` 返回后再派发接受或拒绝。这个结论仅针对该静态原生路径；不意味着所有 Windows 通知或所有 Qt 回调都被禁止。
 
@@ -71,7 +71,20 @@ Qt 6.12.0 的 [QWindowsNativeFileDialogBase::setMode](https://github.com/qt/qtba
 
 [RegOverridePredefKey](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regoverridepredefkey) 只影响调用进程。[Qt 测试的私有 HKCU](mainwindow-load-lifecycle.md#reentry-private-settings)不保证 Shell 的跨进程行为或最近项目文件也被重定向。即使产品最终因代次变化拒绝落盘，文件框仍可能已经接受了路径。以上是源码和接口约束，不是对本机用户历史发生变化的实测。
 
-复核时 PATH 和 System32 均未找到 `WindowsSandbox.exe` 或 `wsb.exe`，也未取得其它一次性用户配置环境的证明。未启用系统功能、创建账号、修改用户历史或发起原生试跑。应先在可丢弃的独立 Windows 环境核对合成路径、Shell 历史和超时收尾，再验框内换板；不能以临时工作目录或事后删除用户历史代替隔离。
+早期复核时 PATH 和 System32 均未找到 `WindowsSandbox.exe` 或 `wsb.exe`，也未取得其它一次性用户配置环境的证明。未启用系统功能、创建账号、修改用户历史或发起原生试跑。应先在可丢弃的独立 Windows 环境核对合成路径、Shell 历史和超时收尾，再验框内换板；不能以临时工作目录或事后删除用户历史代替隔离。
+
+<a id="native-save-result"></a>
+
+### 原生框取消与同步换板后接受建议路径
+
+用户已明确本机就是生产隔离环境。使用现有 Windows 用户，不建账号或虚拟环境，不清用户历史；仍隔离 Qt 设置，使用独立新槽和合成副本。系统 Shell 可能保留近期路径，未声称 HKCU 映射能隔离 Shell。产品范围 `6100ef8`，[探针](../../../tools/PriorityWindows.cpp)使用 Windows 平台和原生对话框；[父进程](../../../tools/priority_windows.py)独立于 GUI 循环，9 秒仍未退出即停止自建目标并保留原等待，12 秒为总截止。只对当前进程 GUI 线程自有、前台、可见、owner 为已禁用主窗且标题匹配的 #32770 操作。原生 SetTimer 回调核输入标记和截止，直接向本框真实按钮发 BM_CLICK 一次；不发全局键鼠。不是外部手动验收。
+
+- v13/windows-cancel：独立取消校准。文件名 Edit 显示 B-edited，原生取消后无路径信号、无警告，B.PCB 仍为修订 2、5 图元 3 走线，焦点回到画布。
+- v14/windows-suggested：从合成 B.PCB 打开原生框，在同一框仍可见时用 inspectFile 同步换成 MIXED.PCB，修订 2→3。保留原建议名，确认前输出不存在。QFileDialog::fileSelected 唯一原信号是本槽 B-edited.pcb，随后出现“选择路径期间板图或保存状态已变化，或正在载入，请重新另存为。”关闭警告，焦点回到画布，仍为 MIXED.PCB，修订 3、三图元三走线、未修改、无撤销或重做、无保存点显示、另存可用。未生成新 PCB，输入摘要一致。
+- 两个成功目标原等待均 0。协调复核唯一操作者 `01a27d2f-33f5-725b-ab59-ef7c4cd33792`（cyxbmw/gpt-6.2-sol，high）会话实际 read 的本轮八张原图载荷摘要，含失败样本。原生选框本身没有截图，其位置、标题、焦点和路径以自有窗口事件与 Qt 信号为证，控件图只核主窗及警告。没有证明常规保存成功、原生框内异步完成、同板新保存点或真实系统注销。
+- 旧失败不改判：v11/windows-blank 按完整扩展名核对隐藏扩展名的控件，未派发，父限时收尾，原等待 1；v12 编译 C2512；v13/windows-shell 创建超 2 秒，原等待 4，未交接；v13/windows-replacement 改框内文本后预期 STALE.PCB，实际信号仍是 B-edited.pcb，原等待 9，不能用警告图补成预期路径成功。v14/offline-a 也曾创建超时。后续独立预检和新许可不复用旧批动作。
+
+原件在 `.local-analysis/priority-one/` 各版本对应新槽；[回放](../../../tools/ex030_provider/test_cli_native_save.py)核五批清单、原等待、输入和路径差异。其余见[探索 EX-030](../../exploration-backlog.md#ex-030)。
 
 ## 验证边界
 

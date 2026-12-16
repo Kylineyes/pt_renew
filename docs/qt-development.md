@@ -49,6 +49,19 @@ EX-029九文件源码集成后，复用`build/acceptance-fixed`首次配置/构�
 
 <a id="scoop-restoration"></a>
 
+## 异步客户端回归所需 Python SDK
+
+本机已有 Scoop 的 `main/python` 3.15.3（pip 26.3），复用该解释器，不建虚拟环境或第二套 Python。只有模拟 MCP 管道等测试需要 SDK；Qt 构建不依赖它。采用与[历史驱动](verification/async/async-product-drivers.md)相同的 MCP 2.3.0，保留 `CallToolResult.model_dump(mode='json')` 的 `is_error` 断言，不用不同字段的模型替身。
+
+先用 `scoop list python`、`(Get-Command python).Source` 和 `python -m pip show mcp` 确认路径及已有依赖。缺包时本机从官方 PyPI 解析 `mcp==2.3.0`，只取 wheel；核对下载主机和每项 SHA-256 后用 `--require-hashes` 安装，未变更系统设置。该机安装记录与带散列的 29 项清单在 `.local-analysis/priority-one/sdk/`，未将含本机环境的清单作为跨平台锁文件。首次仅解析的 1.x 方案未安装。
+
+~~~powershell
+python -m pip check
+python -B -m unittest discover -s tests -p 'test_async_product*.py' -v
+~~~
+
+本机依赖检查通过，原先缺模块的序列化用例及其余回归共 202/202 通过。只验证测试进程；与正式冻结驱动的独立依赖目录、UIA 能力及现场许可无关。
+
 ## 2026-12-10：Scoop 恢复与实际构建验证
 
 用户已明确允许用 Scoop 补齐开发依赖。使用现有 PowerShell 7 和 Scoop，保留下载哈希与 TLS 校验；不修改执行策略或代答管理员提示。

@@ -24,7 +24,7 @@ PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12
         'MIXED.PCB':'a8752c9ae844904d05dd2fdcd909365b59d76daba2686a2bf287e8314f315840',
         'OWN.LIB':'44dba6001867150936b95b071109ff847d459914cabd8f27eb589088bb897818'}
 OFFLINE = ('extreme','placement','tabs','early','late','edges')
-VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges')
+VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace')
 
 
 def input_file(name):
@@ -117,7 +117,16 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
             require(tick()-req['start']<2*HZ, '创建超时')
             return (f'{mode}:{os.getpid()}:{proc.pid}:{nonce}:{stamp}:'
                     f'{launch["inherited"]}:{launch["owner"]["birth"]}:{req["start"]}').encode('ascii')
-        code=create(slot,'target',args,req,env,req['start']+12*HZ,packet)
+        def bound_native(proc,launch,raw):
+            # 不依赖 GUI 事件循环。仅限本父进程保留原始句柄的独立测试子进程。
+            import subprocess
+            try:
+                proc.wait(timeout=max(0,(req['start']+9*HZ-tick())/HZ))
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                raise
+        code=create(slot,'target',args,req,env,req['start']+12*HZ,packet,
+                    after=bound_native if mode.startswith('native-') else None)
         require(code==0, f'{mode} 探针退出 {code}')
         if live:
             active(stamp)

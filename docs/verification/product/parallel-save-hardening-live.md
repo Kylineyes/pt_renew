@@ -10,6 +10,32 @@
 
 [后续稳定性实验](editing-stability-windows.md#timing)已核实机裁切及离屏早晚送达。新版产品与原 H2 冻结的源码范围不同；旧预检按设计拒绝，须先为新检出重新验证材料，不能沿用旧资格。
 
+<a id="h2-renew"></a>
+
+## 开发版 H2 重建与无窗入口
+
+本机用户已准独立 Pi 审核签发，另一 Pi 唯一操作。独立预审会话 `01a27d90-4424-71d4-9a97-50d19823e1d9`（cyxbmw/gpt-6.2-sol，high）仅查证，未签发。**未启动正式宿主，唯一机会未消费。** 不能拿用户同意分工作为本槽的计划、批准、操作者资格或签发方的原始空闲确认。历史冻结 e15febe0… 和旧脚本均保持不变。
+
+- [重建器](../../../tools/ex030_provider/h2_rebuild.py)以 `6100ef8` 的 155 项 src/tests/根 CMake 输入为准；旧日志只提取编译选项。[独立目录](../../../tools/ex030_provider/build-h2-libraries.ps1)重新构建三库，再用原派生规则编译观察核心、公共入口、正式端和不含 Qt Gui、Widgets 的核验端。两个读端均绑定新宿主路径及 SHA，四份合成输入分别复制。旧 H2 三个 PCB 均为相同的 207 字节，不能以文件摘要代替路径、请求与文档身份。
+- 证据 `.local-analysis/priority-one/h2/renew1/`，构建 `build/ex030-h2-entry/renew1/`。独立审核核 33 步库构建、20 项制品及两份日志，入口依赖 628 项仅覆盖该编译，不声称涵盖三库所有头文件，也没有独立的读端编译回执。新映像 745be622…，清单 82aec289…，dispatch_allowed=false。
+- [独立无窗核验器](../../../tools/ex030_provider/h2_rebuild_check.py)沿用原入口协议与审计，用新槽源和清单复核替代旧构建入口。仅核验端执行正例及错持有者、错映像、创建时间、重复字段、过期、预置和重放；两层原等待分别为 0、5、7、8、8、9、10、11，异常不记为成功退出。
+- 首轮无查询预热在 preload 报错，未留下逐相原等待，不能判断是提前退出还是耗时超过 4 秒。保留 readers.log。另用独立诊断 no-query-v2 逐相记录原创建、就绪、关管道与退出，不发送 PID、窗口或查询。十次均回 query=false，原等待 24，创建至退出 100.1～277.9 ms。不把诊断当作第一次预热成功，也不代表冷启动上界或完成了正式整包预热。
+- [原件回放](../../../tools/ex030_provider/test_h2_rebuild.py)绑定上述 95 项证据。后续已在独立目录重建[运行时](../../../tools/ex030_provider/h2_rebuild_runtime.py)，未将旧冻结或资格移植到新候选。
+
+**预热包和单帧。** 新目录 `build/pve30/h2-warm-renew1`，包清单 abca098a…、脚本 97180a3c…。首次按仅 4 件变化核对失败，保留 `h2/runtime-build.log`。实际 301 件中变更 5 件：两个 JS 包精确换入对应的脚本、候选及清单摘要，orcad.js 绑定新服务器摘要，.version 按原序复算；另有 CLI 变化。原、新 CLI 全文等长，两份完整文件都按各自清单固定。[静态复核](../../../tools/ex030_provider/h2-rebuild-cli.cjs)用 Acorn 和 eslint-scope 核对两侧声明／引用位置，1299 处仅为 464 种标识符中的 4、6 对换，其他文本相同。不是对任意 JS 的语义等价证明，未忽略此差异或覆盖原包。
+
+独立新槽 `ex030-58c5c24ca95043c2a2fb24c9e6f23008` 已用原握手流程执行一次。只收到一帧 computer.capabilities，未向目标查询、截图或输入。原记录 87dd8dc1…，10 项 trace 汇总 b7a0f5ec…，作业子进程 17 个，CLI、运行时、侧车、提供方原等待和服务退出均为 0，无强退或残留。独立预审复核了包和握手。核完文件、引用、链接和进程后清理握手槽 302 项相同副本及 3 个原生探针编译对象，删除 177873980 字节，归档 0，净减同额，见 `h2/cleanup.json`；保留重建版整包、原握手记录和所有失败。清理后再次复核通过。
+
+同批 Release CTest 26/26，Python 365 项（CLI 112、H2 候选 10、资格 18、重建 4、文档和几何 19、异步 202）通过。见 `.local-analysis/priority-one/authorized-ctest.xml` 和 `authorized-regression.log`。不是旧现场用例的全量重跑。
+
+**未放行。** 正式入口仍绑定旧候选。下一步要将新清单、输入、读端与握手绑定到独立的新现场验证链，保留原全局一次门并做拒绝测试及只读冻结，再按[独立资格](#ex030-h2-warm-qualification)核在用操作者资格、签发方本批用户空闲原行、双批准和唯一 inspect。未修改旧批准模块，也不把预审会话中的代理转述当用户原行。
+
+~~~powershell
+python -X utf8 -I -S -B tools/ex030_provider/h2_rebuild.py verify renew1 82aec28997fc244c41674afaa899d953c481c168e2d8e52076872ad3938b64d2
+python -X utf8 -I -S -B tools/ex030_provider/h2_rebuild_runtime.py review
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_rebuild.py
+~~~
+
 ## 后续候选：真实重入触发与证据边界
 
 <a id="ex030-p0-provider"></a>
@@ -825,7 +851,7 @@ python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve verif
 
 **准备边界与剩余条件。** [日志、交接与拒绝回归](../../../tools/ex030_provider/test_h2_prepare_replay.py) 7 项，加上[隔离模型](../../../tools/ex030_provider/test_h2_readiness.py) 3 项。后者仅以内存计划和批准、临时日志、整包占用替身核实等待者的后验顺序：原准备截止前一刻可通过，恰达 300 秒、占用期间新增用户指令或跨批均拒绝。不是实际签发或 300 秒现场验证。P2 113、H2 151、文档及几何 19，共 283 项通过（`checks.log`、`regression.log`）。无试验进程残留，清理已合并中间成功日志 830 字节，归档 0，净减 830 字节。
 
-离线 Pi 已结束，不能指定为正式在用操作者。当前两项批准为空，全局机会未消费。已核 [h2_authority.py](../../../tools/ex030_provider/h2_authority.py) 只保存外部核准摘要，仓库没有为本批指定签发会话；无目标资格、预检与 inspect 都不是签发接口。须先由用户明确独立批准来源及签发会话，指定持续在线的唯一操作者核当批资格；待准备条件齐全再由签发会话取得当批用户空闲确认、核准计划和独立批准原件、单独完成 inspect。不得将旧确认、本次测试图、离线资格或本机清单当作启动许可。
+此段是旧预热批次，后续用户已准独立 Pi 审核签发，参见[新包预审](#h2-renew)。旧离线 Pi 已结束，不能指定为正式在用操作者。当时两项批准为空，全局机会未消费。已核 [h2_authority.py](../../../tools/ex030_provider/h2_authority.py) 只保存外部核准摘要，仓库没有为本批指定签发会话；无目标资格、预检与 inspect 都不是签发接口。须先由用户明确独立批准来源及签发会话，指定持续在线的唯一操作者核当批资格；待准备条件齐全再由签发会话取得当批用户空闲确认、核准计划和独立批准原件、单独完成 inspect。不得将旧确认、本次测试图、离线资格或本机清单当作启动许可。
 
 <a id="ex030-p2-finish"></a>
 
