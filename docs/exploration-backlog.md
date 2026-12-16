@@ -518,7 +518,7 @@
 
 ### EX-044 NET 加载失败后停靠区扩宽与画布偏移
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：协调 Pi；分支：fix/net-status-layout；会话／证据：`01a27fdb-1dec-7149-bbf1-81f84de56119`，`.local-analysis/priority-one/v34/`。
 - 类型：行为根因。依赖：无；可复用独立选入诊断和合成失败样本。
 - 原文细节：[无效 NET 后的画布边界](verification/async/async-product-file-dialog.md#explore-ex-044)。
 - 已知：开发版 Windows 1440×850 无效 NET 返回时原映射保留，但画布左界右移 127 像素，右界不变。
