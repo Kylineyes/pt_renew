@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/BoardEditSession.h"
+#include "application/TrackCreationPolicy.h"
 #include "application/TrackPlacementController.h"
 #include "io/LegacyFreeTrackCodec.h"
 #include <QHash>
@@ -63,7 +64,7 @@ private:
     bool isCurrent(const FileState& state) const;
     void refreshBoardViews(bool editing);
     void requestBoardRead(const QString& path, std::optional<QString> netlistPath);
-    bool applyReadResult(const BoardReadResult& result, const QString& path, quint64 generation);
+    bool applyReadResult(const TrackCreationPolicy::CheckedBoard& checked, const QString& path, quint64 generation);
     bool updateLoadState(quint64 generation, bool loading);
     bool invalidatePendingLoad();
     void createMenus();

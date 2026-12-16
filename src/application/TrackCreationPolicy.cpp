@@ -1,6 +1,8 @@
 #include "application/TrackCreationPolicy.h"
 #include "io/LegacyPcbReader.h"
 #include <QByteArrayView>
+#include <charconv>
+#include <iterator>
 
 namespace pt::TrackCreationPolicy {
 
@@ -11,15 +13,32 @@ LegacyFreeTrackCodec::Options encoding() {
             LegacyFreeTrackCodec::LineEnding::CrLf, 1};
 }
 
-QString sourceRejection(const BoardDocument& original) {
+namespace {
+// 严格读取器已验证坐标为 ±1000000 内的整数。逐字节核对 Loaded 记录，不能套用新建段的非零长度约束。
+bool canonicalTrack(const Track& track, QByteArrayView record) {
+    if (track.width != widthMil || !acceptsLayer(track.layer) || track.extra != 1) return false;
+    char buffer[64] = "FT\r\n";
+    auto* next = buffer + 4;
+    for (int value : {int(track.start.x()), int(track.start.y()), int(track.end.x()), int(track.end.y()),
+                      track.width, track.layer, *track.extra}) {
+        const auto number = std::to_chars(next, std::end(buffer) - 2, value);
+        if (number.ec != std::errc{}) return false;
+        next = number.ptr;
+        *next++ = ' ';
+    }
+    next[-1] = '\r';
+    *next++ = '\n';
+    return record == QByteArrayView(buffer, next - buffer);
+}
+
+// 布局和文档必须来自同一次严格解析，不接受外部拼装的边界或工作副本。
+QString parsedRejection(const LegacyPcbLayoutReadResult& parsed, const BoardDocument* original = nullptr) {
     const auto reject = QStringLiteral("新增仅支持规范 CRLF 的简单 PCB FILE 4：七字段自由 FT、12 mil、顶层或底层、附加值 1；请另存为新文件。");
-    if (!original.sourceContext.isEmpty()) return QStringLiteral("库预览不能新增板图走线。");
-    const auto& bytes = original.sourceBytes;
-    const auto parsed = LegacyPcbReader::parseWithLayout(bytes, original.filePath);
     if (!parsed.succeeded()) return reject;
     const auto& board = *parsed.document;
-    if (original.byteSize != board.byteSize || original.sha256 != board.sha256)
+    if (original && (original->byteSize != board.byteSize || original->sha256 != board.sha256))
         return QStringLiteral("冻结原输入的大小或摘要不一致，不能新增。");
+    const auto& bytes = board.sourceBytes;
     const auto& layout = parsed.layout;
     if (layout.insertion.kind != LegacyPcbInsertionKind::BeforeEndPcb
         || layout.dosEofOffset >= 0 || layout.netdefCount || layout.newlines.lfCount
@@ -37,18 +56,31 @@ QString sourceRejection(const BoardDocument& original) {
                 || raw.sliced(position) != QByteArrayView("ENDPCB\r\n")) return reject;
         } else {
             if (boundary.tag != "FT" || trackIndex >= board.tracks.size()) return reject;
-            const auto& track = board.tracks[trackIndex++];
-            if (track.width != widthMil || !acceptsLayer(track.layer) || track.extra != std::optional<int>(1)) return reject;
-            // 严格读者已验证原坐标为整数；这里仅比对规范字节，不给 Loaded 施加新增几何约束。
-            QByteArray canonical = "FT\r\n";
-            for (const auto coordinate : {track.start.x(), track.start.y(), track.end.x(), track.end.y()})
-                canonical += QByteArray::number(static_cast<int>(coordinate)) + ' ';
-            canonical += QByteArray::number(widthMil) + ' ' + QByteArray::number(track.layer) + " 1\r\n";
-            if (raw.sliced(position, boundary.endOffset - position) != QByteArrayView(canonical)) return reject;
+            const auto record = raw.sliced(position, boundary.endOffset - position);
+            if (!canonicalTrack(board.tracks[trackIndex++], record)) return reject;
         }
         position = boundary.endOffset;
     }
     return {};
+}
+
+}
+
+CheckedBoard readForEditing(const QString& path) {
+    const auto parsed = LegacyPcbReader::readFileWithLayout(path);
+    return {{parsed.document, parsed.error}, parsedRejection(parsed)};
+}
+
+QString capacityRejection(const BoardDocument& current) {
+    if (current.tracks.size() >= LegacyPcbReader::maximumRecords - 1)
+        return QStringLiteral("板图已达到 %1 条记录上限（含 ENDPCB），无法再新增走线。")
+            .arg(LegacyPcbReader::maximumRecords);
+    return {};
+}
+
+QString sourceRejection(const BoardDocument& original) {
+    if (!original.sourceContext.isEmpty()) return QStringLiteral("库预览不能新增板图走线。");
+    return parsedRejection(LegacyPcbReader::parseWithLayout(original.sourceBytes, original.filePath), &original);
 }
 
 QString saveRejection(const BoardDocument& original, const BoardDocument& current) {

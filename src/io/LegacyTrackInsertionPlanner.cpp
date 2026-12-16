@@ -5,9 +5,6 @@
 
 namespace pt {
 namespace {
-// 与严格读取器的语法记录上限一致；字段行和 COMP 隐式文字不另计记录。
-constexpr qsizetype maximumRecords = 200000;
-
 bool coordinate(qreal value) {
     return std::isfinite(value) && std::trunc(value) == value && std::abs(value) <= 1000000;
 }
@@ -63,8 +60,9 @@ LegacyTrackInsertionPlan LegacyTrackInsertionPlanner::prepare(const BoardDocumen
     // recordCounts 包含元件内部及 ENDCOMP，唯独不含 ENDPCB，因此另加一条。
     qsizetype baseRecords = 1;
     for (const auto count : parsed.document->recordCounts) baseRecords += count;
-    if (created.size() > maximumRecords - baseRecords)
-        return fail(QStringLiteral("编辑后原有语法记录数加新建走线超过 200000 的安全限制（含 COMP、ENDCOMP、元件内部记录及 ENDPCB）。"));
+    if (created.size() > LegacyPcbReader::maximumRecords - baseRecords)
+        return fail(QStringLiteral("编辑后原有语法记录数加新建走线超过 %1 的安全限制（含 COMP、ENDCOMP、元件内部记录及 ENDPCB）。")
+                        .arg(LegacyPcbReader::maximumRecords));
     qsizetype insertionOffset = -1;
     if (!created.isEmpty()) {
         const auto& layout = parsed.layout;
