@@ -6,7 +6,8 @@ import subprocess as sp
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 from h2_candidate import parse, pinned, read, require, sha
-from h2_rebuild_check import VERSION, PIN, locations, verify as verify_entry
+from h2_rebuild_check import VERSION, PIN, locations
+from h2_rebuild import inventory as entry_inventory
 from h2_late_build import save
 from h2_entry_build import LIVE
 from h2_ownership import compact, same
@@ -27,8 +28,8 @@ def rebind(text,before,after,count=1):
 
 def materials():
     require(DEST.resolve()==DEST,'候选位置重定向')
-    verify_entry(VERSION,PIN)
     entry=parse(pinned(EV/'manifest.json',PIN))
+    require(same(entry_inventory(OUT,EV),entry),'入口制品或来源已变化')
     pinned(OUT/LIVE,IMAGE)
     base=prior.verify(prior.CHECK_PIN)
     # 从原通道模板按既有预热算法派生，仅替换命中的入口路径、入口清单和目标摘要。
@@ -116,7 +117,11 @@ PROBE='80a8f4ac1fed1a93640ffa07d510eeb2b08f98e0dde8f5b38be6674c6de0c1ac'
 
 def review():
     # 只核本批已消费的一帧，不提供重复握手、签发或接管现场的入口。
-    data=verify(RUNTIME_PIN)
+    return qualification(verify(RUNTIME_PIN))
+
+
+def qualification(data):
+    require(same(data,parse(pinned(DEST/'manifest.json',RUNTIME_PIN))),'握手不属于该候选')
     root=old.ROOT/HELLO
     trace=root/'trace'
     require(root.resolve()==root and trace.resolve()==trace,'握手目录重定向')

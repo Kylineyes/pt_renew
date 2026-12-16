@@ -28,12 +28,30 @@
 
 同批 Release CTest 26/26，Python 365 项（CLI 112、H2 候选 10、资格 18、重建 4、文档和几何 19、异步 202）通过。见 `.local-analysis/priority-one/authorized-ctest.xml` 和 `authorized-regression.log`。不是旧现场用例的全量重跑。
 
-**未放行。** 正式入口仍绑定旧候选。下一步要将新清单、输入、读端与握手绑定到独立的新现场验证链，保留原全局一次门并做拒绝测试及只读冻结，再按[独立资格](#ex030-h2-warm-qualification)核在用操作者资格、签发方本批用户空闲原行、双批准和唯一 inspect。未修改旧批准模块，也不把预审会话中的代理转述当用户原行。
+<a id="h2-renew-readiness"></a>
+
+### 修复版现场链和只读冻结
+
+[派生规则](../../../tools/ex030_provider/h2_renew_chain.py)固定 13 项原模板的换行归一化摘要，再在 `build/priority-one/h2-renew1/` 生成独立模块。实际冻结用落盘字节，不对现场材料归一化。签发核对、等待者、持有者、操作者、协调器、双读和事后审核均使用[同一修复版材料](../../../tools/ex030_provider/h2_renew.py)。旧控制样本只作算法或证据基线。原握手复核拆出单独入口，避免向资格命令的唯一 JSON 回执混写诊断行；不再启动握手。
+
+- 输入清单 `renew1-inputs/manifest.json`（a5f91afc…）从重建入口清单中逐项核到四份独立副本；不得用旧输入清单，即便内容相同。操作者预检核新包、证据、输入和冲突；预检通过不代表桌面空闲。
+- `.local-analysis/priority-one/h2/readiness/` 下冻结摘要 `3df5a7d0f71ee4b2f3713b7110474ba654e4ea5de5f9aa804f0bf82efdbdf0a9`，147 项来源摘要 `688f1969a53e0076fef7f67878f46457a30dc18978692ad4cd0a197b5259513d`，包括全部派生脚本、输入清单及 CLI 比较器。写入后原位只读复算一致。占用测试另核 344 个文件，含 20 项入口制品、301 项包内容和资格原件；不是 344 个进程。独立预审复核了派生文件、路径与全局门。
+- [修复版专项](../../../tools/ex030_provider/test_h2_renew.py)复用旧版拒绝模型，另核跨批命令、替换摘要、读端选择和旧宿主拒绝。15 个双读阶段、10 个动作回执及精确 500 ms 拒绝边界是异源历史样本的内存检查，不是同一现场。保留 `renew-model.log`、`renew-core.log`：旧 Operator 与 Publication 夹具要求旧产品来源，旧准备期回放要求旧脚本集合，在现树均拒绝；另一次从工具子目录调用候选测试找不到 tools 包，须从仓库根运行。未改旧 pin 或移植旧资格。
+
+[原资格与无窗交接](../../../tools/ex030_provider/test_h2_renew_prepare.py)：唯一操作者 Pi `01a27d2f-33f5-725b-ab59-ef7c4cd33792`（cyxbmw/gpt-6.2-sol，high）以独立 bash 执行修复版 qualify；原调用 1db5f425、紧邻回执 7914ae6f，间隔 5227 ms。前缀 4131259 字节、aa1c8256…；含回执 4132211 字节、6923eee9…。实核原始记录与冻结批次，未重发资格。原日志仍需由同一在用操作者保持，不能把前缀复制到新会话。
+
+无窗交接使用独立 30 秒上限。父进程先占用冻结、来源和整包，再通过原继承句柄和父管道交给固定的 Python 子进程，子进程重复核验同批材料。父级占用完成 4196.5162 ms，至原等待 8620.5365 ms，退出 0。七项原件在 `renew-preparation/`，总摘要 d4e965f8…。只核材料交接，未送窗口动作，不说明 500 ms 现场预算可满足。修复版专项 30 项，连同候选、旧资格模型、重建、持有者、协调、历史计时、几何、文档，本轮选定 110 项通过（`renew-verified.log`）；不含上述仍拒绝的历史同批测试。无产品或 GUI 改动。
+
+**仍未放行。** [独立核准入口](../../../tools/ex030_provider/h2_renew_authority.py)两摘要为空，与旧批共用同一个全局一次标记。签发方需要亲自收到当批用户空闲原行，独立核准两份原件并在准备期内完成唯一 inspect；不得使用协调转述或旧确认。其余时限与条件见[独立资格](#ex030-h2-warm-qualification)。
 
 ~~~powershell
 python -X utf8 -I -S -B tools/ex030_provider/h2_rebuild.py verify renew1 82aec28997fc244c41674afaa899d953c481c168e2d8e52076872ad3938b64d2
 python -X utf8 -I -S -B tools/ex030_provider/h2_rebuild_runtime.py review
 python -B -m unittest discover -s tools/ex030_provider -p test_h2_rebuild.py
+python -X utf8 -I -S -B tools/ex030_provider/h2_renew_chain.py verify
+python -X utf8 -I -S -B build/priority-one/h2-renew1/r1_h2_readiness.py --project-pve verify
+python -X utf8 -I -S -B tools/ex030_provider/test_h2_renew_prepare.py review
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_renew.py -v
 ~~~
 
 ## 后续候选：真实重入触发与证据边界

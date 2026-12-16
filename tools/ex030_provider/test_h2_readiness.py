@@ -82,6 +82,9 @@ class Readiness(unittest.TestCase):
 
 
 class Model(unittest.TestCase):
+    operator_module='h2_operator'
+    chain_module='h2_operator_chain'
+
     def setUp(self):
         stack=ExitStack()
         self.addCleanup(stack.close)
@@ -128,7 +131,7 @@ class Model(unittest.TestCase):
                     thinking='high',windows_session=2,idle_confirmed=True,issuer=ISSUER,confirmed=start-HZ,start=start,
                     stamp=123,prepare_until=start+300*HZ,confirmation=confirm,readiness=self.ref)
         self.request=dict(name=NAME,start=start,plan=sha(self.plan),grant=sha(compact(self.g)),image=gate.IMAGE,binding=gate.binding())
-        cmd='python -X utf8 -I -S -B tools/ex030_provider/h2_readiness.py --project-pve inspect --run '+NAME
+        cmd=ready.COMMAND+'inspect --run '+NAME
         tool=dict(type='toolCall',name='bash',id='invocation',arguments=dict(command=cmd))
         self.call=dict(type='message',id='a',timestamp='2023-11-14T22:13:22Z',message=dict(role='assistant',content=[tool]))
         self.report=ready.report(self.request,self.g,start+2*HZ)
@@ -183,7 +186,7 @@ class Model(unittest.TestCase):
 
     def test_freeze_never_repairs(self):
         fixture=dict(self.data,qualification=dict(binding=gate.binding(),dispatch_allowed=False))
-        with patch('h2_operator.preflight',return_value=fixture),patch.object(ready,'claim',side_effect=AssertionError):
+        with patch(self.operator_module+'.preflight',return_value=fixture),patch.object(ready,'claim',side_effect=AssertionError):
             self.assertEqual(ready.materials(freeze=True)['cohort'],self.pin)
             self.manifest.write_bytes(b'incomplete')
             with self.assertRaisesRegex(ValueError,'冻结原件'):
@@ -233,7 +236,7 @@ class Model(unittest.TestCase):
             return {plan:self.plan,approval:compact(self.g)}[path] if path in (plan,approval) else read(path)
         with patch.object(gate,'pins',return_value=(self.request['plan'],self.request['grant'])), \
              patch.object(gate,'locations',return_value=(base/'unused-slot',base/'unused-root',plan,approval)), \
-             patch('h2_operator_chain.folder',return_value=base/'unused-work'),patch.object(ready,'tick',return_value=self.now), \
+             patch(self.chain_module+'.folder',return_value=base/'unused-work'),patch.object(ready,'tick',return_value=self.now), \
              patch.object(ready,'materials',return_value=self.data),patch.object(ready,'regular',side_effect=lambda p:p), \
              patch.object(ready,'read',side_effect=model_read),patch.object(ready,'hold_sources') as hold, \
              patch.object(gate,'journal_path',return_value=self.issuer),patch.dict(ready.os.environ,PI_SESSION_ID=SESSION):
