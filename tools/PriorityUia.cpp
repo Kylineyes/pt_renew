@@ -270,6 +270,11 @@ void observe(const Ticket& t,Object& output) {
         }
         rounds.append(Object{{"windows",windows},{"focus",focus},{"after",focused()}});
         output["rounds"]=rounds;
+        // 独立负对照只完成第一轮；保存部分原件并按非零退出，不伪造第二轮。
+        if (QDir::current().dirName()=="uia-abort") {
+            output["interrupted"]=true;
+            return;
+        }
     }
     output["same"]=rounds[0]==rounds[1];
 }
@@ -286,6 +291,7 @@ int main(int argc,char** argv) {
         init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);CALL(init);
         observe(ticket,output);
         ticket.guard();
+        if (output.value("interrupted").toBool()) code=6;
     } catch (Failure f) {
         if (output.isEmpty()) return 2;
         output["失败行"]=f.line;output["HRESULT"]=int(f.result);code=3;

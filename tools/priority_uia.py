@@ -3,20 +3,23 @@ from pathlib import Path
 import time
 
 from h2_candidate import parse, read, require
-from h2_ownership import API, HZ, claim, create, load, tick, verify_wait
+from h2_ownership import API, HZ, claim, create, load, same, tick, verify_wait
 
 
-def audit_reader(slot,exe,req):
+BINDING_CASES = ('uia-bound', 'uia-cycle', 'uia-stale', 'uia-abort')
+
+
+def _reader(slot,exe,req,expected_code):
     plan=load(slot/'observation.json')
     start=plan['start']
     end=start+5*HZ
     target=load(slot/'target-created.json')
     identity=target['child']
     argv=[str(exe.with_name('observe.exe')),req['nonce']]
-    launch,receipt=verify_wait(slot,'observer',argv,plan,end,0)
+    launch,receipt=verify_wait(slot,'observer',argv,plan,end,expected_code)
     rows=[parse(line) for line in read(slot/'events.jsonl').splitlines()]
     ready,=[r for r in rows if r.get('phase')=='ready']
-    require(plan==dict(start=start,ready=ready,target=identity,request=req) and launch['owner']==target['owner']
+    require(same(plan,dict(start=start,ready=ready,target=identity,request=req)) and same(launch['owner'],target['owner'])
             and target['created']<=ready['tick']<=start<req['start']+3*HZ, '主窗声明、请求或父级变化')
     data=load(slot/'uia.json')
     require(data['reader']==launch['child']['pid'] and data['pid']==identity['pid'] and data['thread']==ready['thread']
@@ -30,9 +33,24 @@ def audit_reader(slot,exe,req):
     require(len(set(expected))==len(expected) and data['native']['front']==front
             and [w['hwnd'] for w in data['native']['windows']]==expected,'前景与主窗、模态归属不符')
     rounds=data['rounds']
-    require(len(rounds)==2 and data['same'] is True and rounds[0]==rounds[1]
-            and [r['hwnd'] for r in rounds[0]['windows']]==expected,'双轮 UIA 窗口字段变化')
+    require('失败行' not in data and all([r['hwnd'] for r in view['windows']]==expected for view in rounds),
+            '读取异常或窗口顺序不符')
+    if expected_code==6:
+        require(req['mode']==slot.name=='uia-abort' and data.get('interrupted') is True
+                and len(rounds)==1 and 'same' not in data, '中断负对照必须保留单轮')
+    else:
+        require(len(rounds)==2 and data['same'] is True and same(rounds[0],rounds[1])
+                and 'interrupted' not in data,'双轮 UIA 窗口字段变化')
     return data
+
+
+def audit_reader(slot,exe,req):
+    return _reader(slot,exe,req,0)
+
+
+def audit_interruption(slot,exe,req):
+    # 只用于核实指定中断的失败原件，不能作为双轮成功回执。
+    return _reader(slot,exe,req,6)
 
 
 def observe(slot,exe,req,env,proc,launch,active):
@@ -62,6 +80,12 @@ def observe(slot,exe,req,env,proc,launch,active):
                 child['birth'],ready['thread'],ready['main'],ready['front'],req['stamp'],deadline)
         return ':'.join(map(str,fields)).encode('ascii')
     code=create(slot,'observer',args,plan,env,deadline,packet)
+    if req['mode'] in BINDING_CASES:
+        from priority_binding import settle
+        require(code==(6 if req['mode']=='uia-abort' else 0),'绑定读端退出码异常：'+str(code))
+        guard()
+        settle(slot,exe,req,deadline,guard,launch)
+        return
     require(code==0,'冷读端退出码异常：'+str(code))
     audit_reader(slot,exe,req)
     guard()

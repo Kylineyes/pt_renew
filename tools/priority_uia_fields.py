@@ -147,8 +147,8 @@ def field_conflicts(mode, data, ready):
     return frozenset(conflicts)
 
 
-def witness_conflicts(mode, data, qt, samples):
-    """复核 v27 的同一批观测；调用方先核原件、收发文件和两组进程原等待。"""
+def witness_conflicts(mode, data, qt, samples, *, refresh=False):
+    """调用方先核原件和读端原等待。在线取样以刷新事件封口，事后仍须核目标原等待。"""
     ready = qt['ready']
     conflicts = field_conflicts(mode, data, ready)
     check(mode != 'uia-main', '见证仅适用于模态场景')
@@ -185,7 +185,8 @@ def witness_conflicts(mode, data, qt, samples):
         uid = button['id']
         check(type(uid) is int and 2**31 <= uid < 2**32 and
               runtime(external['runtime']) == (42, front, 4, uid - 2**32), 'Qt 与 UIA 的按钮身份不一致')
-    check(frame['tick'] < ready['tick'] < data['started'] < data['finished'] < qt['observed']['tick'],
+    end_phase = 'refresh' if refresh else 'observed'
+    check(frame['tick'] < ready['tick'] < data['started'] < data['finished'] < qt[end_phase]['tick'],
           '截图、就绪、读端和返回顺序不符')
     for index, row in enumerate(samples):
         exact(row, sample=index, front=ready['front'], thread=data['thread'], pid=data['pid'])

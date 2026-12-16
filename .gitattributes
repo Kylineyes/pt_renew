@@ -36,6 +36,7 @@ tools/PriorityWindows.cpp text eol=lf
 tools/PriorityUia.cpp text eol=lf
 tools/priority_uia.py text eol=lf
 tools/priority_uia_fields.py text eol=lf
+tools/priority_binding.py text eol=lf
 tools/PriorityDiscard.cpp text eol=lf
 tools/test-priority-discard.ps1 text eol=lf
 tools/PriorityGate.h text eol=lf
