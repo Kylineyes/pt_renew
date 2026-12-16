@@ -2,7 +2,7 @@
 
 <a id="explore-ex-030"></a>
 
-**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [关板先后](#ex030-cli-close-order) · [同窗空板与旧回调](#ex030-cli-accessible) · [Windows 字段覆盖](#ex030-cli-uia-fields) · [网表页签焦点](#ex030-cli-tab-focus) · [独立页签采样](#ex030-cli-tab-sampler) · [联合进程](#ex030-cli-tab-joint) · [Windows 资格候选](#ex030-cli-tab-visible) · [受控入口](#ex030-cli-tab-entry) · [可见持有者](#ex030-cli-tab-holder) · [页签首帧超时](#ex030-cli-tab-live) · [首帧离屏计时](#ex030-cli-tab-timing) · [计时版重绑](#ex030-cli-tab-timed-entry) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [H2 预热候选](#ex030-h2-warm) · [H2 跨端绑定](#ex030-h2-warm-binding) · [H2 预热批资格](#ex030-h2-warm-qualification) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
+**按验证对象阅读**：[产品主窗](#ex030-target-windows) · [同批离线宿主](#ex030-target-host) · [正式 CLI](#ex030-cli-live-result) · [关板先后](#ex030-cli-close-order) · [同窗空板与旧回调](#ex030-cli-accessible) · [Windows 字段覆盖](#ex030-cli-uia-fields) · [网表页签焦点](#ex030-cli-tab-focus) · [独立页签采样](#ex030-cli-tab-sampler) · [联合进程](#ex030-cli-tab-joint) · [Windows 资格候选](#ex030-cli-tab-visible) · [受控入口](#ex030-cli-tab-entry) · [可见持有者](#ex030-cli-tab-holder) · [页签首帧超时](#ex030-cli-tab-live) · [首帧离屏计时](#ex030-cli-tab-timing) · [计时版重绑](#ex030-cli-tab-timed-entry) · [计时版现场](#ex030-cli-tab-timed-live) · [折叠菜单](#ex030-folded-accessibility) · [外部 H2 候选](#ex030-p0-provider) · [隔离条件](#ex030-p0-isolation) · [管道与首次选线](#ex030-pipe-selection) · [独立构建包](#ex030-runtime-kit) · [PVE 实测](#ex030-pve) · [权限与事件](#ex030-pve-witness) · [前两批只读校准](#ex030-read-route) · [主窗完整树](#ex030-read-cache) · [P1 时限](#ex030-p1-contract) · [四阶段实测入口](#ex030-p1-live) · [P2 首选构建](#ex030-p2-selection) · [P2 选线与键盘实测](#ex030-p2-live) · [P2 字段实测](#ex030-p2-values) · [提交实测](#ex030-p2-commit) · [七步串联](#ex030-p2-chain) · [双放弃框](#ex030-p2-discard) · [原图与续行](#ex030-p2-continuation) · [外部正常收尾](#ex030-p2-finish) · [业务放弃后转场](#ex030-p2-transition) · [H2 延后显示离屏](#ex030-h2-late) · [H2 单运行时](#ex030-h2-channel) · [H2 同批入口](#ex030-h2-entry) · [H2 绑定运行时](#ex030-h2-runtime) · [H2 协调循环](#ex030-h2-coordinator) · [H2 专用持有者](#ex030-h2-owner) · [H2 父级审核](#ex030-h2-replay) · [H2 唯一操作者](#ex030-h2-operator) · [H2 冻结与资格](#ex030-h2-readiness) · [H2 无窗异常收尾](#ex030-h2-faults) · [H2 首图时限](#ex030-h2-image-budget) · [H2 预热候选](#ex030-h2-warm) · [H2 跨端绑定](#ex030-h2-warm-binding) · [H2 预热批资格](#ex030-h2-warm-qualification) · [P2 就绪](#ex030-p2-readiness) · [菜单约束](#ex030-popup-contract) · [时限](#ex030-uia-preload)。
 
 早期固定候选 `374b1d7fdf0e06fd0a7b31890348cc243f7306ca` 的本轮核心范围通过真实 Qt 界面验收：读取排队期间编辑和 Undo/Redo、失败保留、同步失败 inspect 使旧读取过期、双闸门下旧回调不能解除后续 busy、关闭确认取消、真实主窗另存保存点与输出重开。未发现上述已执行路径的产品缺陷；模态重入、同步成功替换、Created 新增及默认拒绝没有在本次现场重演，不纳入本次独立现场通过结论。
 
@@ -1567,13 +1567,40 @@ python -B -m unittest discover -s tools/ex030_provider -p test_cli_tab_timing.py
 | 显示摘要首位错误 | 13/13 | 39.5465 | 52.2974 |
 | 扣留确认至超时 | 9/9 | 39.2837 | 2009.4613 |
 
-首行耗时属于入口的 2 秒预算，不是 UIA 采样。108 份演练原件清单摘要 `d97ee35f1721a82852e93ebec2129b80a5bfd040a08bdbbccb8ee873aa56047e`。四个作业共 40 对子进程事件对应，36 个读端均仅就绪、query=false、退出 24，无强制终止或残留。[八项专项测试](../../../tools/ex030_provider/test_cli_tab_timed_entry.py)覆盖三模式模型、逐阶段 9 次读端倒序不续行及 9 次 Qt 倒序不发下一请求、24 份旧离屏末段原件、截止边界及跨批拒绝；相关回归共 111 项（regression.log）。核对引用、进程、链接及摘要后删除两个对象文件，归档 0、净减 579464 字节（v1-cleanup.json）。下一步仅在用户重新确认独占、操作者与原件齐备后单槽复测 letter-b。只读复核：
+首行耗时属于入口的 2 秒预算，不是 UIA 采样。108 份演练原件清单摘要 `d97ee35f1721a82852e93ebec2129b80a5bfd040a08bdbbccb8ee873aa56047e`。四个作业共 40 对子进程事件对应，36 个读端均仅就绪、query=false、退出 24，无强制终止或残留。[八项专项测试](../../../tools/ex030_provider/test_cli_tab_timed_entry.py)覆盖三模式模型、逐阶段 9 次读端倒序不续行及 9 次 Qt 倒序不发下一请求、24 份旧离屏末段原件、截止边界及跨批拒绝；相关回归共 111 项（regression.log）。核对引用、进程、链接及摘要后删除两个对象文件，归档 0、净减 579464 字节（v1-cleanup.json）。另获独占确认后的结果见[计时版现场](#ex030-cli-tab-timed-live)。只读复核：
 
 ~~~powershell
 python -X utf8 -I -S -B tools/cli_tab_timed_entry.py verify v1
 python -X utf8 -I -S -B build/ex030-cli-tab-timed-entry/v1/holder.py materials
 python -X utf8 -I -S -B build/ex030-cli-tab-timed-entry/v1/holder.py audit probe-1
 python -B -m unittest discover -s tools/ex030_provider -p test_cli_tab_timed_entry.py -v
+~~~
+
+<a id="ex030-cli-tab-timed-live"></a>
+
+### 计时版 Windows 页签校准：四次完整交接，pre-b 因菜单遮挡中止
+
+**单次 letter-b 校准未通过全部九阶段。** 基线 `0822405`，分工同步后 `f5148cb`。用户重新确认独占，协调 Pi `01a27b48-773c-7673-ae9d-8f79067e6016` 核验唯一操作者 Pi `01a27ca1-80b1-725b-ab59-ef7365c441be` 原会话的 cyxbmw/gpt-6.2-sol、high 和实际工具结果。按[计时版受控候选](#ex030-cli-tab-timed-entry)独立新槽，活动会话 2、Default 输入桌面、空闲通过。无旧批准复用、强激活、重发或切换通道。已核退场并释放桌面。未运行其它模式、正式 CLI 竞争、8 MiB 或 H2。
+
+证据 `.local-analysis/acceptance-wave/ex030-orca/pve/p2/transition/cli-tab-timed-entry/v1/run-9a157b9c2662460b969278deb566c1b2/`。许可摘要 `e87f7493f550e3bf27ba682a0b4147ef1afddce6c78a55641a842510c3c8e7bb`，29 项文件清单摘要 `d7bd2c03d78f0047552e2fc35b67a892b506ddff829985c08cdf63921c888fac`。原始 Qt 行、五份完整 UIA 树、作业通知及原进程等待均保留。下表单位 ms，均从各帧 Qt 交接起点算；末守卫至可读和结束投影为区间耗时。
+
+| 阶段 | UIA 节点 | 读端退出复核 | 末守卫至发现可读 | Qt 结束投影 | 完整复核 |
+|---|---:|---:|---:|---:|---:|
+| loading | 107 | 105.5602 | 0.5299 | 0.2950 | 111.9686 |
+| empty | 101 | 93.6920 | 0.4866 | 0.3300 | 99.7938 |
+| tab | 99 | 93.4044 | 0.4648 | 0.6622 | 99.9001 |
+| tab-settled | 99 | 92.2395 | 0.1638 | 0.3788 | 98.1927 |
+| pre-b | 105 | 99.4717 | 未续行 | — | 未完成 |
+
+- 前四次双摘要、读端 11 个时间点、Qt 7 个时间点及原树复算均通过。首帧从原生焦点到取根节点 42.7843 ms，缓存构建 33.0873 ms，而[上批](#ex030-cli-tab-live)缓存构建 279.588 ms。两次负载不同，不能把改善全归因于计时器，也不能由单次通过断言稳定。第五帧 99.4717 不是完整耗时。
+- 同一 PID 9948、线程 18052、主窗 5373994，9 次守卫输入标记一致。诊断主体以 Qt 测试输入展开文件菜单，加载时打开、另存禁用，关板可用；C 由 menu.F 接收，实际发出一次关板命令。旧请求回收后无板图安装，修订 1→2。前两帧选中图层页，不能据此判断网表。点击网表页签后焦点仍在 boardCanvas；tab 与 tab-settled 两份 Qt 投影一致，无弹窗，网表页选中、来源“尚无网络来源”、移除禁用、状态无网表。五帧共 511 节点。
+- 画布再次按 F 后，打开可用，另存与关板禁用。100% 缩放下文件弹窗矩形为 [583,146,865,272)，移除外部网表 [472,181,665,207)，网络来源 [273,245,665,271)，与弹窗各重叠 **82×26=2132** 平方像素。字段仍可读但本帧网表判未知；不借上一帧补证。[原判断](../../../tools/audit_cli_tab_visible.py)在发送确认前拒绝，未进入 Esc、打开 B 或后续采样。属于校准布局冲突，非已证实的产品载入故障。
+- 五个读端原等待 0，余四个仅就绪、无请求、等待 24。目标等待 20，持有者原等待 1，操作者命令退出 1；十对成员事件、句柄、EOF 对应，无强终止和残留。外层从请求到持有者等待结束 2239.1845 ms。[五项只读回放](../../../tools/ex030_provider/test_cli_tab_timed_live.py)与相关回归共 116 项通过，槽外 letter-b-9a157b9c-regression.log。成功审核仍拒绝本批。
+
+下一步先离屏验证诊断宿主在首帧前固定不相交布局，分别核空板、独立 NET 和 B 加载后的控件、焦点及弹窗；不改发行默认布局、不减字段或放宽遮挡判定。新现场另核批次、操作者和独占。
+
+~~~powershell
+python -B -m unittest discover -s tools/ex030_provider -p test_cli_tab_timed_live.py -v
 ~~~
 
 <a id="ex030-cli-live-result"></a>
