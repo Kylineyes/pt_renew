@@ -13,6 +13,42 @@
 namespace pt {
 
 namespace {
+void drawEmptyHelp(QPainter& painter,const QRect& area) {
+    const auto help=QStringLiteral(
+        "自由走线移动、删除与撤销重做；另存为新 PCB，保留原件\n"
+        "Ctrl+O 板图；网络菜单载入 NET，再运行几何分析。不是完整 DRC 或制造验收。\n"
+        "画布内按 F/P/N 等唤出菜单；滚轮缩放，中键拖动，Esc 返回工作区。");
+    // 先收窄边距，仍放不下时才为本次绘制选择能完整显示的最大字号。
+    auto box=area.adjusted(32,30,-32,-30);
+    auto fits=[&] {
+        const auto size=painter.boundingRect(box,Qt::TextWordWrap,help).size();
+        return size.width()<=box.width() && size.height()<=box.height();
+    };
+    if (!fits()) {
+        box=area.adjusted(16,14,-16,-14);
+        if (!fits()) {
+            // 某些离屏字体引擎的 QFontInfo 返回 -1，直接按请求字号与绘制设备取上界。
+            auto font=painter.font();
+            int low=1;
+            int high=font.pixelSize()>0 ? font.pixelSize()
+                                        : qRound(font.pointSizeF()*painter.device()->logicalDpiY()/72.0);
+            while (low<high) {
+                const int mid=low+(high-low+1)/2;
+                font.setPixelSize(mid);
+                painter.setFont(font);
+                if (fits()) low=mid;
+                else high=mid-1;
+            }
+            font.setPixelSize(low);
+            painter.setFont(font);
+        }
+    }
+    box.setHeight(painter.boundingRect(box,Qt::TextWordWrap,help).height());
+    painter.fillRect(box.adjusted(-12,-10,12,10),QColor(26,30,35,235));
+    painter.setPen(QColor(214,220,229));
+    painter.drawText(box,Qt::TextWordWrap,help);
+}
+
 struct Notice {
     QString summary, limit;
     QString text() const { return summary+QStringLiteral(" · ")+limit; }
@@ -342,13 +378,7 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
         painter.drawText(textRect,flags,notice);
         return;
     }
-    const QRect banner(20, 20, std::max(100, width() - 40), 100);
-    painter.fillRect(banner, QColor(26, 30, 35, 235));
-    painter.setPen(QColor(214, 220, 229));
-    painter.drawText(banner.adjusted(12, 10, -12, -10), Qt::TextWordWrap,
-        QStringLiteral("自由走线移动、删除与撤销重做；另存为新 PCB，保留原件\n"
-                       "Ctrl+O 板图；网络菜单载入 NET，再运行几何分析。不是完整 DRC 或制造验收。\n"
-                       "画布内按 F/P/N 等唤出菜单；滚轮缩放，中键拖动，Esc 返回工作区。"));
+    drawEmptyHelp(painter,rect());
 }
 
 void BoardCanvas::keyPressEvent(QKeyEvent* event) {
