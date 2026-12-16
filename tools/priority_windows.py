@@ -15,6 +15,7 @@ from h2_candidate import parse, read, require, sha
 from h2_late_offline import environment
 from h2_ownership import claim, compact, create, HZ, load, tick, validate_clock, verify_wait
 from priority_uia import BINDING_CASES, NET_LOSS
+from priority_net_selection import TARGETS, INVALID, audit_selection
 
 BASE = ROOT/'.local-analysis/priority-one'
 QT = Path.home()/'scoop/apps/qt6-msvc/6.12.0'
@@ -33,9 +34,10 @@ WORKER_CASES = ('net-control','net-delete','copper-control','copper-delete')
 WORKER_PINS = {'ONE.PCB':'70ef48d9fac7fd03f5e11a417e07f6aa052b6e007397ae0c7cdb67db3a0d4dfc',
                'A.NET':'0da80a2084c51afccae3a1d7ef37077bf8b784556057afa215057e2a16f93049',
                'B.NET':'40d88df3f67044fbd76a8a7b320c77bd82269e8664a6d4e709836a0ab0151aa5'}
+SELECTION_PINS = {**WORKER_PINS, 'B.PCB':PINS['B.PCB'], 'INVALID.NET':sha(INVALID)}
 SESSION_CASES = ('session-clean','session-dirty')
 VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace','stacked',
-           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params') + WORKER_CASES + UIA_CASES
+           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params') + WORKER_CASES + UIA_CASES + tuple(TARGETS)
 
 
 def input_file(name):
@@ -69,6 +71,10 @@ def cohort(version):
     slot = BASE/version
     require(exe.resolve()==exe and slot.resolve()==slot, '候选或证据路径重定向')
     files = load(slot/'files.json')
+    if len(files)==16:
+        extras=[SELF.parent/'priority_net_selection.py',ROOT/'src/io/LegacyNetlistReader.cpp',ROOT/'src/ui/NetlistBrowser.cpp']
+        require([Path(p['Path']) for p in files[13:]]==extras, '选入诊断材料不符')
+        require(all(digest(worker_input(k))==v for k,v in WORKER_PINS.items()), '选入诊断输入不符')
     if len(files)==17:
         headers=['QtGui/6.12.0/QtGui/private/qguiapplication_p.h','QtGui/6.12.0/QtGui/private/qsessionmanager_p.h',
                  'QtGui/6.12.0/QtGui/qpa/qplatformsessionmanager.h','QtCore/6.12.0/QtCore/private/qobject_p.h']
@@ -84,16 +90,17 @@ def cohort(version):
         require([Path(p['Path']) for p in files[13:]]==extras, '只读端来源变化')
         reader=exe.with_name('observe.exe')
         require(reader.resolve()==reader and digest(reader)==read(slot/'observer.txt').decode().strip().lower(), '读端映像变化')
-    require(len(files) in (13,17,19,21) and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
+    require(len(files) in (13,16,17,19,21) and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
     require(digest(exe)==read(slot/'image.txt').decode().strip().lower(), '探针摘要变化')
     require(all(digest(input_file(k))==v for k,v in PINS.items()), '只读输入变化')
     deps = {str(p):digest(p) for p in [SELF, *sources(), SELF.parent/'ex030_provider/h2_late_offline.py']}
     if len(files)==19:
         deps[str(reader)]=digest(reader)
-    return exe, sha(compact(dict(files=files, exe=digest(exe), inputs=WORKER_PINS if len(files)==21 else PINS, deps=deps)))
+    inputs=SELECTION_PINS if len(files)==16 else WORKER_PINS if len(files)==21 else PINS
+    return exe, sha(compact(dict(files=files, exe=digest(exe), inputs=inputs, deps=deps)))
 
 
-def approve(base, batch, pin, materials, worker_build=False, cold=False):
+def approve(base, batch, pin, materials, worker_build=False, cold=False, selection=False):
     check_machine(True)
     require(os.environ.get('PI_PROVIDER')=='cyxbmw' and os.environ.get('PI_MODEL')=='gpt-6.2-sol'
             and os.environ.get('PI_REASONING_LEVEL')=='high', '操作者模型不符')
@@ -104,7 +111,8 @@ def approve(base, batch, pin, materials, worker_build=False, cold=False):
             and permit['operator']==os.environ['PI_SESSION_ID']!=permit['coordinator']
             and permit['issued']<=now<permit['until']<=permit['issued']+120_000_000_000
             and permit['materials']==materials and permit['cases'] and isinstance(permit['cases'],list)
-            and all((case in WORKER_CASES)==worker_build and (case in UIA_CASES)==cold for case in permit['cases'])
+            and all((case in WORKER_CASES)==worker_build and (case in UIA_CASES)==cold
+                    and (case in TARGETS)==selection for case in permit['cases'])
             and permit['cases']==[case for case in VISIBLE if case in permit['cases']], '操作者、许可或期限不符')
     stamp = active()
     claim(base/'consumed.json', dict(pin=pin,stamp=stamp,at=now))
@@ -129,7 +137,10 @@ def audit(slot, mode, exe, materials, live):
     actual = {p.stem:digest(p) for p in slot.glob('*.png')}
     require(actual==({r['phase']:r['sha'] for r in shots} if live else {}) and
             (not live or len(actual)==len(shots)), '截图不符')
-    pins=WORKER_PINS if mode in WORKER_CASES else PINS
+    pins=SELECTION_PINS if mode in TARGETS else WORKER_PINS if mode in WORKER_CASES else PINS
+    if mode in TARGETS:
+        require(live, '原生选入仅适用 Windows')
+        audit_selection(rows,slot,mode,pins)
     require(all(digest(slot/k)==v for k,v in pins.items() if k!='A.PCB'), '副本变化')
     return [r['phase'] for r in rows if 'phase' in r]
 
@@ -140,6 +151,8 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     live=pin is not None
     count=len(load(BASE/version/'files.json'))
     session_build,worker_build,cold=count==17,count==21,count==19
+    selection=count==16
+    require(live or not selection,'原生选入仅适用独立 Windows 诊断')
     require(live or not cold,'冷读端只适用独立 Windows 预检')
     require(live or all((case in WORKER_CASES)==worker_build for case in offline_cases),'工作线程诊断构建不符')
     require((not live and set(offline_cases)<=set(SESSION_CASES)) if session_build else
@@ -149,15 +162,18 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     require(base.resolve()==base, '证据槽重定向')
     if not live:
         base.mkdir()
-    stamp,cases=approve(base,batch,pin,materials,worker_build,cold) if live else (0,offline_cases)
+    stamp,cases=approve(base,batch,pin,materials,worker_build,cold,selection) if live else (0,offline_cases)
     pins,source=(WORKER_PINS,worker_input) if worker_build else (PINS,input_file)
+    if selection:
+        pins=SELECTION_PINS
+        source=lambda name: worker_input(name) if name in WORKER_PINS else input_file(name)
     for mode in cases:
         slot=base/mode
         slot.mkdir()
         for k,v in pins.items():
             if k!='A.PCB':
                 with (slot/k).open('xb') as f:
-                    f.write(read(source(k)))
+                    f.write(INVALID if k=='INVALID.NET' else read(source(k)))
                 require(digest(slot/k)==v,'副本不符')
         env=environment(slot)
         env.update(QT_PLUGIN_PATH=str(QT/'plugins'), QT_QPA_PLATFORM_PLUGIN_PATH=str(QT/'plugins/platforms'),

@@ -8,7 +8,7 @@
 
 主窗和文件框都必须来自可信`ProductNative`采集，并在每一步再次核对原身份和物理矩形。只读UIA桥接新增对该精确类/标题的有限子树读取：文件名Edit automation ID `1148`、打开按钮 `1`、取消按钮 `2`，交叉核对PID、后代关系、启用/可见状态及物理rect；文件名ValuePattern只读取得Value/IsReadOnly，绝不通过SetValue或Invoke操作。打开按钮冻结名称“打开(O)”、取消为“取消”。
 
-以上控件 ID、按钮名称及原生 owner 在本阶段属于严格候选协议。[后续开发版 Windows 冷读](async-product-probe-runtime.md#qt-net-dialog)核到空文件名和两个按钮的 ID、类型及名称，但主窗启用状态和 Edit 可见性仍不能满足旧协议；只测了取消，没有验收正式选入。[双轮见证](async-product-probe-runtime.md#qt-window-witness)中 Edit 中心点命中，但文件框根与 Edit 仅在允许 UIA 补值时返回 IsOffscreen=false。不同系统语言、Qt原生框封装或UIA字段若不同，应先记录并冻结适配，不能放宽到模糊标题、任意Edit/按钮或坐标猜测。文件框控件归属证据不能由调用者提交JSON代替可信探针。[后续原生框刷新](#net-refresh)另核焦点及文件名变化后拒绝旧结果。
+以上控件 ID、按钮名称及原生 owner 在本阶段属于严格候选协议。[后续开发版 Windows 冷读](async-product-probe-runtime.md#qt-net-dialog)核到空文件名和两个按钮的 ID、类型及名称，但主窗启用状态和 Edit 可见性仍不能满足旧协议；当时只测了取消；[独立诊断选入](#net-selection)不代替正式外部选入。[双轮见证](async-product-probe-runtime.md#qt-window-witness)中 Edit 中心点命中，但文件框根与 Edit 仅在允许 UIA 补值时返回 IsOffscreen=false。不同系统语言、Qt原生框封装或UIA字段若不同，应先记录并冻结适配，不能放宽到模糊标题、任意Edit/按钮或坐标猜测。文件框控件归属证据不能由调用者提交JSON代替可信探针。[后续原生框刷新](#net-refresh)另核焦点及文件名变化后拒绝旧结果。
 
 状态顺序为：
 
@@ -101,6 +101,29 @@
 证据 `.local-analysis/priority-one/v32/windows-netloss/`，材料 9bc31341…、整槽 6a7fd6ec…、目标 fba79f17…、读端 7b44de16…。唯一操作者 Pi `01a27f77-3e27-7769-ba11-f682fadacb9b`（cyxbmw/gpt-6.2-sol high）独立许可、一次串行实测，逐张 read 十张主窗原图。协调者核了命令原退出、各路径图像载荷和原等待。截图不包含原生文件框，不能代替回执、焦点或可见性证据。错管道无窗退出 5/2。[原件回放和反例](../../../tools/ex030_provider/test_cli_net_failure.py)另核错对象、回收覆盖、提前取消、误接受、焦点变化和伪造成功。v32 下 ctest.xml 全量 Release 离屏 26/26，replay.log、async.log 为 Python 172+30+12+202+11 项通过，pip check 无缺项。删除两个可重建对象 1528588 字节、归档 0、净减同额，见 cleanup.json。
 
 未测试非受控崩溃、COM 内部挂起或父进程消失；不是发行程序自动关闭文件框的行为。外部选入、历史控制包、模型绑定和严格字段冲突仍按 [EX-035](../../exploration-backlog.md#ex-035) 保留。
+
+<a id="net-selection"></a>
+
+### 独立诊断：在原生框实际选入隔离 NET
+
+[构建脚本](../../../tools/build-priority-windows.ps1)的 `-NetSelection` 独立配置链接当前产品库，不派生门闩、不启用冷读端或正式驱动。[目标](../../../tools/PriorityWindows.cpp)在本进程触发一次 `netlist.load`；核对前台、禁用的 owner、线程、输入标记、96 DPI、对话框和控件身份及中心命中。只在已聚焦的空 Edit 内用 EM_REPLACESEL 插入本槽固定绝对路径，复核文件摘要、焦点和完整文本后对自有打开按钮发一次 BM_CLICK。不向桌面发键，不借用回车默认值。
+
+[父端](../../../tools/priority_windows.py)校验许可、进程原等待、事件时间、截图和输入摘要；[阶段核验](../../../tools/priority_net_selection.py)把路径回读、唯一 QFileDialog::fileSelected、主窗等候帧、netlistLoaded 和最终来源分开检查。每场初始板为 ONE.PCB（修订 2、一条走线）；除首次外，同步预置 A.NET 并筛选 SOURCE_A。等候帧打开按钮禁用、一个 watcher、尚无加载信号；等待结束恢复可用，watcher 归零。只证明 GUI 回调尚未交付，不能推断采图时磁盘仍在读取；[工作线程门内采图](async-result-boundaries.md#worker-window)是另一实验。
+
+| 原生框选入 | 选择信号 | 异步结果 | 最终状态 |
+| --- | --- | --- | --- |
+| 首次 A.NET | 1 | true 一次 | SOURCE_A，U1 两节点唯一映射至焊盘 0、1 |
+| 替换 B.NET | 1 | true 一次 | 等候中保留 A，随后为 SOURCE_B，旧筛选清空，仍映射 0、1 |
+| INVALID.NET | 1 | false 一次 | 合成不闭合网络块，第 3 行缺少右括号；A 的对象、摘要、筛选、详情、节点映射与高亮保留 |
+| 选 B.NET 后换板 | 1 | 无信号 | 交付前同步换成 B.PCB（修订 3、三条走线）；切板帧和最终帧均无网表、映射和旧筛选，未装入 B.NET |
+
+四场均未增加编辑历史，目标与父端原退出均为 0。无效输入场的 0 只表示正确验证了失败保护。每场五份隔离输入摘要未变。主窗截图不含 Shell 文件框，不证明外部 UIA 字段、外部输入、模型放行或正式门闩；[EX-035](../../exploration-backlog.md#ex-035)保留全部原预算和阻塞。
+
+证据 `.local-analysis/priority-one/v33/windows-selection/`，材料 b6acfc14…、整槽 9039d0ed…、目标 e18bba87…。唯一操作者 Pi `01a27fdf-2945-7149-bbf1-81fa0c05c7d9`（cyxbmw/gpt-6.2-sol high），单次许可串行实测并逐张 read 13 张主窗图，协调者复核图像载荷与原等待。错管道无窗退出 5。[原件及反例](../../../tools/ex030_provider/test_cli_net_selection.py)覆盖错路径、漏信号、伪成功、错板、错映射和旧结果污染。v33 下 ctest.xml 为 Release 离屏 26/26，replay.log、async.log 为 Python 179+30+12+202+11 项通过，pip check 无缺项。清理可重建对象 778898 字节、归档 0、净减同额，见 cleanup.json。
+
+<a id="explore-ex-044"></a>
+
+**失败提示与画布布局。** 无效场的三张 1440×850 原图中，取客户区 y=305、460 两行，画布底色 #1a1e23 的左界在选入前和等候时均为 x=414，错误显示后变为 541，右界仍为 1155，少了 127 像素（v33/width.log）。这不是板图坐标变化的证据。长路径、错误文字与停靠布局各自的影响未分离；旧截图上的点击位置不可直接沿用。见 [EX-044](../../exploration-backlog.md#ex-044)。
 
 <a id="explore-ex-035"></a>
 

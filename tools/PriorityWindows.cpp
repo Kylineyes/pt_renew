@@ -133,6 +133,54 @@ struct NativeDispatch {
     bool busy=false,failed=false,sent=false,warned=false;
     QObject observer{nullptr};
     QStringList selections;
+#ifdef PT_NET_SELECTION
+    // 只准本次构建同槽的固定副本。文件名回读、Qt 选择信号和异步结果分别取证。
+    NetlistBrowser* chooser=nullptr;
+    QString expectedHash;
+    bool selectNet(HWND h,HWND owner,qint64 start) {
+        const auto field=GetFocus(),open=GetDlgItem(h,IDOK),cancel=GetDlgItem(h,IDCANCEL);
+        const QFileInfo file(output);
+        auto owned=[&](HWND child,int id,const QString& kind) {
+            DWORD pid=0;
+            RECT r{};
+            return child && IsChild(h,child) && GetWindowThreadProcessId(child,&pid)==GetCurrentThreadId()
+                && pid==GetCurrentProcessId() && IsWindowVisible(child) && IsWindowEnabled(child)
+                && GetDlgCtrlID(child)==id && nativeText(child,true)==kind && GetWindowRect(child,&r)
+                && r.right>r.left && r.bottom>r.top && WindowFromPoint({(r.left+r.right)/2,(r.top+r.bottom)/2})==child;
+        };
+        auto ready=[&](const QString& name) {
+            QFile input(output);
+            return file.canonicalFilePath()==output && !file.isSymLink() && file.isFile() && file.size()<=64
+                && input.open(QIODevice::ReadOnly) && QCryptographicHash::hash(input.readAll(),QCryptographicHash::Sha256).toHex()==expectedHash.toLatin1()
+                && !input.error() && h==dialog && foreground(h,owner) && !IsIconic(h) && GetDpiForWindow(h)==96
+                && nativeText(h,true)=="#32770" && nativeText(h)=="只读载入 Protel 网表"
+                && owned(field,1148,"Edit") && owned(open,IDOK,"Button") && owned(cancel,IDCANCEL,"Button")
+                && nativeText(open)=="打开(&O)" && nativeText(cancel)=="取消" && GetFocus()==field
+                && GetWindowTextLengthW(field)==name.size() && nativeText(field)==name && selections.isEmpty()
+                && !w.editSession().dirty() && w.editSession().revision()==2 && tick()-start<5000000;
+        };
+        const auto dialogs=w.findChildren<QFileDialog*>();
+        CHECK(chooser && dialogs.size()==1 && dialogs.first()->parentWidget()==chooser
+            && dialogs.first()->fileMode()==QFileDialog::ExistingFile && dialogs.first()->acceptMode()==QFileDialog::AcceptOpen);
+        QObject::connect(dialogs.first(),&QFileDialog::fileSelected,&observer,[this](const QString& path) {
+            selections.append(QDir::fromNativeSeparators(path));
+            note({{"phase","selected"},{"path",selections.last()},{"revision",qint64(w.editSession().revision())}});
+        });
+        const auto name=QDir::toNativeSeparators(output);
+        CHECK(ready({}));
+        note({{"phase","empty"},{"dialog",qint64(quintptr(h))},{"owner",qint64(quintptr(owner))},
+              {"edit",qint64(quintptr(field))},{"open",qint64(quintptr(open))},{"value",nativeText(field)},{"begin",start}});
+        CHECK(ready({}));
+        SendMessageW(field,EM_REPLACESEL,FALSE,reinterpret_cast<LPARAM>(name.utf16()));
+        CHECK(ready(name));
+        note({{"phase","entered"},{"path",QDir::fromNativeSeparators(nativeText(field))},{"hash",expectedHash},
+              {"dialog",qint64(quintptr(h))},{"edit",qint64(quintptr(field))},{"open",qint64(quintptr(open))}});
+        CHECK(ready(name) && tick()-begin<50000000);
+        sent=true;
+        SendMessageW(open,BM_CLICK,0,0);
+        return true;
+    }
+#endif
 #ifdef PT_COLD_UIA
     NetlistBrowser* net=nullptr;
     HWND edit=nullptr;
@@ -370,7 +418,7 @@ struct NativeDispatch {
         }
         if (!dialog) {
             if (!foreground(h,owner)) return true;
-#ifdef PT_COLD_UIA
+#if defined(PT_COLD_UIA) || defined(PT_NET_SELECTION)
             CHECK(nativeText(h,true)=="#32770" && nativeText(h)=="只读载入 Protel 网表");
 #else
             CHECK(nativeText(h,true)=="#32770" && nativeText(h)==(library?"打开旧封装库（只读）":"另存为新 PCB（不覆盖已有文件）"));
@@ -382,6 +430,8 @@ struct NativeDispatch {
         if (start-seen<1200000) return true;
 #ifdef PT_COLD_UIA
         if (net) return observeNet(h,owner,start);
+#elif defined(PT_NET_SELECTION)
+        return selectNet(h,owner,start);
 #endif
         const auto focus=GetFocus();
         const bool accept=replace || openingLibrary();
@@ -451,7 +501,11 @@ struct NativeDispatch {
 #endif
         current=nullptr;
         CHECK(timer && KillTimer(nullptr,timer) && !failed && sent && warned==replace && !IsWindow(dialog));
+#ifdef PT_NET_SELECTION
+        CHECK(chooser && selections==QStringList{output} && tick()-begin<50000000);
+#else
         CHECK(selections==((replace || openingLibrary())?QStringList{output}:QStringList{}));
+#endif
         return true;
     }
 };
@@ -905,6 +959,73 @@ struct Scene {
         CHECK(!edit.dirty() && edit.document()->tracks.size()==1 && boards.isEmpty());
         priority::event("checked",edit.revision());
         return true;
+    }
+#endif
+
+#ifdef PT_NET_SELECTION
+    bool selectFile(const QString& mode) {
+        const bool first=mode=="native-select-first",bad=mode=="native-select-invalid",swap=mode=="native-select-switch";
+        const auto path=[](const char* name){return QDir::current().absoluteFilePath(name);};
+        const auto a=path("A.NET"),target=first?a:path(bad?"INVALID.NET":"B.NET");
+        CHECK(live && !QApplication::testAttribute(Qt::AA_DontUseNativeDialogs) && browser && w.inspectFile(path("ONE.PCB")));
+        CHECK((first?!browser->netlist():browser->loadFile(a)) && expose());
+        browser->show();browser->raise();QTest::qWait(80);
+        auto* query=browser->findChild<QLineEdit*>("netlistSearch");
+        auto* status=browser->findChild<QLabel*>("netlistStatus");
+        auto* open=browser->findChild<QPushButton*>("netlistOpen");
+        auto* nodes=browser->findChild<QListWidget*>("netlistNodes");
+        auto* details=browser->findChild<QPlainTextEdit*>("netlistDetails");
+        CHECK(query && status && open && nodes && details && open->isEnabled() && !status->visibleRegion().isEmpty());
+        if (!first) query->setText("SOURCE_A");
+        const auto old=edit.document();
+        const auto* prior=browser->netlist();
+        const auto priorDetails=details->toPlainText();
+        QSignalSpy loaded(browser,&NetlistBrowser::netlistLoaded);
+        QObject observer;
+        QObject::connect(browser,&NetlistBrowser::netlistLoaded,&observer,[&](bool success) {
+            note({{"phase","result"},{"success",success},{"revision",qint64(edit.revision())},
+                  {"path",browser->netlist()?browser->netlist()->filePath:QString()}});
+        });
+        auto view=[&](const QString& phase) {
+            const auto* source=browser->netlist();
+            const auto doc=edit.document();
+            CHECK(doc && doc.get()==canvas->document() && !edit.dirty() && !edit.canUndo() && !edit.canRedo());
+            QJsonArray pads;
+            for (int i=0;i<nodes->count();++i) pads.append(nodes->item(i)->data(Qt::UserRole).toLongLong());
+            return frame(phase,{{"board",doc->filePath},{"boardHash",doc->sha256},{"tracks",doc->tracks.size()},
+                {"path",source?source->filePath:QString()},{"hash",source?source->sha256:QString()},
+                {"resolved",browser->mapping().resolved},{"pads",pads},{"details",details->toPlainText()},
+                {"status",status->text()},{"query",query->text()},{"open",open->isEnabled()},{"loaded",loaded.size()},
+                {"watchers",browser->findChildren<QFutureWatcherBase*>().size()}});
+        };
+        CHECK(old && old->filePath==path("ONE.PCB") && edit.revision()==2 && view("before-file"));
+        NativeDispatch choose{w,false,{},target};
+        choose.chooser=browser;
+        choose.expectedHash=first?"0da80a2084c51afccae3a1d7ef37077bf8b784556057afa215057e2a16f93049":
+            bad?"32ad9c7469ead3b46d9c61d63d792201a7813eae7a0b4990500ef785d60c19c5":
+                "40d88df3f67044fbd76a8a7b320c77bd82269e8664a6d4e709836a0ab0151aa5";
+        CHECK(choose.invoke(action("netlist.load")) && commands.size()==1 && commands.first().first().toString()=="netlist.load");
+        // 不泵事件：这里只证明完成回调尚未交付，不假定工作线程仍在读盘。
+        CHECK(loaded.isEmpty() && !open->isEnabled() && browser->netlist()==prior && edit.document()==old
+            && browser->findChildren<QFutureWatcherBase*>().size()==1 && view("pending"));
+        if (swap) {
+            CHECK(w.inspectFile(path("B.PCB")) && edit.document()!=old && edit.revision()==3 && !browser->netlist());
+            browser->raise();
+            CHECK(!open->isEnabled() && loaded.isEmpty() && view("switched"));
+        }
+        const auto current=edit.document();
+        CHECK(drain(w));
+        QTest::qWait(85);
+        CHECK(ours(&w) && !QApplication::activeModalWidget() && edit.document()==current && open->isEnabled());
+        if (swap) CHECK(loaded.isEmpty() && !browser->netlist() && !browser->mapping().resolved);
+        else {
+            CHECK(loaded.size()==1 && loaded.first().first().toBool()==!bad && browser->netlist()
+                  && browser->mapping().resolved==2 && nodes->count()==2);
+            if (bad) CHECK(browser->netlist()==prior && query->text()=="SOURCE_A" && details->toPlainText()==priorDetails
+                           && status->text().contains("网络块缺少 )。"));
+            else CHECK(browser->netlist()->filePath==target && browser->netlist()->sha256==choose.expectedHash);
+        }
+        return view("settled");
     }
 #endif
 
@@ -1562,6 +1683,9 @@ bool run(const QString& mode,const QString& path) {
              || mode=="native-net-refocus" || mode=="native-net-revert" || mode=="native-net-abort"
              || mode=="native-loss-empty" || mode=="native-loss-error" || mode=="native-loss-timeout"
              || mode=="native-loss-settle") ok=scene.observeFile();
+#elif defined(PT_NET_SELECTION)
+    if (mode=="native-select-first" || mode=="native-select-replace" || mode=="native-select-invalid" || mode=="native-select-switch")
+        ok=scene.selectFile(mode);
 #elif defined(PT_WORKER_WINDOW)
     if (mode=="net-control" || mode=="net-delete" || mode=="copper-control" || mode=="copper-delete")
         ok=scene.workerWindow(mode);
