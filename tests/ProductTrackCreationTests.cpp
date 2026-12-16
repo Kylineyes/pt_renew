@@ -189,6 +189,57 @@ private slots:
         QCOMPARE(loaded.identity,pt::TrackIdentity::loaded(2 + 2*index)); QCOMPARE(loaded.extra,std::optional<int>(1));
     }
 
+    void editingPanelInvalidatesPreviewUntilExplicitPick() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto input = dir.filePath(QStringLiteral("INPUT.PCB"));
+        QVERIFY(writeFile(input, header + nativeTrack + endTag));
+        pt::MainWindow w; QVERIFY(w.inspectFile(input)); expose(w);
+        useParameters(w, [&] { QTest::keyClick(canvas(w), Qt::Key_F3); },
+                      [](QDialog& dialog) { acceptLayer(dialog, 1); });
+        const auto revision = w.editSession().revision();
+        auto* commit = w.findChild<QPushButton*>(QStringLiteral("trackPlacementCommit"));
+        auto* pick = w.findChild<QPushButton*>(QStringLiteral("trackPointPick"));
+        auto* y = w.findChild<QLineEdit*>(QStringLiteral("trackPointY"));
+        setPanelPoint(w, 1000, 1000);
+        setPanelPoint(w, 1000, 1010);
+        QVERIFY(commit->isEnabled());
+        y->setText(QStringLiteral("1010.5"));
+        pick->click();
+        QVERIFY(!commit->isEnabled());
+        for (const QPointF p : {QPointF(1000, 1012.5), QPointF(1000, 1025)}) {
+            auto* c = canvas(w);
+            const auto screen = c->boardToScreen(p);
+            QMouseEvent move(QEvent::MouseMove, screen, c->mapToGlobal(screen),
+                             Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(c, &move);
+            QVERIFY(!commit->isEnabled());
+            QVERIFY(!w.trackPlacement().previewEndPoint());
+            QVERIFY(!w.commitTrackPlacement());
+        }
+        QCOMPARE(w.editSession().revision(), revision);
+        QVERIFY(!w.editSession().dirty()); QVERIFY(!w.editSession().canUndo());
+        QCOMPARE(w.trackPlacement().startPoint(), std::optional<QPointF>({1000,1000}));
+        y->setText(QStringLiteral("1020"));
+        QVERIFY(!commit->isEnabled());
+        pick->click(); QVERIFY(commit->isEnabled());
+        w.findChild<QLineEdit*>(QStringLiteral("trackPointX"))->setText(QStringLiteral("1001"));
+        QVERIFY(!commit->isEnabled()); QVERIFY(!w.commitTrackPlacement());
+        pick->click(); commit->click(); checkIdle(w);
+        const auto created = w.editSession().document()->tracks.last();
+        QCOMPARE(created.identity, pt::TrackIdentity::created(1));
+        QCOMPARE(created.end, QPointF(1001,1020));
+        action(w, "edit.undo")->trigger(); QVERIFY(!w.editSession().dirty());
+        QCOMPARE(readFile(input), header + nativeTrack + endTag);
+
+        QVERIFY(w.beginTrackPlacement(12, 1));
+        setPanelPoint(w, 1000, 1000);
+        y->setText(QStringLiteral("1002.5"));
+        QVERIFY(!w.pickTrackPlacementPoint({1000, 1002.5}));
+        QVERIFY(!commit->isEnabled());
+        QVERIFY(w.pickTrackPlacementPoint({1000, 1003})); checkIdle(w);
+        QCOMPARE(w.editSession().document()->tracks.last().end, QPointF(1000,1003));
+    }
+
     void textImeParametersAndPreviewCancellation() {
         QTemporaryDir dir; const auto input = dir.filePath(QStringLiteral("EMPTY.PCB"));
         QVERIFY(writeFile(input,header+endTag)); pt::MainWindow w; QVERIFY(w.inspectFile(input)); expose(w);

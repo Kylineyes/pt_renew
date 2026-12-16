@@ -42,6 +42,7 @@ public:
     bool setStart(QPointF start, QString* error = nullptr);
     // 端点非法时不改变已有预览；零长度终点不能进入预览。
     bool previewEnd(QPointF end, QString* error = nullptr);
+    void clearEndPreview() { m_end.reset(); }
 
     // 检查当前文档身份、修订和目标层可见性；失效时取消活动放置并返回 false。
     bool checkContext(const std::shared_ptr<const BoardDocument>& currentDocument,

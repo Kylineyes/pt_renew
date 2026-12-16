@@ -93,6 +93,7 @@ private:
     TrackPlacementController m_trackPlacement{m_editSession};
     QDockWidget* m_trackDock = nullptr;
     QLabel* m_trackStatus = nullptr;
+    bool m_trackPointPending = false;
     BoardCanvas* m_canvas = nullptr;
     QDockWidget* m_infoDock = nullptr;
     QLabel* m_trackAvailability = nullptr;
