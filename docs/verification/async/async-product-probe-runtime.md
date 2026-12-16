@@ -225,8 +225,24 @@ comtypes原atexit清理登记被本作用域持有，结束时执行原回调一
 
 **点击边界。** v40/offline-notice 使用同一产品库的离屏交互，对主板及库分别验证宽窗、窄窗。四次按选取摘要或点选前的投影坐标点击，均选中首条走线，焦点分别为 boardCanvas 或 libraryPreview。不能把离屏点选、Windows 被动读取拼成一次前景验收；未验证读屏器实际朗读。前景双轮加点击、正式客户端及其原判据仍见 [EX-035](../../exploration-backlog.md#ex-035)。
 
+证据 `.local-analysis/priority-one/v37～v40/`。唯一操作者 Pi `01a2801a-284f-7188-830d-2a982323e27c`（cyxbmw/gpt-6.2-sol high），逐张 read v39 全部 10 张 Qt 客户区原图，协调核实图像字节、实际模型与原等待。v39 整槽 4390dc92…，材料 f17c4b3f…，比对 a7ce20b8…，目标 7f774885…、读端 77f59267…，五对进程均退出 0。v37～v39 错管道无窗拒绝 5/2，未启动 H2。[回放与反例](../../../tools/ex030_provider/test_cli_canvas_accessibility.py)分开验证两次拒绝、无输入样本、同错双轮及离屏命中。v37/ctest.xml 为 Release 离屏 26/26；v37/async.log 和 v39/replay.log 为 Python 202+11+202+12 项通过，pip check 无缺项。v37/h2-offline.log 为冻结专项 29/30，test_hold 仍因检出不同拒绝；[旧冻结 147 份](../product/parallel-save-hardening-live.md#h2-renew-readiness)摘要一致。各槽 cleanup.json 记录删除 7 个可重建编译对象共 7,566,954 字节，归档 0，净减同额。
+
 <a id="empty-canvas-help"></a>
 
-**空板帮助。** uia-read-clear/canvas.png 可见清板成功，但空板操作帮助末行被截断。空板分支的 banner 高 100，扣除上下边距只留 80；与有文档时的分行提示是不同绘制路径。初始空板及不同字号尚待核对，见 [EX-047](../../exploration-backlog.md#ex-047)。
+### 空画布操作帮助自适应布局
 
-证据 `.local-analysis/priority-one/v37～v40/`。唯一操作者 Pi `01a2801a-284f-7188-830d-2a982323e27c`（cyxbmw/gpt-6.2-sol high），逐张 read v39 全部 10 张 Qt 客户区原图，协调核实图像字节、实际模型与原等待。v39 整槽 4390dc92…，材料 f17c4b3f…，比对 a7ce20b8…，目标 7f774885…、读端 77f59267…，五对进程均退出 0。v37～v39 错管道无窗拒绝 5/2，未启动 H2。[回放与反例](../../../tools/ex030_provider/test_cli_canvas_accessibility.py)分开验证两次拒绝、无输入样本、同错双轮及离屏命中。v37/ctest.xml 为 Release 离屏 26/26；v37/async.log 和 v39/replay.log 为 Python 202+11+202+12 项通过，pip check 无缺项。v37/h2-offline.log 为冻结专项 29/30，test_hold 仍因检出不同拒绝；[旧冻结 147 份](../product/parallel-save-hardening-live.md#h2-renew-readiness)摘要一致。各槽 cleanup.json 记录删除 7 个可重建编译对象共 7,566,954 字节，归档 0，净减同额。
+v39 的 uia-read-clear/canvas.png 显示，清板后帮助末行被截断。旧背景框固定高 100，扣除上下边距后只有 80 像素。[画布修复](../../../src/ui/BoardCanvas.cpp) c6204ed 改用同一绘制设备、同一宽度和 TextWordWrap 测量、绘制。默认留出左右 32、上下 30；空间不足先缩到 16、14，仍不足才在本次绘制中二分选择合适字号。没有修改控件字体、最小尺寸、板图提示或变换与命中代码。
+
+[离屏回归](../../../tests/NavigationTests.cpp)在 360、402、742 宽度分别用 13、16、20 像素字体，以不裁剪的完整参考文字检查实际画布的高亮文字像素。修复前 9 组中 7 组缺像素（red.txt），修复后 9 组全过。增加 360×280 的 20、32 像素请求后，首版 32 像素用例失败：离屏 QFontInfo::pixelSize() 为 -1，不能用作二分上界（compact.txt、metrics.txt）。改取请求字号，点数按绘制设备 DPI 折算，逐号独立测量比对。最终 11 组均通过（final.txt），含换板前后同坐标选中首个焊盘、清板后无旧描述且图像与初始相同。
+
+**Windows 被动对照。** [目标程序](../../../tools/PriorityWindows.cpp)在同一未激活的主窗内依次采集初始空板、载入 B.PCB、换入 MIXED.PCB、关闭文件四个阶段。三组均保持画布矩形和控件字体不变。初始与关闭后画布逐像素相同，Ctrl+O、F/P/N、“不是完整 DRC 或制造验收”和末句“Esc 返回工作区。”均完整。载板阶段显示 5 → 3 个图元和生产限制。关闭后再用独立 UIA 读端双轮核对同一画布，FullDescription 为空，未留下旧板说明。
+
+| 客户区 | 画布 | 请求字号 | 关闭后双轮观察至原等待 |
+| --- | --- | --- | ---: |
+| 1440×850 | 742×796 | 系统默认 | 157.212 ms |
+| 1100×760 | 402×706 | 系统默认 | 142.678 ms |
+| 1058×760 | 360×706 | 20 像素 | 146.833 ms |
+
+仅为诊断构建、自有 Qt 客户区图与被动读取，无输入、无强激活。[EX-035](../../exploration-backlog.md#ex-035) 仍要求在 Windows 自然前景下联验焦点与实际点击，不能以本批或离屏点选替代。正式 H2 未启动。
+
+证据 `.local-analysis/priority-one/v41/windows-help/`，整槽 23c22b69…，材料 5ea7f6b5…，比对 e3ec99e2…。唯一操作者 Pi `01a2801a-284f-7188-830d-2a982323e27c`（cyxbmw/gpt-6.2-sol high）逐张 read 12 张原图，协调核实实际模型和图片字节。目标和读端三对原等待均 0，错管道无窗拒绝 5/2。[回放与反例](../../../tools/ex030_provider/test_cli_canvas_accessibility.py)另拒绝旧描述、错来源、几何漂移及冒称前景。v41/ctest.xml 为 Release 离屏 26/26；async.log 和 replay.log 为 Python 202+11+204+12 项通过，pip check 无缺项。h2-offline.log 保留 test_hold 旧检出拒绝，冻结专项 29/30，147 份材料摘要一致。清除两份编译对象 1,867,399 字节，归档 0，净减同额（cleanup.json）。

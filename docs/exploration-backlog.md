@@ -67,7 +67,6 @@
 | [EX-041](#ex-041) | OVR 可达控制流、间接调用与模块职责 | 静态逻辑 |
 | [EX-042](#ex-042) | 覆盖保存与扩展写入的身份、原件和冲突策略 | 工程设计 |
 | [EX-043](#ex-043) | 走线属性及其它图元编辑的身份与精确写出 | 工程设计 |
-| [EX-047](#ex-047) | 空画布操作帮助在窄窗口中的可读性 | 界面缺陷 |
 
 编号不表示优先级。已有负责人时先核实占用；旧会话、旧批准和历史时间窗不能直接复用。
 
@@ -422,7 +421,7 @@
 - 状态：受阻；负责人：协调 Pi；分支：test/current-uia-evidence；会话／证据：`01a27fdb-1dec-7149-bbf1-81f84de56119`，`.local-analysis/priority-one/v36/`。已核当前网表投影；缺原部署、默认位与完整链。
 - 类型：运行兼容。依赖：无，可先独立研究。
 - 原文细节：[对象生命周期](history/async/uia-object-lifecycle-worker.md#explore-ex-035)；[时限](verification/async/async-product-deadlines.md#explore-ex-035)；[探针](verification/async/async-product-probe-runtime.md#explore-ex-035)；[证据边界](topics/engineering.md#explore-ex-035)；[门闩](verification/async/async-product-gate-binding.md#explore-ex-035)；[驱动](verification/async/async-product-drivers.md#explore-ex-035)；[文件框](verification/async/async-product-file-dialog.md#explore-ex-035)。
-- 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。[本机补齐 MCP 2.3.0](qt-development.md#异步客户端回归所需-python-sdk)后模拟连接与异步回归 202/202 通过，不代替现场或冻结依赖。[创建前核对](verification/async/async-product-drivers.md#pve-materials)九个映像均不匹配，缺原控制包和 UIA 包装。[旧分支](verification/async/async-product-drivers.md#experiment-lineage)保留门闩源码，但 NET 回调和标题与当前开发版不同。[独立冷读](verification/async/async-product-probe-runtime.md#qt-cold)核主窗及两种模态；[回放与离屏](verification/async/async-product-probe-runtime.md#qt-effective-default)确认 Tab 可改变回车落点。[双轮见证](verification/async/async-product-probe-runtime.md#qt-window-witness)匹配按钮和焦点，但外部缺默认位、主窗启用冲突，原生 Edit 严格可见性未知。[在线关联](verification/async/async-product-probe-runtime.md#qt-bound-state)已核 Qt 过期、焦点往返和读端中断拒绝；[原生框刷新](verification/async/async-product-file-dialog.md#net-refresh)已核变化和过期后的取消；[原生往返与中断](verification/async/async-product-file-dialog.md#net-transitions)确认初末一致也须核中间事件；[缺回执对照](verification/async/async-product-file-dialog.md#net-missing)中自主取消不覆盖父端失败。[隔离选入](verification/async/async-product-file-dialog.md#net-selection)已核首次、替换、解析失败保留与切板丢弃；不是外部选入。[当前版本投影](verification/async/async-product-probe-runtime.md#current-projection)可读网表状态和详情，空来源不证明未加载。[画布被动读取](verification/async/async-product-probe-runtime.md#canvas-accessibility)核了主板和库的说明，仍须在自然前景下联验外部焦点和实际点击。
+- 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。[本机补齐 MCP 2.3.0](qt-development.md#异步客户端回归所需-python-sdk)后模拟连接与异步回归 202/202 通过，不代替现场或冻结依赖。[创建前核对](verification/async/async-product-drivers.md#pve-materials)九个映像均不匹配，缺原控制包和 UIA 包装。[旧分支](verification/async/async-product-drivers.md#experiment-lineage)保留门闩源码，但 NET 回调和标题与当前开发版不同。[独立冷读](verification/async/async-product-probe-runtime.md#qt-cold)核主窗及两种模态；[回放与离屏](verification/async/async-product-probe-runtime.md#qt-effective-default)确认 Tab 可改变回车落点。[双轮见证](verification/async/async-product-probe-runtime.md#qt-window-witness)匹配按钮和焦点，但外部缺默认位、主窗启用冲突，原生 Edit 严格可见性未知。[在线关联](verification/async/async-product-probe-runtime.md#qt-bound-state)已核 Qt 过期、焦点往返和读端中断拒绝；[原生框刷新](verification/async/async-product-file-dialog.md#net-refresh)已核变化和过期后的取消；[原生往返与中断](verification/async/async-product-file-dialog.md#net-transitions)确认初末一致也须核中间事件；[缺回执对照](verification/async/async-product-file-dialog.md#net-missing)中自主取消不覆盖父端失败。[隔离选入](verification/async/async-product-file-dialog.md#net-selection)已核首次、替换、解析失败保留与切板丢弃；不是外部选入。[当前版本投影](verification/async/async-product-probe-runtime.md#current-projection)可读网表状态和详情，空来源不证明未加载。[画布被动读取](verification/async/async-product-probe-runtime.md#canvas-accessibility)核了主板和库的说明，仍须在 Windows 自然前景下联验外部焦点和实际点击；[空画布回归](verification/async/async-product-probe-runtime.md#empty-canvas-help)不代替该项。
 - 要回答：真实 Qt 控件／owner／焦点／DPI 和默认按钮是否符合严格适配；整窗冷探针及模型读图、编辑、release、失败退出能否满足原预算并完成原创建者见证？
 - 完成条件：先做有边界的真实兼容验证再评估竞争准备；保持 5 秒／32 次、20／50／55／60 秒和 600／900 秒原预算，完整审计输入、实际 read、原退出链及失败，不靠加时或降低检查追通过。
 
@@ -513,17 +512,6 @@
 - 已知：自由 FT 可整线移动／删除，规范简单板还支持受限新增。修改宽、层、extra、其他图元或内嵌网络仍被拒绝。
 - 要回答：线宽／层修改、拖拽和焊盘／过孔／圆弧／填充／文字编辑如何维护精确字段、对象身份、历史、网络和失败保护？
 - 完成条件：按具体图元定义最小编辑与原字节补丁契约、未解释字段拒绝策略及目标软件往返；不要从近似渲染重建未改原记录。
-
-<a id="ex-047"></a>
-
-### EX-047 空画布操作帮助在窄窗口中的可读性
-
-- 状态：研究中；负责人：空画布布局修复；分支：fix/empty-canvas-help；会话／证据：Pi 01a28015-3b7f-7188-830d-2a97b1b47f4c，.local-analysis/priority-one/v41/。
-- 类型：界面缺陷。依赖：无，可复用空板、换板和清空见证。
-- 原文细节：[清板后空画布帮助](verification/async/async-product-probe-runtime.md#empty-canvas-help)。
-- 已知：402 像素宽的 Windows 画布清板后，顶部操作帮助末行被截断。空画布使用独立的固定高文字框，不走已载入文档的提示布局。
-- 要回答：怎样在最小宽度及不同字号下完整呈现快捷键和限制语，同时不影响载板时的几何及点选？
-- 完成条件：核初始空板、载入、换板和关闭后的实际显示，覆盖宽窄窗口和字号变化；补回归并确认不残留上个文档的辅助说明。
 
 ## 新事项模板
 

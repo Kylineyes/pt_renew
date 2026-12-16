@@ -1314,7 +1314,48 @@ struct Scene {
         return edit.revision()==2;
     }
 
+    // 被动观察同一窗口的初始空板、两次换入和关闭；不向后台窗口投递输入。
+    bool emptyHelp(const QString& mode,HWND initial) {
+        CHECK(initial && live && canvas && !edit.document() && canvas->documentNotice().isEmpty());
+        if (mode=="uia-read-help-wide") w.resize(1440,850);
+        if (mode=="uia-read-help-large") {
+            w.resize(1058,760);
+            auto font=canvas->font();
+            font.setPixelSize(20);
+            canvas->setFont(font);
+        }
+        w.setAttribute(Qt::WA_ShowWithoutActivating);
+        w.show();
+        CHECK(QTest::qWaitForWindowExposed(&w,1200) && passiveWindow(&w,initial));
+        QTest::qWait(75);
+        const auto geometry=canvas->geometry();
+        const auto font=canvas->font();
+        auto shot=[&](const QString& stage) {
+            QJsonObject state;
+            CHECK(passiveWindow(&w,initial) && canvas->geometry()==geometry && canvas->font()==font);
+            CHECK(canvasProjection(state,nullptr));
+            return capture(&w,stage,{{"projection",state},{"pixels",font.pixelSize()},
+                {"window",QJsonArray{w.width(),w.height()}}},initial);
+        };
+        CHECK(shot("empty"));
+        const auto empty=canvas->grab().toImage();
+        CHECK(!empty.isNull() && passiveWindow(&w,initial));
+        for (const auto& name:{QStringLiteral("B.PCB"),QStringLiteral("MIXED.PCB")}) {
+            CHECK(w.inspectFile(QFileInfo(name).absoluteFilePath()));
+            QTest::qWait(60);
+            CHECK(edit.document() && shot(name=="B.PCB"?"loaded":"swapped"));
+        }
+        auto* close=action("file.close");
+        CHECK(close && close->isEnabled() && !edit.dirty() && passiveWindow(&w,initial));
+        close->trigger();
+        QTest::qWait(60);
+        CHECK(passiveWindow(&w,initial) && !edit.document() && canvas->geometry()==geometry
+              && canvas->font()==font && canvas->grab().toImage()==empty);
+        return true;
+    }
+
     bool passiveCanvas(const QString& mode,LibraryBrowser*& lib,HWND initial) {
+        if (mode.startsWith("uia-read-help-")) return emptyHelp(mode,initial);
         CHECK(initial && live && canvas && browser && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()));
         w.setAttribute(Qt::WA_ShowWithoutActivating);
         w.show();
@@ -2004,7 +2045,8 @@ bool run(const QString& mode,const QString& path) {
     bool ok=false;
 #ifdef PT_COLD_UIA
     if (mode=="uia-main" || mode=="uia-dirty" || mode=="uia-tab") ok=scene.observeQt(mode!="uia-main",mode=="uia-tab");
-    else if (mode=="uia-read-board" || mode=="uia-read-swap" || mode=="uia-read-clear"
+    else if (mode=="uia-read-help-wide" || mode=="uia-read-help-narrow" || mode=="uia-read-help-large"
+             || mode=="uia-read-board" || mode=="uia-read-swap" || mode=="uia-read-clear"
              || mode=="uia-read-lib" || mode=="uia-read-libclear") ok=scene.observeQt(false,false,{},mode);
     else if (mode=="uia-canvas-board" || mode=="uia-canvas-swap" || mode=="uia-canvas-clear"
              || mode=="uia-canvas-lib" || mode=="uia-canvas-libclear") ok=scene.observeQt(false,false,{},mode);
