@@ -27,6 +27,18 @@ def selection(rows,path):
             popup['tick']<=dialog['tick']<=signal['tick'],'命令、预览或顺序不符')
 
 
+def native_selection(rows,path):
+    empty,dialog,entry,dispatch,chosen,loaded=(rows[k] for k in
+        ('empty-library','native','entered','dispatch','selected','filtered'))
+    require(empty['command']=='library.browse' and empty['focus']=='librarySearch' and empty['revision']==5
+            and empty['hwnd']==str(dialog['owner'])==loaded['hwnd'], '库窗口归属不符')
+    require(dialog['dialog']==entry['dialog'] and entry['focus']=='Edit' and dialog['button'].startswith('打开')
+            and dispatch['accept'] is True, '原生库框填入与接受动作不符')
+    require(entry['path']==chosen['path']==loaded['path']==path, '原生框回读、实际选择与载入路径不同')
+    stamps=[row['tick'] for row in (empty,rows['shortcut'],dialog,entry,dispatch,chosen,loaded)]
+    require(stamps==sorted(set(stamps)), '选择和读入顺序不符')
+
+
 @unittest.skipUnless((BASE/OFFLINE).is_dir(),'仅在保留原件的本机回放')
 class LibraryDialogs(unittest.TestCase):
     def test_offline(self):
@@ -62,6 +74,23 @@ class LibraryDialogs(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.check_live(batch,mode)
 
+    def test_native_open(self):
+        batch='v22/windows-select'
+        mode='native-lib-open'
+        self.assertEqual(inventory(batch),'b25fde5b5a99266a2d7e9c963b23ae9d7b89bdf5ef5eb694a420e915726ab9d7')
+        permit=host.load(BASE/batch/'permit.json')
+        self.assertEqual(permit['cases'],[mode])
+        self.assertEqual(permit['materials'],'2210f1fec7c85f4e2ad9d78a77ec681776df355781922ea72ae455b392969445')
+        self.check_live(batch,mode)
+        rows=phases(batch+'/'+mode)
+        path=(BASE/batch/mode/'OWN.LIB').as_posix()
+        for row,key,value in [('empty-library','hwnd','0'),('entered','dialog',0),('dispatch','accept',False),
+                              ('selected','path','OWN.LIB'),('selected','tick',rows['dispatch']['tick'])]:
+            changed=deepcopy(rows)
+            changed[row][key]=value
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                native_selection(changed,path)
+
     def check_live(self,batch,mode):
         base=BASE/batch
         permit=host.load(base/'permit.json')
@@ -75,8 +104,11 @@ class LibraryDialogs(unittest.TestCase):
         exe=ROOT/'build/priority-one'/base.parent.name/'priority.exe'
         self.assertEqual(digest(exe),(base.parent/'image.txt').read_text().strip().lower())
         names=host.audit(base/mode,mode,exe,permit['materials'],True)
-        native=mode=='native-lib'
-        middle=['filtered','shortcut','native','dispatch','cancelled'] if native else ['completion','qt-open','selected','filtered']
+        middle={
+            'lib-choose':['completion','qt-open','selected','filtered'],
+            'native-lib':['filtered','shortcut','native','dispatch','cancelled'],
+            'native-lib-open':['empty-library','shortcut','native','entered','dispatch','selected','filtered'],
+        }[mode]
         self.assertEqual(names,['preview',*middle,'cleared','retained','redone','clean'])
         rows=phases(batch+'/'+mode)
         path=(base/mode/'OWN.LIB').as_posix()
@@ -96,10 +128,10 @@ class LibraryDialogs(unittest.TestCase):
             self.assertIn(host.PINS['MIXED.PCB'],row['file'])
             self.assertNotIn('最近另存为：',row['file'])
         self.assertEqual(rows['preview']['file'],rows['retained']['file'])
-        commands=3 if native else 4
+        commands=3 if mode=='native-lib' else 4
         self.assertEqual([rows[k]['commands'] for k in ('preview','retained','redone','clean')],
                          [3,commands,commands+1,commands+3])
-        if not native:
+        if mode=='lib-choose':
             selection(rows,path)
             return
         self.assertEqual(rows['shortcut']['focus'],'librarySearch')
@@ -109,7 +141,10 @@ class LibraryDialogs(unittest.TestCase):
         self.assertEqual(dialog['title'],'打开旧封装库（只读）')
         self.assertEqual(str(dialog['owner']),rows['filtered']['hwnd'])
         self.assertEqual((dialog['revision'],dialog['focus'],dialog['name']),(5,'Edit',''))
-        self.assertIs(dispatch['accept'],False)
         self.assertTrue(0<dispatch['duration']<host.HZ//2)
+        if mode=='native-lib-open':
+            native_selection(rows,path)
+            return
+        self.assertIs(dispatch['accept'],False)
         for key in ('hwnd','focus','query','status'):
             self.assertEqual(rows['cancelled'][key],rows['filtered'][key])
