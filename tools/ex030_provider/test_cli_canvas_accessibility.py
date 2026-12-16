@@ -212,6 +212,54 @@ class EmptyCanvasHelp(unittest.TestCase):
 
 
 class CanvasEvidence(unittest.TestCase):
+    @unittest.skipUnless((BASE/'v44/windows-rdp').is_dir(), '本机 RDP 自然前景原件')
+    def test_windows_foreground_and_clicks(self):
+        folder = 'v44/windows-rdp'
+        exe = common(self,'v44',folder,list(CANVAS_CASES),
+                     '2be6c99873f5de469362e4ddc7dce39cb482c180b4ee1fc20cc6dcc8daf65332',
+                     '84a80dee4c0285d4c9fd81d4135d8561562ef457501430f2ac6f688898f8c9fb',
+                     operator=OPERATOR,coordinator=COORDINATOR)
+        report = BASE/'v44/comparison.json'
+        self.assertEqual(digest(report),'e79c8b6129b9e1743baf357028c46b49bcdee8f3ad7cf3f5f2948ef58528dea8')
+        self.assertEqual(host.load(BASE/folder/'permit.json')['comparison'],digest(report))
+        self.assertEqual(host.load(report)['current'],'c6204ed00b633a7c5448465120775c083ab94c42')
+        for mode in CANVAS_CASES:
+            with self.subTest(mode=mode):
+                stages = [] if mode=='uia-canvas-board' else ['before']
+                if mode=='uia-canvas-libclear':
+                    stages.append('loaded')
+                data, qt = sample(self,exe,folder,mode,stages+['canvas','ready','observed'])
+                exact(qt['ready'],passive=False)
+                state = qt['canvas']['projection']
+                board = state['boardCanvas']
+                swapped,cleared = mode=='uia-canvas-swap',mode=='uia-canvas-clear'
+                text = '' if cleared else SWAPPED if swapped else BOARD
+                sha = '' if cleared else host.PINS['MIXED.PCB' if swapped else 'B.PCB']
+                exact(state,revision=3 if swapped or cleared else 2)
+                library = mode in ('uia-canvas-lib','uia-canvas-libclear')
+                exact(board,description=text,hash=sha,hit=not cleared,visible=True,enabled=True,focus=not library)
+                trees = data['rounds'][0]['windows']
+                check_node(trees[0],board,MAIN+'.boardCanvas')
+                if 'before' in qt:
+                    exact(qt['before']['projection']['boardCanvas'],id=board['id'],rect=board['rect'],
+                          hash=host.PINS['B.PCB'],description=BOARD,hit=True,focus=True)
+                if library:
+                    exact(data['native']['windows'][1],owner=trees[0]['hwnd'],hwnd=trees[1]['hwnd'],enabled=True)
+                    area = state['libraryPreview']
+                    identifier = 'QApplication.libraryBrowser.QSplitter.QSplitter.libraryPreview'
+                    if mode=='uia-canvas-lib':
+                        exact(area,description=LIBRARY,hash=host.PINS['OWN.LIB'],hit=True,focus=True)
+                        check_node(trees[1],area,identifier)
+                    else:
+                        exact(qt['loaded']['projection']['libraryPreview'],id=area['id'],description=LIBRARY,
+                              hash=host.PINS['OWN.LIB'],hit=True,focus=True)
+                        check_widget(area,'','',visible=False)
+                        self.assertFalse(any(n['id']==identifier or n.get('description')==LIBRARY
+                                             for t in trees for n in t['nodes']))
+                        focus = data['rounds'][0]['focus']
+                        search, = [n for n in trees[1]['nodes'] if n['runtime']==focus]
+                        exact(search,id='QApplication.libraryBrowser.QSplitter.QWidget.librarySearch')
+
     @unittest.skipUnless((BASE/'v43/offline-events').is_dir(), '本机离屏事件原件')
     def test_offscreen_delivery(self):
         folder = 'v43/offline-events'

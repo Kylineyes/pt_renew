@@ -223,21 +223,34 @@ comtypes原atexit清理登记被本作用域持有，结束时执行原回调一
 
 主板宽 402，图中文字分两行，辅助说明不含视觉换行。库预览宽 873。两者均保留 Name“板图工作区”、Qt Client 角色与 UIA 50026，Value、LegacyValue、HelpText 仍为空。库窗有 owner 但非模态，主窗保持启用；预览节点在主窗和库窗两棵树均出现，RuntimeId 指向**库窗**，不是两个独立画布。按完整 ID、窗口归属、Qt 唯一号和矩形联合验证，不能按同名或树内顺序定位。非活动窗口的部分页签和表项仍自报焦点，不能据此投递。
 
-**点击边界。** v40/offline-notice 使用同一产品库的离屏交互，对主板及库分别验证宽窗、窄窗。四次按选取摘要或点选前的投影坐标点击，均选中首条走线，焦点分别为 boardCanvas 或 libraryPreview。不能把离屏点选、Windows 被动读取拼成一次前景验收；未验证读屏器实际朗读。前景双轮加点击、正式客户端及其原判据仍见 [EX-035](../../exploration-backlog.md#ex-035)。
+**点击边界。** v40/offline-notice 使用同一产品库的离屏交互，对主板及库分别验证宽窗、窄窗。四次按选取摘要或点选前的投影坐标点击，均选中首条走线，焦点分别为 boardCanvas 或 libraryPreview。不能把离屏点选、Windows 被动读取拼成一次前景验收；未验证读屏器实际朗读。后续[自然前景联验](#canvas-foreground)与正式客户端分开判定，后者仍见 [EX-035](../../exploration-backlog.md#ex-035)。
 
 证据 `.local-analysis/priority-one/v37～v40/`。唯一操作者 Pi `01a2801a-284f-7188-830d-2a982323e27c`（cyxbmw/gpt-6.2-sol high），逐张 read v39 全部 10 张 Qt 客户区原图，协调核实图像字节、实际模型与原等待。v39 整槽 4390dc92…，材料 f17c4b3f…，比对 a7ce20b8…，目标 7f774885…、读端 77f59267…，五对进程均退出 0。v37～v39 错管道无窗拒绝 5/2，未启动 H2。[回放与反例](../../../tools/ex030_provider/test_cli_canvas_accessibility.py)分开验证两次拒绝、无输入样本、同错双轮及离屏命中。v37/ctest.xml 为 Release 离屏 26/26；v37/async.log 和 v39/replay.log 为 Python 202+11+202+12 项通过，pip check 无缺项。v37/h2-offline.log 为冻结专项 29/30，test_hold 仍因检出不同拒绝；[旧冻结 147 份](../product/parallel-save-hardening-live.md#h2-renew-readiness)摘要一致。各槽 cleanup.json 记录删除 7 个可重建编译对象共 7,566,954 字节，归档 0，净减同额。
 
 <a id="canvas-foreground"></a>
 
-### 自然前景与点选送达：尚缺 Windows 同轮实测
+### 自然前景与点选送达：Windows RDP 同轮核验
 
 [目标端](../../../tools/PriorityWindows.cpp)在主窗自然激活检查、稳定后和画布点击前后分别记录本窗是否暴露、线程与进程归属、输入戳是否变化、Win32 前景匹配、线程活动窗及焦点、Qt 活动窗及焦点。不记其它窗口的身份。库窗用 show 和 requestLibrary，不走显式激活的 showBrowser。仅当本窗满足检查才向自有 QWindow 投递 QtTest 点击；画布事件过滤器核同一点一次左键按下和释放，随后核从未选中到首条走线命中和焦点。不是外部鼠标送达。
 
 [父端](../../../tools/priority_uia.py)分别报告声明前已退出（附原码）与仍存活但超过 3 秒。只有前景组才按主板、换板、清板、库预览或清库后的相应目标核对点击记录与采图顺序，要求两轮外部焦点一致、属于真实前景树。焦点在画布时还须匹配 Qt 唯一号、矩形和说明；清库后焦点应在搜索框。原 5 秒观察限额不变。[回归](../../../tools/ex030_provider/test_cli_canvas_accessibility.py)中前景字段与提前退出使用合成反例，**不证明实机可通过**。
 
-- v42 首次只读预检通过，构建后检查发现会话 2 已断开（WTS 状态 4）、不能读取输入桌面。v44/preflight.json 复核相同。未签发、未启动可见批次，无前景截图，不能倒推 v37、v38 的失败原因。待会话 2 恢复且 Default 可读、实际空闲、材料和唯一操作者复核通过后另签新批，见 [EX-035](../../exploration-backlog.md#ex-035)。
+- v42 首次预检通过，构建后会话 2 断开（WTS 状态 4），输入桌面不可读。v44/preflight.json 当时复核相同，未签发、未启动窗口。
+- RDP 重连后，会话 2 为 WTSActive 且 Default 可读。第一次签发前发现输入戳改变，未创建 windows-foreground 槽或启动窗口。新一次空闲检查后为 windows-rdp 独立签发，唯一操作者 Pi `01a2801a-284f-7188-830d-2a982323e27c`（cyxbmw/gpt-6.2-sol high）。这不是[虚拟显示器控制台](../../qt-development.md)验收，也不能用来推断 v37、v38 的失败原因。
 - v43/offline-events 是独立离屏构建，整槽 ad49fa8b…、材料 9d2444a4…。宽窄各一次主板与库预览，四次均在相应画布收到成对事件，位置与点击前投影一致，两进程原等待 0。离屏 guard 只代表窗口暴露，不代表前景；不与 v39 被动样本拼接。
 - 证据 `.local-analysis/priority-one/`。最终双进程构建 v44 材料 2be6c998…、比对 e79c8b61…，错管道无窗拒绝 5/2。产品仍为 c6204ed，旧冻结 147 份摘要一致，未启动 H2。v44/ctest.xml 为 Release 离屏 26/26；v43/replay.log 和 async.log 为 208+12+202+11 项通过。v42～44 的 cleanup.json 记录清除 5 个编译对象 6,256,852 字节，归档 0，净减同额。
+
+**RDP 实测。** v44/windows-rdp 按同一份新许可依次运行五个独立场景。每个场景均从 B.PCB 开始。目标窗口自然处于 Win32 前景，点击前后输入戳一致；每个场景的最终状态由独立进程双轮读取，四个同步点的 Qt 投影不变。下表耗时从父端开始观察至读端原等待结束，不是点击延迟。
+
+| 场景 | 画布点击次数 | 最终外部焦点、命中和说明 | 观察耗时 ms |
+| --- | ---: | --- | ---: |
+| 首条走线 | 1 | boardCanvas，5 图元，首线高亮 | 158.617 |
+| 换入 MIXED.PCB | 2 | boardCanvas，3 图元，改为命中新板首线 | 139.259 |
+| 关闭板图 | 1 | boardCanvas，清除选中和旧说明 | 148.666 |
+| 打开 OWN.LIB | 2 | libraryPreview，1 图元，命中只读预览，主板保持原选择 | 169.394 |
+| 清库后点搜索框 | 2 | librarySearch，旧预览节点及说明消失，主板未清空 | 181.622 |
+
+按 events.jsonl 的 clickTarget 计，主板 6 次、库预览 2 次共 8 次，均在相应画布收到同一点的左键按下和释放。清库按钮与搜索框不是画布点击，未计入。UIA 只核每个场景的最终焦点，不把中间截图解释成独立双轮采样。操作者逐张 read 10 张原图；协调核实 Pi 模型与推理强度、原图字节、五对进程原等待均 0。整槽 84a80dee…，v44/replay-rdp.log、async-rdp.log 和 docs-rdp.log 记录 209+202+12+11 项通过。仅为本机 RDP 进程内 QtTest 点击与外部只读 UIA 联验，不证明物理输入、断开后持续可用或[正式外部客户端](../../exploration-backlog.md#ex-035)已通过。
 
 <a id="empty-canvas-help"></a>
 
@@ -255,6 +268,6 @@ v39 的 uia-read-clear/canvas.png 显示，清板后帮助末行被截断。旧�
 | 1100×760 | 402×706 | 系统默认 | 142.678 ms |
 | 1058×760 | 360×706 | 20 像素 | 146.833 ms |
 
-仅为诊断构建、自有 Qt 客户区图与被动读取，无输入、无强激活。[EX-035](../../exploration-backlog.md#ex-035) 仍要求在 Windows 自然前景下联验焦点与实际点击，不能以本批或离屏点选替代。正式 H2 未启动。
+仅为诊断构建、自有 Qt 客户区图与被动读取，无输入、无强激活。[自然前景下的焦点与点击](#canvas-foreground)由 v44 另验，不能以本批或离屏点选替代。正式 H2 未启动。
 
 证据 `.local-analysis/priority-one/v41/windows-help/`，整槽 23c22b69…，材料 5ea7f6b5…，比对 e3ec99e2…。唯一操作者 Pi `01a2801a-284f-7188-830d-2a982323e27c`（cyxbmw/gpt-6.2-sol high）逐张 read 12 张原图，协调核实实际模型和图片字节。目标和读端三对原等待均 0，错管道无窗拒绝 5/2。[回放与反例](../../../tools/ex030_provider/test_cli_canvas_accessibility.py)另拒绝旧描述、错来源、几何漂移及冒称前景。v41/ctest.xml 为 Release 离屏 26/26；async.log 和 replay.log 为 Python 202+11+204+12 项通过，pip check 无缺项。h2-offline.log 保留 test_hold 旧检出拒绝，冻结专项 29/30，147 份材料摘要一致。清除两份编译对象 1,867,399 字节，归档 0，净减同额（cleanup.json）。
