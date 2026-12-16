@@ -105,3 +105,27 @@ comtypes原atexit清理登记被本作用域持有，结束时执行原回调一
 [回放](../../../tools/ex030_provider/test_cli_cold_uia.py)覆盖原等待、双轮字段、超时、焦点、默认位和错身份反例。v25、v26 错管道内容的无窗拒绝均为目标 5、读端 2。唯一操作者在独立许可下逐张读取六张原图（含失败组），协调者核对会话、实际图片载荷和原件。两个版本均未改变产品、旧客户端或 H2 冻结。Release 相关 CTest 4/4，Python 135+30+12+202+11 项通过，见同一证据根 uia-ctest.xml、uia-regression.log、uia-async.log。四个编译对象删除 1841704 字节，归档 0、净减同额，见 uia-cleanup.json。
 
 [旧客户端 Context](../../../tools/async_product_client/core.py)还固定了旧审图模型，不能接受本批实际的 cyxbmw/gpt-6.2-sol high。不能更换指定模型、冒填旧身份、直接改写 H2 所冻结的模块或拿 UIA 焦点代替默认位。后续需独立候选、重核模型及材料绑定、显式处理未知字段，并为默认按钮取得可验证的独立依据；此前仍为 ready_for_live=false。
+
+<a id="qt-effective-default"></a>
+
+### 关闭未保存板图：显式默认值与回车实际落点
+
+**不能仅凭 `QMessageBox::defaultButton()` 认定当前回车会取消。** [离屏对照](../../../tools/PriorityDiscard.cpp)在 Qt 6.12.0 对实际 [confirmDiscard](../../../src/ui/MainWindow.cpp) 做六次独立工作副本试验。每次新建合成双线板，移动一条线后触发 `file.close`，核对按钮角色、实际焦点、两个按钮的 `isDefault()` 和各自 `QAccessible::State`，再向本进程焦点控件发送一次 Esc 或 Return。表中两列按键分属不同试验。
+
+| Tab 次数 | 显式默认／Esc 按钮 | 当前默认（按钮与 Qt 无障碍位一致） | Esc | Return |
+| ---: | --- | --- | --- | --- |
+| 0 | 取消 | 取消 | 取消 | 取消 |
+| 1 | 取消 | 放弃更改 | 取消 | 放弃更改 |
+| 2 | 取消 | 取消 | 取消 | 取消 |
+
+五次取消均保持原文档对象、修订、已修改及可撤销、不可重做；一次放弃确实清板并清空历史；六次合成输入字节均不变。切换焦点改变了有效默认按钮，但没有改变对话框指定的默认按钮或 Esc 按钮。这是对**当前按键语义**的核验，不是 Windows UIA 默认位已可读，也不是以焦点推断默认的许可。后续应在新的独立候选中于同一帧记录两个按钮的角色、有效默认与无障碍位，关联外部双轮观测；缺失、不同步或冲突时拒绝，不能拿本表替代当次证据。
+
+[构建与执行](../../../tools/test-priority-discard.ps1)：在独立 PowerShell 进程运行 `pwsh -NoProfile -File tools/test-priority-discard.ps1 -Run vN`（N 换成未用正整数）。证据 `.local-analysis/priority-one/discard/`：v1 四组退出 0，但中文日志编码损失，不用于表中结论。v2 改 UTF-8 并补回切，映像 64b648ba…、result.log 5f7b5a9d…、退出 0。离屏插件报告缺字体目录、不能传播尺寸提示，未据此判定显示、字形、按钮矩形或真实系统键盘输入。两个编译对象清理 452828 字节，归档 0、净减同额，见 cleanup.json。
+
+### 开发版窗口字段的独立离线复核
+
+[字段核对](../../../tools/priority_uia_fields.py)只解释前述 96 DPI、B.PCB、无 NET 的三类投影。[原件回放](../../../tools/ex030_provider/test_cli_cold_uia.py)先核整槽、目标和观察者原等待，随后按场景对照两轮类型、完整 ID、窗口类、owner、物理矩形、树内 RuntimeId 唯一性与实际焦点。拒绝错类型、短 ID、不同属主、越界和跨轮漂移；明确区分 null、false 和 0。旧超时单轮仍不合格。此工具没有输入接口，空冲突集也不是现场许可。
+
+- 独立主窗投影按开发版字段核对无冲突；铜分析禁用符合此输入，不代表铜分析场景可操作。
+- 两个模态场景中，主窗 Legacy 状态都是 1048577，最低位不可用与 Win32 禁用一致，仍与 UIA IsEnabled=true 矛盾。未保存框还缺唯一默认取消的外部证明。原生文件框能读出“打开”默认位 0x100，但**文件框根与文件名 Edit** 的 IsOffscreen 均为未知；不能当作明确可见。
+- v2 下 ctest.xml 相关 Release 离屏 4/4，replay.log、async.log 合计 Python 139+30+12+202+11 项通过，pip check 无缺项。未重跑 Windows 冷读，未改产品、旧客户端或 H2 材料。完整链仍见[探索 EX-035](../../exploration-backlog.md#ex-035)。
