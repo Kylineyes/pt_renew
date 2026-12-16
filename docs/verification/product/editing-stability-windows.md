@@ -98,6 +98,30 @@ Windows v20/windows-lib，探针与父进程见 `fc689d5`；材料 5c275012…�
 
 本批 v22、v23 与[异步材料预检](../async/async-product-drivers.md#pve-materials)共用 `.local-analysis/priority-one/`。Release 相关 CTest 5/5；Python 123+30+12+202+5 项通过，见 parallel-ctest.xml、parallel-regression.log、parallel-async.log。H2 冻结及原交接只读复核，未发起正式机会。核进程和材料后清理两个可重建目标文件，删除 4414464 字节、归档 0、净减同额，见 parallel-cleanup.json。
 
+<a id="load-policy-cost"></a>
+
+## 载入性能与简单板记录余量
+
+`b17c865` 把[新增资格](../../reference/editing/track-placement-ui.md#restricted-product-candidate)与首次严格解析放在同一个读取任务内。异步主窗不再在解除加载后重解析整板；同步检查仍同步执行，但也只解析一次。临时布局不进编辑快照。`sourceRejection`、`saveRejection` 和写出器没有采用载入缓存。另将每条规范走线的临时字符串拼接替换为有界十进制字节比对。不对任意文档信任外传布局。
+
+**测量。** WIN-DEV-PVE，8 逻辑处理器、约 16 GiB，Qt 6.12.0／MSVC 14.44 x64 Release。驱动链接同批产品三库和 `main.cpp`。每种输入、每个版本独立启动五次离屏进程，核原始摘要、工作修订、走线数和新增状态。以下为中位毫秒，原版 `4f30814` → 修改后。后台段从显示加载提示至打开动作恢复；发布段从此时至 `boardLoadFinished`，包括安装文档与刷新。总时长到成功信号后第一次画布绘制事件的下一次零时回调，不是显示器呈现时间。5 ms 精确定时器从启动回调至该时点记录每进程最长采样间隔。各列独立取中位数。
+
+| 输入 | 后台段 | 主线程发布 | 至首次绘制返回 | 最长采样间隔 |
+| --- | ---: | ---: | ---: | ---: |
+| 5000 条规范 FT | 11.51→11.64 | 12.94→2.86 | 29.77→21.36 | 14.63→7.38 |
+| 1 MiB 空行加一条 FT | 69.81→67.41 | 65.82→0.91 | 140.84→72.28 | 70.02→7.37 |
+| 199999 条规范 FT | 276.13→298.50 | 512.41→94.84 | 841.27→444.87 | 512.62→95.93 |
+
+规范板含标准头尾，序号 i 从 0 起，每行 100／500 条，起点 `(100·(i mod 列数),100·⌊i/列数⌋)`，向右 50 mil，宽 12，层 1、6 交替，extra 1，CRLF。空行组在文件头后加 1048576 个 LF。三份合成输入为 156470、1048617、6998784 字节。未运行旧 8 MiB 竞争样本。最大样本进程峰值工作集的中位数 129.63→123.79 MiB。只复用解析、仍拼接临时字符串的中间版本，后台段 431.56 ms、主线程发布 95.78 ms、总计 581.82 ms。不能将整个改善归于换线程，也不能用后台段测量替代正式关板窗口。最大样本仍有约 95 ms 主线程占用，未测 NET 映射、连续重绘或冷盘，见[EX-027](../../exploration-backlog.md#ex-027)。
+
+**记录上限。** 修复前满板、撤销删除恢复满板、重新填满三处错误启用正式新增。修复后[产品回归](../../../tests/ProductTrackCreationTests.cpp) 33/33（含初始化及清理），覆盖工作计数、同路径 CRLF→LF→文件缺失→规范空板、零长 Loaded 与篡改大小、摘要、模型等反例。模型变化不能靠源字节策略拦截，仍由 writer 独立拒绝。Windows 自然前景另测三板：规范板 F3 弹固定 12 mil 参数框并取消，空行板入口拒绝；满板 F3 不弹框，定位首段后 Delete 释放一个名额，Ctrl+Z 还原后禁用，修订 2→3→4。均为诊断构建进程内 QtTest，不是外部按键或性能保证。
+
+本机 `.local-analysis/priority-one/v48/`：`baseline`、`optimized`、`capacity` 为三阶段原值，`limit-before.txt`、`limit-after.txt` 和 `load-ctest.xml` 为回归，`windows/`、`full_windows/` 为实机记录和原图。Pi `01a280c6-48d7-7147-87ff-b99258f22ef6`（cyxbmw/gpt-6.2-sol high）逐张核了五张图，文件计数、可用性与参数符合状态断言。
+
+全量测试还发现 `asynchronousOpenAndCloseCannotRestoreStaleBoard` 在“打开”重新启用时便返回，后台读取尚可能占用 `async.pcb`。现在[关板测试](../../../tests/PcbTests.cpp)先排除首次请求，分别监听第二个原 watcher 的 `finished` 与 `destroyed`，销毁后再断言未安装。[编辑测试](../../../tests/EditingTests.cpp)也在最后一次关板后等全部 watcher 排空。首批的临时目录清理警告不代表产品关板失败；新全量和另三轮关板回归未再出现该警告。
+
+v48 联合回归（含[网表重选](../async/async-product-file-dialog.md#net-manual-reopen)，产品 `ee85217`）：`final.xml` Release CTest 26/26、CLI 211、异步客户端 202、PVE 11、文档 12 项通过。旧 H2 29/30，`test_hold` 因当前源码偏离指定检出而拒绝，147 份原冻结摘要一致，未派发。核对实际进程、链接、测试源码与文件集合后，清理 5 个编译对象 1946731 字节、5 份残留合成输入 193 字节及 3 份临时私有设置文件 61440 字节；归档 0，净减逻辑大小 2008364 字节。失败日志、原图、计时输入和两份 Pi 会话仍在本批目录。
+
 <a id="timing"></a>
 
 ## 文件菜单与关板送达边界

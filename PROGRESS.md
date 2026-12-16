@@ -12,7 +12,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | [main 的 v0.12.0-alpha 源码](docs/releases/v0.12.0-alpha.md) | 有 | 有 | 用户入口禁用 |
 | dev 源码 | 有 | 有 | 仅规范简单板，固定 12 mil，层 1 或 6 |
 
-核对基线：main `61bddbd`，dev 最近产品源码 `6627223`。远端标签及公开发行页仅见 v0.11.0-alpha。main 的[固定候选 48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)不覆盖 dev 后续变更。两个源码版本均需[自行构建](docs/qt-development.md#build-presets)。
+核对基线：main `61bddbd`，dev 最近产品源码 `ee85217`。远端标签及公开发行页仅见 v0.11.0-alpha。main 的[固定候选 48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)不覆盖 dev 后续变更。两个源码版本均需[自行构建](docs/qt-development.md#build-presets)。
 
 <a id="implemented"></a>
 
@@ -20,7 +20,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 
 | 工作 | 能做什么 | 关键限制 |
 | --- | --- | --- |
-| [板图](docs/topics/board.md) | 后台读取 PCB FILE 4，显示走线、焊盘、过孔、圆弧、填充、文字和元件，查看来源、图层与摘要 | 只支持已识别记录；文字和部分轮廓近似 |
+| [板图](docs/topics/board.md) | [后台单次解析](docs/verification/product/editing-stability-windows.md#load-policy-cost) PCB FILE 4，显示走线、焊盘、过孔、圆弧、填充、文字和元件，查看来源、图层与摘要 | 只支持已识别记录；文字和部分轮廓近似 |
 | [交互与测量](docs/topics/interaction.md) | 顶部菜单、旧式字母和快捷键；缩放平移、重叠切换、属性、检索定位、两点测量和端点捕捉 | 只读测量捕捉不等于编辑吸附 |
 | [编辑与保存](docs/topics/editing.md) | 自由走线按整数 mil 整线移动、删除，撤销／重做；另存新 PCB，保留原件、历史和保存点 | [极端远移已修复漏选](docs/verification/product/editing-stability-windows.md#extreme-track)；元件内走线只读，不覆盖已有文件 |
 | [受限新增](docs/reference/editing/track-placement-ui.md#restricted-product-candidate) | 菜单、画布 F3 或 P→T，选择可见层、取点、预览或提交、另存并重开 | 先载入规范 CRLF 空板或符合条件的纯自由走线板，不支持含元件或 NETDEF 的输入 |

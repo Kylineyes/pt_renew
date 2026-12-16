@@ -8,7 +8,9 @@
 
 **范围：** 标准 `PCB FILE 4` 头，仅自由FT与ENDPCB，全CRLF且末尾CRLF、无DOS EOF/空白变体；输入为空板或七字段width12、layer1/6、extra1的规范FT序列。正式新增宽度固定12mil，用户必须选择可见顶/底层；坐标沿现有整数、±1000000与非零长度约束，不把模型范围等同原软件全坐标实测。不适用板图禁用新增并给中文原因；旧移动/删除另存保持。NETDEF、元件/其它图元、其它宽度、六字段/LF/混合换行不在本次正式新增范围，显式研究API不受产品策略冒充。
 
-源策略使用严格读取器的顶层边界和逐记录规范字节比对，不复制行索引或猜ENDPCB；按原件共享身份缓存，只在成功换板或清板时更新，焦点、工作修订与撤销不重复解析。参数框返回重新核原件/工作文档/修订/读取代次及图层。若新读取正在进行，过期参数静默放弃，不再覆盖持续加载提示；[案例与实测](../../verification/product/editing-stability-windows.md#focus)。普通另存含Created时重新核源策略与所有Created，再复用显式writer写七字段CRLF/extra1；内存extra仍空。无Created仍走原默认writer，底层默认writer本身仍拒绝Created，同输入/已有目标/容量/身份和陈旧文件框保护保持。
+[载入时核验](../../verification/product/editing-stability-windows.md#load-policy-cost)复用严格读取器同一次解析的顶层边界，在读取线程逐记录比对规范字节。主窗只在成功交付后按原件身份缓存结论；焦点、工作修订与撤销不重解析，重开同一路径仍重新判断。参数框返回重新核原件、工作文档、修订、读取代次及图层。新读取期间的过期参数不覆盖持续加载提示，见[实测](../../verification/product/editing-stability-windows.md#focus)。
+
+记录余量随工作副本变化，不缓存。只有源策略已通过的纯 FT 板才可按当前走线数加 `ENDPCB` 一条计算；199999 条走线已经用满 200000 条语法记录，菜单、F3 与 P→T 共用的新增入口禁用。删除可释放名额，撤销／重做和新增后重新计算。其他板不能用此简化计数。普通另存含 Created 时仍独立重解析原件、核对大小和摘要及所有 Created，复用显式 writer 写七字段 CRLF／extra 1，内存 extra 仍空。无 Created 仍走默认 writer。真实输出容量、身份及不覆盖保护不依赖入口判定。
 
 <a id="explore-ex-029"></a>
 

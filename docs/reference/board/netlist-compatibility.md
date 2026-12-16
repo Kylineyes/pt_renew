@@ -120,7 +120,7 @@ NETDEF
 - 载入其他板图或关闭板图会清除外部网表和高亮，避免继续使用上一块板图的节点映射；库浏览器依然独立。dev 还会作废换板前打开的 NET 文件框返回值；旧 NET 回调不能解锁新板正在读取的附带网表，见[两类时序对照](../editing/mainwindow-load-lifecycle.md#net-owner-generation)。
 <a id="explore-ex-027"></a>
 
-- 外部文件读取在后台执行，板图更换或显式放弃后丢弃迟到结果。映射与列表更新目前在 UI 线程执行，尚未做上限规模的响应性基准，不承诺大型数据全部无延迟。
+- 外部文件读取在后台执行，板图更换或显式放弃后丢弃迟到结果。dev 在移除外部 NET、关板或换板后即可[手动重选](../editing/mainwindow-load-lifecycle.md#net-manual-reopen)，不用等旧任务回收。筛选旧网络不再覆盖有效读取的进度提示。映射与列表更新目前在 UI 线程执行，尚未做上限规模的响应性基准，不承诺大型数据全部无延迟。
 
 [探索 EX-027](../../exploration-backlog.md#ex-027)。
 
