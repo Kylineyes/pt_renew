@@ -92,24 +92,35 @@ void NetlistBrowser::setBoard(std::shared_ptr<const BoardDocument> board, bool p
     ++m_generation;m_board=std::move(board);
     if (!preserveExternal) m_external.reset();
     m_notice = preserveExternal
-        ? (m_loading ? QStringLiteral("工作文档已更新；正在读取的 NET 结果已放弃，请重新打开 NET。已有网表已重新映射，旧铜层结论已清除。")
+        ? (m_loadingGeneration ? QStringLiteral("工作文档已更新；正在读取的 NET 结果已放弃，请重新打开 NET。已有网表已重新映射，旧铜层结论已清除。")
                      : QStringLiteral("工作文档已更新；已有网表已重新映射，旧铜层结论已清除，请重新分析。"))
         : QString();
     m_error.clear();rebuild();
 }
 void NetlistBrowser::chooseFile() {
-    if (m_loading) return;
+    if (m_loadingGeneration) return;
+    const auto generation = m_generation;
     const auto path=QFileDialog::getOpenFileName(this,QStringLiteral("只读载入 Protel 网表"),{},QStringLiteral("Protel 网表 (*.net *.NET);;所有文件 (*)"));
-    if (!path.isEmpty()) requestFile(path);
+    // 文件框的嵌套事件循环可换板、清空网表或安装另一份来源。
+    if (!path.isEmpty() && generation == m_generation) requestFile(path);
 }
 void NetlistBrowser::requestFile(const QString& path) {
-    if (m_loading) return;
-    // 候选读取期间保留当前来源、筛选、节点选择及铜分析结果。
+    // 同一代仍只接受一次读取；后继板的附带 NET 不必等旧代回调。
+    if (m_loadingGeneration == m_generation) return;
     const auto generation=++m_generation;
-    m_loading=true;m_copper->setEnabled(false);m_open->setEnabled(false);m_clear->setEnabled(true);m_status->setText(QStringLiteral("正在后台读取网表；移除外部网表可放弃结果。"));
+    m_loadingGeneration = generation;
+    m_copper->setEnabled(false);
+    m_open->setEnabled(false);
+    m_clear->setEnabled(true);
+    m_status->setText(QStringLiteral("正在后台读取网表；移除外部网表可放弃结果。"));
     auto* watcher=new QFutureWatcher<NetlistReadResult>(this);
     connect(watcher,&QFutureWatcher<NetlistReadResult>::finished,this,[this,watcher,generation] {
-        const auto result=watcher->result();watcher->deleteLater();m_loading=false;m_open->setEnabled(true);
+        const auto result=watcher->result();
+        watcher->deleteLater();
+        if (m_loadingGeneration != generation) return;
+        m_loadingGeneration.reset();
+        m_open->setEnabled(true);
+        if (m_loadingGeneration) return;
         if (generation == m_generation) {
             apply(result);
         } else {
@@ -120,14 +131,14 @@ void NetlistBrowser::requestFile(const QString& path) {
     });
     watcher->setFuture(QtConcurrent::run([path] { return LegacyNetlistReader::readFile(path); }));
 }
-bool NetlistBrowser::loadFile(const QString& path) { if (m_loading) return false; ++m_generation;return apply(LegacyNetlistReader::readFile(path)); }
+bool NetlistBrowser::loadFile(const QString& path) { if (m_loadingGeneration) return false; ++m_generation;return apply(LegacyNetlistReader::readFile(path)); }
 bool NetlistBrowser::apply(const NetlistReadResult& result) {
     if (!result.succeeded()) {
         m_error=result.error;
         m_notice=m_active ? QStringLiteral("当前网表、筛选与映射已保留。") : QString();
         updateStatus();
         m_clear->setEnabled(m_external!=nullptr);
-        m_copper->setEnabled(m_board!=nullptr && m_active!=nullptr && !m_analyzing && !m_loading);
+        m_copper->setEnabled(m_board!=nullptr && m_active!=nullptr && !m_analyzing && !m_loadingGeneration);
         emit netlistLoaded(false);return false;
     }
     m_external=result.netlist; m_useExternal=true;
@@ -139,7 +150,7 @@ void NetlistBrowser::clearHighlight() {
     m_nets->setCurrentRow(-1);m_nodes->clear();emit padsHighlighted({});
 }
 void NetlistBrowser::runCopperAnalysis() {
-    if (m_analyzing || m_loading || !m_board || !m_active) return;
+    if (m_analyzing || m_loadingGeneration || !m_board || !m_active) return;
     m_analyzing=true;const auto generation=++m_copperGeneration;
     m_coverageIssues->clear();m_coverageBox->hide();
     m_copperReport=QStringLiteral("正在后台执行受限铜层几何分析……不是完整 DRC。\n");
@@ -148,7 +159,7 @@ void NetlistBrowser::runCopperAnalysis() {
     auto* watcher=new QFutureWatcher<CopperAnalysis>(this);
     connect(watcher,&QFutureWatcher<CopperAnalysis>::finished,this,[this,watcher,generation,board,network] {
         const auto report=watcher->result();watcher->deleteLater();m_analyzing=false;
-        m_copper->setEnabled(m_board!=nullptr && m_active!=nullptr && !m_loading);
+        m_copper->setEnabled(m_board!=nullptr && m_active!=nullptr && !m_loadingGeneration);
         if (generation!=m_copperGeneration || board!=m_board || network!=m_active) return;
         m_copperReport=QStringLiteral("原板图输入 SHA-256：%1\n当前工作文档修订：%2\n网表摘要：%3\n\n")
             .arg(board->sha256).arg(board->workingRevision).arg(network->sha256)+copperAnalysisText(report);
@@ -182,11 +193,11 @@ void NetlistBrowser::rebuild() {
         m_source->setCurrentIndex(qMax(0,m_source->findData(m_useExternal?1:0)));
     }
     m_mapping=m_active?mapNetlist(*m_active,m_board.get()):NetlistMapping();
-    m_copper->setEnabled(m_board!=nullptr && m_active!=nullptr && !m_analyzing && !m_loading);
+    m_copper->setEnabled(m_board!=nullptr && m_active!=nullptr && !m_analyzing && !m_loadingGeneration);
     {QSignalBlocker block(m_nets);m_nets->clear();for (qsizetype i=0;i<m_mapping.nets.size();++i) {
         const auto& net=m_mapping.nets[i];auto* item=new QListWidgetItem(QStringLiteral("%1（%2 显式节点）").arg(net.name).arg(net.nodes.size()),m_nets);item->setData(Qt::UserRole,i);
     }}
-    m_clear->setEnabled(m_external!=nullptr || m_loading);
+    m_clear->setEnabled(m_external!=nullptr || m_loadingGeneration);
     m_search->clear();filter();showCurrent();
 }
 void NetlistBrowser::filter() {

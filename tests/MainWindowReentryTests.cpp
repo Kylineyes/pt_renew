@@ -602,6 +602,148 @@ private slots:
         QVERIFY(window.close());
     }
 
+    void netChooserKeepsOwner_data() {
+        QTest::addColumn<QString>("operation");
+        for (const auto* name : {"control", "replace", "same-path", "close", "new-net", "clear-net"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void netChooserKeepsOwner() {
+        QFETCH(QString, operation);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.PCB"), b = dir.filePath("B.PCB");
+        const auto oldNet = dir.filePath("OLD.NET"), newNet = dir.filePath("NEW.NET");
+        QVERIFY(create(a, board)); QVERIFY(create(b, other));
+        QVERIFY(create(oldNet, "(\nOLD\nU1-1\nU1-2\n)\n"));
+        QVERIFY(create(newNet, "(\nNEW\nU1-1\nU1-2\n)\n"));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(a));
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        QVERIFY(browser);
+        const bool replace = operation == "replace" || operation == "same-path";
+        const auto initial = window.editSession().original();
+        QSignalSpy boards(&window, &pt::MainWindow::boardLoadFinished);
+        QSignalSpy networks(browser, &pt::NetlistBrowser::netlistLoaded);
+        ReadGate gate;
+        if (replace) {
+            QVERIFY(gate.enter());
+            window.requestOpenFile(operation == "replace" ? b : a);
+        }
+        QTimer timer;
+        bool entered = false;
+        QString acceptedPath;
+        connect(&timer, &QTimer::timeout, &window, [&] {
+            auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            if (!entered) {
+                entered = true;
+                QCOMPARE(window.editSession().original(), initial);
+                connect(dialog, &QFileDialog::fileSelected, &timer, [&](const QString& path) { acceptedPath = path; });
+                dialog->setDirectory(dir.path());
+                if (replace) gate.release();
+                if (operation == "close") action(window, "file.close")->trigger();
+                if (operation == "new-net") QVERIFY(browser->loadFile(newNet));
+                if (operation == "clear-net") browser->clearExternal();
+                return;
+            }
+            if (replace && boards.isEmpty()) return;
+            auto* name = dialog->findChild<QLineEdit*>("fileNameEdit");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            QVERIFY(name && buttons && buttons->button(QDialogButtonBox::Open));
+            name->setText(QStringLiteral("OLD.NET"));
+            QCOMPARE(dialog->selectedFiles(), QStringList{oldNet});
+            auto* open = buttons->button(QDialogButtonBox::Open);
+            if (open->isEnabled()) open->click();
+        });
+        boundModal(timer, window);
+        action(window, "netlist.load")->trigger();
+        timer.stop();
+        QVERIFY(entered); QCOMPARE(acceptedPath, oldNet);
+        const bool control = operation == "control";
+        const auto pending = browser->findChildren<QFutureWatcherBase*>().size();
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(pending, control ? 1 : 0);
+        QCOMPARE(boards.size(), replace ? 1 : 0);
+        if (replace) {
+            QVERIFY(boards.first().first().toBool());
+            QVERIFY(window.editSession().original() != initial);
+            QCOMPARE(window.editSession().original()->filePath, operation == "replace" ? b : a);
+        } else if (operation == "close") QVERIFY(!window.editSession().document());
+        else QCOMPARE(window.editSession().original(), initial);
+        const bool hasNet = control || operation == "new-net";
+        QCOMPARE(networks.size(), hasNet ? 1 : 0);
+        if (hasNet) {
+            QVERIFY(networks.first().first().toBool() && browser->netlist());
+            QCOMPARE(browser->netlist()->filePath, control ? oldNet : newNet);
+        } else QVERIFY(!browser->netlist());
+        QVERIFY(!window.editSession().dirty() && !window.editSession().canUndo());
+        capture(window, "net-owner");
+        QVERIFY(window.close());
+    }
+
+    void startupNetOutlivesPreviousRead_data() {
+        QTest::addColumn<bool>("oldFirst");
+        QTest::newRow("先交付旧网表") << true;
+        QTest::newRow("先交付新网表") << false;
+    }
+
+    void startupNetOutlivesPreviousRead() {
+        QFETCH(bool, oldFirst);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.PCB"), b = dir.filePath("B.PCB");
+        const auto oldNet = dir.filePath("OLD.NET"), newNet = dir.filePath("NEW.NET");
+        QVERIFY(create(a, board)); QVERIFY(create(b, other));
+        QVERIFY(create(oldNet, "(\nOLD\nU1-1\nU1-2\n)\n"));
+        QVERIFY(create(newNet, "(\nNEW\nU1-1\nU1-2\n)\n"));
+        pt::MainWindow window;
+        QVERIFY(window.inspectFile(a));
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        QVERIFY(browser);
+        auto* open = browser->findChild<QPushButton*>("netlistOpen");
+        QVERIFY(open);
+        QSignalSpy boards(&window, &pt::MainWindow::boardLoadFinished);
+        QSignalSpy networks(browser, &pt::NetlistBrowser::netlistLoaded);
+        browser->requestFile(oldNet);
+        auto* old = browser->findChild<QFutureWatcherBase*>();
+        QVERIFY(old);
+        QSignalSpy oldDestroyed(old, &QObject::destroyed);
+        window.requestOpenFileWithNetlist(b, newNet);
+        auto* pcb = window.findChild<QFutureWatcherBase*>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(pcb);
+        // 先交付 B 的 PCB；A 的 NET 已读完，但它的 GUI 回调仍在排队。
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        QCoreApplication::sendPostedEvents(pcb, QEvent::FutureCallOut);
+        QCOMPARE(boards.size(), 1); QVERIFY(boards.first().first().toBool());
+        QCOMPARE(window.editSession().original()->filePath, b);
+        QVERIFY(networks.isEmpty() && !browser->netlist() && !open->isEnabled());
+        auto jobs = browser->findChildren<QFutureWatcherBase*>();
+        QCOMPARE(jobs.removeAll(old), 1);
+        QCOMPARE(jobs.size(), 1);
+        auto* current = jobs.first();
+        QSignalSpy currentDestroyed(current, &QObject::destroyed);
+        browser->requestFile(oldNet);
+        QCOMPARE(browser->findChildren<QFutureWatcherBase*>().size(), 2);
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        QCoreApplication::sendPostedEvents(oldFirst ? old : current, QEvent::FutureCallOut);
+        QCOMPARE(open->isEnabled(), !oldFirst);
+        QCOMPARE(networks.size(), oldFirst ? 0 : 1);
+        if (oldFirst) QVERIFY(!browser->netlist());
+        QCOMPARE(oldDestroyed.size(), 0); QCOMPARE(currentDestroyed.size(), 0);
+        QCoreApplication::sendPostedEvents(oldFirst ? old : current, QEvent::DeferredDelete);
+        QCOMPARE(oldDestroyed.size(), oldFirst ? 1 : 0);
+        QCOMPARE(currentDestroyed.size(), oldFirst ? 0 : 1);
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(oldDestroyed.size(), 1); QCOMPARE(currentDestroyed.size(), 1);
+        QCOMPARE(networks.size(), 1); QVERIFY(networks.first().first().toBool());
+        QVERIFY(open->isEnabled() && browser->netlist());
+        QCOMPARE(browser->netlist()->filePath, newNet);
+        QVERIFY(!window.editSession().dirty() && !window.editSession().canUndo());
+    }
+
     void openChooserKeepsNewerWork_data() {
         QTest::addColumn<QString>("operation");
         for (const auto* name : {"ordinary", "inspect", "async", "close", "checkpoint", "revision"})

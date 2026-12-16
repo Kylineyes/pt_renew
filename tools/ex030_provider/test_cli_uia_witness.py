@@ -60,6 +60,23 @@ class WindowWitness(unittest.TestCase):
                 self.assertEqual(after['focus'], 'boardCanvas')
                 self.assertIn('当前图元：4；走线：2', after['file'])
 
+    def test_cancel_default_bit_cannot_override_focus_or_unavailable_state(self):
+        # 只在内存副本中模拟一致的双轮错误；原件的两个按钮均无默认位。
+        for mode, state in [('uia-tab', 0x100100), ('uia-dirty', 0x100105)]:
+            with self.subTest(mode=mode):
+                original, qt, samples = self.original(mode)
+                data = deepcopy(original)
+                for frame in data['rounds']:
+                    cancel, = [node for node in frame['windows'][1]['nodes']
+                               if node['class'] == 'QPushButton' and node['name'] == '取消']
+                    self.assertIs(cancel['enabled'], True)
+                    cancel.update(state=state, currentState=state)
+                if mode == 'uia-tab':
+                    self.assertIn('焦点已移至放弃更改', witness_conflicts(mode, data, qt, samples))
+                else:
+                    with self.assertRaisesRegex(ValueError, '控件 Legacy 状态冲突'):
+                        witness_conflicts(mode, data, qt, samples)
+
     def test_stale_or_substituted_sample(self):
         data, qt, samples = self.original('uia-dirty')
         for change in (dict(sample=True), dict(thread=0), dict(front='0'), dict(pid=0),

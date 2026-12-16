@@ -53,7 +53,7 @@ Ctrl+L 或画布 L→B 打开独立只读库窗口，Ctrl+Shift+L 选择 LIB。�
 
 ## 载入网表并检查
 
-Ctrl+Shift+N 或画布 N→G 载入外部 NET，Ctrl+Alt+N 或 N→N 打开网络与引脚映射。选择网络高亮无歧义、无冲突的焊盘，激活节点定位。板内 NETDEF 与外部 NET 切换来源，不自动合并；换板后需重新载入外部 NET。
+Ctrl+Shift+N 或画布 N→G 载入外部 NET，Ctrl+Alt+N 或 N→N 打开网络与引脚映射。选择网络高亮无歧义、无冲突的焊盘，激活节点定位。板内 NETDEF 与外部 NET 切换来源，不自动合并；换板后需重新载入外部 NET。dev 中，如果选择 NET 期间换了板图，原文件框返回的路径会被忽略。请先核对当前板图和网表来源，需要时重新打开 NET。
 
 ~~~powershell
 & ./pt-renew.exe 'D:/板图/样例.PCB' --netlist 'D:/网表/样例.NET'

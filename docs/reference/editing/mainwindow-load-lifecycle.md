@@ -52,6 +52,19 @@
 
 验证使用 `startupNetFollowsDockOwner` 的真实停靠窗 `visibilityChanged` 直接槽，等待所有原 watcher 销毁。协调证据仍在 `ex030-publication/`：`dock-test.log` 的最小探针对照退出 0、换 B 和关闭各 12；`staged-red.xml` 的四行均实际多收到 1 次 NET 完成。首次探针编译缺少 MSVC 的 `/Zc:__cplusplus`，另一次临时源码读取被截断导致试编失败，均保留为工具失败，不计产品结果。红测暂存测试文件已逐字节核对与正式回归一致。修正按仓库完整源文件构建，独立 Release `build/ex030-startup/` 定向 7/7（含初始化、清理），全量 26/26 组、重入 35/35 项通过，见 `startup-green.xml`、`startup-full.xml`、`startup.json`。[Windows 上的同组验证](../../verification/product/parallel-save-hardening-live.md#ex030-startup-windows)另行取证。此处不是正式进程启动读取尚未结束时的自然取消，也不替代 EX-033 迟到 NET 回调的验收。
 
+<a id="net-owner-generation"></a>
+
+### 旧 NET 文件框返回与后继板附带的 NET
+
+`6627223` 修复了[网表浏览器](../../../src/ui/NetlistBrowser.cpp)中两个不同的交错。两者都不要求打开或改写原软件文件。
+
+- **尚未开始读文件**：`chooseFile()` 的模态循环内允许后台板图完成。旧实现返回后才给选中的路径分配代次，因此旧选择可能被当作新板请求。现在进入文件框前记下 `m_generation`，返回后若已变化则不提交路径。按代次而非路径判断，所以同路径重开也会作废；显式移除、修改工作板、其他读取同样会改变代次。用户取消或过期返回不覆盖当前网表状态。
+- **旧 NET 已经开始读取**：旧实现用一个布尔忙标记，换板只递增代次，导致新板成功后请求的 NET 在旧通知抵达前直接被忽略。现在 `m_loadingGeneration` 记录哪个任务有权更新忙状态。同代重复请求仍拒绝；旧代未回收不阻止新代的附带读取。每个返回的任务都安排删除自己的 watcher；不是当前忙状态拥有者的回调不得解锁按钮、重设筛选或发布结果。仍持有忙状态但来源已过期的任务只恢复控件，不安装旧数据。
+
+[重入测试](../../../tests/MainWindowReentryTests.cpp) `netChooserKeepsOwner` 直接核实文件框 `fileSelected` 返回的路径，普通打开有一次新请求；换板、同路径重开、关板、换入另一份 NET、显式清空五组均不得新建旧选择的 watcher。`startupNetOutlivesPreviousRead` 等线程池返回后先交付 B 的 PCB 通知，分别先交付旧、新 NET。核实同代不重入、打开按钮归属、唯一成功来源、两个 watcher 各自的完成后延迟销毁以及未修改历史。控制的是 GUI 交付顺序，不是磁盘完成先后。
+
+修复前普通组通过，五组旧选择均多一个 watcher，两个后继组均少一个 watcher。修复后八行全部通过（另含初始化、清理），Release CTest 26/26。证据 `.local-analysis/priority-one/v47/` 的 `red.txt`、`green.txt`、`full.xml`。另见 [Windows 文件框内换板实测](../../verification/async/async-product-file-dialog.md#net-owner-switch)和[启动旧回收对照](../../verification/product/editing-stability-windows.md#startup-reclamation)。
+
 <a id="startup-close-order"></a>
 
 ### 启动关板的通知、清空和修订不是同一件事

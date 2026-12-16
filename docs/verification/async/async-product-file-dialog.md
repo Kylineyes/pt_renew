@@ -121,6 +121,16 @@
 
 证据 `.local-analysis/priority-one/v33/windows-selection/`，材料 b6acfc14…、整槽 9039d0ed…、目标 e18bba87…。唯一操作者 Pi `01a27fdf-2945-7149-bbf1-81fa0c05c7d9`（cyxbmw/gpt-6.2-sol high），单次许可串行实测并逐张 read 13 张主窗图，协调者复核图像载荷与原等待。错管道无窗退出 5。[原件及反例](../../../tools/ex030_provider/test_cli_net_selection.py)覆盖错路径、漏信号、伪成功、错板、错映射和旧结果污染。v33 下 ctest.xml 为 Release 离屏 26/26，replay.log、async.log 为 Python 179+30+12+202+11 项通过，pip check 无缺项。清理可重建对象 778898 字节、归档 0、净减同额，见 cleanup.json。
 
+<a id="net-owner-switch"></a>
+
+### 文件框打开期间换板：旧选择不能覆盖新板的 NET
+
+上节 v33 的顺序是**先选入再换板**。v47 把换板放在文件框返回之前。[两处代次修复](../../reference/editing/mainwindow-load-lifecycle.md#net-owner-generation)后，离屏和 Windows 各用一份隔离的两板、两网表输入。诊断程序复用 `src/main.cpp`、同批 Release 三库、私有 Qt 设置与 Qt 文件框；不是 Windows Shell 原生框，也不是正式外部客户端。
+
+Windows 控制台自然前景下，A.PCB 启动成功后请求 B.PCB 和 NEW.NET，在交付前由画布 Ctrl+Shift+N 打开选框。B 完成信号发出时活动模态确为 QFileDialog；初次焦点记录不证明当时还在 A。NEW.NET 成功后，进程内 QtTest 确认选择 OLD.NET，`fileSelected` 确实返回旧路径，但未启动多余的读取。最终仍为 B.PCB、修订 3、两条走线、无修改及撤销重做，网表仅一次成功，外部来源 NEW.NET，网名 NEW。合成板没有元件，两个节点缺失是预期结果，不是成功映射。四份输入摘要不变，进程退出 0，输入戳不变。
+
+证据 `.local-analysis/priority-one/v47/` 下 `phasesChooser/result.log` 和 `windowsChooser/`。Pi `01a280b2-de43-77c7-bc17-6a09add7550e`（cyxbmw/gpt-6.2-sol high）逐张读取 `chooser.png`（ad2f8f20…）和 `retained.png`（7575f94a…），实际图像载荷逐字节核对相同。选框仅证明文件名与选中行，主窗仅证明最终可见状态；目录栏有省略，原输入记录数未完整显示，均不作证。Qt 退出时报私有临时设置目录未自动清空，保留原警告。核对目录归属、时间、链接和进程后清除该目录内三份设置文件 61440 字节及本批编译对象 676392 字节，新增归档 0，净减逻辑大小 737832 字节。此结果不替代[外部链](../../exploration-backlog.md#ex-035)或真实原生框重入。
+
 <a id="net-status-layout"></a>
 
 ### 网表状态文字与画布布局
