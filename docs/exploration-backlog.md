@@ -50,7 +50,6 @@
 | [EX-028](#ex-028) | 编辑网格、吸附、约束与测量精度契约 | 工程设计 |
 | [EX-029](#ex-029) | 正式新增默认策略、统一入口与真实交互验收 | 产品接入 |
 | [EX-030](#ex-030) | 载入、确认框与保存的剩余真实重入路径 | 验证缺口 |
-| [EX-031](#ex-031) | 900000 mil 极端移动后的可见性与属性 | 验证缺口 |
 | [EX-032](#ex-032) | 系统会话结束时未保存文档与后台任务保护 | 平台验证 |
 | [EX-033](#ex-033) | NET 迟到结果的有效竞争与候选适用范围 | 并发验证 |
 | [EX-034](#ex-034) | 铜分析迟到结果的有效竞争与覆盖失效 | 并发验证 |
@@ -364,10 +363,10 @@
 
 ### EX-029 正式新增默认策略、统一入口与真实交互验收
 
-- 状态：研究中；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。新增上下文、LIB 焦点与载入保护。
+- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核 Windows QtTest 上下文；原外部工具 F3 不支持，未覆盖全部系统输入及库文件框。
 - 类型：产品接入。依赖：[原生单线结论](verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)、[EX-009](#ex-009)。
 - 原文细节：[能力门](reference/editing/track-placement-ui.md#explore-ex-029)；[菜单验收](verification/product/track-placement-live-verification.md#explore-ex-029)；[编辑主题](topics/editing.md#explore-ex-029)；[焦点验收](verification/product/track-placement-live-verification.md#explore-ex-029-2)；[并行集成](history/editing/parallel-track-native-output.md#explore-ex-029)。
-- 已知：规范简单板的菜单新增、普通另存和双重重开已验。小写 p→t、参数框 IME、画布 F3 与铜层焦点、[拒绝理由及 LIB 隔离](verification/product/track-placement-live-verification.md#visible-reason-live-result)分候选成立，不交叉外推。
+- 已知：规范简单板的菜单新增、普通另存和双重重开已验。小写 p→t、参数框 IME、画布 F3 与铜层焦点、[拒绝理由及 LIB 隔离](verification/product/track-placement-live-verification.md#visible-reason-live-result)分候选成立。[本批输入与重入](verification/product/editing-stability-windows.md#focus)另核 F3、LIB 双向历史和旧参数保护，修复新载入提示被覆盖。
 - 要回答：其余 F3 上下文、LIB 命令及加载期间重入时，动作、提示和历史是否仍与当前板图一致？
 - 完成条件：限定已证策略，复用现有菜单、保存与双重重开证据；未测条件逐项取得真实交互与输出证据。工具拒绝不等于产品通过。
 
@@ -375,32 +374,21 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：研究中；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。拖动后页签、自然加载早晚送达；不启正式竞争或 H2。
+- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。缩窄会截断页签；正式 CLI、一次性原生框环境、H2 重新绑定和双批准未就绪。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
-- 已知：[产品主窗](verification/product/parallel-save-hardening-live.md#ex030-target-windows)及[同批离线宿主](verification/product/parallel-save-hardening-live.md#ex030-target-host)已核部分重入保护。[正式 CLI 旧样本](verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只完成正常载入；[关板先后](verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)及[旧回调对照](verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)表明，B 的修订、空板、无网表和旧任务回收须分别取证。[Windows 诊断九帧](verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核受控关板到 B 和正常退出，不是默认布局。[自然加载计时](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)仅离屏，不能将解除加载到板图成功的后段算作取消窗口。[H2 转场](verification/product/parallel-save-hardening-live.md#ex030-p2-late)是同步对照，[异步宿主](verification/product/parallel-save-hardening-live.md#ex030-h2-late)和[独立资格](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)不代替正式外部验收。Qt 文件框不能代替 Windows 原生框。
+- 已知：[产品主窗](verification/product/parallel-save-hardening-live.md#ex030-target-windows)及[同批离线宿主](verification/product/parallel-save-hardening-live.md#ex030-target-host)已核部分重入保护。[正式 CLI 旧样本](verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只完成正常载入；[关板先后](verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)及[旧回调对照](verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)表明，B 的修订、空板、无网表和旧任务回收须分别取证。[Windows 诊断九帧](verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核受控关板到 B 和正常退出，不是默认布局。[自然加载计时](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[早晚送达、页签拖动](verification/product/editing-stability-windows.md#timing)排除用安装耗时或裁切页签补证。[H2 转场](verification/product/parallel-save-hardening-live.md#ex030-p2-late)是同步对照，[异步宿主](verification/product/parallel-save-hardening-live.md#ex030-h2-late)和[独立资格](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)不代替正式外部验收。Qt 文件框不能代替 Windows 原生框。
 - 要回答：嵌套原生框／放弃确认期间同步替换、旧载入返回或修订变化时，当前实际窗口是否始终保留正确文档、历史、busy 和保存点？
 - 完成条件：只补[原生另存框内重入](reference/editing/pcb-save-as.md#windows-native-save-dispatch)、[正式启动作废](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)与[外部 H2](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)真实时序，核对窗口、文档、历史、保存点及退出。不复跑已验路径，不混用候选。
-
-<a id="ex-031"></a>
-
-### EX-031 900000 mil 极端移动后的可见性与属性
-
-- 状态：研究中；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。极端移动、定位及历史。
-- 类型：验证缺口。依赖：无，可先独立研究。
-- 原文细节：[远移验收](history/editing/basic-editing-remaining-acceptance.md#explore-ex-031)。
-- 已知：10000 mil 的远移、reset、属性和历史已有通过；900000 mil 仅提交成功，reset 后亚像素三次未命中，完整属性未验。
-- 要回答：极端坐标下视口适配、选择容差、属性定位和历史保持是否可用；需要怎样的可解释定位方式？
-- 完成条件：在明确范围内取得极端对象可见／定位及几何属性和撤销重做证据，区分模型正确与可交互性，不从较小位移外推。
 
 <a id="ex-032"></a>
 
 ### EX-032 系统会话结束时未保存文档与后台任务保护
 
-- 状态：研究中；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。会话结束的可测边界，不注销或关机。
+- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核自有窗口询问；真实注销及无交互仍需一次性环境与带外见证。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[退出保护](history/editing/basic-editing.md#explore-ex-032)。
-- 已知：Qt commitDataRequest 接入及标准关窗测试存在；共享宿主未执行注销／关机。
+- 已知：[自有窗口询问](verification/product/editing-stability-windows.md#session)已走 Qt Windows commitDataRequest，确认与取消返回不同，模拟系统取消后保留历史并排空旧回调。插件允许交互，不能代表无交互强制注销。
 - 要回答：Windows 注销、关机与无交互会话结束时，dirty、后台读取、确认和取消语义是否与设计一致？
 - 完成条件：在独立可控环境验证允许／取消／无交互路径及进程退出，不在共享桌面触发破坏性验证；写明系统限制。
 
@@ -408,10 +396,10 @@
 
 ### EX-033 NET 迟到结果的有效竞争与候选适用范围
 
-- 状态：研究中；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仅独立候选的 NET 过期分支，不代替 EX-035。
+- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核 NET 工作线程离屏删除；待 EX-035 和门内实图。
 - 类型：并发验证。依赖：[EX-035](#ex-035)。
-- 原文细节：[竞争续验](history/async/async-races-adaptive.md#explore-ex-033)；[实验协议](verification/async/async-result-boundaries.md#explore-ex-033)；[作废回调](verification/product/engineering-review.md#stale-net-ui)。
-- 已知：独立实验正向对照已过；自适应竞争虽实际删除但截图拒绝后 cancel，discard 仅证明中止路径。固定候选仍未完整通过。2026-12-10 静态发现旧 NET 回调虽不 apply，仍 rebuild 当前筛选/选择及铜状态；已用真实线程池闸门复现筛选丢失并最小修复，组合候选通过，见[父集成](verification/product/engineering-review.md#cpp-fix-integration)；本项要求的真实有效竞争时间线仍待验，此问题不等于已修G25的当前代读取失败，也不证明旧NET覆盖内容。
+- 原文细节：[竞争续验](history/async/async-races-adaptive.md#explore-ex-033)；[实验协议](verification/async/async-result-boundaries.md#explore-ex-033)；[作废回调](verification/product/engineering-review.md#stale-net-ui)；[本批离屏](verification/async/async-result-boundaries.md#worker-overlap)。
+- 已知：本批离屏已证 B 读取入口→删除发布→放行→成功返回→过期丢弃，来源 A 保持。旧独立实验正向对照已过；自适应竞争虽实际删除但截图拒绝后 cancel，discard 仅证明中止路径。固定候选仍未完整通过。2026-12-10 静态发现旧 NET 回调虽不 apply，仍 rebuild 当前筛选/选择及铜状态；已用真实线程池闸门复现筛选丢失并最小修复，组合候选通过，见[父集成](verification/product/engineering-review.md#cpp-fix-integration)；本项要求的真实有效竞争时间线仍待验，此问题不等于已修G25的当前代读取失败，也不证明旧NET覆盖内容。
 - 要回答：有效门闩下编辑先发布，随后唯一 release，NET B 旧结果是否按身份／代次丢弃并保留 A；此证据适用于哪个候选？
 - 完成条件：取得同应用 worker-entered→gate-ready→document-published→gate-released→worker-returned→callback-discarded 严格时间线及门内／终态真实图；cancel 或事后图不补成通过。
 
@@ -419,10 +407,10 @@
 
 ### EX-034 铜分析迟到结果的有效竞争与覆盖失效
 
-- 状态：研究中；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仅独立候选的铜结果失效，不代替 EX-035。
+- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核铜分析工作线程离屏删除；待 EX-035 和门内实图。
 - 类型：并发验证。依赖：[EX-035](#ex-035)。
-- 原文细节：[竞争续验](history/async/async-races-adaptive.md#explore-ex-034)；[正对照](history/async/async-gui-recovered-120.md#explore-ex-034)。
-- 已知：铜正向对照已有；删除后旧铜结果丢弃仅在 aborted 路径观察到，缺有效 release 和门内编辑图。
+- 原文细节：[竞争续验](history/async/async-races-adaptive.md#explore-ex-034)；[正对照](history/async/async-gui-recovered-120.md#explore-ex-034)；[本批离屏](verification/async/async-result-boundaries.md#worker-overlap)。
+- 已知：旧候选删除后丢弃仅在 aborted 路径观察到。本批离屏已核真实算法进入、删除发布、放行、返回、回调丢弃和覆盖清空；仍缺有效外部 release 和门内实图。
 - 要回答：完整有效竞争中旧板／修订／网表身份结果是否被淘汰，旧铜报告／覆盖诊断是否保持清空？
 - 完成条件：独立核定铜工作线程、编辑、有效释放、返回和丢弃的严格时序，结合 dirty／几何／A 来源及最终界面；不由 NET 竞争替铜验收。
 
@@ -433,7 +421,7 @@
 - 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：运行兼容。依赖：无，可先独立研究。
 - 原文细节：[对象生命周期](history/async/uia-object-lifecycle-worker.md#explore-ex-035)；[时限](verification/async/async-product-deadlines.md#explore-ex-035)；[探针](verification/async/async-product-probe-runtime.md#explore-ex-035)；[证据边界](topics/engineering.md#explore-ex-035)；[门闩](verification/async/async-product-gate-binding.md#explore-ex-035)；[驱动](verification/async/async-product-drivers.md#explore-ex-035)；[文件框](verification/async/async-product-file-dialog.md#explore-ex-035)。
-- 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。
+- 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。当前基础解释器还缺 mcp，模拟连接的 SDK 序列化未通过；见[本机验证边界](verification/product/editing-stability-windows.md#复核与失败保留)。
 - 要回答：真实 Qt 控件／owner／焦点／DPI 和默认按钮是否符合严格适配；整窗冷探针及模型读图、编辑、release、失败退出能否满足原预算并完成原创建者见证？
 - 完成条件：先做有边界的真实兼容验证再评估竞争准备；保持 5 秒／32 次、20／50／55／60 秒和 600／900 秒原预算，完整审计输入、实际 read、原退出链及失败，不靠加时或降低检查追通过。
 

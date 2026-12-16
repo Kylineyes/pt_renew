@@ -8,6 +8,8 @@
 
 [探索 EX-030](../../exploration-backlog.md#ex-030)。
 
+[后续稳定性实验](editing-stability-windows.md#timing)已核实机裁切及离屏早晚送达。新版产品与原 H2 冻结的源码范围不同；旧预检按设计拒绝，须先为新检出重新验证材料，不能沿用旧资格。
+
 ## 后续候选：真实重入触发与证据边界
 
 <a id="ex030-p0-provider"></a>

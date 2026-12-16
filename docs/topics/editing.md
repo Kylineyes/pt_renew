@@ -41,13 +41,15 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 
 [移动和删除验收](../verification/product/parallel-save-hardening-live.md#ex030-target-windows)核对了换选、同路径重开、排队期间编辑等时序。命令通知或移动框返回后，修订与选中图元必须仍与原目标一致；[仅发起后台读取并不禁止在旧板编辑](../reference/editing/mainwindow-load-lifecycle.md#track-command-target)。
 
+[远移 900000 mil 的实机交互](../verification/product/editing-stability-windows.md#extreme-track)已核极小投影下的选择、尺寸及历史。系统退出保护只核了[测试窗口的会话询问](../verification/product/editing-stability-windows.md#session)，没有执行注销或关机。
+
 ## 下一步怎样推进
 
 <a id="explore-ex-029"></a>
 
-[EX-029](../exploration-backlog.md#ex-029)：[输入与预览](../verification/product/track-placement-live-verification.md#input-followup-result)、[画布 F3 与铜层焦点](../verification/product/track-placement-live-verification.md#manual-f3-result)、[禁用原因及 LIB 隔离](../verification/product/track-placement-live-verification.md#visible-reason-live-result)已有分批证据；其余输入上下文、未测命令及加载中重入仍须单独核对。
+[EX-029](../exploration-backlog.md#ex-029)：[输入与预览](../verification/product/track-placement-live-verification.md#input-followup-result)、[画布 F3 与铜层焦点](../verification/product/track-placement-live-verification.md#manual-f3-result)、[禁用原因及 LIB 隔离](../verification/product/track-placement-live-verification.md#visible-reason-live-result)已有分批证据；[后续 Windows 进程内验收](../verification/product/editing-stability-windows.md#focus)补核输入框、库窗口、预览取消及加载重入；正式外部工具与库文件框仍按原范围单列。
 
-[EX-030](../exploration-backlog.md#ex-030)：[Windows 诊断九帧](../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)在调整过的布局上核到关板、无网表、后继 B 和正常退场。[默认布局和自然加载计时](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)仅离屏，下一步要排除页签被截和命令迟到。另两项独立验收是 [Windows 原生另存框内重入](../reference/editing/pcb-save-as.md#windows-native-save-dispatch)和[异步放弃确认的外部操作](../verification/product/parallel-save-hardening-live.md#ex030-h2-late)，不能用 Qt 文件框或离屏结果替代。
+[EX-030](../exploration-backlog.md#ex-030)：[Windows 诊断九帧](../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)在调整过的布局上核到关板、无网表、后继 B 和正常退场。[默认布局和自然加载计时](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)仅离屏，[实机拖动与早晚对照](../verification/product/editing-stability-windows.md#timing)已否定裁切页签作为解决方案。另两项独立验收是 [Windows 原生另存框内重入](../reference/editing/pcb-save-as.md#windows-native-save-dispatch)和[异步放弃确认的外部操作](../verification/product/parallel-save-hardening-live.md#ex030-h2-late)，不能用 Qt 文件框或离屏结果替代。
 
 ## 按需深入
 

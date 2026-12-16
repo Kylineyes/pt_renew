@@ -68,7 +68,7 @@
 
 文字按近似边界选择，八角／圆角焊盘仍有近似轮廓。现有小样例和候选查询测试未证明最大板图的帧率、延迟或制造测量精度。
 
-[探索 EX-027](../exploration-backlog.md#ex-027)。[空行填充板对照](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)只测了加载信号间隔；默认布局下拖动分隔条虽能避开文件菜单，也会缩短页签，仍要验证标题、点击区域和实际焦点。
+[探索 EX-027](../exploration-backlog.md#ex-027)。[空行填充板对照](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)只测了加载信号间隔；默认布局下拖动分隔条虽能避开文件菜单，也会缩短页签，[Windows 实测](../verification/product/editing-stability-windows.md#timing)证实缩窄后实际出现标题省略，不能据 UIA 仍返回全名判为未裁切。
 
 ## 下一步怎样推进
 
