@@ -518,7 +518,7 @@
 
 ### EX-047 空画布操作帮助在窄窗口中的可读性
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：空画布布局修复；分支：fix/empty-canvas-help；会话／证据：Pi 01a28015-3b7f-7188-830d-2a97b1b47f4c，.local-analysis/priority-one/v41/。
 - 类型：界面缺陷。依赖：无，可复用空板、换板和清空见证。
 - 原文细节：[清板后空画布帮助](verification/async/async-product-probe-runtime.md#empty-canvas-help)。
 - 已知：402 像素宽的 Windows 画布清板后，顶部操作帮助末行被截断。空画布使用独立的固定高文字框，不走已载入文档的提示布局。
