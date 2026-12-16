@@ -396,10 +396,10 @@
 
 ### EX-033 NET 迟到结果的有效竞争与候选适用范围
 
-- 状态：研究中；负责人：协调 Pi；分支：test/async-window-overlap；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仅开发版 NET 门内窗口对照，正式资格待 EX-035。
+- 状态：受阻；负责人：协调 Pi；分支：test/async-window-overlap；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核 NET 门内采图；外部放行待 EX-035。
 - 类型：并发验证。依赖：[EX-035](#ex-035)。
 - 原文细节：[竞争续验](history/async/async-races-adaptive.md#explore-ex-033)；[实验协议](verification/async/async-result-boundaries.md#explore-ex-033)；[作废回调](verification/product/engineering-review.md#stale-net-ui)；[本批离屏](verification/async/async-result-boundaries.md#worker-overlap)。
-- 已知：本批离屏已证 B 读取入口→删除发布→放行→成功返回→过期丢弃，来源 A 保持。旧独立实验正向对照已过；自适应竞争虽实际删除但截图拒绝后 cancel，discard 仅证明中止路径。固定候选仍未完整通过。2026-12-10 静态发现旧 NET 回调虽不 apply，仍 rebuild 当前筛选/选择及铜状态；已用真实线程池闸门复现筛选丢失并最小修复，组合候选通过，见[父集成](verification/product/engineering-review.md#cpp-fix-integration)；本项要求的真实有效竞争时间线仍待验，此问题不等于已修G25的当前代读取失败，也不证明旧NET覆盖内容。
+- 已知：本批离屏已证 B 读取入口→删除发布→放行→成功返回→过期丢弃，来源 A 保持。[开发版 Windows](verification/async/async-result-boundaries.md#worker-window)已核删除后 B 过期丢弃及 A 筛选不变，限进程内放行。旧独立实验正向对照已过；自适应竞争虽实际删除但截图拒绝后 cancel，discard 仅证明中止路径。固定候选仍未完整通过。2026-12-10 静态发现旧 NET 回调虽不 apply，仍 rebuild 当前筛选/选择及铜状态；已用真实线程池闸门复现筛选丢失并最小修复，组合候选通过，见[父集成](verification/product/engineering-review.md#cpp-fix-integration)；本项要求的真实有效竞争时间线仍待验，此问题不等于已修G25的当前代读取失败，也不证明旧NET覆盖内容。
 - 要回答：有效门闩下编辑先发布，随后唯一 release，NET B 旧结果是否按身份／代次丢弃并保留 A；此证据适用于哪个候选？
 - 完成条件：取得同应用 worker-entered→gate-ready→document-published→gate-released→worker-returned→callback-discarded 严格时间线及门内／终态真实图；cancel 或事后图不补成通过。
 
@@ -407,10 +407,10 @@
 
 ### EX-034 铜分析迟到结果的有效竞争与覆盖失效
 
-- 状态：研究中；负责人：协调 Pi；分支：test/async-window-overlap；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仅开发版铜门内窗口对照，正式资格待 EX-035。
+- 状态：受阻；负责人：协调 Pi；分支：test/async-window-overlap；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核铜分析门内采图；外部放行待 EX-035。
 - 类型：并发验证。依赖：[EX-035](#ex-035)。
 - 原文细节：[竞争续验](history/async/async-races-adaptive.md#explore-ex-034)；[正对照](history/async/async-gui-recovered-120.md#explore-ex-034)；[本批离屏](verification/async/async-result-boundaries.md#worker-overlap)。
-- 已知：旧候选删除后丢弃仅在 aborted 路径观察到。本批离屏已核真实算法进入、删除发布、放行、返回、回调丢弃和覆盖清空；仍缺有效外部 release 和门内实图。
+- 已知：旧候选删除后丢弃仅在 aborted 路径观察到。本批离屏及[开发版 Windows](verification/async/async-result-boundaries.md#worker-window)已核真实算法进入、删除发布、放行、返回、回调丢弃和覆盖清空；仍缺正式客户端门内先读图及有效外部 release。
 - 要回答：完整有效竞争中旧板／修订／网表身份结果是否被淘汰，旧铜报告／覆盖诊断是否保持清空？
 - 完成条件：独立核定铜工作线程、编辑、有效释放、返回和丢弃的严格时序，结合 dirty／几何／A 来源及最终界面；不由 NET 竞争替铜验收。
 
@@ -418,10 +418,10 @@
 
 ### EX-035 真实 Qt／UIA、冷探针时限与完整客户端链
 
-- 状态：研究中；负责人：协调 Pi；分支：test/async-window-overlap；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。只读核原实验分支与当前部署差异，不消费正式资格。
+- 状态：受阻；负责人：协调 Pi；分支：test/async-window-overlap；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。旧源码可查，缺原部署与完整依赖；未消费现场资格。
 - 类型：运行兼容。依赖：无，可先独立研究。
 - 原文细节：[对象生命周期](history/async/uia-object-lifecycle-worker.md#explore-ex-035)；[时限](verification/async/async-product-deadlines.md#explore-ex-035)；[探针](verification/async/async-product-probe-runtime.md#explore-ex-035)；[证据边界](topics/engineering.md#explore-ex-035)；[门闩](verification/async/async-product-gate-binding.md#explore-ex-035)；[驱动](verification/async/async-product-drivers.md#explore-ex-035)；[文件框](verification/async/async-product-file-dialog.md#explore-ex-035)。
-- 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。[本机补齐 MCP 2.3.0](qt-development.md#异步客户端回归所需-python-sdk)后模拟连接与异步回归 202/202 通过，不代替现场或冻结依赖。[创建前核对](verification/async/async-product-drivers.md#pve-materials)九个映像均不匹配，缺原控制包和 UIA 包装。
+- 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。[本机补齐 MCP 2.3.0](qt-development.md#异步客户端回归所需-python-sdk)后模拟连接与异步回归 202/202 通过，不代替现场或冻结依赖。[创建前核对](verification/async/async-product-drivers.md#pve-materials)九个映像均不匹配，缺原控制包和 UIA 包装。[旧分支](verification/async/async-product-drivers.md#experiment-lineage)保留门闩源码，但 NET 回调和标题与当前开发版不同。
 - 要回答：真实 Qt 控件／owner／焦点／DPI 和默认按钮是否符合严格适配；整窗冷探针及模型读图、编辑、release、失败退出能否满足原预算并完成原创建者见证？
 - 完成条件：先做有边界的真实兼容验证再评估竞争准备；保持 5 秒／32 次、20／50／55／60 秒和 600／900 秒原预算，完整审计输入、实际 read、原退出链及失败，不靠加时或降低检查追通过。
 

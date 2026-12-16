@@ -27,6 +27,33 @@
 
 不等价于原生 NET 文件框、门内实图先读后放行、有效外部 release 或原候选验收。本板特意含未解释的附加字段以观察覆盖诊断，不用它证明实际连通／分离。旧驱动仍禁用，未降低[时限](async-product-deadlines.md)或替换原资格身份。
 
+<a id="worker-window"></a>
+
+## 开发版工作线程与窗口状态的关联
+
+[EX-033](../../exploration-backlog.md#ex-033)、[EX-034](../../exploration-backlog.md#ex-034) 本组沿用上节工作线程进入点和三份合成输入，不复用旧进程。当前产品基线 `6c1c286`；[独立构建](../../../tools/build-priority-windows.ps1)加 `-WorkerWindow`，禁止混用会话替身或普通窗口用例。构建清单 21 项，含派生脚本、门闩、三份产品源文件和三份派生副本。不是发行程序，也不属于[旧实验候选](async-product-drivers.md#experiment-lineage)。
+
+- [探针](../../../tools/PriorityWindows.cpp)在同一进程的真实工作线程和 GUI 线程上串行记事件，使用同一性能计数器、进程号及各自线程号。主线程打开 ONE.PCB 和 A.NET，直接请求 B 读取或运行铜分析；不通过原生文件框。worker 实际进入并发出 gate-ready 后，主线程记录 waiting，再决定是否点击画布走线、按 Delete。两类任务分别做不编辑对照，不用 NET 成功代替铜成功。
+- 删除组确认文档身份改变、工作副本修订 2 → 3、走线 1 → 0、可撤销后，记录 document-published，再点击检索框输入 SOURCE_A，记录 published。这个标记是主线程**已观察到发布完成**的后验，不是模型内部精确发布时间。只有此后才发出一次 diagnostic-release；worker 等待上限 4 秒，超时不算放行。回调处理后才记录 settled，然后从画布撤销至修订 4。对照组不删除也不撤销。
+- [只读回放](../../../tools/ex030_provider/test_cli_worker_window.py)核原父进程、创建、等待、三个输入、阶段次序、工作线程与回调归属、焦点、命令、文档、映射、详情和覆盖。离屏 `v24/offline-gates`（1918bfb9…）四个目标原等待均 0；离屏只记录状态，不产图片。材料 362dfb9c…，映像 9e7e20e4…。
+
+### Windows 现场与结论范围
+
+[进程内输入和采图](../../../tools/PriorityWindows.cpp)版本 `2da85f8`，Qt 6.12.0。独立批 `v24/windows-gates` 与本节离屏组用同一映像，不跨进程拼接事件。位置在 `.local-analysis/priority-one/` 下；Windows 清单 9f10ffe4…，四个子进程由同一个原父进程按顺序创建，原等待均为 0。下列时间只从 gate-ready 算到 diagnostic-release 记录，不是解析、分析总时长或外部操作可用预算。
+
+| 进程与场景 | 门内间隔 | 回调与终态 |
+| --- | ---: | --- |
+| 18188 NET 对照 | 90.5440 ms | B 解析成功，当前代接受一次，显示 B.NET、SOURCE_B，修订 2、一线。 |
+| 18664 NET 删除 | 196.6867 ms | B 同样成功返回，代次差 1，丢弃。打开按钮恢复，未发成功或失败信号，仍提示旧 NET 已放弃。 |
+| 17652 铜对照 | 95.6666 ms | 接受一次；修订 2 的报告和一条覆盖诊断可见。额外字段未解释，网络“无法确定”，不能判定连通、分离或 DRC 通过。 |
+| 16204 铜删除 | 195.4253 ms | 仍返回一条诊断。拒绝掩码 6 表示代次和板图身份不同、网表身份相同。无完成信号、无旧修订报告、无覆盖面板或诊断条目。 |
+
+两组删除的 published、settled 均为修订 3、零走线、有未保存更改，仍可撤销。检索框焦点、SOURCE_A 筛选、A.NET 文件与摘要、两个节点的映射、详情、提示及工作副本信息均保持。界面截图只用于核可见内容，文档身份、事件和值另据断言及记录。
+
+**现场限制。** 本组在工作线程等待时保存客户区 PNG，按进程内断言自动放行，操作者在进程完成后才逐张读取。两组对照各两张、两组删除各三张，共 **10 张**；操作者文字汇总误写 12，以磁盘集合、事件摘要和原会话图片载荷逐项比对为准。未走外部客户端先读图再授权放行，不是外部系统输入、原生 NET 对话框或固定候选验收。原来的 cancel 样本仍按中止解释。[EX-035](../../exploration-backlog.md#ex-035) 尚未通过，正式竞争保持未验。
+
+回归：Release 相关 CTest 4/4，Python 127+30+12+40 项通过；H2 冻结及交接仅只读复算。见 worker-ctest.xml、worker-regression.log、worker-races.log。核对目标、材料和文件归属后清理 4 个编译对象，删除 2900636 字节、归档 0、净减同额，见 worker-cleanup.json。
+
 ## 对象与本轮记录
 
 - 从fetch后的`origin/dev`提交`6256b7bc1b26cd410a8c3d0abfa3d79c656cd000`建立独立分支`verify/async-result-boundaries`。

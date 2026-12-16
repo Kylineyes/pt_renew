@@ -37,6 +37,16 @@
 - 只读遍历本工作树 build、.local-analysis、同机 Orca 项目工作树根及 Scoop 的 uv 持久目录，未跟随联接或符号链接。找到九份 pt-renew.exe，逐个 SHA-256 **均不等于**实验部署要求的 782a769f…；其中当前优先级一产品为 a5d3d9ac…。未发现展开的 UIAutomationClient.py 或 comtypes_cache.py。未检查压缩包内部或全盘，不断言历史材料已丢失。
 - 原始清单 `.local-analysis/priority-one/async-inventory.json`（af881189…）。仅导入项目校验模块，未加载控制包或 COM、没有创建客户端／监督器／目标，未计入 5 秒或 32 次额度。下一步须取得可逐字核对的原 22 文件部署、77 文件控制包及配套服务和探针依赖，或按新候选重新核定完整链；单装同名包、替换旧摘要、直接使用普通 Release 均不能补足原证据。仍为 `ready_for_live=false`。
 
+<a id="experiment-lineage"></a>
+
+### 能否从旧实验分支重建当前客户端目标？
+
+**旧源码可查，但重建不能自动恢复旧资格，也不能据此验证当前开发版。** 原分支 `experiment/async-result-barrier` 和远端跟踪引用均指向 `c4e3ec5`。可用 `git show c4e3ec5:CMakeLists.txt` 核对默认关闭的 PT_ENABLE_ASYNC_EXPERIMENT，配套实现和测试仍在该提交的 src/experiment/AsyncExperiment.cpp、tests/AsyncExperimentTests.cpp。门闩实现见 `98a4321`。本次只读核对，未运行旧程序或自测。
+
+- **回调行为不同。** `git show c4e3ec5:src/ui/NetlistBrowser.cpp` 第 77、91 行，发起 NET 和过期返回均会 rebuild。开发版 `6c1c286` 的[同一入口](../../../src/ui/NetlistBrowser.cpp)保留原状态，过期只恢复控件。两版均依据代次、板图和网表身份拒绝过期铜分析。即使原部署找回，也不能用旧 NET 实验替新版筛选保留作证。
+- **识别条件不同。** [发现](../../../tools/async_product_client/discovery.py)与[窗口策略](../../../tools/async_product_client/product.py)要求“不支持保存”和独立实验后缀。开发版[主窗口](../../../src/ui/MainWindow.cpp)显示“另存为新文件”或“可另存为”，普通构建也没有旧实验 CLI。不能只换 EXE 摘要或把标题改成模糊匹配。
+- **新候选的前提。** 只引入门闩与事件见证，保留当前业务代码；在独立构建中验证对照、竞争、中止和单次释放。重新冻结部署、输入和依赖并按新窗口身份验证，再决定是否进入真实客户端兼容性测试。旧资格、旧时限内的回执与当前进程内图片均不能移用。
+
 ## 逐条显式兼容性命令
 
 `supervisor_driver.py` 持续持有原客户端，等待其结束时只做本地原Popen观察，不把产品整段操作误限成启动后5秒；实际退出后仍按原5秒等待/报告核验。`client_driver.py` 在同一个持续客户端中持有原服务连接、ProductBootstrap和全部部分初始化对象，并运行 `DriverMailbox`。
