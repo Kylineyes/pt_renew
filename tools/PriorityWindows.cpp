@@ -13,6 +13,7 @@
 #include <QWheelEvent>
 #include <QWindow>
 #include <QToolButton>
+#include <QStyleOptionViewItem>
 
 namespace {
 using namespace pt;
@@ -124,8 +125,20 @@ struct Scene {
         auto* layers=w.findChild<QListWidget*>("layerList");
         CHECK(layers && layers->count()>=6);
         auto* item=layers->item(5);
-        const auto row=layers->visualItemRect(item);
-        CHECK(click(&w,layers->viewport(),QPoint(row.x()+8,row.center().y())) && !canvas->layerVisible(6));
+        // 点击当前样式实际给出的复选框中心。不能用离屏平台固定的左侧偏移。
+        QStyleOptionViewItem option;
+        option.initFrom(layers);
+        option.widget=layers;
+        option.rect=layers->visualItemRect(item);
+        option.features=QStyleOptionViewItem::HasCheckIndicator | QStyleOptionViewItem::HasDisplay
+                       | QStyleOptionViewItem::HasDecoration;
+        option.checkState=item->checkState();
+        const auto indicator=layers->style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator,&option,layers);
+        note({{"layer",item->text()},{"left",indicator.x()},{"width",indicator.width()},{"x",indicator.center().x()}});
+        CHECK(item->data(Qt::UserRole).toInt()==6 && option.checkState==Qt::Checked && indicator.isValid());
+        CHECK(option.rect.contains(indicator) && layers->itemAt(indicator.center())==item);
+        CHECK(click(&w,layers->viewport(),indicator.center()));
+        CHECK(item->checkState()==Qt::Unchecked && !canvas->layerVisible(6));
         CHECK(selectFirst({250,300}));
         if (!live) {
             // 离屏插件关闭模态框后没有活动窗，只在这一组用公开 API 构造远移起点。
