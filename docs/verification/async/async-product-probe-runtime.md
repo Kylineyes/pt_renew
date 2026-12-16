@@ -176,3 +176,29 @@ comtypes原atexit清理登记被本作用域持有，结束时执行原回调一
 [回放与反例](../../../tools/ex030_provider/test_cli_uia_binding.py)覆盖原始失败、过期等号、挑战替换、错身份、错代次、收尾标记和中断不能作为成功。v29 下 ctest.xml 全量 Release 离屏 26/26；replay.log、async.log 为 Python 152+30+12+202+11 项通过，pip check 无缺项。两版共删除 4 个可重建编译对象 2625526 字节，归档 0、净减同额，见 v29/cleanup.json。
 
 [EX-035](../../exploration-backlog.md#ex-035)仍未闭环。[原生 NET 框刷新](async-product-file-dialog.md#net-refresh)已核焦点、路径变化和过期后的拒绝及取消，[Shell 往返与中断](async-product-file-dialog.md#net-transitions)另以自有 Edit 事件验证，不借用 Qt 的焦点代次。[无回执对照](async-product-file-dialog.md#net-missing)已核原等待超时、迟到回收单列与目标自主取消。[隔离选入](async-product-file-dialog.md#net-selection)另核自有进程实际选入、失败保留和切板丢弃。正式链仍缺部署、模型绑定及外部证据，保持 ready_for_live=false，不改旧协议、H2 冻结或发行默认值。
+
+<a id="current-projection"></a>
+
+### 当前开发版：外部 UIA 读到的网表状态与来源
+
+**结论。** 本次独立读端可区分无来源、A 已映射、无效候选失败后保留 A 三种状态。未载入与先载入再清空的网表显示相同，不能由最终投影断定没有加载过。界面出现失败提示、详情仍包含网表摘要并不矛盾：失败的是候选，摘要属于仍在使用的 A。
+
+产品范围 a80fdb0，[比对报告](../product/parallel-save-hardening-live.md#h2-renew-readiness) efc734d8… 绑定在本批单次许可内，消费前和全部原等待后复算一致。研究对象为链接当前产品库的 priority.exe，不是普通 Release 或 H2。[目标](../../../tools/PriorityWindows.cpp)载入 B.PCB，按场景用 requestFile 异步读入隔离 A.NET、保留 GND 筛选后读入合成不闭合网表，或 clearExternal 清空。等回调结束才采样，不测竞争，不做外部输入。
+
+[独立读端](../../../tools/PriorityUia.cpp)每场两轮原始树缓存，每轮前后分别要求一次 Qt 取样。四次回执都要与本场 nonce、同一主窗和线程一致，Qt 焦点代次须为零，状态与截图时一致。[父端](../../../tools/priority_uia.py)核对原进程、双轮一致、各次样本夹住缓存及遍历、5 秒内的原等待，不把复算材料时间算成观察时间。下表从父端观察起点到读端原等待，包含启动和四次取样，不是旧客户端端到端耗时。
+
+| 场景 | 信号顺序 | 单轮节点数 | 耗时 ms | 读到的状态 |
+| --- | --- | ---: | ---: | --- |
+| empty | 无 | 104 | 162.525 | 尚无网表，移除和铜分析禁用 |
+| loaded | true | 109 | 145.094 | A.NET、GND 两节点唯一映射，筛选为空 |
+| retained | true → false | 110 | 145.728 | 第 3 行缺右括号，原网表及 GND 筛选保留 |
+| cleared | true | 104 | 144.883 | 清空后尚无网表，移除和铜分析禁用 |
+| narrow | true → false | 110 | 162.174 | 402 宽画布旁的错误提示及来源仍完整 |
+
+[事后回放](../../../tools/priority_projection.py)核八个控件的完整自动化 ID、Qt 唯一号对应的 RuntimeId、窗口归属、矩形、启用与焦点，不按名字尾部或单个焦点位放行。状态 QLabel 的 **Name** 等于完整正文，严格 Value 是 null；文件信息与网表详情两个 QPlainTextEdit 的 Value、LegacyValue 和 Qt 纯文本逐字一致，readOnly=true，包含滚动视区外的原输入及当前网表摘要。筛选框两个值均为当前筛选。两轮即使一致，错路径、错摘要、错身份及隐藏冲突仍拒绝。原协议的标题、根类与 ID、画布类型与 ID、两个命令 ID 仍不匹配；未补齐[控制包和依赖](async-product-drivers.md#pve-materials)、默认位和完整外部链。[EX-035](../../exploration-backlog.md#ex-035)保留原门限。
+
+<a id="explore-ex-046"></a>
+
+**截图不等于无障碍说明。** [画布顶端文字](async-product-file-dialog.md#canvas-notice)宽窗单行、窄窗两行，实图都能读到生产限制；但这五场画布节点的 Name 均为“板图工作区”，Value、LegacyValue、HelpText 均为空字符串。文件信息框另有生产限制，不能算画布自身的说明。未检查其他属性、库预览外部节点或实际朗读，见 [EX-046](../../exploration-backlog.md#ex-046)。
+
+证据 `.local-analysis/priority-one/v36/windows-projection/`（整槽 ebfbcee2…），材料 5cdc801d…，目标 b78fb2a9…、读端 d9bb4af1…。唯一操作者 Pi `01a27fdf-2945-7149-bbf1-81fa0c05c7d9`（cyxbmw/gpt-6.2-sol high）一次串行实测，逐张 read 五张主窗原图。协调者核实际图像载荷与原等待，五目标和五读端均退出 0，错管道无窗拒绝 5/2。[原件回放和反例](../../../tools/ex030_provider/test_cli_current_projection.py)另核两轮一致但内容错误、双端同时错源、清空与未加载混淆、时序越界和资格篡改。v36/ctest.xml 为 Release 离屏 26/26，replay.log、async.log 为 Python 196+12+202+11 项通过，pip check 无缺项。独立 H2 冻结专项 29/30，h2-offline.log 保留 test_hold 旧版源码拒绝，不计为通过。两份可重建编译对象删除 1651781 字节，归档 0，净减同额，见 cleanup.json。

@@ -34,6 +34,8 @@
 
 **当前开发树不能沿用 renew1。** [网表布局修正](../async/async-product-file-dialog.md#net-status-layout)和[窄窗说明修正](../async/async-product-file-dialog.md#canvas-notice)之后，开发树的 `src/ui/NetlistBrowser.cpp`、`src/ui/BoardCanvas.cpp`、`src/ui/BoardCanvas.h`、`tests/NetlistTests.cpp`、`tests/NavigationTests.cpp` 与指定检出 6100ef8 不同。v34/replay.log 与 v35/h2-offline.log 中 `test_h2_renew.Material.test_hold` 正在来源审计处拒绝，不能把下述旧资格当作当前通过。冻结清单 3df5a7d0… 及其 147 项落盘摘要仍一致；清单一致不代表当前源码一致。若需验收新检出，先独立核对候选、材料与资格适用范围，不改旧链、不重发原资格、不消费现场次数。
 
+**现版复核。** [独立比对器](../../../tools/priority_candidate.py)以 a80fdb0 为产品基线，对照 renew1 的原 manifest 82aec289…，在同一范围分别检查 Git、索引、工作树字节和实际文件集合。155 项中 150 项相同、5 项不同，精确为上述三个 UI 文件和两个测试文件。另复核 3df5a7d0… 对应的 147 份冻结材料，全部原摘要不变。v36/comparison.json 同时记录当前普通 Release、独立目标与冷读端映像摘要；仅用于检查版本偏移，dispatch_allowed 和 ready_for_live 均为 false。既不证明重建了 H2 入口，也不把新检出解释成旧候选。
+
 [派生规则](../../../tools/ex030_provider/h2_renew_chain.py)固定 13 项原模板的换行归一化摘要，再在 `build/priority-one/h2-renew1/` 生成独立模块。实际冻结用落盘字节，不对现场材料归一化。签发核对、等待者、持有者、操作者、协调器、双读和事后审核均使用[同一修复版材料](../../../tools/ex030_provider/h2_renew.py)。旧控制样本只作算法或证据基线。原握手复核拆出单独入口，避免向资格命令的唯一 JSON 回执混写诊断行；不再启动握手。
 
 - 输入清单 `renew1-inputs/manifest.json`（a5f91afc…）从重建入口清单中逐项核到四份独立副本；不得用旧输入清单，即便内容相同。操作者预检核新包、证据、输入和冲突；预检通过不代表桌面空闲。

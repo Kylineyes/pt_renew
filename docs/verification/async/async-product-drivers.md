@@ -37,6 +37,8 @@
 - 只读遍历本工作树 build、.local-analysis、同机 Orca 项目工作树根及 Scoop 的 uv 持久目录，未跟随联接或符号链接。找到九份 pt-renew.exe，逐个 SHA-256 **均不等于**实验部署要求的 782a769f…；其中当前优先级一产品为 a5d3d9ac…。未发现展开的 UIAutomationClient.py 或 comtypes_cache.py。未检查压缩包内部或全盘，不断言历史材料已丢失。
 - 原始清单 `.local-analysis/priority-one/async-inventory.json`（af881189…）。仅导入项目校验模块，未加载控制包或 COM、没有创建客户端／监督器／目标，未计入 5 秒或 32 次额度。下一步须取得可逐字核对的原 22 文件部署、77 文件控制包及配套服务和探针依赖，或按新候选重新核定完整链；单装同名包、替换旧摘要、直接使用普通 Release 均不能补足原证据。仍为 `ready_for_live=false`。
 
+同范围复核的 v36-inventory.json（8599758c…）仍找到 9 份程序映像，均不匹配 782a769f…；不跟随重解析点，共跳过 8168 处，无读取错误。Scoop Python 3.15.3 的持久目录有 mcp 2.3.0，仍未发现 windows_mcp、comtypes 和五个包装。该次清单记录的是重新链接前的 priority-one/product/pt-renew.exe（8831060e…）。构建后重新核对清单中的九个路径，只有该文件改变（4a034785…），仍非实验部署。离线复核 Pi 01a28001-c2f3-7149-bbf1-81fdc52e045c，cyxbmw/gpt-6.2-sol high。此范围不含归档内部，不据此宣称全盘不存在；[当前基线差异](../product/parallel-save-hardening-live.md#h2-renew-readiness)及独立冷读不能补足控制服务、原创建者或许可。
+
 <a id="experiment-lineage"></a>
 
 ### 能否从旧实验分支重建当前客户端目标？
