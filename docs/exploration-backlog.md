@@ -363,7 +363,7 @@
 
 ### EX-029 正式新增默认策略、统一入口与真实交互验收
 
-- 状态：受阻；负责人：协调 Pi；分支：test/library-dialog-isolation；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。外部工具不支持 F3；仍缺外部交错和原生库框选入。
+- 状态：研究中；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仅原生库框选入，外部 F3 另计。
 - 类型：产品接入。依赖：[原生单线结论](verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)、[EX-009](#ex-009)。
 - 原文细节：[能力门](reference/editing/track-placement-ui.md#explore-ex-029)；[菜单验收](verification/product/track-placement-live-verification.md#explore-ex-029)；[编辑主题](topics/editing.md#explore-ex-029)；[焦点验收](verification/product/track-placement-live-verification.md#explore-ex-029-2)；[并行集成](history/editing/parallel-track-native-output.md#explore-ex-029)。
 - 已知：规范简单板的菜单新增、普通另存和双重重开已验。小写 p→t、参数框 IME、画布 F3 与铜层焦点、[拒绝理由及 LIB 隔离](verification/product/track-placement-live-verification.md#visible-reason-live-result)分候选成立。[本批输入与重入](verification/product/editing-stability-windows.md#focus)另核 F3、LIB 双向历史和旧参数保护，修复新载入提示被覆盖。[库文件框](verification/product/editing-stability-windows.md#library-dialog)已核 Qt 选入、原生取消与主板历史；[实际异步换入](verification/product/editing-stability-windows.md#placement-switch)已核画布读取态 F3 和旧框接受，限进程内。
@@ -385,7 +385,7 @@
 
 ### EX-032 系统会话结束时未保存文档与后台任务保护
 
-- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核自有窗口询问；用户已确认本机是隔离环境，真实注销及无交互仍需带外见证和收尾。
+- 状态：研究中；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仅无交互保护分支；禁真实注销。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[退出保护](history/editing/basic-editing.md#explore-ex-032)。
 - 已知：[自有窗口询问](verification/product/editing-stability-windows.md#session)已走 Qt Windows commitDataRequest，确认与取消返回不同，模拟系统取消后保留历史并排空旧回调。插件允许交互，不能代表无交互强制注销。
@@ -418,7 +418,7 @@
 
 ### EX-035 真实 Qt／UIA、冷探针时限与完整客户端链
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仅运行兼容预检，禁正式竞争。
 - 类型：运行兼容。依赖：无，可先独立研究。
 - 原文细节：[对象生命周期](history/async/uia-object-lifecycle-worker.md#explore-ex-035)；[时限](verification/async/async-product-deadlines.md#explore-ex-035)；[探针](verification/async/async-product-probe-runtime.md#explore-ex-035)；[证据边界](topics/engineering.md#explore-ex-035)；[门闩](verification/async/async-product-gate-binding.md#explore-ex-035)；[驱动](verification/async/async-product-drivers.md#explore-ex-035)；[文件框](verification/async/async-product-file-dialog.md#explore-ex-035)。
 - 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。[本机补齐 MCP 2.3.0](qt-development.md#异步客户端回归所需-python-sdk)后模拟连接与异步回归 202/202 通过，不代替现场或冻结依赖。
