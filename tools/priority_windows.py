@@ -26,7 +26,7 @@ PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12
 OFFLINE = ('extreme','placement','tabs','early','late','edges')
 # 离屏后端拖动后不恢复活动窗。仅显式诊断该拒绝，不加入默认离屏回归。
 OFFLINE_DIAGNOSTICS = ('stacked','lib-choose','switch-preview','switch-params')
-UIA_CASES = ('uia-main','uia-dirty','native-uia-net')
+UIA_CASES = ('uia-main','uia-dirty','uia-tab','native-uia-net')
 WORKER_CASES = ('net-control','net-delete','copper-control','copper-delete')
 WORKER_PINS = {'ONE.PCB':'70ef48d9fac7fd03f5e11a417e07f6aa052b6e007397ae0c7cdb67db3a0d4dfc',
                'A.NET':'0da80a2084c51afccae3a1d7ef37077bf8b784556057afa215057e2a16f93049',

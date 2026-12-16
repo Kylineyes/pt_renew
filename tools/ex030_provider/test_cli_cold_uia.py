@@ -33,13 +33,15 @@ def projection(data):
     return windows,matches[0]
 
 
-def common(test,version,folder,cases,materials,pin):
+def common(test,version,folder,cases,materials,pin, *, operator='01a27d2f-33f5-725b-ab59-ef7c4cd33792',
+           coordinator='01a27b48-773c-7673-ae9d-8f79067e6016'):
     base=BASE/folder
     test.assertEqual(inventory(folder),pin)
     permit=host.load(base/'permit.json')
     used=host.load(base/'consumed.json')
-    test.assertEqual(permit['operator'],'01a27d2f-33f5-725b-ab59-ef7c4cd33792')
-    test.assertEqual(permit['coordinator'],'01a27b48-773c-7673-ae9d-8f79067e6016')
+    test.assertNotEqual(operator,coordinator)
+    test.assertEqual(permit['operator'],operator)
+    test.assertEqual(permit['coordinator'],coordinator)
     test.assertEqual((permit['task'],permit['batch']),('priority-one',base.name))
     test.assertEqual(permit['cases'],cases)
     test.assertEqual(permit['materials'],materials)
@@ -132,8 +134,17 @@ class PolicyTests(unittest.TestCase):
                 cancel = button('取消', 2, right)
                 nodes = [dict(rect=[0,0,30,20]), close, cancel, button('放弃更改', 1, left)]
                 found = set()
-                self.assertIs(modal_focus(dict(nodes=nodes, hwnd=10), found), cancel)
+                tree = dict(nodes=nodes, hwnd=10)
+                self.assertIs(modal_focus(tree, found), cancel)
                 self.assertEqual(found, issues)
+                # Tab 模式只描述另一焦点，不能从当前焦点推断默认或消除原有冲突。
+                after_tab = set()
+                with self.assertRaisesRegex(ValueError, '焦点与场景'):
+                    modal_focus(tree, after_tab, tab=True)
+                cancel.update(focus=False, state=None if right is None else right & ~4)
+                nodes[-1].update(focus=True, state=left | 4)
+                self.assertIs(modal_focus(tree, after_tab, tab=True), nodes[-1])
+                self.assertEqual(after_tab, issues | {'焦点已移至放弃更改'})
 
     def test_unknown_default(self):
         nodes=[dict(type=50000,name='放弃更改',state=0),dict(type=50000,name='取消',state=256)]
