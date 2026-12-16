@@ -11,6 +11,7 @@ import h2_renew_chain as chain
 import h2_renew as batch
 import h2_live_gate as old
 import test_h2_readiness as original
+import test_h2_entry as frames
 from h2_candidate import parse, read, sha
 from h2_ownership import compact
 
@@ -52,6 +53,35 @@ class RenewModel(original.Model):
         self.issuer.write_bytes(self.initial+original.lines(call,self.result))
         with self.assertRaisesRegex(ValueError,'唯一的独立核对'):
             self.validate()
+
+
+@unittest.skipUnless(AVAILABLE,'仅在保留派生链的本机回放')
+class FrameModel(unittest.TestCase):
+    # 复用逐帧内存模型，仍保留旧样本各自异源的 PID、时间和路径，不构造现场成功记录。
+    model=frames.Entry.model
+    test_dual=frames.Entry.test_dual
+    test_actions=frames.Entry.test_actions
+    test_pair=frames.Entry.test_pair
+    test_mismatch=frames.Entry.test_mismatch
+    test_budgets=frames.Entry.test_budgets
+    test_qt=frames.Entry.test_qt
+
+    @classmethod
+    def setUpClass(cls):
+        from h2_candidate import pinned
+        cls.build=parse(pinned(batch.EV/'manifest.json',batch.PIN))
+        cls.audit=frames.load_checks()[0]
+        dual=modules['h2_dual']
+        samples=modules['h2_sample']
+        cls.enterClassContext(patch.multiple(frames,OUT=batch.OUT,reader_cmd=batch.reader_cmd,phase=dual.phase,
+            budget=dual.budget,compare=dual.compare,check_pulse=dual.check_pulse,check_windows=samples.check_windows,
+            pair=samples.pair))
+
+    def test_old_host(self):
+        _,data=self.model(2)
+        for change in (dict(image=str(batch.old.EXE)),dict(sha256=batch.old.IMAGE)):
+            with self.assertRaises(ValueError):
+                frames.compare(**dict(data,target=dict(data['target'],**change)))
 
 
 @unittest.skipUnless(AVAILABLE,'仅在保留派生链的本机回放')
@@ -123,6 +153,35 @@ class Material(unittest.TestCase):
             self.assertTrue({batch.EXE,batch.OUT/'move/keys-read.exe',batch.OUT/'modal/keys-read.exe',
                              batch.EV/'manifest.json',batch.DEST/'orcad/out/cli/index.js',
                              *(batch.INPUT/n for n in batch.NAMES)}<=set(held))
+
+    def test_real_operator_receipt(self):
+        import test_h2_renew_prepare as probe
+        report,end=probe.origin(ready)
+        self.assertEqual(report['readiness']['prefix']['length'],4131259)
+        self.assertEqual(report['readiness']['prefix']['sha256'],
+                         'aa1c82568d6fd03dd9a548b829d382b23e77e1d9a06323d0b06ec745c7f4ca6e')
+        ready.check_readiness(dict(report,confirmation=dict(start_wall_ns=end)),probe.SOURCE)
+        with self.assertRaisesRegex(ValueError,'晚于原起点'):
+            ready.qualification_receipt(dict(report,confirmation=dict(start_wall_ns=end-1)))
+        with self.assertRaisesRegex(ValueError,'批次变化'):
+            ready.check_cohort(probe.COHORT,'0'*64)
+
+    def test_parent_wait(self):
+        import test_h2_renew_prepare as probe
+        with patch.object(probe,'create',side_effect=AssertionError),patch.object(probe,'claim',side_effect=AssertionError):
+            result=probe.review(ready)
+            self.assertEqual(result['evidence'],'d4e965f855d1b69b86c65c3e8631665732bc0b48d4c8fbf93428c83433d4ac96')
+            self.assertIs(result['dispatch_allowed'],False)
+            self.assertEqual(result['original_wait'],0)
+            self.assertTrue(0<result['held_ms']<result['wait_ms']<30000)
+        original_load=probe.load
+        def changed(path):
+            data=original_load(path)
+            if path.name=='observed.json':
+                data['dispatch_allowed']=True
+            return data
+        with patch.object(probe,'load',side_effect=changed),self.assertRaisesRegex(ValueError,'交接凭据'):
+            probe.review(ready)
 
     def test_no_approval(self):
         self.assertIsNone(gate.APPROVED_PLAN_SHA)
