@@ -35,6 +35,14 @@
 
 离线测试不代替 Windows 交互验收。旧缓存若记录了错误的依赖前缀，先换用本工作树未冻结的干净构建目录重新配置，不能只看增量构建退出码。
 
+**虚拟显示器与交互会话。** 显卡报告输出分辨率，不等于运行探针的进程能访问输入桌面。本机 Virtual Display Driver 在 RDP 断开和恢复时均报告 1920×1080；恢复时进程在 RDP 会话 2（远程显示 2126×1242），不是当时无登录用户的控制台会话 3。会话号和分辨率是本次观测值，不应据此选择输入目标。切换连接后须重新核对进程所属会话、活动状态、Default 输入桌面、空闲和本批许可；活动会话本身也不保证目标窗已在前景。见[画布前景核验](verification/async/async-product-probe-runtime.md#canvas-foreground)。
+
+在已具备本机诊断材料的工作树可运行以下只读预检。它不启动 GUI、不签发许可、不切换会话；断开时应停止，不能把预期会话改成任意可用会话。
+
+~~~powershell
+python -X utf8 -I -S -B -c "import sys; sys.path[:0]=['tools','tools/ex030_provider']; import priority_windows as w; w.check_machine(True); print(w.active())"
+~~~
+
 ### 首次增量失败及定位（历史）
 
 EX-029九文件源码集成后，复用`build/acceptance-fixed`首次配置/构建退出0（0.97/12.72秒），但全量offscreen CTest退出8，18/25通过：六组SegFault，一组TrackCreatedWorkflow的inline状态读出异常整数。子树全新Release构建25/25通过不替代这个父结果；当前父候选暂停真实GUI与发布。
