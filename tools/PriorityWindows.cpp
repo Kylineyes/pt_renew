@@ -964,12 +964,23 @@ struct Scene {
 
 #ifdef PT_NET_SELECTION
     bool selectFile(const QString& mode) {
-        const bool first=mode=="native-select-first",bad=mode=="native-select-invalid",swap=mode=="native-select-switch";
-        const auto path=[](const char* name){return QDir::current().absoluteFilePath(name);};
-        const auto a=path("A.NET"),target=first?a:path(bad?"INVALID.NET":"B.NET");
+        const bool layout=mode.startsWith("native-layout-");
+        const bool first=mode=="native-select-first",bad=layout || mode=="native-select-invalid",swap=mode=="native-select-switch";
+        const auto path=[](const QString& name){return QDir::current().absoluteFilePath(name);};
+        const auto a=path(QString(mode.endsWith("-long")?96:1,QLatin1Char('A'))+".NET");
+        const auto target=first?a:path(bad?"INVALID.NET":"B.NET");
         CHECK(live && !QApplication::testAttribute(Qt::AA_DontUseNativeDialogs) && browser && w.inspectFile(path("ONE.PCB")));
-        CHECK((first?!browser->netlist():browser->loadFile(a)) && expose());
+        if (mode.startsWith("native-layout-narrow-")) w.resize(1100,760);
+        if (!first && !layout) CHECK(browser->loadFile(a));
+        CHECK(expose());
         browser->show();browser->raise();QTest::qWait(80);
+        const auto dock=browser->geometry(),area=canvas->geometry();
+        const auto midpoint=[&]{return canvas->mapTo(&w,canvas->boardToScreen({250,300}).toPoint());};
+        const auto point=midpoint();
+        if (layout) {
+            CHECK(!browser->netlist() && browser->loadFile(a));
+            QTest::qWait(80);
+        } else if (first) CHECK(!browser->netlist());
         auto* query=browser->findChild<QLineEdit*>("netlistSearch");
         auto* status=browser->findChild<QLabel*>("netlistStatus");
         auto* open=browser->findChild<QPushButton*>("netlistOpen");
@@ -992,11 +1003,28 @@ struct Scene {
             CHECK(doc && doc.get()==canvas->document() && !edit.dirty() && !edit.canUndo() && !edit.canRedo());
             QJsonArray pads;
             for (int i=0;i<nodes->count();++i) pads.append(nodes->item(i)->data(Qt::UserRole).toLongLong());
-            return frame(phase,{{"board",doc->filePath},{"boardHash",doc->sha256},{"tracks",doc->tracks.size()},
+            QJsonObject record={{"board",doc->filePath},{"boardHash",doc->sha256},{"tracks",doc->tracks.size()},
                 {"path",source?source->filePath:QString()},{"hash",source?source->sha256:QString()},
                 {"resolved",browser->mapping().resolved},{"pads",pads},{"details",details->toPlainText()},
                 {"status",status->text()},{"query",query->text()},{"open",open->isEnabled()},{"loaded",loaded.size()},
-                {"watchers",browser->findChildren<QFutureWatcherBase*>().size()}});
+                {"watchers",browser->findChildren<QFutureWatcherBase*>().size()}};
+            if (layout) {
+                const auto rect=[](QRect r) {return QJsonArray{r.x(),r.y(),r.width(),r.height()};};
+                const auto pos=midpoint();
+                const auto selected=canvas->selection();
+                record["window"]=QJsonArray{w.width(),w.height()};
+                record["dock"]=rect(browser->geometry());
+                record["area"]=rect(canvas->geometry());
+                record["point"]=QJsonArray{pos.x(),pos.y()};
+                record["hit"]=selected && selected->kind==PrimitiveKind::Track && selected->index==0;
+                record["label"]=QJsonArray{status->width(),status->height(),status->heightForWidth(status->width())};
+                CHECK(frame(phase,record));
+                CHECK(doc==old && browser->geometry()==dock && canvas->geometry()==area && pos==point
+                      && (QRegion(status->rect())-status->visibleRegion()).isEmpty()
+                      && status->height()>=status->heightForWidth(status->width()));
+                return true;
+            }
+            return frame(phase,record);
         };
         CHECK(old && old->filePath==path("ONE.PCB") && edit.revision()==2 && view("before-file"));
         NativeDispatch choose{w,false,{},target};
@@ -1025,7 +1053,21 @@ struct Scene {
                            && status->text().contains("网络块缺少 )。"));
             else CHECK(browser->netlist()->filePath==target && browser->netlist()->sha256==choose.expectedHash);
         }
-        return view("settled");
+        CHECK(view("settled"));
+        if (!layout) return true;
+        // 用加载前的主窗坐标点选原走线，不按错误后的画布位置重新取点。
+        CHECK(!canvas->selection() && click(&w,canvas,canvas->mapFrom(&w,point)));
+        const auto hit=canvas->selection();
+        CHECK(hit && hit->kind==PrimitiveKind::Track && hit->index==0 && QApplication::focusWidget()==canvas);
+        browser->requestFile(path("B.NET"));
+        CHECK(drain(w) && loaded.size()==2 && loaded.last().first().toBool());
+        QTest::qWait(80);
+        CHECK(browser->netlist() && browser->netlist()->filePath==path("B.NET") && view("recovered"));
+        auto* clear=browser->findChild<QPushButton*>("netlistClear");
+        CHECK(clear && clear->isEnabled() && click(&w,clear,clear->rect().center()));
+        QTest::qWait(80);
+        CHECK(!browser->netlist() && !clear->isEnabled() && view("cleared"));
+        return true;
     }
 #endif
 
@@ -1684,7 +1726,9 @@ bool run(const QString& mode,const QString& path) {
              || mode=="native-loss-empty" || mode=="native-loss-error" || mode=="native-loss-timeout"
              || mode=="native-loss-settle") ok=scene.observeFile();
 #elif defined(PT_NET_SELECTION)
-    if (mode=="native-select-first" || mode=="native-select-replace" || mode=="native-select-invalid" || mode=="native-select-switch")
+    if (mode=="native-select-first" || mode=="native-select-replace" || mode=="native-select-invalid" || mode=="native-select-switch"
+        || mode=="native-layout-wide-short" || mode=="native-layout-wide-long"
+        || mode=="native-layout-narrow-short" || mode=="native-layout-narrow-long")
         ok=scene.selectFile(mode);
 #elif defined(PT_WORKER_WINDOW)
     if (mode=="net-control" || mode=="net-delete" || mode=="copper-control" || mode=="copper-delete")

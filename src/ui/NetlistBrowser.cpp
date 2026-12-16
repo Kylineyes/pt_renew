@@ -7,15 +7,45 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QSplitter>
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace pt {
+namespace {
+// 状态变化只应影响所需高度。普通 QLabel 按词换行，连续的长文件名仍可能被截断。
+class NetStatusLabel final : public QLabel {
+public:
+    explicit NetStatusLabel(QWidget* parent) : QLabel(parent) {
+        setObjectName(QStringLiteral("netlistStatus"));
+        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        setTextFormat(Qt::PlainText);
+        setWordWrap(true);
+    }
+
+    int heightForWidth(int width) const override {
+        if (width>=minimumSizeHint().width()) return QLabel::heightForWidth(width);
+        return fontMetrics().boundingRect(QRect(0,0,qMax(1,width),0),wrapFlags,text()).height();
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override {
+        if (width()>=minimumSizeHint().width()) return QLabel::paintEvent(event);
+        QPainter painter(this);
+        style()->drawItemText(&painter,contentsRect(),wrapFlags,palette(),isEnabled(),text(),foregroundRole());
+    }
+
+private:
+    static constexpr int wrapFlags=Qt::AlignLeading | Qt::AlignVCenter | Qt::TextWrapAnywhere;
+};
+}
+
 NetlistBrowser::NetlistBrowser(QWidget* parent):QDockWidget(QStringLiteral("网表与引脚映射（只读）"),parent) {
     setObjectName(QStringLiteral("netlistDock"));
     auto* content=new QWidget(this);auto* layout=new QVBoxLayout(content);
@@ -27,7 +57,8 @@ NetlistBrowser::NetlistBrowser(QWidget* parent):QDockWidget(QStringLiteral("网�
     m_copper->setObjectName(QStringLiteral("copperAnalyze"));layout->addWidget(m_copper);
     connect(m_copper,&QPushButton::clicked,this,&NetlistBrowser::runCopperAnalysis);
     m_source=new QComboBox(content);m_source->setObjectName(QStringLiteral("netlistSource"));layout->addWidget(m_source);
-    m_status=new QLabel(content);m_status->setObjectName(QStringLiteral("netlistStatus"));m_status->setWordWrap(true);m_status->setTextFormat(Qt::PlainText);layout->addWidget(m_status);
+    m_status=new NetStatusLabel(content);
+    layout->addWidget(m_status);
     m_search=new QLineEdit(content);m_search->setObjectName(QStringLiteral("netlistSearch"));m_search->setPlaceholderText(QStringLiteral("按网络名筛选"));m_search->setClearButtonEnabled(true);layout->addWidget(m_search);
     auto* split=new QSplitter(Qt::Vertical,content);
     m_nets=new QListWidget(split);m_nets->setObjectName(QStringLiteral("netlistNets"));

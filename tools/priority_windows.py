@@ -15,7 +15,7 @@ from h2_candidate import parse, read, require, sha
 from h2_late_offline import environment
 from h2_ownership import claim, compact, create, HZ, load, tick, validate_clock, verify_wait
 from priority_uia import BINDING_CASES, NET_LOSS
-from priority_net_selection import TARGETS, INVALID, audit_selection
+from priority_net_selection import TARGETS, INVALID, LAYOUT, LONG_NET, audit_selection
 
 BASE = ROOT/'.local-analysis/priority-one'
 QT = Path.home()/'scoop/apps/qt6-msvc/6.12.0'
@@ -35,9 +35,11 @@ WORKER_PINS = {'ONE.PCB':'70ef48d9fac7fd03f5e11a417e07f6aa052b6e007397ae0c7cdb67
                'A.NET':'0da80a2084c51afccae3a1d7ef37077bf8b784556057afa215057e2a16f93049',
                'B.NET':'40d88df3f67044fbd76a8a7b320c77bd82269e8664a6d4e709836a0ab0151aa5'}
 SELECTION_PINS = {**WORKER_PINS, 'B.PCB':PINS['B.PCB'], 'INVALID.NET':sha(INVALID)}
+LAYOUT_PINS = {**SELECTION_PINS,LONG_NET:WORKER_PINS['A.NET']}
+SELECTION_CASES = tuple(TARGETS) + LAYOUT
 SESSION_CASES = ('session-clean','session-dirty')
 VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace','stacked',
-           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params') + WORKER_CASES + UIA_CASES + tuple(TARGETS)
+           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params') + WORKER_CASES + UIA_CASES + SELECTION_CASES
 
 
 def input_file(name):
@@ -96,7 +98,7 @@ def cohort(version):
     deps = {str(p):digest(p) for p in [SELF, *sources(), SELF.parent/'ex030_provider/h2_late_offline.py']}
     if len(files)==19:
         deps[str(reader)]=digest(reader)
-    inputs=SELECTION_PINS if len(files)==16 else WORKER_PINS if len(files)==21 else PINS
+    inputs=LAYOUT_PINS if len(files)==16 else WORKER_PINS if len(files)==21 else PINS
     return exe, sha(compact(dict(files=files, exe=digest(exe), inputs=inputs, deps=deps)))
 
 
@@ -112,11 +114,17 @@ def approve(base, batch, pin, materials, worker_build=False, cold=False, selecti
             and permit['issued']<=now<permit['until']<=permit['issued']+120_000_000_000
             and permit['materials']==materials and permit['cases'] and isinstance(permit['cases'],list)
             and all((case in WORKER_CASES)==worker_build and (case in UIA_CASES)==cold
-                    and (case in TARGETS)==selection for case in permit['cases'])
+                    and (case in SELECTION_CASES)==selection for case in permit['cases'])
             and permit['cases']==[case for case in VISIBLE if case in permit['cases']], '操作者、许可或期限不符')
     stamp = active()
     claim(base/'consumed.json', dict(pin=pin,stamp=stamp,at=now))
     return stamp, permit['cases']
+
+
+def selection_pins(mode):
+    if mode in LAYOUT and mode.endswith('-long'):
+        return LAYOUT_PINS
+    return SELECTION_PINS
 
 
 def audit(slot, mode, exe, materials, live):
@@ -137,9 +145,10 @@ def audit(slot, mode, exe, materials, live):
     actual = {p.stem:digest(p) for p in slot.glob('*.png')}
     require(actual==({r['phase']:r['sha'] for r in shots} if live else {}) and
             (not live or len(actual)==len(shots)), '截图不符')
-    pins=SELECTION_PINS if mode in TARGETS else WORKER_PINS if mode in WORKER_CASES else PINS
-    if mode in TARGETS:
+    pins=WORKER_PINS if mode in WORKER_CASES else PINS
+    if mode in SELECTION_CASES:
         require(live, '原生选入仅适用 Windows')
+        pins=selection_pins(mode)
         audit_selection(rows,slot,mode,pins)
     require(all(digest(slot/k)==v for k,v in pins.items() if k!='A.PCB'), '副本变化')
     return [r['phase'] for r in rows if 'phase' in r]
@@ -165,9 +174,13 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     stamp,cases=approve(base,batch,pin,materials,worker_build,cold,selection) if live else (0,offline_cases)
     pins,source=(WORKER_PINS,worker_input) if worker_build else (PINS,input_file)
     if selection:
-        pins=SELECTION_PINS
-        source=lambda name: worker_input(name) if name in WORKER_PINS else input_file(name)
+        def source(name):
+            if name==LONG_NET:
+                return worker_input('A.NET')
+            return worker_input(name) if name in WORKER_PINS else input_file(name)
     for mode in cases:
+        if selection:
+            pins=selection_pins(mode)
         slot=base/mode
         slot.mkdir()
         for k,v in pins.items():

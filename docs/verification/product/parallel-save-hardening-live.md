@@ -32,6 +32,8 @@
 
 ### 修复版现场链和只读冻结
 
+**当前开发树不能沿用 renew1。** [网表布局修正](../async/async-product-file-dialog.md#net-status-layout)之后，开发树的 `src/ui/NetlistBrowser.cpp`、`tests/NetlistTests.cpp` 与指定检出 6100ef8 不同。v34/replay.log 中 `test_h2_renew.Material.test_hold` 正在来源审计处拒绝，不能把下述旧资格当作当前通过。冻结清单 3df5a7d0… 及其 147 项落盘摘要仍一致；清单一致不代表当前源码一致。若需验收新检出，先独立核对候选、材料与资格适用范围，不改旧链、不重发原资格、不消费现场次数。
+
 [派生规则](../../../tools/ex030_provider/h2_renew_chain.py)固定 13 项原模板的换行归一化摘要，再在 `build/priority-one/h2-renew1/` 生成独立模块。实际冻结用落盘字节，不对现场材料归一化。签发核对、等待者、持有者、操作者、协调器、双读和事后审核均使用[同一修复版材料](../../../tools/ex030_provider/h2_renew.py)。旧控制样本只作算法或证据基线。原握手复核拆出单独入口，避免向资格命令的唯一 JSON 回执混写诊断行；不再启动握手。
 
 - 输入清单 `renew1-inputs/manifest.json`（a5f91afc…）从重建入口清单中逐项核到四份独立副本；不得用旧输入清单，即便内容相同。操作者预检核新包、证据、输入和冲突；预检通过不代表桌面空闲。

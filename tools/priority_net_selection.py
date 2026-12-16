@@ -5,6 +5,8 @@ from h2_ownership import HZ, compact
 
 TARGETS = {'native-select-first': 'A.NET', 'native-select-replace': 'B.NET',
            'native-select-invalid': 'INVALID.NET', 'native-select-switch': 'B.NET'}
+LAYOUT = tuple('native-layout-'+size+'-'+length for size in ('wide','narrow') for length in ('short','long'))
+LONG_NET = 'A'*96+'.NET'
 INVALID = b'(\nBROKEN\nU1-1\n'
 
 
@@ -14,8 +16,44 @@ def check(row, **fields):
 
 
 def audit_selection(rows, slot, mode, pins):
-    require(mode in TARGETS and slot.name == mode, '选入槽不符')
+    if mode not in LAYOUT:
+        return _audit_dialog(rows, slot, mode, pins)
+
+    require(slot.name == mode, '布局槽不符')
+    stages = [r for r in rows if 'phase' in r]
+    require([r['phase'] for r in stages[7:]] == ['result','recovered','cleared'], '布局恢复次序不符')
+    _audit_dialog(rows[:rows.index(stages[6])+1], slot, mode, pins)
+    result, recovered, cleared = stages[7:]
+    before = stages[0]
+    frames = [before, stages[4], stages[6], recovered, cleared]
+    require([r for r in rows if 'elapsed' in r] == frames, '布局采图不完整')
+    window = [1100,760] if '-narrow-' in mode else [1440,850]
+    x,y,width,height = before['area']
+    px,py = before['point']
+    require(all(type(n) is int for n in (*before['area'], *before['dock'], px, py))
+            and 0 <= x < x+width <= window[0] and 0 <= y < y+height <= window[1], '画布越界')
+    require(x <= px < x+width and y <= py < y+height and before['dock'][2] > 0, '走线投影不在画布内')
+    for i,r in enumerate(frames):
+        check(r, hwnd=before['hwnd'], window=window, area=before['area'], dock=before['dock'],
+              point=before['point'], hit=i>=3)
+        w,h,needed = r['label']
+        require(all(type(n) is int for n in (w,h,needed)) and 0 < w <= before['dock'][2] and 0 < needed <= h <= before['dock'][3], '提示尺寸不足')
+    for r in (recovered, cleared):
+        check(r, board=before['board'], boardHash=before['boardHash'], tracks=1, revision=2,
+              dirty=False, undo=False, redo=False, commands=1, boards=0, watchers=0, open=True, loaded=2, query='')
+    target = (slot/'B.NET').as_posix()
+    check(result, success=True, revision=2, path=target)
+    check(recovered, path=target, hash=pins['B.NET'], resolved=2, pads=[0,1])
+    check(cleared, path='', hash='', resolved=0, pads=[])
+    require(target in recovered['status'] and '载入失败' not in recovered['status']
+            and '网络：SOURCE_B' in recovered['details'] and cleared['status'].startswith('尚无网表。')
+            and '来源摘要' not in cleared['details'], '恢复或清空后的状态不符')
+
+
+def _audit_dialog(rows, slot, mode, pins):
+    require((mode in TARGETS or mode in LAYOUT) and slot.name == mode, '选入槽不符')
     first, invalid, switch = (mode == 'native-select-'+s for s in ('first', 'invalid', 'switch'))
+    invalid = invalid or mode in LAYOUT
     expected = ['before-file', 'empty', 'entered', 'selected', 'pending',
                 'switched' if switch else 'result', 'settled']
     stages = [r for r in rows if 'phase' in r]
@@ -28,7 +66,7 @@ def audit_selection(rows, slot, mode, pins):
             and before['tick'] <= empty['begin'] <= empty['tick'] <= entered['tick'] < empty['begin']+HZ//2
             and selected['tick']-empty['begin'] < 5*HZ, '控件身份或选入时限不符')
     check(empty, value='')
-    name = TARGETS[mode]
+    name = 'INVALID.NET' if invalid else TARGETS[mode]
     target = (slot/name).as_posix()
     check(entered, path=target, hash=pins[name], dialog=empty['dialog'], edit=empty['edit'], open=empty['open'])
     check(selected, path=target, revision=2)
@@ -45,6 +83,8 @@ def audit_selection(rows, slot, mode, pins):
             require('来源摘要' not in r['details'], '空网表残留来源')
         else:
             source = name if r is end and not invalid else 'A.NET'
+            if mode in LAYOUT and mode.endswith('-long'):
+                source = LONG_NET
             check(r, path=(slot/source).as_posix(), hash=pins[source], pads=[0,1], resolved=2,
                   query='' if first or (r is end and not invalid) else 'SOURCE_A')
             require('网络：SOURCE_'+source[0]+'\n' in r['details'] and pins[source] in r['details'], '映射来源不符')
