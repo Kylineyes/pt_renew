@@ -25,6 +25,7 @@
 #include <QTimer>
 #include <QEventLoop>
 #include <QWheelEvent>
+#include <QMouseEvent>
 #include <QWindow>
 #include <QToolButton>
 #ifdef PT_OFFLINE_SESSION
@@ -117,6 +118,66 @@ bool click(QWidget* w,QWidget* child,QPoint at) {
     const auto pt=child->mapTo(w,at);
     CHECK(ours(w) && !QApplication::activePopupWidget() && child->visibleRegion().contains(at) && w->childAt(pt)==child);
     QTest::mouseClick(w->windowHandle(),Qt::LeftButton,Qt::NoModifier,pt);
+    return true;
+}
+
+// Qt 认为窗口活动并不代表它是 Win32 前景。只记本窗口及布尔结果，不记录外部窗口身份。
+bool foregroundWitness(QWidget* top,const QString& stage,bool qtWait=true) {
+    const HWND hwnd=HWND(top->winId());
+    const auto front=GetForegroundWindow();
+    DWORD pid=0;
+    const auto tid=GetWindowThreadProcessId(hwnd,&pid);
+    LASTINPUTINFO info{sizeof(info)};
+    const bool unchanged=GetLastInputInfo(&info) && info.dwTime==stamp;
+    const bool exposed=top->isVisible() && top->windowHandle() && top->windowHandle()->isExposed();
+    const bool owned=tid==GetCurrentThreadId() && pid==GetCurrentProcessId();
+    const bool active=GetActiveWindow()==hwnd;
+    const bool focused=GetFocus()==hwnd;
+    const bool qtActive=QApplication::activeWindow()==top && top->isActiveWindow();
+    note({{"foregroundCheck",stage},{"hwnd",QString::number(top->winId())},{"thread",qint64(tid)},
+          {"exposed",exposed},{"owned",owned},{"unchanged",unchanged},{"hasFront",front!=nullptr},
+          {"frontMatches",front==hwnd},{"nativeActive",active},{"nativeFocus",focused},{"qtActive",qtActive},
+          {"qtFocus",QApplication::focusWidget()?QApplication::focusWidget()->objectName():QString()},
+          {"qtWait",qtWait}});
+    return qtWait && live && exposed && owned && unchanged && front==hwnd && active && focused && qtActive && ours(top);
+}
+
+// 仅观察目标画布实际收到的按下和释放，不能从选中状态倒推曾收到点击。
+struct CanvasClick final : QObject {
+    QJsonArray events;
+    bool eventFilter(QObject* target,QEvent* event) override {
+        const auto type=event->type();
+        if (type==QEvent::MouseButtonPress || type==QEvent::MouseButtonRelease || type==QEvent::MouseButtonDblClick) {
+            auto* mouse=static_cast<QMouseEvent*>(event);
+            const auto point=mouse->position().toPoint();
+            events.append(QJsonObject{{"press",type==QEvent::MouseButtonPress},{"release",type==QEvent::MouseButtonRelease},
+                                      {"left",mouse->button()==Qt::LeftButton},{"x",point.x()},{"y",point.y()},
+                                      {"guard",ours(static_cast<QWidget*>(target)->window())}});
+        }
+        return false;
+    }
+};
+
+bool witnessedClick(QWidget* top,BoardCanvas* area,QPoint at) {
+    CHECK(area && area->document() && !area->selection());
+    if (live) CHECK(foregroundWitness(top,"beforeClick"));
+    else CHECK(QApplication::platformName()=="offscreen");
+    CanvasClick witness;
+    area->installEventFilter(&witness);
+    const bool sent=click(top,area,at);
+    area->removeEventFilter(&witness);
+    const auto id=area->selection();
+    const bool hit=id && id->kind==PrimitiveKind::Track && id->index==0;
+    note({{"clickTarget",area->objectName()},{"hwnd",QString::number(top->winId())},{"events",witness.events},
+          {"x",at.x()},{"y",at.y()},{"hash",area->document()?area->document()->sha256:QString()},
+          {"focus",area->hasFocus()},{"hit",hit}});
+    CHECK(sent && hit && area->hasFocus() && witness.events.size()==2);
+    if (live) CHECK(foregroundWitness(top,"afterClick"));
+    for (int i=0;i<2;++i) {
+        const auto event=witness.events[i].toObject();
+        CHECK(event["press"].toBool()==(i==0) && event["release"].toBool()==(i==1)
+              && event["left"].toBool() && event["guard"].toBool() && event["x"].toInt()==at.x() && event["y"].toInt()==at.y());
+    }
     return true;
 }
 
@@ -538,8 +599,12 @@ struct Scene {
         w.show();
         CHECK(canvas && browser && info && attr && why && QTest::qWaitForWindowExposed(&w,1500));
         // 窗口暴露不等于激活。只等自然激活，仍在主窗声明的原期限内核前景和输入戳。
-        if (waitForActive) CHECK(QTest::qWaitForWindowActive(&w,500));
+        if (waitForActive) {
+            const bool active=QTest::qWaitForWindowActive(&w,500);
+            CHECK(foregroundWitness(&w,"activation",active));
+        }
         QTest::qWait(60);
+        if (waitForActive) CHECK(foregroundWitness(&w,"settled"));
         CHECK(ours(&w));
         CHECK(QApplication::focusWidget()==canvas);
         return true;
@@ -624,7 +689,7 @@ struct Scene {
         const auto boardPoint=canvas->mapTo(&w,canvas->boardToScreen(track).toPoint());
         CHECK(shot(&w,canvas,track,"board"));
         CHECK(inspectDigest(&w,info,doc->sha256) && inspectDigest(&w,details,browser->netlist()->sha256));
-        CHECK(shot(&w,canvas,track,"board-digests") && click(&w,canvas,canvas->mapFrom(&w,boardPoint)));
+        CHECK(shot(&w,canvas,track,"board-digests") && witnessedClick(&w,canvas,canvas->mapFrom(&w,boardPoint)));
         QTest::qWait(45);
         CHECK(canvas->selection() && shot(&w,canvas,track,"board-hit"));
         if (narrow) lib->resize(700,680);
@@ -640,7 +705,7 @@ struct Scene {
         }
         QTest::qWait(80);
         const auto libPoint=preview->mapTo(lib,preview->boardToScreen({0,0}).toPoint());
-        CHECK(shot(lib,preview,{},"library") && click(lib,preview,preview->mapFrom(lib,libPoint)));
+        CHECK(shot(lib,preview,{},"library") && witnessedClick(lib,preview,preview->mapFrom(lib,libPoint)));
         QTest::qWait(45);
         CHECK(preview->selection() && shot(lib,preview,{},"library-hit"));
         CHECK(inspectDigest(lib,source,lib->library()->sha256) && shot(lib,preview,{},"library-digest"));
@@ -1273,7 +1338,7 @@ struct Scene {
     }
 
     bool prepareCanvas(const QString& mode,LibraryBrowser*& lib) {
-        CHECK(selectFirst({250,300}));
+        CHECK(live && witnessedClick(&w,canvas,canvas->boardToScreen({250,300}).toPoint()));
         QTest::qWait(45);
         if (mode=="uia-canvas-board") return true;
         QJsonObject initial;
@@ -1281,7 +1346,7 @@ struct Scene {
         if (mode=="uia-canvas-swap") {
             CHECK(w.inspectFile(QFileInfo("MIXED.PCB").absoluteFilePath()));
             QTest::qWait(60);
-            CHECK(edit.revision()==3 && selectFirst({1000,1012}));
+            CHECK(edit.revision()==3 && witnessedClick(&w,canvas,canvas->boardToScreen({1000,1012}).toPoint()));
             QTest::qWait(45);
             return true;
         }
@@ -1294,11 +1359,13 @@ struct Scene {
         }
         lib=w.findChild<LibraryBrowser*>();
         CHECK(lib && (mode=="uia-canvas-lib" || mode=="uia-canvas-libclear"));
-        w.openLibrary(QFileInfo("OWN.LIB").absoluteFilePath());
+        // 不走 showBrowser() 中显式的 raise/activateWindow，只接受 show() 后的自然前景。
+        lib->show();
+        lib->requestLibrary(QFileInfo("OWN.LIB").absoluteFilePath());
         CHECK(drain(w) && lib->library() && QTest::qWaitForWindowExposed(lib,1200));
         QTest::qWait(80);
         auto* area=lib->findChild<BoardCanvas*>("libraryPreview");
-        CHECK(area && area->document() && click(lib,area,area->boardToScreen({0,0}).toPoint()));
+        CHECK(area && witnessedClick(lib,area,area->boardToScreen({0,0}).toPoint()));
         QTest::qWait(45);
         CHECK(area->hasFocus() && area->selection() && area->selection()->kind==PrimitiveKind::Track
               && area->selection()->index==0);

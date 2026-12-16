@@ -106,6 +106,10 @@ Windows v20/windows-lib，探针与父进程见 `fc689d5`；材料 5c275012…�
 
 离屏 v8 的两个独立实验在窗口已显示后用公开接口启动既有填充 A+NET，不阻塞线程池。早组初采 65.4933 ms，重新判断时 174.2209 ms，仍符合加载条件；菜单 C 执行一次，回收后无 PCB、NET 安装，修订 2，再载入 207 字节 B 至修订 3。迟组初采 65.7506 ms 同为加载，等待交付后在 998.7714 ms 重新判断为不符合，**不发 C**，只收起菜单，A 和 NET 成功各一次，两节点已映射。迟组是拒绝反例，不以整段耗时核准动作。该证据不能替代启动参数解析、正式 EXE 的 UIA 观测与真实送达。
 
+**早晚对照的事件次序。** [只读回放](../../../tools/ex030_provider/test_cli_priority_windows.py)原来先按阶段名建字典。保持磁盘原件不变，仅在内存中反转全部记录、重复阶段、更换决策 PID 或交换两次采样，旧语义检查都未拒绝。原件整槽摘要本来就能拒绝字节变更，这不是现场绕过。现在先用原创建和原等待核对进程、时限、请求和输入，再要求同一 PID、时钟不倒退、同一树根、两次采样严格递增。只接受 before → decision → empty → successor 或 before → decision → refused，核对当时的菜单、提示、历史、来源摘要和信号次数。其它场景如原生网表布局允许两次 result，不套用该唯一性约束。
+
+原件 v8/offline-b 两组仍通过，四个反例均拒绝。证据在 `.local-analysis/priority-one/` 的 v42/order-before.log、order-after.log 与 v43/order.log。v42/early-late.log 保留一次测试构造失败：迟组决策前一行是字体警告而非采样，复制它不构成重复阶段；改为按名称复制 decision，早晚各核八种反例。未重跑 8 MiB。结合[自然加载计时](parallel-save-hardening-live.md#ex030-cli-natural-window)与[旧请求回收](parallel-save-hardening-live.md#ex030-cli-accessible)，恢复打开后的安装耗时不是可取消窗口。正式 CLI 仍须同轮区分发出前加载、实际作废、B 前空板无 NET 和旧回调丢弃及回收，不能用命令通知或空板截图代替。
+
 <a id="stacked"></a>
 
 ### 保留三页签：空板上拖动图元属性窗

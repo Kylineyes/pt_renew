@@ -1,14 +1,15 @@
 """画布辅助说明只读回放。不能代替读屏器朗读或真实客户端验收。"""
 from copy import deepcopy
+from unittest.mock import MagicMock, Mock, patch
 import unittest
 
-from test_cli_priority_windows import BASE, digest, phases
+from test_cli_priority_windows import BASE, digest, events, phases
 from test_cli_cold_uia import common, sample
 from test_cli_library_dialog import inventory
 from h2_ownership import same, verify_wait
 import priority_windows as host
 from priority_projection import match_runtime
-from priority_uia import CANVAS_CASES, PASSIVE_CASES, HELP_CASES
+from priority_uia import CANVAS_CASES, PASSIVE_CASES, HELP_CASES, check_canvas_focus, check_click, observe
 from priority_uia_fields import MAIN, QT_CLASS, check, exact, inside, runtime, window
 
 OPERATOR = '01a2801a-284f-7188-830d-2a982323e27c'
@@ -211,6 +212,63 @@ class EmptyCanvasHelp(unittest.TestCase):
 
 
 class CanvasEvidence(unittest.TestCase):
+    @unittest.skipUnless((BASE/'v43/offline-events').is_dir(), '本机离屏事件原件')
+    def test_offscreen_delivery(self):
+        folder = 'v43/offline-events'
+        self.assertEqual(inventory(folder),'ad49fa8b2ff0ced436df31632e7989db45afa411afdb0ded0b1edb3ffbf221b3')
+        exe = host.ROOT/'build/priority-one/v43/priority.exe'
+        for mode in host.NOTICES:
+            path = folder+'/'+mode
+            host.audit(BASE/path,mode,exe,'9d2444a4f76f5de0088f08ebaee2ff5fcff74cc5fda4e66faa66e53b2a4d407a',False)
+            qt = phases(path)
+            clicks = [r for r in events(path) if 'clickTarget' in r]
+            for row,stage,target in zip(clicks,('board','library'),('boardCanvas','libraryPreview'),strict=True):
+                first,hit = qt[stage],qt[stage+'-hit']
+                check_click(row,target,first['hwnd'],first['hash'])
+                self.assertTrue(first['tick']<row['tick']<hit['tick'])
+                self.assertEqual([row['x']+first['area'][0],row['y']+first['area'][1]],first['point'])
+                for changed in (row['events'][::-1],row['events'][:1],row['events']*2,
+                                [row['events'][0],dict(row['events'][1],x=row['x']+1)]):
+                    with self.assertRaises(ValueError):
+                        check_click(dict(row,events=changed),target,first['hwnd'],first['hash'])
+
+    def test_focus_and_click_must_belong_to_same_window(self):
+        # 纯合成对照，不修改或拼接 Windows 与离屏原件。
+        def guard(stage,tick):
+            return dict(foregroundCheck=stage,tick=tick,pid=10,hwnd='17',thread=11,exposed=True,owned=True,
+                        unchanged=True,hasFront=True,frontMatches=True,nativeActive=True,nativeFocus=True,
+                        qtActive=True,qtWait=True,qtFocus='boardCanvas')
+        click = dict(clickTarget='boardCanvas',pid=10,hwnd='17',tick=4,hash='B',hit=True,focus=True,x=5,y=6,
+                     events=[dict(press=p,release=not p,left=True,guard=True,x=5,y=6) for p in (True,False)])
+        area = dict(hit=True,focus=True,id=2**32-9,rect=[1,2,30,40],description=BOARD,hash='B')
+        frame = dict(phase='canvas',pid=10,hwnd='17',tick=6,focus='boardCanvas',projection={'boardCanvas':area})
+        rows = [guard('activation',1),guard('settled',2),guard('beforeClick',3),click,guard('afterClick',5),frame]
+        node = dict(runtime=[42,17,4,-9],id=MAIN+'.boardCanvas',type=50026,rect=area['rect'],description=BOARD,
+                    focus=True,enabled=True,offscreen=False)
+        view = dict(focus=node['runtime'],after=node['runtime'],windows=[dict(hwnd=17,nodes=[node])])
+        data = dict(pid=10,thread=11,native=dict(front=17,focus=17,windows=[dict(hwnd=17)]),rounds=[view,deepcopy(view)])
+        check_canvas_focus('uia-canvas-board',rows,data,frame)
+        for i,changes in [(0,dict(frontMatches=False)),(1,dict(unchanged=False)),(2,dict(hwnd='18')),
+                          (3,dict(hit=False)),(3,dict(hash='A')),(4,dict(qtFocus='libraryPreview'))]:
+            with self.subTest(i=i,changes=changes), self.assertRaises(ValueError):
+                check_canvas_focus('uia-canvas-board',rows[:i]+[dict(rows[i],**changes)]+rows[i+1:],data,frame)
+        data['rounds'][1]['after'] = [42,17,4,-8]
+        with self.assertRaises(ValueError):
+            check_canvas_focus('uia-canvas-board',rows,data,frame)
+
+    def test_exit_before_ready_is_not_a_timeout(self):
+        # 父端只能解释窗口未声明的原因，不能补发声明或启动观察进程。
+        proc = Mock()
+        slot = MagicMock()
+        slot.__truediv__.return_value.exists.return_value = False
+        for code,elapsed,message in [(9,1,'窗口声明前目标已退出：9'), (0,2,'窗口声明前目标已退出：0'),
+                                     (None,3*host.HZ,'目标未按时声明窗口')]:
+            proc.poll.return_value = code
+            with self.subTest(code=code), patch('priority_uia.tick',side_effect=[100+elapsed]), \
+                 patch('priority_uia.create') as create, self.assertRaisesRegex(ValueError,message):
+                observe(slot,None,{'start':100},None,proc,None,None)
+            create.assert_not_called()
+
     @unittest.skipUnless((BASE/'v40/offline-notice').is_dir(), '本机离屏点选原件')
     def test_offscreen_click_and_focus(self):
         folder = 'v40/offline-notice'

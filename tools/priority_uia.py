@@ -61,6 +61,71 @@ def _reader(slot,exe,req,expected_code):
     return data
 
 
+def check_click(row, target, hwnd, source):
+    require(row['clickTarget']==target and row['hwnd']==hwnd and row['hash']==source
+            and row['hit'] is row['focus'] is True and type(row['x']) is type(row['y']) is int,
+            '点选目标、来源、命中或焦点不符')
+    require(same(row['events'],[dict(press=press,release=not press,left=True,guard=True,x=row['x'],y=row['y'])
+                               for press in (True,False)]), '画布未在同一点收到完整的左键按下和释放')
+
+
+def check_canvas_focus(mode, rows, data, frame):
+    # 只核主动分组。独立读端须在实际前景树中找到焦点，不能以后台副本的自报状态代替。
+    from priority_uia_fields import exact, runtime
+    require(mode in CANVAS_CASES and len(data['rounds'])==2 and same(*data['rounds'])
+            and 'passive' not in data['native'],
+            '必须是双轮主动画布对照')
+    main,front = str(data['native']['windows'][0]['hwnd']),frame['hwnd']
+    exact(data['native'],front=int(front),focus=int(front))
+    clicks = [('boardCanvas',main,'canvas' if mode=='uia-canvas-board' else 'before')]
+    if mode=='uia-canvas-swap':
+        clicks.append(('boardCanvas',main,'canvas'))
+    elif mode not in BOARD_CASES:
+        clicks.append(('libraryPreview',front,'loaded' if mode=='uia-canvas-libclear' else 'canvas'))
+    trace = [r for r in rows if 'foregroundCheck' in r or 'clickTarget' in r]
+    require(len(trace)==2+3*len(clicks) and all(r['pid']==data['pid'] for r in trace)
+            and all(a['tick']<b['tick'] for a,b in zip(trace,trace[1:])) and trace[-1]['tick']<frame['tick'],
+            '前景见证不完整、跨进程或错序')
+
+    def guard(row, stage, hwnd):
+        exact(row,foregroundCheck=stage,hwnd=hwnd,thread=data['thread'],exposed=True,owned=True,
+              unchanged=True,hasFront=True,frontMatches=True,nativeActive=True,nativeFocus=True,
+              qtActive=True,qtWait=True)
+    guard(trace[0],'activation',main)
+    guard(trace[1],'settled',main)
+    previous_shot = trace[1]['tick']
+    for i,(target,hwnd,phase) in enumerate(clicks):
+        before,row,after = trace[2+3*i:5+3*i]
+        guard(before,'beforeClick',hwnd)
+        guard(after,'afterClick',hwnd)
+        exact(after,qtFocus=target)
+        shot, = [r for r in rows if r.get('phase')==phase]
+        area = shot['projection'][target]
+        require(previous_shot<before['tick'] and after['tick']<shot['tick']<=frame['tick']
+                and shot['pid']==data['pid'] and shot['hwnd']==hwnd and area['focus'] is area['hit'] is True
+                and 0<=row['x']<area['rect'][2]-area['rect'][0] and 0<=row['y']<area['rect'][3]-area['rect'][1],
+                '点选与后验画布不符')
+        check_click(row,target,hwnd,area['hash'])
+        previous_shot = shot['tick']
+    focus = 'librarySearch' if mode=='uia-canvas-libclear' else clicks[-1][0]
+    exact(frame,focus=focus)
+    view = data['rounds'][0]
+    tree = view['windows'][-1]
+    exact(tree,hwnd=int(front))
+    node, = [n for n in tree['nodes'] if n['runtime']==view['focus']]
+    identity = runtime(view['focus'])
+    require(runtime(view['after'])==identity and identity[:3]==(42,int(front),4)
+            and isinstance(node['id'],str) and node['id'].split('.')[-1]==focus,
+            '外部焦点漂移或指向不同控件')
+    exact(node,focus=True,enabled=True,offscreen=False)
+    if focus=='librarySearch':
+        exact(node,type=50004)
+    else:
+        area = frame['projection'][focus]
+        require(identity==(42,int(front),4,area['id']-2**32), '外部焦点非同一画布')
+        exact(node,rect=area['rect'],description=area['description'],type=50026)
+
+
 def audit_reader(slot,exe,req):
     data=_reader(slot,exe,req,0)
     if req['mode'] in PROJECTIONS:
@@ -84,6 +149,8 @@ def audit_reader(slot,exe,req):
                 require(begin<timing['begin']<timing['cached']<timing['walked']<end, '窗口状态取样未夹住冷读')
                 begin=timing['walked']
             previous=end
+        if req['mode'] in CANVAS_CASES:
+            check_canvas_focus(req['mode'],rows,data,frame)
     return data
 
 
@@ -97,7 +164,9 @@ def observe(slot,exe,req,env,proc,launch,active):
         active(req['stamp'])
         require(proc.poll() is None and API.inspect(proc)==launch['child'],'主窗不属于原创建进程')
     while not (slot/'ready').exists():
-        require(proc.poll() is None and tick()<req['start']+3*HZ, '目标未按时声明窗口')
+        code=proc.poll()
+        require(code is None, f'窗口声明前目标已退出：{code}')
+        require(tick()<req['start']+3*HZ, '目标未按时声明窗口')
         time.sleep(.005)
     start=tick()
     guard()

@@ -33,6 +33,45 @@ def phases(folder):
     return {e['phase']:e for e in events(folder) if 'phase' in e}
 
 
+def cancel_phases(rows, case, pid, pins):
+    # 仅限 v8 的两个离屏分支。其它场景可能合法地多次记录同名阶段。
+    from h2_candidate import require
+    early = case == 'early'
+    expected = ['before', 'decision'] + (['empty', 'successor'] if early else ['refused'])
+    require(case in ('early', 'late') and rows and rows[0].get('mode') == case
+            and rows[0].get('platform') == 'offscreen' and rows[-1].get('closed') is True,
+            '不是完整的离屏早晚对照')
+    require(all(type(r.get('pid')) is int and r['pid'] == pid and type(r.get('tick')) is int
+                and '失败行' not in r and '超时' not in r for r in rows), '事件身份或结果不符')
+    require(all(a['tick'] <= b['tick'] for a,b in zip(rows, rows[1:])), '事件时间倒序')
+    stages = [r for r in rows if 'phase' in r]
+    require([r['phase'] for r in stages] == expected and
+            all(a['tick'] < b['tick'] for a,b in zip(stages, stages[1:])), '阶段缺失、重复或错序')
+    before, decision = stages[:2]
+    require(all(type(r.get('fromStart')) is int for r in stages[:2])
+            and 0 < before['fromStart'] < decision['fromStart'], '采样起点或次序不符')
+    require(before['tree']['root'] == decision['tree']['root'], '采样根窗口变化')
+    for row,pending in ((before,True), (decision,early)):
+        tree = row['tree']
+        fields = tree['fields']
+        installed = not pending
+        require(tree['pid'] == pid and row['busy'] is pending and fields['file.close']['enabled'] is True
+                and fields['file.open']['enabled'] is fields['file.save_as']['enabled'] is installed
+                and fields['status']['name'].startswith('正在后台读取板图' if pending else '已载入 A.PCB')
+                and fields['fileInfoText']['text'].startswith('尚未打开文件。') is pending,
+                '加载判定与当次窗口内容冲突')
+    for row in stages[2:]:
+        require(row['dirty'] is row['undo'] is row['redo'] is False and row['focus'] == 'boardCanvas',
+                '交付后的历史、修改状态或焦点不符')
+    if early:
+        empty, successor = stages[2:]
+        require(empty['hwnd'] == successor['hwnd'] and empty['commands'] == 1
+                and empty['file'].startswith('尚未打开文件。'), '缺少同窗关板后验')
+    name = 'B.PCB' if early else 'A.PCB'
+    require(stages[-1]['boards'] == 1 and pins[name] in stages[-1]['file'], '交付次数或来源摘要不符')
+    return {r['phase']:r for r in stages}
+
+
 @unittest.skipUnless((BASE/'v9/windows-metric').is_dir(), '独立验收原件仅在本机保留')
 class Replay(unittest.TestCase):
     def test_original_batches_and_exits(self):
@@ -106,8 +145,17 @@ class Replay(unittest.TestCase):
             self.assertTrue(rows['narrow']['tabs'][2]['clipped'])
 
     def test_early_vs_late(self):
+        import priority_windows as host
+        exe=ROOT/'build/priority-one/v8/priority.exe'
+        self.assertEqual(digest(exe),'94fb928767cf46e4443da311fe9501b55f907486a7d8a446dbb3bf1bd8bd9124')
+        materials='47fe71f6683975fa735d69337760bff371f0a1394de9ba49cb2a8aa49c95b848'
         for case in ('early','late'):
-            rows=phases('v8/offline-b/'+case)
+            folder='v8/offline-b/'+case
+            slot=BASE/folder
+            names=host.audit(slot,case,exe,materials,False)
+            pid=host.load(slot/'target-created.json')['child']['pid']
+            rows=cancel_phases(events(folder),case,pid,host.PINS)
+            self.assertEqual(list(rows),names)
             self.assertTrue(rows['before']['busy'])
             self.assertIs(rows['decision']['busy'],case=='early')
             if case=='early':
@@ -117,6 +165,30 @@ class Replay(unittest.TestCase):
             else:
                 self.assertEqual((rows['refused']['boards'],rows['refused']['commands']),(1,0))
                 self.assertIn('/A.PCB\n',rows['refused']['file'])
+
+    def test_cancel_rejects_mixed_and_reordered_rows(self):
+        import priority_windows as host
+        for case in ('early','late'):
+            rows=events('v8/offline-b/'+case)
+            pid=rows[0]['pid']
+            i=next(i for i,r in enumerate(rows) if r.get('phase')=='decision')
+            decision=rows[i]
+            before=next(r for r in rows if r.get('phase')=='before')
+            # 交换名称但不改时钟，避免仅靠时间倒序断言通过。
+            swapped=[dict(r,phase='before') if r is decision else dict(r,phase='decision') if r is before
+                     else r for r in rows]
+            def replace_decision(**changes):
+                return rows[:i]+[dict(decision,**changes)]+rows[i+1:]
+            variants = {
+                '整体倒序': rows[::-1], '阶段互换': swapped, '缺少决策': rows[:i]+rows[i+1:],
+                '重复决策': rows[:i]+[decision]+rows[i:], '跨进程': replace_decision(pid=pid+1),
+                '跨树': replace_decision(tree=dict(decision['tree'],pid=pid+1)),
+                '重复采样时刻': replace_decision(fromStart=before['fromStart']),
+                '加载判定冲突': replace_decision(busy=not decision['busy']),
+            }
+            for reason,changed in variants.items():
+                with self.subTest(case=case,reason=reason), self.assertRaises(ValueError):
+                    cancel_phases(changed,case,pid,host.PINS)
 
     def test_session_query_only(self):
         for case in ('cancel','allow'):
