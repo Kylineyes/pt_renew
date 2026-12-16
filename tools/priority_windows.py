@@ -14,7 +14,7 @@ from guest_runtime import digest
 from h2_candidate import parse, read, require, sha
 from h2_late_offline import environment
 from h2_ownership import claim, compact, create, HZ, load, tick, validate_clock, verify_wait
-from priority_uia import BINDING_CASES, NET_LOSS, STATE_CASES
+from priority_uia import BINDING_CASES, NET_LOSS, PROJECTIONS, STATE_CASES, CANVAS_CASES, PASSIVE_CASES
 from priority_net_selection import TARGETS, INVALID, LAYOUT, LONG_NET, audit_selection
 
 BASE = ROOT/'.local-analysis/priority-one'
@@ -30,7 +30,7 @@ OFFLINE = ('extreme','placement','tabs','early','late','edges')
 NOTICES = ('notice-wide','notice-narrow')
 OFFLINE_DIAGNOSTICS = ('stacked','lib-choose','switch-preview','switch-params') + NOTICES
 UIA_CASES = ('uia-main','uia-dirty','uia-tab','native-uia-net') + tuple(
-    case for case in BINDING_CASES if case not in NET_LOSS) + NET_LOSS + STATE_CASES
+    case for case in BINDING_CASES if case not in NET_LOSS) + NET_LOSS + PROJECTIONS
 WORKER_CASES = ('net-control','net-delete','copper-control','copper-delete')
 WORKER_PINS = {'ONE.PCB':'70ef48d9fac7fd03f5e11a417e07f6aa052b6e007397ae0c7cdb67db3a0d4dfc',
                'A.NET':'0da80a2084c51afccae3a1d7ef37077bf8b784556057afa215057e2a16f93049',
@@ -122,9 +122,10 @@ def approve(base, batch, pin, materials, worker_build=False, cold=False, selecti
             and all((case in WORKER_CASES)==worker_build and (case in UIA_CASES)==cold
                     and (case in SELECTION_CASES)==selection for case in permit['cases'])
             and permit['cases']==[case for case in VISIBLE if case in permit['cases']], '操作者、许可或期限不符')
-    if any(case in STATE_CASES for case in permit['cases']):
+    if any(case in PROJECTIONS for case in permit['cases']):
         from priority_candidate import verify
-        require(all(case in STATE_CASES for case in permit['cases']), '当前状态对照不得混批')
+        require(any(set(permit['cases'])<=set(group) for group in (STATE_CASES,CANVAS_CASES,PASSIVE_CASES)),
+                '当前状态对照不得混批')
         exe=ROOT/'build/priority-one'/base.parent.name/'priority.exe'
         verify(base.parent/'comparison.json',permit['comparison'],exe,materials)
         require(time.time_ns()<permit['until'], '比对后许可已过期')
@@ -289,7 +290,7 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
             print(mode,audit_binding(slot,exe,req),flush=True)
         print(mode,phases,flush=True)
         require(cohort(version)==(exe,materials), '探针或材料变化')
-    if any(case in STATE_CASES for case in cases):
+    if any(case in PROJECTIONS for case in cases):
         from priority_candidate import verify
         permit=read(base/'permit.json')
         require(sha(permit)==pin,'状态对照许可变化')

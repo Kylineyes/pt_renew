@@ -199,6 +199,34 @@ comtypes原atexit清理登记被本作用域持有，结束时执行原回调一
 
 <a id="explore-ex-046"></a>
 
-**截图不等于无障碍说明。** [画布顶端文字](async-product-file-dialog.md#canvas-notice)宽窗单行、窄窗两行，实图都能读到生产限制；但这五场画布节点的 Name 均为“板图工作区”，Value、LegacyValue、HelpText 均为空字符串。文件信息框另有生产限制，不能算画布自身的说明。未检查其他属性、库预览外部节点或实际朗读，见 [EX-046](../../exploration-backlog.md#ex-046)。
+**截图不等于无障碍说明。** [画布顶端文字](async-product-file-dialog.md#canvas-notice)宽窗单行、窄窗两行，实图都能读到生产限制；但这五场画布节点的 Name 均为“板图工作区”，Value、LegacyValue、HelpText 均为空字符串。文件信息框另有生产限制，不能算画布自身的说明。这批未采集 FullDescription，不能据此推断该属性的旧值。后续另核[画布 FullDescription](#canvas-accessibility)。
 
 证据 `.local-analysis/priority-one/v36/windows-projection/`（整槽 ebfbcee2…），材料 5cdc801d…，目标 b78fb2a9…、读端 d9bb4af1…。唯一操作者 Pi `01a27fdf-2945-7149-bbf1-81fa0c05c7d9`（cyxbmw/gpt-6.2-sol high）一次串行实测，逐张 read 五张主窗原图。协调者核实际图像载荷与原等待，五目标和五读端均退出 0，错管道无窗拒绝 5/2。[原件回放和反例](../../../tools/ex030_provider/test_cli_current_projection.py)另核两轮一致但内容错误、双端同时错源、清空与未加载混淆、时序越界和资格篡改。v36/ctest.xml 为 Release 离屏 26/26，replay.log、async.log 为 Python 196+12+202+11 项通过，pip check 无缺项。独立 H2 冻结专项 29/30，h2-offline.log 保留 test_hold 旧版源码拒绝，不计为通过。两份可重建编译对象删除 1651781 字节，归档 0，净减同额，见 cleanup.json。
+
+<a id="canvas-accessibility"></a>
+
+### 画布无障碍说明与换板边界
+
+产品范围 a5c85ac。[画布](../../../src/ui/BoardCanvas.cpp)原先只用 QPainter 绘制文案，设置了无障碍名称，但没有把文档限制设为无障碍描述。现从同一份摘要和限制语生成屏幕文字与 QWidget::accessibleDescription。只对视觉布局分行；宽度、字号变化不改辅助文本。安装文档时在清空选择的同步信号之前更新描述，重入换板时检查文档代次，不在外层返回后重写旧值。[导航测试](../../../tests/NavigationTests.cpp)覆盖两种文本、三种宽度、两个字号、点选、保留视图编辑及同步槽内清空再换入。
+
+**前景批未通过。** v37/windows-canvas 在首场暴露后组合断言 `ours(&w) && QApplication::focusWidget()==canvas` 失败，不能断言是画布失焦。v38/windows-active 将断言拆开，在原 3 秒窗口声明期限内等自然激活：Qt 活动检查通过，随后 `ours(&w)` 未通过。该检查还要求窗口仍暴露、Win32 前景及线程归属正确和输入戳不变。两批均在首个点击、声明及读端启动之前结束，目标原等待 9、父端 1，各零张图，未强激活；不拿后续数据改判。
+
+**Windows 无输入双轮。** v39/windows-passive 是单独许可的诊断，不是前景失败回落。只测链接同一产品库的自有窗口。用 WA_ShowWithoutActivating，要求系统前景保持不变、测试线程无活动窗与焦点、输入戳不变。目标用 inspectFile、无修改时的 file.close 和库的 loadLibrary／clearLibrary 准备状态，不投递键鼠。[读端](../../../tools/PriorityUia.cpp)只访问本槽 PID 的主窗和非模态库窗，不查询外部焦点。被动证据标记 passive=true，native.front 和 focus 为 0，双轮全局焦点字段为 null。ready.front 仅指本次采图窗口，不是系统前景。每轮开始前及最后一棵树遍历后各一次 Qt 回执，要求身份、说明、矩形和焦点代次稳定。下表从父端观察起点计至读端原等待，含启动和四次同步，原限 5 秒。
+
+| 状态 | UIA FullDescription 与自有 Qt 客户区图对照 | 耗时 ms |
+| --- | --- | ---: |
+| B.PCB | 当前工作副本 · 5 个图元 · 可另存为新 PCB · 轮廓近似，不可用于生产输出 | 152.889 |
+| 换入 MIXED.PCB | 同一画布变为 3 个图元，保留生产限制 | 149.353 |
+| 关闭 B.PCB | 同一画布仍可见，说明和来源均为空 | 123.612 |
+| 打开 OWN.LIB | LIB 只读预览 · 1 个图元 · 未放置到板图，不支持编辑或保存 | 167.927 |
+| 清空当前库 | Qt 预览隐藏且说明为空，两棵树均不再列出该节点，主板仍为 5 个图元 | 156.614 |
+
+主板宽 402，图中文字分两行，辅助说明不含视觉换行。库预览宽 873。两者均保留 Name“板图工作区”、Qt Client 角色与 UIA 50026，Value、LegacyValue、HelpText 仍为空。库窗有 owner 但非模态，主窗保持启用；预览节点在主窗和库窗两棵树均出现，RuntimeId 指向**库窗**，不是两个独立画布。按完整 ID、窗口归属、Qt 唯一号和矩形联合验证，不能按同名或树内顺序定位。非活动窗口的部分页签和表项仍自报焦点，不能据此投递。
+
+**点击边界。** v40/offline-notice 使用同一产品库的离屏交互，对主板及库分别验证宽窗、窄窗。四次按选取摘要或点选前的投影坐标点击，均选中首条走线，焦点分别为 boardCanvas 或 libraryPreview。不能把离屏点选、Windows 被动读取拼成一次前景验收；未验证读屏器实际朗读。前景双轮加点击、正式客户端及其原判据仍见 [EX-035](../../exploration-backlog.md#ex-035)。
+
+<a id="empty-canvas-help"></a>
+
+**空板帮助。** uia-read-clear/canvas.png 可见清板成功，但空板操作帮助末行被截断。空板分支的 banner 高 100，扣除上下边距只留 80；与有文档时的分行提示是不同绘制路径。初始空板及不同字号尚待核对，见 [EX-047](../../exploration-backlog.md#ex-047)。
+
+证据 `.local-analysis/priority-one/v37～v40/`。唯一操作者 Pi `01a2801a-284f-7188-830d-2a982323e27c`（cyxbmw/gpt-6.2-sol high），逐张 read v39 全部 10 张 Qt 客户区原图，协调核实图像字节、实际模型与原等待。v39 整槽 4390dc92…，材料 f17c4b3f…，比对 a7ce20b8…，目标 7f774885…、读端 77f59267…，五对进程均退出 0。v37～v39 错管道无窗拒绝 5/2，未启动 H2。[回放与反例](../../../tools/ex030_provider/test_cli_canvas_accessibility.py)分开验证两次拒绝、无输入样本、同错双轮及离屏命中。v37/ctest.xml 为 Release 离屏 26/26；v37/async.log 和 v39/replay.log 为 Python 202+11+202+12 项通过，pip check 无缺项。v37/h2-offline.log 为冻结专项 29/30，test_hold 仍因检出不同拒绝；[旧冻结 147 份](../product/parallel-save-hardening-live.md#h2-renew-readiness)摘要一致。各槽 cleanup.json 记录删除 7 个可重建编译对象共 7,566,954 字节，归档 0，净减同额。

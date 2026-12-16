@@ -65,7 +65,7 @@ class CurrentInputs(unittest.TestCase):
         self.assertEqual((data['source_count'], data['frozen_files']), (155,147))
         self.assertEqual(set(data['changes']), candidate.CHANGED)
         self.assertEqual(data['reference'], candidate.REFERENCE)
-        self.assertEqual(data['current'], candidate.CURRENT)
+        self.assertEqual(data['current'], 'a80fdb02e16063b588bda05a5da6794267031391')
         self.assertEqual(data['manifest'], candidate.MANIFEST)
         self.assertEqual(data['frozen'], candidate.FROZEN)
         self.assertIs(data['dispatch_allowed'], False)

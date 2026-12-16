@@ -7,6 +7,10 @@ from h2_ownership import API, HZ, claim, create, load, same, tick, verify_wait
 
 
 STATE_CASES = ('uia-state-empty','uia-state-loaded','uia-state-retained','uia-state-cleared','uia-state-narrow')
+BOARD_CASES = ('uia-canvas-board','uia-canvas-swap','uia-canvas-clear')
+CANVAS_CASES = BOARD_CASES + ('uia-canvas-lib','uia-canvas-libclear')
+PASSIVE_CASES = tuple(case.replace('uia-canvas-', 'uia-read-') for case in CANVAS_CASES)
+PROJECTIONS = STATE_CASES + CANVAS_CASES + PASSIVE_CASES
 NET_LOSS = ('native-loss-empty', 'native-loss-error', 'native-loss-settle', 'native-loss-timeout')
 NET_WATCH = ('native-net-watch', 'native-net-refocus', 'native-net-revert', 'native-net-abort', 'native-loss-settle')
 INTERRUPTIONS = ('uia-abort', 'native-net-abort')
@@ -34,9 +38,15 @@ def _reader(slot,exe,req,expected_code):
     require(data['initialized'] in (0,1) and data['uninitialized'] is True and data['restored'] is True,
             'COM 或 DPI 收尾不符')
     main,front=int(ready['main']),int(ready['front'])
-    expected=[main] if req['mode'] in ('uia-main', *STATE_CASES) else [main,front]
-    require(len(set(expected))==len(expected) and data['native']['front']==front
-            and [w['hwnd'] for w in data['native']['windows']]==expected,'前景与主窗、模态归属不符')
+    passive=req['mode'] in PASSIVE_CASES
+    expected=[main] if req['mode'].replace('uia-read-','uia-canvas-') in ('uia-main', *STATE_CASES, *BOARD_CASES) else [main,front]
+    if passive:
+        require(ready['passive'] is True and data['native']['passive'] is True and data['native']['focus']==0
+                and all(r['focus'] is None and r['after'] is None for r in data['rounds']), '被动测量不允许读取前景焦点')
+    else:
+        require('passive' not in data['native'] and not ready.get('passive'), '前景对照不能使用被动测量')
+    require(len(set(expected))==len(expected) and data['native']['front']==(0 if passive else front)
+            and [w['hwnd'] for w in data['native']['windows']]==expected,'前景与目标窗口归属不符')
     rounds=data['rounds']
     require('失败行' not in data and all([r['hwnd'] for r in view['windows']]==expected for view in rounds),
             '读取异常或窗口顺序不符')
@@ -51,23 +61,27 @@ def _reader(slot,exe,req,expected_code):
 
 def audit_reader(slot,exe,req):
     data=_reader(slot,exe,req,0)
-    if req['mode'] in STATE_CASES:
+    if req['mode'] in PROJECTIONS:
         rows=[parse(line) for line in read(slot/'events.jsonl').splitlines()]
         frame,=[r for r in rows if r.get('phase')=='canvas']
         samples=[r for r in rows if 'sample' in r]
-        require(slot.name==req['mode'] and len(samples)==4 and len(data['timings'])==2,
-                '缺少主窗状态样本')
+        windows=[w['hwnd'] for w in data['native']['windows']]
+        require(slot.name==req['mode'] and len(samples)==4 and int(frame['hwnd'])==windows[-1]
+                and [t['hwnd'] for t in data['timings']]==windows*2, '缺少窗口状态样本')
         for i,row in enumerate(samples):
             require(row['pid']==data['pid'] and row['thread']==data['thread'] and row['front']==frame['hwnd']
                     and same(row['sample'],i) and same(row['generation'],0)
                     and same(row['projection'],frame['projection']) and all(
                         read(slot/f'sample-{i}.{suffix}')==req['nonce'].encode() for suffix in ('ask','ack')),
                     '主窗、焦点代次、同步凭据或状态发生变化')
-        for i,timing in enumerate(data['timings']):
-            previous=data['started'] if not i else samples[1]['tick']
-            require(timing['hwnd']==int(frame['hwnd']) and frame['tick']<previous<samples[i*2]['tick']
-                    <timing['begin']<timing['cached']<timing['walked']<samples[i*2+1]['tick']<data['finished'],
-                    '主窗状态取样未夹住冷读')
+        previous=data['started']
+        for i in range(2):
+            begin,end=samples[2*i]['tick'],samples[2*i+1]['tick']
+            require(frame['tick']<previous<begin and end<data['finished'], '窗口同步点时序错误')
+            for timing in data['timings'][i*len(windows):(i+1)*len(windows)]:
+                require(begin<timing['begin']<timing['cached']<timing['walked']<end, '窗口状态取样未夹住冷读')
+                begin=timing['walked']
+            previous=end
     return data
 
 
