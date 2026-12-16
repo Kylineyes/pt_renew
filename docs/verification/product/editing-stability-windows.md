@@ -56,7 +56,7 @@
 
 - v1 Windows far 宏冲突，v2～v7 保留创建超时、离屏对话框后无活动窗、无元件时检索不可用、Windows 路径分隔符比较和菜单焦点问题。离屏远移仅用公开 API 构造位移，不声称离屏移动框通过。v8、v10 首个离屏进程也曾超过 2 秒创建限制，未交接，不扩大预算。字体及插件警告见原事件。
 - v8 首个 Windows 远移实例在底层检查失败，进程返回 9、无图、尚未移动。固定偏移 8 与 v9 测得的样式检查框左缘 9 不符。v9 首次许可分派时已经过期，仅有 permit 未启动；重新预检、独立新批按样式中心 16 执行。原失败、许可和各次退出不合并计数。
-- 本机 Release CTest 26/26（53.56 秒），Python 相关回归 138 项通过。另跑 tests 下 test_async_product*.py：202 项中 201 项通过、1 项错误。当前解释器缺少 mcp，原管道模拟的 CallToolResult 序列化未完成（async-regression.log）。未安装依赖、未跳过或改写断言，不声称外部客户端可用。见 full.xml、final-regression.log、[七项原件及异常回放](../../../tools/ex030_provider/test_cli_priority_windows.py)。清理 13 个未占用的可重建对象，共 12720476 字节，归档 0、净减同额；保留独立产品构建、输入和失败证据。可见启动和版本绑定由[持有者](../../../tools/priority_windows.py)复核，测试命令不签发现场许可。
+- 本机 Release CTest 26/26（53.56 秒），Python 相关回归 138 项通过。另跑 tests 下 test_async_product*.py：202 项中 201 项通过、1 项错误。当时解释器缺少 mcp，原管道模拟的 CallToolResult 序列化未完成（async-regression.log）。随后[补齐 SDK](../../qt-development.md#异步客户端回归所需-python-sdk)，原断言不变，202/202 通过，不声称外部客户端可用。见 full.xml、final-regression.log、[七项原件及异常回放](../../../tools/ex030_provider/test_cli_priority_windows.py)。清理 13 个未占用的可重建对象，共 12720476 字节，归档 0、净减同额；保留独立产品构建、输入和失败证据。可见启动和版本绑定由[持有者](../../../tools/priority_windows.py)复核，测试命令不签发现场许可。
 - 本批改动了两份产品源码与两个测试文件。原 H2 冻结清单摘要仍为 e15febe0…，但对新检出执行原资格预检会按设计拒绝“当前 src/tests/根 CMake 偏离指定检出”。原件只读，不能直接换摘要或把旧资格移植到新版。正式 H2 未启动。
 
 ~~~powershell

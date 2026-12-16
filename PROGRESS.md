@@ -32,8 +32,8 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 
 ## 接下来：先补齐载入保护和现场验证
 
-1. **载入、关板与另存**（[EX-030](docs/exploration-backlog.md#ex-030)）。[Windows 诊断九帧](docs/verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核关板、无网表、后继板与退出；[离屏计时](docs/verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)证明不能把“打开”恢复后的安装耗时计入取消窗口。[早晚送达对照与实机拖动](docs/verification/product/editing-stability-windows.md#timing)发现缩窄会截断页签；仍需在正式程序中不依赖遮挡或裁切，验证加载中关板、后继板不继承旧网表。Windows 原生另存框内换板和外部异步确认框重入（H2）分别验收。
-2. **编辑和结果归属**。已修复[放置参数过期覆盖加载提示](docs/verification/product/editing-stability-windows.md#focus)，[会话询问](docs/verification/product/editing-stability-windows.md#session)仅核自有窗口，[NET 与铜分析](docs/verification/async/async-result-boundaries.md#worker-overlap)已核工作线程离屏过期分支。另需外部输入、独立会话环境和门内实图。
+1. **载入、关板与另存**（[EX-030](docs/exploration-backlog.md#ex-030)）。[Windows 诊断九帧](docs/verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核关板、无网表、后继板与退出；[离屏计时](docs/verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)证明不能把“打开”恢复后的安装耗时计入取消窗口。[早晚送达对照与实机拖动](docs/verification/product/editing-stability-windows.md#timing)发现缩窄会截断页签；仍需在正式程序中不依赖遮挡或裁切，验证加载中关板、后继板不继承旧网表。[Windows 原生另存框](docs/reference/editing/pcb-save-as.md#native-save-result)已核同步换板后的拒写；[H2](docs/verification/product/parallel-save-hardening-live.md#h2-renew)已重建，正式外部验收未启动。
+2. **编辑和结果归属**。已修复[放置参数过期覆盖加载提示](docs/verification/product/editing-stability-windows.md#focus)，[会话询问](docs/verification/product/editing-stability-windows.md#session)仅核自有窗口，[NET 与铜分析](docs/verification/async/async-result-boundaries.md#worker-overlap)已核工作线程离屏过期分支。另需外部输入、系统退出带外见证和门内实图。
 3. **扩大可用范围前**。核对[原软件往返](docs/exploration-backlog.md#ex-009)、[大板响应](docs/exploration-backlog.md#ex-027)和[干净 Windows 部署](docs/exploration-backlog.md#ex-040)。待设计的产品扩展包括[编辑吸附与取整规则](docs/exploration-backlog.md#ex-028)、[走线属性和其他图元写出](docs/exploration-backlog.md#ex-043)。先明确可撤销、可重开和原件保护条件，再决定开放范围，不是发版承诺。
 
 <a id="remaining"></a>

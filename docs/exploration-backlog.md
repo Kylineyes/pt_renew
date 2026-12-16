@@ -374,18 +374,18 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：研究中；负责人：协调 Pi；分支：test/priority-one-authorized；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。本机独立环境原生另存，H2 新来源和独立审批预核。
+- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-authorized；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。原生同步换板已核；正式 CLI 存在遮挡，H2 需新现场链与当批双批准。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
-- 已知：[产品主窗](verification/product/parallel-save-hardening-live.md#ex030-target-windows)及[同批离线宿主](verification/product/parallel-save-hardening-live.md#ex030-target-host)已核部分重入保护。[正式 CLI 旧样本](verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只完成正常载入；[关板先后](verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)及[旧回调对照](verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)表明，B 的修订、空板、无网表和旧任务回收须分别取证。[Windows 诊断九帧](verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核受控关板到 B 和正常退出，不是默认布局。[自然加载计时](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[早晚送达、页签拖动](verification/product/editing-stability-windows.md#timing)排除用安装耗时或裁切页签补证。[H2 转场](verification/product/parallel-save-hardening-live.md#ex030-p2-late)是同步对照，[异步宿主](verification/product/parallel-save-hardening-live.md#ex030-h2-late)和[独立资格](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)不代替正式外部验收。Qt 文件框不能代替 Windows 原生框。
+- 已知：[产品主窗](verification/product/parallel-save-hardening-live.md#ex030-target-windows)及[同批离线宿主](verification/product/parallel-save-hardening-live.md#ex030-target-host)已核部分重入保护。[正式 CLI 旧样本](verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只完成正常载入；[关板先后](verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)及[旧回调对照](verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)表明，B 的修订、空板、无网表和旧任务回收须分别取证。[Windows 诊断九帧](verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核受控关板到 B 和正常退出，不是默认布局。[自然加载计时](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[早晚送达、页签拖动](verification/product/editing-stability-windows.md#timing)排除用安装耗时或裁切页签补证。[H2 转场](verification/product/parallel-save-hardening-live.md#ex030-p2-late)是同步对照，[异步宿主](verification/product/parallel-save-hardening-live.md#ex030-h2-late)和[独立资格](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)不代替正式外部验收。[新包无目标握手](verification/product/parallel-save-hardening-live.md#h2-renew)已核，未签发。[Windows 原生框](reference/editing/pcb-save-as.md#native-save-result)已核取消及同步换板后接受新路径拒写。
 - 要回答：嵌套原生框／放弃确认期间同步替换、旧载入返回或修订变化时，当前实际窗口是否始终保留正确文档、历史、busy 和保存点？
-- 完成条件：只补[原生另存框内重入](reference/editing/pcb-save-as.md#windows-native-save-dispatch)、[正式启动作废](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)与[外部 H2](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)真实时序，核对窗口、文档、历史、保存点及退出。不复跑已验路径，不混用候选。
+- 完成条件：原生同步换板限于已验路径，继续补[正式启动作废](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)与[外部 H2](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)真实时序，核对窗口、文档、历史、保存点及退出。不复跑已验路径，不混用候选。
 
 <a id="ex-032"></a>
 
 ### EX-032 系统会话结束时未保存文档与后台任务保护
 
-- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核自有窗口询问；真实注销及无交互仍需一次性环境与带外见证。
+- 状态：受阻；负责人：协调 Pi；分支：test/priority-one-windows；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核自有窗口询问；用户已确认本机是隔离环境，真实注销及无交互仍需带外见证和收尾。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[退出保护](history/editing/basic-editing.md#explore-ex-032)。
 - 已知：[自有窗口询问](verification/product/editing-stability-windows.md#session)已走 Qt Windows commitDataRequest，确认与取消返回不同，模拟系统取消后保留历史并排空旧回调。插件允许交互，不能代表无交互强制注销。
@@ -418,10 +418,10 @@
 
 ### EX-035 真实 Qt／UIA、冷探针时限与完整客户端链
 
-- 状态：研究中；负责人：协调 Pi；分支：test/priority-one-authorized；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。补齐 Scoop Python 的 MCP SDK 并复核序列化。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：运行兼容。依赖：无，可先独立研究。
 - 原文细节：[对象生命周期](history/async/uia-object-lifecycle-worker.md#explore-ex-035)；[时限](verification/async/async-product-deadlines.md#explore-ex-035)；[探针](verification/async/async-product-probe-runtime.md#explore-ex-035)；[证据边界](topics/engineering.md#explore-ex-035)；[门闩](verification/async/async-product-gate-binding.md#explore-ex-035)；[驱动](verification/async/async-product-drivers.md#explore-ex-035)；[文件框](verification/async/async-product-file-dialog.md#explore-ex-035)。
-- 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。当前基础解释器还缺 mcp，模拟连接的 SDK 序列化未通过；见[本机验证边界](verification/product/editing-stability-windows.md#复核与失败保留)。
+- 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。[本机补齐 MCP 2.3.0](qt-development.md#异步客户端回归所需-python-sdk)后模拟连接与异步回归 202/202 通过，不代替现场或冻结依赖。
 - 要回答：真实 Qt 控件／owner／焦点／DPI 和默认按钮是否符合严格适配；整窗冷探针及模型读图、编辑、release、失败退出能否满足原预算并完成原创建者见证？
 - 完成条件：先做有边界的真实兼容验证再评估竞争准备；保持 5 秒／32 次、20／50／55／60 秒和 600／900 秒原预算，完整审计输入、实际 read、原退出链及失败，不靠加时或降低检查追通过。
 
