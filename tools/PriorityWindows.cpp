@@ -1,0 +1,477 @@
+// 第一优先级：同批产品库的独立交互探针。不向桌面、发行进程或第三方窗口发键。
+#include "CliProbeCommon.h"
+#include "ui/LibraryBrowser.h"
+#include <QCryptographicHash>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QSessionManager>
+#include <QTimer>
+#include <QWheelEvent>
+#include <QWindow>
+#include <QToolButton>
+
+namespace {
+using namespace pt;
+qint64 tick() { LARGE_INTEGER t{}; QueryPerformanceCounter(&t); return t.QuadPart; }
+bool live=false;
+DWORD stamp=0;
+QFile journal;
+void note(QJsonObject obj) {
+    obj["tick"]=tick(); obj["pid"]=qint64(GetCurrentProcessId());
+    auto line=QJsonDocument(obj).toJson(QJsonDocument::Compact)+'\n';
+    if (journal.write(line)!=line.size() || !journal.flush()) std::abort();
+}
+void message(QtMsgType level,const QMessageLogContext&,const QString& text) {
+    if (level>=QtWarningMsg) note({{"warning",text}});
+}
+bool ours(QWidget* w) {
+    if (!w || !w->isVisible() || !w->windowHandle() || !w->windowHandle()->isExposed()) return false;
+    if (!live) return true;
+    LASTINPUTINFO info{sizeof(info)};
+    DWORD pid=0;
+    auto hwnd=GetForegroundWindow();
+    return hwnd && hwnd==HWND(w->winId()) && GetWindowThreadProcessId(hwnd,&pid)==GetCurrentThreadId()
+        && pid==GetCurrentProcessId() && GetLastInputInfo(&info) && info.dwTime==stamp;
+}
+#define CHECK(x) do { if (!(x)) { note({{"失败行",__LINE__},{"条件",#x}}); return false; } } while (false)
+
+// 只抓当前测试窗口的 Qt 客户区，禁止回落到桌面或其它窗口。
+bool capture(QWidget* w,const QString& phase,QJsonObject record={}) {
+    const auto begin=tick();
+    CHECK(ours(w));
+    record["phase"]=phase;
+    record["hwnd"]=QString::number(w->winId());
+    record["focus"]=QApplication::focusWidget()?QApplication::focusWidget()->objectName():QString();
+    if (live) {
+        const auto image=w->grab();
+        QFile file(phase+".png");
+        CHECK(!image.isNull() && file.open(QIODevice::NewOnly|QIODevice::WriteOnly) && image.save(&file,"PNG") && file.flush());
+        file.close();
+        CHECK(file.open(QIODevice::ReadOnly));
+        record["sha"]=QString::fromLatin1(QCryptographicHash::hash(file.readAll(),QCryptographicHash::Sha256).toHex());
+    }
+    CHECK(ours(w));
+    record["elapsed"]=tick()-begin;
+    CHECK(record["elapsed"].toInteger()<5000000);
+    note(record);
+    return true;
+}
+bool drain(MainWindow& w) {
+    return QTest::qWaitFor([&]{return w.findChildren<QFutureWatcherBase*>().isEmpty()
+        && QThreadPool::globalInstance()->activeThreadCount()==0;},3000);
+}
+bool key(QWidget* w,Qt::Key k,Qt::KeyboardModifiers mods=Qt::NoModifier) {
+    const auto start=tick();
+    CHECK(ours(w));
+    auto* focus=QApplication::focusWidget();
+    note({{"key",int(k)},{"modifiers",int(mods)},{"focus",focus?focus->objectName():QString()},
+          {"active",w->isActiveWindow()},{"popup",bool(QApplication::activePopupWidget())}});
+    CHECK(focus && focus->window()==w && w->isActiveWindow());
+    QTest::keyClick(w->windowHandle(),k,mods);
+    CHECK(tick()-start<5000000);
+    return true;
+}
+bool click(QWidget* w,QWidget* child,QPoint at) {
+    const auto pt=child->mapTo(w,at);
+    CHECK(ours(w) && !QApplication::activePopupWidget() && child->visibleRegion().contains(at) && w->childAt(pt)==child);
+    QTest::mouseClick(w->windowHandle(),Qt::LeftButton,Qt::NoModifier,pt);
+    return true;
+}
+
+struct Scene {
+    MainWindow w;
+    BoardCanvas* canvas=w.findChild<BoardCanvas*>("boardCanvas");
+    NetlistBrowser* browser=w.findChild<NetlistBrowser*>();
+    QPlainTextEdit* info=w.findChild<QPlainTextEdit*>("fileInfoText");
+    QPlainTextEdit* attr=w.findChild<QPlainTextEdit*>("selectionText");
+    QLabel* why=w.findChild<QLabel*>("trackPlacementAvailability");
+    const BoardEditSession& edit=w.editSession();
+    QSignalSpy boards{&w,&MainWindow::boardLoadFinished}, commands{&w,&MainWindow::commandInvoked};
+    QAction* action(const char* name) {return w.findChild<QAction*>(name);}
+    bool expose() {
+        w.show();
+        CHECK(canvas && browser && info && attr && why && QTest::qWaitForWindowExposed(&w,1500));
+        QTest::qWait(60);
+        CHECK(ours(&w) && QApplication::focusWidget()==canvas);
+        return true;
+    }
+    bool frame(const QString& stage,QJsonObject record={}) {
+        record["revision"]=qint64(edit.revision());record["dirty"]=edit.dirty();
+        record["undo"]=edit.canUndo();record["redo"]=edit.canRedo();
+        record["file"]=info->toPlainText();record["attr"]=attr->toPlainText();
+        record["availability"]=why->text();record["hint"]=w.statusBar()->currentMessage();
+        record["commands"]=qint64(commands.size());record["boards"]=qint64(boards.size());
+        return capture(&w,stage,record);
+    }
+    bool selectFirst(QPointF point) {
+        CHECK(click(&w,canvas,canvas->boardToScreen(point).toPoint()));
+        auto id=canvas->selection();
+        CHECK(id && id->kind==PrimitiveKind::Track && id->index==0 && QApplication::focusWidget()==canvas);
+        return true;
+    }
+    bool reset() {
+        CHECK(key(&w,Qt::Key_0,Qt::ControlModifier));
+        QTest::qWait(35);
+        CHECK(canvas->zoom()==1.0 && !commands.isEmpty() && commands.last().first().toString()=="view.reset");
+        return true;
+    }
+    bool extreme() {
+        CHECK(w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
+        auto* layers=w.findChild<QListWidget*>("layerList");
+        CHECK(layers && layers->count()>=6);
+        auto* item=layers->item(5);
+        const auto row=layers->visualItemRect(item);
+        CHECK(click(&w,layers->viewport(),QPoint(row.x()+8,row.center().y())) && !canvas->layerVisible(6));
+        CHECK(selectFirst({250,300}));
+        if (!live) {
+            // 离屏插件关闭模态框后没有活动窗，只在这一组用公开 API 构造远移起点。
+            CHECK(w.moveSelectedTrack({900000,900000}));
+        } else {
+            CHECK(key(&w,Qt::Key_M));
+            auto* menu=w.findChild<QMenu*>("menu.M");
+            CHECK(menu && QApplication::activePopupWidget()==menu && ours(&w));
+            bool accepted=false;
+            QTimer::singleShot(45,&w,[&]{
+                auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d || !ours(d) || d->objectName()!="moveTrackDialog") return;
+                auto* x=d->findChild<QLineEdit*>("moveDeltaX");
+                auto* y=d->findChild<QLineEdit*>("moveDeltaY");
+                if (!x || !y || QApplication::focusWidget()!=x) return;
+                x->selectAll();QTest::keyClicks(x,"900000");
+                if (!key(d,Qt::Key_Tab) || QApplication::focusWidget()!=y) return;
+                y->selectAll();QTest::keyClicks(y,"900000");
+                if (x->text()!="900000" || y->text()!="900000" || !capture(d,"offset")) return;
+                accepted=key(d,Qt::Key_Return);
+            });
+            QTest::keyClick(menu->windowHandle(),Qt::Key_T);
+            CHECK(accepted && commands.size()==1 && commands.first().first().toString()=="move.track");
+        }
+        QTest::qWait(60);
+        const QPointF mid(900250,900300);
+        CHECK(edit.revision()==3 && edit.dirty() && !canvas->rect().contains(canvas->boardToScreen(mid).toPoint()));
+        CHECK(reset());
+        auto readTrack=[&](bool distant,const QString& stage) {
+            const auto& line=edit.document()->tracks.first();
+            const auto center=distant?mid:QPointF(250,300);
+            CHECK(line.start==center-QPointF(150,200) && line.end==center+QPointF(150,200) && line.width==10 && line.layer==1);
+            CHECK(!canvas->layerVisible(6) && selectFirst(center) && attr->isVisible());
+            const auto text=attr->toPlainText();
+            for (const auto n:{line.start.x(),line.start.y(),line.end.x(),line.end.y()}) CHECK(text.contains(QString::number(int(n))+" mil"));
+            CHECK(text.contains("线宽：10 mil") && text.contains("长度：500 mil"));
+            auto pos=canvas->boardToScreen(center);
+            return frame(stage,{{"x",pos.x()},{"y",pos.y()},{"zoom",canvas->zoom()},
+                {"lengthPx",QLineF(canvas->boardToScreen(line.start),canvas->boardToScreen(line.end)).length()}});
+        };
+        // 不将亚像素对象的精确浮点位置当作实际可点击像素，单独审计附近整数点的命中率。
+        auto fit=[&](const QString& phase) {
+            BoardHitTester hit;hit.setDocument(edit.document());
+            const auto center=canvas->boardToScreen(mid);
+            const auto rounded=center.toPoint();
+            const auto tol=QLineF(canvas->screenToBoard(rounded),canvas->screenToBoard(rounded+QPoint(6,0))).length();
+            int candidates=0,matched=0;
+            for (int x=-6;x<=6;++x) for (int y=-6;y<=6;++y) {
+                const auto p=rounded+QPoint(x,y);
+                if (QLineF(p,center).length()>5.99) continue;
+                ++candidates;
+                if (hit.hitTest(canvas->screenToBoard(p),tol,{1}).contains({PrimitiveKind::Track,0})) ++matched;
+            }
+            CHECK(matched==candidates && candidates>100);
+            note({{"phase",phase},{"x",center.x()},{"y",center.y()},{"tested",candidates},{"matched",matched},
+                  {"milTolerance",tol},{"lengthPx",3000.0/tol}});
+            return true;
+        };
+        CHECK(fit("reset") && readTrack(true,"picked"));
+        CHECK(key(&w,Qt::Key_Escape) && !canvas->selection());
+        const auto pos=canvas->boardToScreen(mid).toPoint();
+        CHECK(ours(&w));
+        QWheelEvent wheel(pos,canvas->mapToGlobal(pos),{},QPoint(0,13*120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(canvas,&wheel);
+        CHECK(canvas->zoom()==16 && readTrack(true,"zoom"));
+        CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && edit.revision()==4 && !edit.dirty() && edit.canRedo());
+        CHECK(reset() && readTrack(false,"undo"));
+        CHECK(key(&w,Qt::Key_Y,Qt::ControlModifier) && edit.revision()==5 && edit.dirty() && !edit.canRedo());
+        CHECK(reset() && fit("reset-again") && readTrack(true,"repicked"));
+        CHECK(key(&w,Qt::Key_Escape) && !canvas->selection());
+        const auto anchor=canvas->boardToScreen(mid).toPoint();
+        CHECK(ours(&w));
+        QWheelEvent again(anchor,canvas->mapToGlobal(anchor),{},QPoint(0,13*120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(canvas,&again);
+        CHECK(readTrack(true,"redo"));
+        CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && edit.revision()==6 && !edit.dirty());
+        return true;
+    }
+
+    bool placement() {
+        CHECK(expose());
+        auto* place=action("place.track");
+        auto* lib=w.findChild<LibraryBrowser*>();
+        CHECK(place && lib && !place->isEnabled() && key(&w,Qt::Key_F3) && commands.isEmpty());
+        CHECK(w.inspectFile(QFileInfo("MIXED.PCB").absoluteFilePath()) && place->isEnabled());
+        const auto original=edit.document();
+        CHECK(click(&w,info->viewport(),info->viewport()->rect().center()) && QApplication::focusWidget()==info);
+        CHECK(key(&w,Qt::Key_F3) && commands.isEmpty());
+        // 此纯 FT 板无元件，检索命令不可用。实际点击页签再进入相应文本框。
+        CHECK(!action("jump.component")->isEnabled());
+        auto page=[&](const QString& title) {
+            for (auto* tab:w.findChildren<QTabBar*>()) if (tab->isVisible())
+                for (int i=0;i<tab->count();++i) if (tab->tabText(i)==title) {
+                    CHECK(click(&w,tab,tab->tabRect(i).center()));
+                    QTest::qWait(60);
+                    return tab->currentIndex()==i;
+                }
+            return false;
+        };
+        auto* components=w.findChild<QDockWidget*>("componentDock");
+        CHECK(components && page(components->windowTitle()));
+        auto* search=w.findChild<QLineEdit*>("componentSearch");
+        CHECK(search && click(&w,search,search->rect().center()) && QApplication::focusWidget()==search);
+        CHECK(search->window()==&w && key(&w,Qt::Key_F3) && commands.isEmpty());
+        QTest::keyClicks(search,"pt");
+        CHECK(search->text()=="pt" && !QApplication::activePopupWidget() && frame("component"));
+        CHECK(page(browser->windowTitle()));
+        auto* query=w.findChild<QLineEdit*>("netlistSearch");
+        CHECK(query && click(&w,query,query->rect().center()) && QApplication::focusWidget()==query);
+        CHECK(key(&w,Qt::Key_F3) && commands.isEmpty() && frame("net-search"));
+        CHECK(selectFirst({1000,1012}));
+        // 参数框已打开时启动换板。旧参数虽然可完成录入，却不得开始放置。
+        QueueGate gate;
+        CHECK(gate.block());
+        bool sent=false;
+        QTimer::singleShot(50,&w,[&]{
+            auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!d || !ours(d) || d->objectName()!="trackPlacementDialog") return;
+            auto* layer=d->findChild<QLineEdit*>("trackLayer");
+            if (!layer || QApplication::focusWidget()!=layer || !key(d,Qt::Key_F3)) return;
+            w.requestOpenFile(QFileInfo("MIXED.PCB").absoluteFilePath());
+            if (place->isEnabled() || !why->text().contains("正在读取") || !key(d,Qt::Key_1)) return;
+            if (!capture(d,"parameters")) return;
+            sent=key(d,Qt::Key_Return);
+        });
+        CHECK(key(&w,Qt::Key_F3) && sent && commands.size()==1);
+        QTest::qWait(45);
+        CHECK(edit.document()==original && edit.revision()==2 && !canvas->trackPlacementMode() && !place->isEnabled());
+        CHECK(w.statusBar()->currentMessage().startsWith("正在后台读取板图"));
+        if (!live) {
+            CHECK(gate.finish() && drain(w) && edit.revision()==3 && !canvas->trackPlacementMode());
+            return true;
+        }
+        CHECK(QApplication::focusWidget()==canvas);
+        CHECK(key(&w,Qt::Key_F3) && commands.size()==1 && frame("busy"));
+        CHECK(gate.finish() && drain(w) && boards.size()==1 && edit.revision()==3 && !edit.dirty());
+        CHECK(place->isEnabled() && !canvas->trackPlacementMode() && frame("loaded"));
+        CHECK(selectFirst({1000,1012}) && key(&w,Qt::Key_Delete) && edit.dirty());
+        CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && edit.canRedo() && !edit.dirty());
+        const auto restored=edit.document();
+        const auto count=commands.size();
+        // 经产品自身的库入口，测试只观察自然到达的焦点，不调用激活接口。
+        w.openLibrary(QFileInfo("OWN.LIB").absoluteFilePath());
+        CHECK(drain(w) && lib->library() && QTest::qWaitForWindowExposed(lib,1200));
+        QTest::qWait(65);
+        auto* preview=lib->findChild<BoardCanvas*>("libraryPreview");
+        CHECK(ours(lib) && preview && preview->document() && !place->isEnabled() && why->text().contains("库预览"));
+        CHECK(click(lib,preview,preview->rect().center()) && QApplication::focusWidget()==preview);
+        CHECK(key(lib,Qt::Key_F3) && key(lib,Qt::Key_M) && key(lib,Qt::Key_T));
+        CHECK(key(lib,Qt::Key_W,Qt::ControlModifier) && key(lib,Qt::Key_S,Qt::ShiftModifier|Qt::ControlModifier));
+        CHECK(key(lib,Qt::Key_F,Qt::ControlModifier) && QApplication::focusWidget()==lib->findChild<QLineEdit*>("librarySearch"));
+        CHECK(key(lib,Qt::Key_F3) && key(lib,Qt::Key_0,Qt::ControlModifier));
+        CHECK(commands.size()==count && edit.document()==restored && edit.canRedo() && edit.revision()==5 && !edit.dirty());
+        CHECK(!canvas->trackPlacementMode() && !QApplication::activeModalWidget() && capture(lib,"library"));
+        CHECK(lib->close());
+        QTest::qWait(75);
+        CHECK(ours(&w) && place->isEnabled() && frame("return"));
+        CHECK(selectFirst({1000,1012}) && key(&w,Qt::Key_Y,Qt::ControlModifier) && edit.dirty());
+        CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && edit.revision()==7 && !edit.dirty());
+        return frame("history");
+    }
+
+    // 仅当前 GUI 线程、自有窗口，查询是否愿意结束；绝不向系统申请注销或广播。
+    bool session(bool discard) {
+        CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
+        auto hwnd=HWND(w.winId());
+        int requests=0;
+        QObject scope;
+        QObject::connect(qApp,&QGuiApplication::commitDataRequest,&scope,[&](QSessionManager&){++requests;});
+        CHECK(ours(&w) && SendMessageW(hwnd,WM_QUERYENDSESSION,0,0)==1 && requests==1);
+        SendMessageW(hwnd,WM_ENDSESSION,FALSE,0);
+        CHECK(selectFirst({250,300}) && key(&w,Qt::Key_Delete) && edit.dirty());
+        auto snapshot=edit.document();
+        QueueGate gate;
+        CHECK(gate.block());
+        w.requestOpenFile(QFileInfo("MIXED.PCB").absoluteFilePath());
+        CHECK(!action("file.open")->isEnabled() && !action("file.save_as")->isEnabled() && ours(&w));
+        bool clicked=false;
+        QTimer::singleShot(45,&scope,[&] {
+            auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box || !ours(box) || box->parentWidget()!=&w || !qApp->isSavingSession()
+                || box->objectName()!="discardChangesDialog" || box->buttonRole(box->defaultButton())!=QMessageBox::RejectRole) return;
+            if (!capture(box,"query")) return;
+            for (auto* b:box->buttons()) if (box->buttonRole(b)==(discard?QMessageBox::DestructiveRole:QMessageBox::RejectRole)) {
+                clicked=click(box,b,b->rect().center());return;
+            }
+        });
+        const auto allowed=SendMessageW(hwnd,WM_QUERYENDSESSION,0,ENDSESSION_LOGOFF);
+        // 模拟系统最终取消。即使选择了放弃也不发送真正结束会话通知。
+        SendMessageW(hwnd,WM_ENDSESSION,FALSE,ENDSESSION_LOGOFF);
+        CHECK(clicked && requests==2 && allowed==int(discard) && !qApp->isSavingSession());
+        CHECK(gate.finish() && drain(w) && boards.isEmpty() && edit.document()==snapshot && edit.dirty());
+        CHECK(edit.canUndo() && !edit.canRedo() && edit.revision()==3 && action("file.open")->isEnabled());
+        CHECK(frame("preserved",{{"allowed",bool(allowed)},{"requests",requests}}));
+        CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && !edit.dirty());
+        return true;
+    }
+
+    bool cancelWindow(bool early,const QString& input) {
+        CHECK(!live && expose());
+        QSignalSpy nets(browser,&NetlistBrowser::netlistLoaded);
+        auto* menu=w.findChild<QMenu*>("menu.F");
+        auto* open=action("file.open");auto* save=action("file.save_as");auto* close=action("file.close");
+        const auto start=tick();
+        w.requestOpenFileWithNetlist(input,QFileInfo("A.NET").absoluteFilePath());
+        QTest::qWait(55);
+        CHECK(key(&w,Qt::Key_F) && menu && menu==QApplication::activePopupWidget());
+        auto allow=[&](const QString& stage) {
+            const auto sample=tick();
+            const auto tree=snapshot(w);
+            const auto fields=tree["fields"].toObject();
+            const bool busy=fields.size()==10 && fields["status"].toObject()["name"].toString().startsWith("正在后台读取板图")
+                && !open->isEnabled() && !save->isEnabled() && close->isEnabled() && edit.revision()==1 && !edit.original()
+                && boards.isEmpty() && nets.isEmpty() && QApplication::activePopupWidget()==menu
+                && QApplication::focusWidget()==canvas && menu->isVisible() && ours(&w);
+            note({{"phase",stage},{"fromStart",sample-start},{"busy",busy},{"tree",tree}});
+            return busy && tick()-sample<5000000;
+        };
+        CHECK(allow("before"));
+        // 迟到对照等待正常交付，绝不按先前的状态给已经安装的板发 C。
+        if (early) QTest::qWait(95);
+        else CHECK(drain(w));
+        const bool permit=allow("decision");
+        CHECK(permit==early);
+        QTest::keyClick(menu->windowHandle(),permit?Qt::Key_C:Qt::Key_Escape);
+        CHECK(!QApplication::activePopupWidget() && drain(w));
+        if (!early) {
+            CHECK(commands.isEmpty() && boards.size()==1 && nets.size()==1 && edit.revision()==2);
+            CHECK(edit.original() && edit.original()->filePath==QDir::fromNativeSeparators(input) && browser->mapping().resolved==2);
+            return frame("refused");
+        }
+        CHECK(commands.size()==1 && commands.first().first().toString()=="file.close" && boards.isEmpty() && nets.isEmpty());
+        CHECK(edit.revision()==2 && !edit.document() && !browser->netlist() && frame("empty"));
+        w.requestOpenFile(QFileInfo("B.PCB").absoluteFilePath());
+        CHECK(drain(w) && edit.revision()==3 && boards.size()==1 && nets.isEmpty() && !browser->netlist());
+        CHECK(edit.original() && edit.original()->filePath==QFileInfo("B.PCB").absoluteFilePath());
+        return frame("successor");
+    }
+
+    bool tabs() {
+        CHECK(expose());
+        QTabBar* bar=nullptr;
+        int index=-1;
+        for (auto* candidate:w.findChildren<QTabBar*>()) for (int i=0;i<candidate->count();++i)
+            if (candidate->isVisible() && candidate->tabText(i)==browser->windowTitle()) {
+                CHECK(!bar);bar=candidate;index=i;
+            }
+        CHECK(bar && click(&w,bar,bar->tabRect(index).center()));
+        QTest::qWait(60);
+        auto inspect=[&](const QString& stage) {
+            QJsonArray labels;
+            auto* iface=QAccessible::queryAccessibleInterface(bar);
+            CHECK(iface && bar->currentIndex()==index && bar->count()==3);
+            bool whole=true;
+            for (int i=0;i<bar->count();++i) {
+                const auto box=bar->tabRect(i);
+                const auto name=bar->tabText(i);
+                const int need=bar->fontMetrics().horizontalAdvance(name);
+                auto* node=iface->child(i);
+                CHECK(node && node->role()==QAccessible::PageTab && node->text(QAccessible::Name)==name);
+                CHECK(node->state().selected==(i==index));
+                bool clipped=!bar->rect().contains(box) || box.width()<need;
+                for (auto* button:bar->findChildren<QToolButton*>()) if (button->isVisible() && box.intersects(button->geometry())) clipped=true;
+                labels.append(QJsonObject{{"name",name},{"width",box.width()},{"text",need},{"clipped",clipped}});
+                whole &= !clipped;
+            }
+            CHECK(key(&w,Qt::Key_F));
+            auto* menu=w.findChild<QMenu*>("menu.F");
+            CHECK(menu && QApplication::activePopupWidget()==menu);
+            QJsonArray overlaps;
+            for (auto name:{"netlistOpen","netlistClear","netlistSource","netlistStatus"}) {
+                auto* child=browser->findChild<QWidget*>(name);
+                CHECK(child && child->isVisible() && child->visibleRegion().contains(child->rect()));
+                if (menu->frameGeometry().intersects(QRect(child->mapToGlobal(QPoint()),child->size()))) overlaps.append(name);
+            }
+            note({{"phase",stage},{"width",browser->width()},{"tabs",labels},{"overlap",overlaps},{"whole",whole}});
+            QTest::keyClick(menu->windowHandle(),Qt::Key_Escape);
+            QTest::qWait(30);
+            CHECK(!QApplication::activePopupWidget() && QApplication::focusWidget()==canvas);
+            return capture(&w,stage+"-dismissed");
+        };
+        CHECK(inspect("normal"));
+        const auto x=(browser->geometry().right()+canvas->geometry().left())/2;
+        const QPoint from(x,browser->geometry().center().y()),to=from-QPoint(150,0);
+        CHECK(!w.childAt(from) && ours(&w));
+        QTest::mousePress(w.windowHandle(),Qt::LeftButton,Qt::NoModifier,from);
+        QTest::mouseMove(w.windowHandle(),to);
+        QTest::mouseRelease(w.windowHandle(),Qt::LeftButton,Qt::NoModifier,to);
+        QTest::qWait(75);
+        return inspect("narrow");
+    }
+};
+
+bool run(const QString& mode,const QString& path) {
+    Scene scene;
+    bool ok=false;
+    if (mode=="extreme") ok=scene.extreme();
+    else if (mode=="placement") ok=scene.placement();
+    else if (mode=="session-allow" || mode=="session-cancel") ok=scene.session(mode=="session-allow");
+    else if (mode=="early" || mode=="late") ok=scene.cancelWindow(mode=="early",path);
+    else if (mode=="tabs") ok=scene.tabs();
+    CHECK(ok && !scene.edit.dirty() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
+    CHECK(drain(scene.w) && scene.w.close());
+    return true;
+}
+}
+
+int main(int argc,char** argv) {
+    if (argc!=4) return 2;
+    live=qgetenv("QT_QPA_PLATFORM")=="windows";
+    if (!live && qgetenv("QT_QPA_PLATFORM")!="offscreen") return 3;
+    const auto parent=GetStdHandle(STD_INPUT_HANDLE);
+    DWORD server=0,read=0;
+    char data[192]{};
+    if (!GetNamedPipeServerProcessId(parent,&server) || !ReadFile(parent,data,sizeof(data),&read,nullptr) || read>=sizeof(data)) return 4;
+    const auto parts=QByteArray(data,int(read)).split(':');
+    if (parts.size()!=8 || parts[0]!=argv[1] || parts[1].toUInt()!=server || parts[2].toUInt()!=GetCurrentProcessId()
+        || parts[3]!=argv[2] || parts[3].size()!=32 || QDir::current().dirName()!=QString::fromLatin1(parts[0])) return 5;
+    auto holder=HANDLE(quintptr(parts[5].toULongLong()));
+    FILETIME created{},end{},kernel{},user{};
+    if (!holder || GetProcessId(holder)!=server || !GetProcessTimes(holder,&created,&end,&kernel,&user)
+        || ((quint64(created.dwHighDateTime)<<32)|created.dwLowDateTime)!=parts[6].toULongLong()
+        || WaitForSingleObject(holder,0)!=WAIT_TIMEOUT || tick()<parts[7].toLongLong()
+        || tick()-parts[7].toLongLong()>=20000000 || !CloseHandle(holder)) return 5;
+    stamp=parts[4].toUInt();
+    LASTINPUTINFO initial{sizeof(initial)};
+    if (live && (!stamp || !GetLastInputInfo(&initial) || initial.dwTime!=stamp || GetTickCount()-stamp<15000)) return 6;
+    pt::test::FileDialogTestEnvironment env;
+    if (!env.initialize(argc,argv) || QApplication::platformName()!=QString::fromLatin1(qgetenv("QT_QPA_PLATFORM"))) return 7;
+    journal.setFileName("events.jsonl");
+    if (!journal.open(QIODevice::WriteOnly|QIODevice::NewOnly)) return 8;
+    qInstallMessageHandler(message);
+    const auto args=QCoreApplication::arguments();
+    note({{"mode",args[1]},{"run",args[2]},{"platform",QApplication::platformName()},{"qt",qVersion()}});
+    QTimer guard;
+    guard.setInterval(40);
+    QObject::connect(&guard,&QTimer::timeout,[] {
+        auto* modal=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        static qint64 since=0;
+        if (!modal) since=0;
+        else if (!since) since=tick();
+        else if (tick()-since>4000000) {note({{"超时",modal->objectName()}});modal->reject();}
+    });
+    guard.start();
+    bool ok=run(args[1],args[3]);
+    note({{"closed",ok}});
+    qInstallMessageHandler(nullptr);
+    return ok?0:9;
+}

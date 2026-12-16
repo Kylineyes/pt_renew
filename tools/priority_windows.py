@@ -1,0 +1,139 @@
+"""独立 Windows／离屏 Qt 进程内验证。仅接受新批；不提供正式 CLI、H2 或异步门闩放行。"""
+import os
+from pathlib import Path
+import re
+import sys
+import time
+import uuid
+
+SELF = Path(__file__).resolve()
+ROOT = SELF.parents[1]
+sys.path[:0] = [str(SELF.parent), str(SELF.parent/'ex030_provider')]
+from cli_tab_holder import active, check_machine, sources
+from guest_runtime import digest
+from h2_candidate import parse, read, require, sha
+from h2_late_offline import environment
+from h2_ownership import claim, compact, create, HZ, load, tick, validate_clock, verify_wait
+
+BASE = ROOT/'.local-analysis/priority-one'
+QT = Path.home()/'scoop/apps/qt6-msvc/6.12.0'
+INPUT = Path.home()/'orca/workspaces/pt_renew/review-tools-20261210/.local-analysis/isolated-acceptance'
+PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12e',
+        'B.PCB':'92f1a18c0a7cd84b847431be564a9229b685cee9a626acb2e86c3d3ff10490dd',
+        'A.NET':'9eb138d421f9f3af744fdefec48a4624a3154f3bf28d34bd6a08ac21db088a87',
+        'MIXED.PCB':'a8752c9ae844904d05dd2fdcd909365b59d76daba2686a2bf287e8314f315840',
+        'OWN.LIB':'44dba6001867150936b95b071109ff847d459914cabd8f27eb589088bb897818'}
+OFFLINE = ('extreme','placement','tabs','early','late')
+VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow')
+
+
+def input_file(name):
+    group = 'ex029-reason-live' if name in ('MIXED.PCB','OWN.LIB') else 'ex030-cli-live'
+    return INPUT/group/'inputs'/name
+
+
+def cohort(version):
+    require(re.fullmatch(r'v[1-9][0-9]{0,3}',version), '版本号无效')
+    exe = ROOT/'build/priority-one'/version/'priority.exe'
+    slot = BASE/version
+    require(exe.resolve()==exe and slot.resolve()==slot, '候选或证据路径重定向')
+    files = load(slot/'files.json')
+    require(len(files)==13 and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
+    require(digest(exe)==read(slot/'image.txt').decode().strip().lower(), '探针摘要变化')
+    require(all(digest(input_file(k))==v for k,v in PINS.items()), '只读输入变化')
+    deps = {str(p):digest(p) for p in [SELF, *sources(), SELF.parent/'ex030_provider/h2_late_offline.py']}
+    return exe, sha(compact(dict(files=files, exe=digest(exe), inputs=PINS, deps=deps)))
+
+
+def approve(base, batch, pin, materials):
+    check_machine(True)
+    require(os.environ.get('PI_PROVIDER')=='cyxbmw' and os.environ.get('PI_MODEL')=='gpt-6.2-sol'
+            and os.environ.get('PI_REASONING_LEVEL')=='high', '操作者模型不符')
+    raw = read(base/'permit.json')
+    permit = parse(raw)
+    now = time.time_ns()
+    require(sha(raw)==pin and permit['task']=='priority-one' and permit['batch']==batch
+            and permit['operator']==os.environ['PI_SESSION_ID']!=permit['coordinator']
+            and permit['issued']<=now<permit['until']<=permit['issued']+120_000_000_000
+            and permit['materials']==materials and permit['cases'] and isinstance(permit['cases'],list)
+            and permit['cases']==[case for case in VISIBLE if case in permit['cases']], '操作者、许可或期限不符')
+    stamp = active()
+    claim(base/'consumed.json', dict(pin=pin,stamp=stamp,at=now))
+    return stamp, permit['cases']
+
+
+def audit(slot, mode, exe, materials, live):
+    req = load(slot/'request.json')
+    require(req['materials']==materials and req['live'] is live and req['mode']==mode and
+            re.fullmatch('[a-f0-9]{32}',req['nonce']), '请求不符')
+    args = [str(exe), mode, req['nonce'], str(input_file('A.PCB'))]
+    launch, end = verify_wait(slot,'target',args,req,req['start']+12*HZ,0)
+    rows = [parse(raw) for raw in read(slot/'events.jsonl').splitlines()]
+    require(rows[0]['run']==req['nonce'] and rows[0]['mode']==mode and rows[0]['qt']=='6.12.0'
+            and rows[0]['platform']==('windows' if live else 'offscreen') and rows[-1]['closed'] is True,
+            '探针场景、平台或退出不符')
+    require(all(launch['created']<=r['tick']<end['end'] and r['pid']==launch['child']['pid']
+                and '失败行' not in r and '超时' not in r for r in rows), '事件身份、时间或结果异常')
+    require(all(a['tick']<=b['tick'] for a,b in zip(rows,rows[1:])), '事件倒序')
+    shots = [r for r in rows if 'elapsed' in r]
+    require(all(0<r['elapsed']<HZ//2 for r in shots),'采样超时')
+    actual = {p.stem:digest(p) for p in slot.glob('*.png')}
+    require(actual==({r['phase']:r['sha'] for r in shots} if live else {}) and
+            (not live or len(actual)==len(shots)), '截图不符')
+    require(all(digest(slot/k)==v for k,v in PINS.items() if k!='A.PCB'), '副本变化')
+    return [r['phase'] for r in rows if 'phase' in r]
+
+
+def run(version,batch,pin=None,offline_cases=OFFLINE):
+    validate_clock()
+    exe,materials=cohort(version)
+    live=pin is not None
+    require(re.fullmatch(('windows-' if live else 'offline-')+'[a-z0-9]{1,32}',batch),'批号不符')
+    base=BASE/version/batch
+    require(base.resolve()==base, '证据槽重定向')
+    if not live:
+        base.mkdir()
+    stamp,cases=approve(base,batch,pin,materials) if live else (0,offline_cases)
+    for mode in cases:
+        slot=base/mode
+        slot.mkdir()
+        for k,v in PINS.items():
+            if k!='A.PCB':
+                with (slot/k).open('xb') as f:
+                    f.write(read(input_file(k)))
+                require(digest(slot/k)==v,'副本不符')
+        env=environment(slot)
+        env.update(QT_PLUGIN_PATH=str(QT/'plugins'), QT_QPA_PLATFORM_PLUGIN_PATH=str(QT/'plugins/platforms'),
+                   QT_QPA_PLATFORM='windows' if live else 'offscreen', PATH=str(QT/'bin')+os.pathsep+env['PATH'])
+        if live:
+            active(stamp)
+        nonce=uuid.uuid4().hex
+        req=dict(start=tick(),nonce=nonce,mode=mode,materials=materials,live=live,stamp=stamp)
+        claim(slot/'request.json',req)
+        args=[str(exe),mode,nonce,str(input_file('A.PCB'))]
+        def packet(proc,launch):
+            if live:
+                active(stamp)
+            require(tick()-req['start']<2*HZ, '创建超时')
+            return (f'{mode}:{os.getpid()}:{proc.pid}:{nonce}:{stamp}:'
+                    f'{launch["inherited"]}:{launch["owner"]["birth"]}:{req["start"]}').encode('ascii')
+        code=create(slot,'target',args,req,env,req['start']+12*HZ,packet)
+        require(code==0, f'{mode} 探针退出 {code}')
+        if live:
+            active(stamp)
+        print(mode,audit(slot,mode,exe,materials,live),flush=True)
+        require(cohort(version)==(exe,materials), '探针或材料变化')
+
+
+if __name__=='__main__':
+    action,version,*args=sys.argv[1:]
+    if action=='materials' and not args:
+        print(cohort(version)[1])
+    elif action=='offline' and args:
+        selected=args[1:] or OFFLINE
+        require(set(selected)<=set(OFFLINE) and len(set(selected))==len(selected),'未知离屏实验')
+        run(version,args[0],offline_cases=selected)
+    elif action=='windows' and len(args)==2:
+        run(version,*args)
+    else:
+        raise SystemExit('须指定材料核对、离屏新批次或受权 Windows 批次')
