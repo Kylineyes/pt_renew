@@ -4,6 +4,7 @@
 #include <QFontMetricsF>
 #include <QPainterPathStroker>
 #include <QTransform>
+#include <algorithm>
 #include <cmath>
 
 namespace pt {
@@ -268,6 +269,16 @@ QList<PrimitiveId> BoardHitTester::hitTest(const QPointF& position, qreal tolera
         !std::isfinite(toleranceMil) || toleranceMil<0) return result;
     for (auto item=m_items.crbegin();item!=m_items.crend();++item) {
         if (!visible.contains(item->layer) || !item->bounds.adjusted(-toleranceMil,-toleranceMil,toleranceMil,toleranceMil).contains(position)) continue;
+        if (item->id.kind==PrimitiveKind::Track) {
+            // 对细线轮廓再描很粗的边会产生自交和空洞。圆头走线直接按到有限线段的距离命中。
+            const auto& track=m_document->tracks[item->id.index];
+            const auto delta=track.end-track.start;
+            const auto squared=QPointF::dotProduct(delta,delta);
+            const auto t=squared>0 ? std::clamp(QPointF::dotProduct(position-track.start,delta)/squared,0.0,1.0) : 0.0;
+            const auto offset=position-(track.start+t*delta);
+            if (std::hypot(offset.x(),offset.y())<=track.width/2.0+toleranceMil) result.append(item->id);
+            continue;
+        }
         const auto outline=primitiveOutline(*m_document,item->id);
         if (outline.contains(position) || (toleranceMil>0 && stroke(outline,2*toleranceMil).contains(position))) result.append(item->id);
     }
