@@ -1,5 +1,5 @@
 # 独立构建；不启动桌面。
-param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run,[switch]$OfflineSession,[switch]$WorkerWindow)
+param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run,[switch]$OfflineSession,[switch]$WorkerWindow,[switch]$ColdUia)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
 $qt=Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
@@ -33,6 +33,10 @@ if ($WorkerWindow) {
     $files+=@("$PSScriptRoot/priority_async.py","$PSScriptRoot/PriorityGate.h",
               "$root/src/io/LegacyNetlistReader.cpp","$root/src/geometry/CopperConnectivity.cpp","$root/src/ui/NetlistBrowser.cpp")
 }
+if ($ColdUia) {
+    if ($WorkerWindow -or $OfflineSession) { throw '只读冷探针不混用其它诊断构建' }
+    $files+=@("$PSScriptRoot/PriorityUia.cpp","$PSScriptRoot/priority_uia.py","$qt/bin/Qt6Core.dll")
+}
 $initial=Get-FileHash -LiteralPath $files | Select-Object Path,Hash
 $null=New-Item -ItemType Directory -Path $build,$slot,"$build/tmp"
 if ($WorkerWindow) {
@@ -56,11 +60,17 @@ $env:QT_FORCE_STDERR_LOGGING='1'
                      "/I$qt/include/QtGui/6.12.0","/I$qt/include/QtGui/6.12.0/QtGui")
     }
     if ($WorkerWindow) { $includes+=@('/DPT_WORKER_WINDOW',"/I$PSScriptRoot") }
+    if ($ColdUia) { $includes+='/DPT_COLD_UIA' }
     $libs=$modules | ForEach-Object { "$env:QTDIR/lib/Qt6$_.lib" }
     Push-Location $build
     try {
         & cl.exe /nologo /MD /O2 /GL- /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_WIDGETS_LIB /DQT_GUI_LIB /DQT_CORE_LIB /DQT_TESTLIB_LIB "/I$provider" "/I$root/src" "/I$root/tests" "/I$env:QTDIR/include" @includes $source @extraSources "/Fe$exe" /link /SUBSYSTEM:CONSOLE @product @libs advapi32.lib user32.lib
         if ($LASTEXITCODE -ne 0) { throw '探针编译失败' }
+        if ($ColdUia) {
+            & cl.exe /nologo /MD /O2 /GL- /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_CORE_LIB "/I$qt/include" "/I$qt/include/QtCore" "$PSScriptRoot/PriorityUia.cpp" /Feobserve.exe /link /SUBSYSTEM:CONSOLE "$qt/lib/Qt6Core.lib" ole32.lib oleaut32.lib user32.lib
+            if ($LASTEXITCODE -ne 0) { throw '冷读端编译失败' }
+            (Get-FileHash -LiteralPath "$build/observe.exe").Hash | Set-Content -LiteralPath "$slot/observer.txt" -Encoding ascii
+        }
     } finally { Pop-Location }
 }
 if (Compare-Object $initial (Get-FileHash -LiteralPath $files) -Property Path,Hash) { throw '编译期间材料变化' }

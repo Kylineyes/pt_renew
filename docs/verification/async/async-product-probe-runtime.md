@@ -53,6 +53,55 @@ comtypes原atexit清理登记被本作用域持有，结束时执行原回调一
 
 <a id="explore-ex-035"></a>
 
-下一步仍需具体兼容性Task/Dispatch与Pi `deng/gpt-6.1-sol high`会话，核对实际模型、原read记录和全部材料后，再验证真实UIA对象、Qt控件和完整冷探针5秒路径；现场前说明具体开始时间、预计时长和桌面/进程范围。必要键鼠授权持续。正常NET/铜含发现31/22次、32次上限及 `ready_for_live=false` 保持，未进入NET/铜新竞争。
+当时的下一步仍需具体兼容性Task/Dispatch与Pi `deng/gpt-6.1-sol high`会话，核对实际模型、原read记录和全部材料后，再验证真实UIA对象、Qt控件和完整冷探针5秒路径；现场前说明具体开始时间、预计时长和桌面/进程范围。必要键鼠授权持续。正常NET/铜含发现31/22次、32次上限及 `ready_for_live=false` 保持，未进入NET/铜新竞争。
 
-[探索 EX-035](../../exploration-backlog.md#ex-035)。
+[探索 EX-035](../../exploration-backlog.md#ex-035)。上面的模型与任务身份只属原记录，不作新批授权。
+
+<a id="qt-cold"></a>
+
+## 开发版 Qt 自有窗口与独立 UIA 冷读端
+
+这是字段兼容性对照，**不是**旧 77 文件包的 Python 探针、正式客户端计时或竞争放行。[旧实验与开发版差异](async-product-drivers.md#experiment-lineage)已排除直接复用旧部署。保留原策略要求，不把测试用 Qt 对象名填进 UIA 的 AutomationId，不用焦点替代默认按钮证据。
+
+- [构建](../../../tools/build-priority-windows.ps1)只在显式 -ColdUia 时编译独立 [C++ 读端](../../../tools/PriorityUia.cpp)。[目标](../../../tools/PriorityWindows.cpp)在本槽 B.PCB 副本上运行。目标和观察进程由[同一父进程](../../../tools/priority_uia.py)分别以原 Popen 创建、交接和等待。只读端核原管道、继承的父句柄、目标创建时间、前景、输入标记、可见窗口集合、窗口归属、GUI 线程和焦点；查询句柄不替代父级原句柄。
+- 读端在同一线程设置逐显示器 DPI 上下文、初始化 STA、取两轮原始视图缓存，记录窗口、控件类型、标识、RuntimeId、焦点、坐标、模态与 Legacy 状态，随后释放对象、反初始化并恢复 DPI。仅投影关注的节点，不把两轮投影相同当成所有节点所有属性相同。窗口观察与产品输入分离，读端没有键鼠或写控件接口。
+- 本组的五秒从父端发现目标就绪、创建读端前起算，共享到读端原等待及结果核对，不包括构建、目标启动、事后读图及旧包的依赖核验成本。一次窗口状态对应一个全新读端，不能外推 32 次、编辑或竞争预算。
+
+### 已核实的主窗差异及首次模态超时
+
+版本 `08b4bf6`，Qt 6.12.0，96 DPI，证据 `.local-analysis/priority-one/v25/windows-cold/`，整槽 ac19806b…，材料 0aec9ba8…。首次主窗对照有完整结果，**本批整体失败**。从父端开始观察至等待结束分别为 2086.1817 ms、5000.8814 ms。
+
+| 字段 | 独立主窗两轮实测 | 旧客户端假定 |
+| --- | --- | --- |
+| 根类型与类 | Window 50032；Win32 为 Qt6120QWindowIcon，UIA 为 pt::MainWindow | UIA 类也必须等于 Win32 类 |
+| 根 AutomationId | QApplication.mainWindow | mainWindow |
+| 画布焦点 | GetFocusedElement 前后 RuntimeId 与画布节点唯一匹配；名称“板图工作区”，QApplication.mainWindow.boardCanvas，50026（Group） | boardCanvas，50033（Pane） |
+| 网表按钮 | 两个 ID 均带 QApplication.mainWindow.netlistDock.QWidget. 前缀；类型 50000 和名称吻合。打开可用，当前无网表，铜分析不可用 | 仅 netlistOpen、copperAnalyze；相应命令还要求可用 |
+
+目标 12168、读端 18164 原等待均为 0。主窗原始视图 104 节点，多个节点同时标记 HasKeyboardFocus，包括位于窗外的元件表格单元。不能只凭焦点布尔值、名称或截掉 ID 前缀判断目标；按[旧发现规则](../../../tools/async_product_client/discovery.py)、[焦点规则](../../../tools/async_product_client/native.py)及[可见命令](../../../tools/async_product_client/commands.py)，即使排除已知标题差异，仍有多项独立拒绝理由。
+
+未保存确认框组只留一轮。目标 6008 原等待 9，超时兜底拒绝，未完成取消后验；读端 8796 超出五秒，原等待 null、late=true，结果文件晚于截止。观察脚本自己的守卫拒绝（第 41 行 E_FAIL），不把它认定为特定 COM 函数失败。未以事后进程消失补造等待，也没有延长时限或重发旧批。
+
+### 未保存确认框：Qt 默认按钮不等于 UIA 默认位
+
+独立 `v26/windows-modal` 批（20545165…，材料 658bfb4c…）。将测试主线程的 QTest::qWait(10) 循环改为由事件循环分派、定时检查回执，读端另记缓存与遍历分段。两个窗口仍各取两轮，未降低字段或时限。目标 9500、读端 20356 原等待均 0；父端开始观察至读端原等待结束 106.2504 ms，四次建缓存分别 17.6648、6.0583、13.6585、4.0159 ms。这是新批一次实测，不据此断定旧超时的唯一原因或保证后续耗时。
+
+- 主窗和模态分别 114、10 节点。Win32 主窗已禁用，UIA 主窗根 IsEnabled 却为 true；模态根为 QMessageBox、IsModal=true，owner 为主窗。模态子树也出现在主窗的原始视图中，不把重复出现当作两组可用按钮。
+- Qt 明确指定“取消”为默认和 Esc 按钮，且实际获焦；UIA 焦点 RuntimeId 指向“取消”。“放弃更改”和“取消”有相同的 AutomationId，Legacy 状态分别为 1048576、1048580，差值 4 是焦点位。两者都没有默认位 0x100，**无法满足原协议的唯一默认取消**。不能用 UIA 焦点、Qt 默认设置或按钮顺序补造此位。
+- 读端退出后，由自有 Qt 窗口按明确的拒绝角色点击取消；不是 UIA 决定或执行点击。工作副本保持修订 3、四图元两线、已修改、可撤销，焦点回到画布；再撤销至修订 4 并正常退出。原协议的跨来源启用状态、类名及默认按钮仍应拒绝。
+
+<a id="qt-net-dialog"></a>
+
+### 原生 NET 文件框：空文件名与取消
+
+同一 v26 映像（代码 `74cbdac`），独立 `windows-netdialog` 批（0ae39ef0…）。测试主窗调用 netlist.load，原生 #32770“只读载入 Protel 网表”归属于原主窗，只有这一扇前景模态窗。目标 19932、读端 18904 原等待均 0。观察至读端原等待结束 587.8584 ms，这个数属于五秒冷查询，**不是**五百毫秒内的输入证明。
+
+- 主窗原始视图 204 节点，原生框 100 节点、最大深度 8。两轮的打开按钮 ID 1、“打开(O)”，取消按钮 ID 2、“取消”，均为 50000。文件名 Edit 为 1148／50004，Value 为空且非只读；实际 Win32 焦点句柄与 UIA 焦点 RuntimeId 指向同一个 Edit。主窗树还出现 1148／50033 的 ComboBoxEx32，不能按裸 ID 选取。
+- 原生主窗禁用而 UIA 主窗根仍报启用。用 GetCachedPropertyValueEx 禁用默认值后，Edit 的 IsOffscreen 为未知，不是明确的 false。[原文件框策略](../../../tools/async_product_client/file_dialog.py)需要明确可见。合成反例还表明旧 ReadOnlyUia.element 会将 None 转为 false；这说明转换可能丢失未知态，不证明旧 Python 包现场就会返回 None。
+- 读端正常退出、复核本槽回执后，自有窗口仅点一次取消。未填路径、未接受文件、无网表完成信号，原板图仍为修订 2、五图元三线、干净，焦点回到画布。框内字段来自记录而非截图，两张 Qt 原图只覆盖前后主窗。没有验收正式客户端的截图确认、文件输入或打开。
+
+### 复核和后续条件
+
+[回放](../../../tools/ex030_provider/test_cli_cold_uia.py)覆盖原等待、双轮字段、超时、焦点、默认位和错身份反例。v25、v26 错管道内容的无窗拒绝均为目标 5、读端 2。唯一操作者在独立许可下逐张读取六张原图（含失败组），协调者核对会话、实际图片载荷和原件。两个版本均未改变产品、旧客户端或 H2 冻结。Release 相关 CTest 4/4，Python 135+30+12+202+11 项通过，见同一证据根 uia-ctest.xml、uia-regression.log、uia-async.log。四个编译对象删除 1841704 字节，归档 0、净减同额，见 uia-cleanup.json。
+
+[旧客户端 Context](../../../tools/async_product_client/core.py)还固定了旧审图模型，不能接受本批实际的 cyxbmw/gpt-6.2-sol high。不能更换指定模型、冒填旧身份、直接改写 H2 所冻结的模块或拿 UIA 焦点代替默认位。后续需独立候选、重核模型及材料绑定、显式处理未知字段，并为默认按钮取得可验证的独立依据；此前仍为 ready_for_live=false。

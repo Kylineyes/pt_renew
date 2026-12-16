@@ -26,13 +26,14 @@ PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12
 OFFLINE = ('extreme','placement','tabs','early','late','edges')
 # 离屏后端拖动后不恢复活动窗。仅显式诊断该拒绝，不加入默认离屏回归。
 OFFLINE_DIAGNOSTICS = ('stacked','lib-choose','switch-preview','switch-params')
+UIA_CASES = ('uia-main','uia-dirty','native-uia-net')
 WORKER_CASES = ('net-control','net-delete','copper-control','copper-delete')
 WORKER_PINS = {'ONE.PCB':'70ef48d9fac7fd03f5e11a417e07f6aa052b6e007397ae0c7cdb67db3a0d4dfc',
                'A.NET':'0da80a2084c51afccae3a1d7ef37077bf8b784556057afa215057e2a16f93049',
                'B.NET':'40d88df3f67044fbd76a8a7b320c77bd82269e8664a6d4e709836a0ab0151aa5'}
 SESSION_CASES = ('session-clean','session-dirty')
 VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace','stacked',
-           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params') + WORKER_CASES
+           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params') + WORKER_CASES + UIA_CASES
 
 
 def input_file(name):
@@ -75,14 +76,21 @@ def cohort(version):
                 ROOT/'src/geometry/CopperConnectivity.cpp', ROOT/'src/ui/NetlistBrowser.cpp', *worker_sources(version)]
         require([Path(p['Path']) for p in files[13:]]==extras, '工作线程材料不符')
         require(all(digest(worker_input(k))==v for k,v in WORKER_PINS.items()), '工作线程原始输入不符')
-    require(len(files) in (13,17,21) and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
+    if len(files)==16:
+        extras=[SELF.parent/'PriorityUia.cpp', SELF.parent/'priority_uia.py', QT/'bin/Qt6Core.dll']
+        require([Path(p['Path']) for p in files[13:]]==extras, '只读端来源变化')
+        reader=exe.with_name('observe.exe')
+        require(reader.resolve()==reader and digest(reader)==read(slot/'observer.txt').decode().strip().lower(), '读端映像变化')
+    require(len(files) in (13,16,17,21) and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
     require(digest(exe)==read(slot/'image.txt').decode().strip().lower(), '探针摘要变化')
     require(all(digest(input_file(k))==v for k,v in PINS.items()), '只读输入变化')
     deps = {str(p):digest(p) for p in [SELF, *sources(), SELF.parent/'ex030_provider/h2_late_offline.py']}
+    if len(files)==16:
+        deps[str(reader)]=digest(reader)
     return exe, sha(compact(dict(files=files, exe=digest(exe), inputs=WORKER_PINS if len(files)==21 else PINS, deps=deps)))
 
 
-def approve(base, batch, pin, materials, worker_build=False):
+def approve(base, batch, pin, materials, worker_build=False, cold=False):
     check_machine(True)
     require(os.environ.get('PI_PROVIDER')=='cyxbmw' and os.environ.get('PI_MODEL')=='gpt-6.2-sol'
             and os.environ.get('PI_REASONING_LEVEL')=='high', '操作者模型不符')
@@ -93,7 +101,7 @@ def approve(base, batch, pin, materials, worker_build=False):
             and permit['operator']==os.environ['PI_SESSION_ID']!=permit['coordinator']
             and permit['issued']<=now<permit['until']<=permit['issued']+120_000_000_000
             and permit['materials']==materials and permit['cases'] and isinstance(permit['cases'],list)
-            and all((case in WORKER_CASES)==worker_build for case in permit['cases'])
+            and all((case in WORKER_CASES)==worker_build and (case in UIA_CASES)==cold for case in permit['cases'])
             and permit['cases']==[case for case in VISIBLE if case in permit['cases']], '操作者、许可或期限不符')
     stamp = active()
     claim(base/'consumed.json', dict(pin=pin,stamp=stamp,at=now))
@@ -128,7 +136,8 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     exe,materials=cohort(version)
     live=pin is not None
     count=len(load(BASE/version/'files.json'))
-    session_build,worker_build=count==17,count==21
+    session_build,worker_build,cold=count==17,count==21,count==16
+    require(live or not cold,'冷读端只适用独立 Windows 预检')
     require(live or all((case in WORKER_CASES)==worker_build for case in offline_cases),'工作线程诊断构建不符')
     require((not live and set(offline_cases)<=set(SESSION_CASES)) if session_build else
             not set(offline_cases).intersection(SESSION_CASES), '测试模式与离屏会话构建不符')
@@ -137,7 +146,7 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     require(base.resolve()==base, '证据槽重定向')
     if not live:
         base.mkdir()
-    stamp,cases=approve(base,batch,pin,materials,worker_build) if live else (0,offline_cases)
+    stamp,cases=approve(base,batch,pin,materials,worker_build,cold) if live else (0,offline_cases)
     pins,source=(WORKER_PINS,worker_input) if worker_build else (PINS,input_file)
     for mode in cases:
         slot=base/mode
@@ -170,8 +179,16 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
             except subprocess.TimeoutExpired:
                 proc.terminate()
                 raise
-        code=create(slot,'target',args,req,env,req['start']+12*HZ,packet,
-                    after=bound_native if mode.startswith('native-') or mode=='lib-choose' else None)
+        after=bound_native if mode.startswith('native-') or mode=='lib-choose' else None
+        if cold:
+            from priority_uia import observe
+            def after(proc,launch,raw):
+                try:
+                    observe(slot,exe,req,env,proc,launch,active)
+                finally:
+                    if mode=='native-uia-net':
+                        bound_native(proc,launch,raw)
+        code=create(slot,'target',args,req,env,req['start']+12*HZ,packet,after=after)
         require(code==0, f'{mode} 探针退出 {code}')
         if live:
             active(stamp)
