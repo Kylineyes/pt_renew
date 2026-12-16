@@ -49,7 +49,7 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 
 [EX-029](../exploration-backlog.md#ex-029)：[输入与预览](../verification/product/track-placement-live-verification.md#input-followup-result)、[画布 F3 与铜层焦点](../verification/product/track-placement-live-verification.md#manual-f3-result)、[禁用原因及 LIB 隔离](../verification/product/track-placement-live-verification.md#visible-reason-live-result)已有分批证据；[后续 Windows 进程内验收](../verification/product/editing-stability-windows.md#focus)补核输入框、库窗口、预览取消及加载重入；正式外部工具与库文件框仍按原范围单列。
 
-[EX-030](../exploration-backlog.md#ex-030)：[Windows 诊断九帧](../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)在调整过的布局上核到关板、无网表、后继 B 和正常退场。[默认布局和自然加载计时](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)仅离屏，[实机拖动与早晚对照](../verification/product/editing-stability-windows.md#timing)已否定裁切页签作为解决方案。另两项独立验收是 [Windows 原生另存框内重入](../reference/editing/pcb-save-as.md#windows-native-save-dispatch)和[异步放弃确认的外部操作](../verification/product/parallel-save-hardening-live.md#ex030-h2-late)，不能用 Qt 文件框或离屏结果替代。
+[EX-030](../exploration-backlog.md#ex-030)：[Windows 诊断九帧](../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)在调整过的布局上核到关板、无网表、后继 B 和正常退场。[默认布局和自然加载计时](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)仅离屏，[实机拖动与早晚对照](../verification/product/editing-stability-windows.md#timing)已否定裁切页签作为解决方案。[Windows 原生另存框](../reference/editing/pcb-save-as.md#native-save-result)已验取消、框内同步换板后接受原建议路径并拒写；[异步放弃确认的外部操作](../verification/product/parallel-save-hardening-live.md#h2-renew)仍待正式验收。
 
 ## 按需深入
 

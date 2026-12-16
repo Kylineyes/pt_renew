@@ -3,6 +3,7 @@
 #include "ui/LibraryBrowser.h"
 #include <QCryptographicHash>
 #include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -82,6 +83,102 @@ bool click(QWidget* w,QWidget* child,QPoint at) {
     QTest::mouseClick(w->windowHandle(),Qt::LeftButton,Qt::NoModifier,pt);
     return true;
 }
+
+// 仅检查本次调用的前台对话框；不扫桌面，不发全局键鼠，不依赖 Qt 定时器。
+QString nativeText(HWND h,bool kind=false) {
+    wchar_t buf[1024]{};
+    auto n=kind?GetClassNameW(h,buf,1024):GetWindowTextW(h,buf,1024);
+    return QString::fromWCharArray(buf,n);
+}
+bool foreground(HWND h,HWND owner) {
+    LASTINPUTINFO input{sizeof(input)};
+    DWORD pid=0;
+    return h && h==GetForegroundWindow() && IsWindowVisible(h) && IsWindowEnabled(h)
+        && GetWindowThreadProcessId(h,&pid)==GetCurrentThreadId() && pid==GetCurrentProcessId()
+        && GetWindow(h,GW_OWNER)==owner && !IsWindowEnabled(owner)
+        && GetLastInputInfo(&input) && input.dwTime==stamp;
+}
+struct NativeDispatch {
+    inline static NativeDispatch* current=nullptr;
+    MainWindow& w;
+    const bool replace;
+    const QString b,output;
+    UINT_PTR timer=0;
+    HWND dialog=nullptr;
+    qint64 begin=0,seen=0;
+    bool busy=false,failed=false,sent=false,warned=false;
+    QObject observer{nullptr};
+    QStringList selections;
+    static void CALLBACK step(HWND,UINT,UINT_PTR id,DWORD) {
+        auto* p=current;
+        if (!p || p->timer!=id || p->busy || p->failed || p->warned) return;
+        p->busy=true;
+        if (!p->dispatch()) {p->failed=true;KillTimer(nullptr,id);}
+        p->busy=false;
+    }
+    bool dispatch() {
+        const auto start=tick();
+        const auto owner=HWND(w.winId()), h=GetForegroundWindow();
+        CHECK(start-begin<50000000);
+        if (sent) {
+            if (!replace) return true;
+            auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box || !ours(box)) return true;
+            CHECK(!IsWindow(dialog) && box->parentWidget()==&w && box->windowTitle()=="尚未另存为"
+                  && box->text().contains("重新另存为") && box->standardButtons()==QMessageBox::Ok);
+            auto* ok=box->button(QMessageBox::Ok);
+            CHECK(ok && capture(box,"warning",{{"reason",box->text()}}) && ours(box) && tick()-start<5000000);
+            warned=true;
+            return click(box,ok,ok->rect().center());
+        }
+        if (!dialog) {
+            if (!foreground(h,owner)) return true;
+            CHECK(nativeText(h,true)=="#32770" && nativeText(h)=="另存为新 PCB（不覆盖已有文件）");
+            dialog=h;seen=start;
+            return true;
+        }
+        CHECK(h==dialog && foreground(h,owner));
+        if (start-seen<1200000) return true;
+        const auto focus=GetFocus();
+        const auto button=GetDlgItem(h,replace?IDOK:IDCANCEL);
+        CHECK(focus && IsChild(h,focus) && button && IsWindowVisible(button) && IsWindowEnabled(button));
+        note({{"phase","native"},{"class",nativeText(h,true)},{"title",nativeText(h)},
+              {"dialog",qint64(quintptr(h))},{"owner",qint64(quintptr(owner))},{"thread",qint64(GetCurrentThreadId())},
+              {"focus",nativeText(focus,true)},{"name",nativeText(focus)},{"button",nativeText(button)},
+              {"revision",qint64(w.editSession().revision())}});
+        // 本机 Shell 隐藏建议文件名的扩展名。实际接受路径另用 Qt 的原信号核验。
+        CHECK(nativeText(button,true)=="Button" && nativeText(focus,true)=="Edit" && nativeText(focus)=="B-edited");
+        const auto dialogs=w.findChildren<QFileDialog*>();
+        CHECK(dialogs.size()==1 && dialogs.first()->acceptMode()==QFileDialog::AcceptSave);
+        QObject::connect(dialogs.first(),&QFileDialog::fileSelected,&observer,[this](const QString& file) {
+            selections.append(QDir::fromNativeSeparators(file));
+            note({{"phase","selected"},{"path",selections.last()}});
+        });
+        if (replace) {
+            // 不改 Shell 编辑框文本。接受在本槽首次出现的原生建议路径，必须取得完整路径信号。
+            CHECK(!QFileInfo::exists(output) && foreground(h,owner) && GetFocus()==focus && w.inspectFile(b));
+            CHECK(foreground(h,owner) && w.editSession().original()->filePath==b
+                && w.editSession().revision()==3 && nativeText(focus)=="B-edited");
+            note({{"phase","replaced"},{"revision",3},{"output",output},{"dialog",qint64(quintptr(h))}});
+        }
+        CHECK(foreground(h,owner) && button==GetDlgItem(h,replace?IDOK:IDCANCEL) && IsWindowEnabled(button)
+              && !QFileInfo::exists(output) && tick()-start<5000000);
+        sent=true;
+        note({{"phase","dispatch"},{"accept",replace},{"duration",tick()-start}});
+        SendMessageW(button,BM_CLICK,0,0);
+        return true;
+    }
+    bool invoke(QAction* action) {
+        CHECK(!current && action && action->isEnabled() && ours(&w));
+        current=this;begin=tick();
+        timer=SetTimer(nullptr,0,20,step);
+        if (timer) action->trigger();
+        current=nullptr;
+        CHECK(timer && KillTimer(nullptr,timer) && !failed && sent && warned==replace && !IsWindow(dialog));
+        CHECK(selections==(replace?QStringList{output}:QStringList{}));
+        return true;
+    }
+};
 
 struct Scene {
     MainWindow w;
@@ -414,6 +511,21 @@ struct Scene {
         return true;
     }
 
+    bool nativeSave(bool replace) {
+        const auto a=QFileInfo("B.PCB").absoluteFilePath(),b=QFileInfo("MIXED.PCB").absoluteFilePath();
+        const auto output=QFileInfo("B-edited.pcb").absoluteFilePath();
+        CHECK(live && !QApplication::testAttribute(Qt::AA_DontUseNativeDialogs) && !QFileInfo::exists(output));
+        CHECK(w.inspectFile(a) && expose() && frame("before") && edit.revision()==2);
+        const auto old=edit.original();
+        NativeDispatch dispatch{w,replace,b,output};
+        CHECK(dispatch.invoke(action("file.save_as")));
+        QTest::qWait(60);
+        CHECK(ours(&w) && edit.original()->filePath==(replace?b:a) && (edit.original()!=old)==replace
+            && edit.revision()==(replace?3:2) && !edit.dirty() && !edit.canUndo() && !edit.canRedo()
+            && !QFileInfo::exists(output) && !info->toPlainText().contains("最近另存为：")
+            && action("file.save_as")->isEnabled() && boards.isEmpty());
+        return frame("returned",{{"warned",dispatch.warned},{"commandCount",qint64(commands.size())}});
+    }
     bool cancelWindow(bool early,const QString& input) {
         CHECK(!live && expose());
         QSignalSpy nets(browser,&NetlistBrowser::netlistLoaded);
@@ -518,6 +630,7 @@ bool run(const QString& mode,const QString& path) {
     else if (mode=="session-allow" || mode=="session-cancel") ok=scene.session(mode=="session-allow");
     else if (mode=="early" || mode=="late") ok=scene.cancelWindow(mode=="early",path);
     else if (mode=="tabs") ok=scene.tabs();
+    else if (mode=="native-cancel" || mode=="native-replace") ok=scene.nativeSave(mode=="native-replace");
     CHECK(ok && !scene.edit.dirty() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
     CHECK(drain(scene.w) && scene.w.close());
     return true;
@@ -544,8 +657,19 @@ int main(int argc,char** argv) {
     stamp=parts[4].toUInt();
     LASTINPUTINFO initial{sizeof(initial)};
     if (live && (!stamp || !GetLastInputInfo(&initial) || initial.dwTime!=stamp || GetTickCount()-stamp<15000)) return 6;
-    pt::test::FileDialogTestEnvironment env;
-    if (!env.initialize(argc,argv) || QApplication::platformName()!=QString::fromLatin1(qgetenv("QT_QPA_PLATFORM"))) return 7;
+    std::unique_ptr<pt::test::FileDialogTestEnvironment> env;
+    std::unique_ptr<pt::test::TestRegistry> registry;
+    std::unique_ptr<QApplication> app;
+    const bool native=QByteArray(argv[1]).startsWith("native-");
+    if (native) {
+        registry=std::make_unique<pt::test::TestRegistry>();
+        if (!live || !registry->initialize()) return 7;
+        app=std::make_unique<QApplication>(argc,argv);
+    } else {
+        env=std::make_unique<pt::test::FileDialogTestEnvironment>();
+        if (!env->initialize(argc,argv)) return 7;
+    }
+    if (QApplication::platformName()!=QString::fromLatin1(qgetenv("QT_QPA_PLATFORM"))) return 7;
     journal.setFileName("events.jsonl");
     if (!journal.open(QIODevice::WriteOnly|QIODevice::NewOnly)) return 8;
     qInstallMessageHandler(message);
@@ -560,7 +684,7 @@ int main(int argc,char** argv) {
         else if (!since) since=tick();
         else if (tick()-since>4000000) {note({{"超时",modal->objectName()}});modal->reject();}
     });
-    guard.start();
+    if (!native) guard.start();
     bool ok=run(args[1],args[3]);
     note({{"closed",ok}});
     qInstallMessageHandler(nullptr);
