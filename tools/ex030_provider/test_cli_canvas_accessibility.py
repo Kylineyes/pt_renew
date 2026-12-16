@@ -8,7 +8,7 @@ from test_cli_library_dialog import inventory
 from h2_ownership import same, verify_wait
 import priority_windows as host
 from priority_projection import match_runtime
-from priority_uia import CANVAS_CASES, PASSIVE_CASES
+from priority_uia import CANVAS_CASES, PASSIVE_CASES, HELP_CASES
 from priority_uia_fields import MAIN, QT_CLASS, check, exact, inside, runtime, window
 
 OPERATOR = '01a2801a-284f-7188-830d-2a982323e27c'
@@ -141,6 +141,73 @@ class PassiveCanvas(unittest.TestCase):
                     qt['canvas']['projection']['boardCanvas'].update(description=stale,notice=stale)
             with self.subTest(name=name), self.assertRaises(ValueError):
                 compare_canvas(data,qt,name)
+
+
+HELP_FOLDER = 'v41/windows-help'
+HELP_SIZES = {
+    'uia-read-help-wide': ([1440,850],742,-1),
+    'uia-read-help-narrow': ([1100,760],402,-1),
+    'uia-read-help-large': ([1058,760],360,20),
+}
+
+
+def check_empty_cycle(data, qt, mode):
+    main = qt['ready']['main']
+    title = 'PT Renew · 工作副本编辑 · 另存为新文件'
+    exact(qt['ready'], front=main, passive=True, title=title)
+    exact(data['native'],front=0,focus=0,passive=True)
+    check(data['same'] is True and len(data['rounds'])==2 and same(*data['rounds']), '空板双轮不符')
+    tree, = data['rounds'][0]['windows']
+    native, = data['native']['windows']
+    gaps = set()
+    window(native,tree,int(main),0,title,MAIN,'pt::MainWindow',False,True,gaps)
+    check(not gaps,'窗口状态不符')
+    initial = qt['empty']['projection']['boardCanvas']
+    size, width, pixels = HELP_SIZES[mode]
+    check(initial['rect'][2]-initial['rect'][0]==width, '画布宽度不符')
+    for revision,(key,filename,text) in enumerate([('empty','',''),('loaded','B.PCB',BOARD),
+                                                 ('swapped','MIXED.PCB',SWAPPED),('canvas','','')],1):
+        frame = qt[key]
+        exact(frame,hwnd=main,focus='')
+        if key!='canvas':
+            exact(frame,window=size,pixels=pixels)
+        state = frame['projection']
+        exact(state,revision=revision,mainTitle=filename+' · 工作副本 · 可另存为 · PT Renew' if filename else title)
+        area = state['boardCanvas']
+        check_widget(area,text,host.PINS[filename] if filename else '')
+        exact(area,id=initial['id'],rect=initial['rect'])
+    check_node(tree,initial,MAIN+'.boardCanvas')
+
+
+@unittest.skipUnless((BASE/HELP_FOLDER).is_dir(), '本机空画布帮助原件')
+class EmptyCanvasHelp(unittest.TestCase):
+    def test_empty_load_swap_close(self):
+        exe = common(self,'v41',HELP_FOLDER,list(HELP_CASES),
+                     '5ea7f6b5024c9944980c3796f44095604e686741b314bcaec2f57181a1b93cbb',
+                     '23c22b6940b6aaefde1457a4de6746c43c073630ebd62728bc2972ad2f600d1f',
+                     operator=OPERATOR,coordinator=COORDINATOR)
+        report = BASE/'v41/comparison.json'
+        self.assertEqual(digest(report),'e3ec99e24dd161ff262ccc46c2c7b5ccc2da680a6731115b8a41a6539e55f000')
+        self.assertEqual(host.load(BASE/HELP_FOLDER/'permit.json')['comparison'],digest(report))
+        self.assertEqual(host.load(report)['current'],'c6204ed00b633a7c5448465120775c083ab94c42')
+        for mode in HELP_CASES:
+            with self.subTest(mode=mode):
+                data,qt = sample(self,exe,HELP_FOLDER,mode,['empty','loaded','swapped','canvas','ready','observed'])
+                check_empty_cycle(data,qt,mode)
+
+    def test_stale_content_shift_or_foreground_claim(self):
+        mode = 'uia-read-help-narrow'
+        path = HELP_FOLDER+'/'+mode
+        for stage,changes in [('empty',dict(description=BOARD)),('swapped',dict(hash=host.PINS['B.PCB'])),
+                              ('canvas',dict(rect=[1,2,403,708])),('canvas',dict(notice=SWAPPED))]:
+            qt = phases(path)
+            qt[stage]['projection']['boardCanvas'].update(changes)
+            with self.subTest(stage=stage,changes=changes), self.assertRaises(ValueError):
+                check_empty_cycle(host.load(BASE/path/'uia.json'),qt,mode)
+        data = host.load(BASE/path/'uia.json')
+        data['native']['passive'] = False
+        with self.assertRaises(ValueError):
+            check_empty_cycle(data,phases(path),mode)
 
 
 class CanvasEvidence(unittest.TestCase):

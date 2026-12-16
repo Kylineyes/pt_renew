@@ -10,7 +10,8 @@ STATE_CASES = ('uia-state-empty','uia-state-loaded','uia-state-retained','uia-st
 BOARD_CASES = ('uia-canvas-board','uia-canvas-swap','uia-canvas-clear')
 CANVAS_CASES = BOARD_CASES + ('uia-canvas-lib','uia-canvas-libclear')
 PASSIVE_CASES = tuple(case.replace('uia-canvas-', 'uia-read-') for case in CANVAS_CASES)
-PROJECTIONS = STATE_CASES + CANVAS_CASES + PASSIVE_CASES
+HELP_CASES = ('uia-read-help-wide','uia-read-help-narrow','uia-read-help-large')
+PROJECTIONS = STATE_CASES + CANVAS_CASES + PASSIVE_CASES + HELP_CASES
 NET_LOSS = ('native-loss-empty', 'native-loss-error', 'native-loss-settle', 'native-loss-timeout')
 NET_WATCH = ('native-net-watch', 'native-net-refocus', 'native-net-revert', 'native-net-abort', 'native-loss-settle')
 INTERRUPTIONS = ('uia-abort', 'native-net-abort')
@@ -38,8 +39,9 @@ def _reader(slot,exe,req,expected_code):
     require(data['initialized'] in (0,1) and data['uninitialized'] is True and data['restored'] is True,
             'COM 或 DPI 收尾不符')
     main,front=int(ready['main']),int(ready['front'])
-    passive=req['mode'] in PASSIVE_CASES
-    expected=[main] if req['mode'].replace('uia-read-','uia-canvas-') in ('uia-main', *STATE_CASES, *BOARD_CASES) else [main,front]
+    passive=req['mode'] in PASSIVE_CASES + HELP_CASES
+    single=('uia-main', *STATE_CASES, *BOARD_CASES, *PASSIVE_CASES[:len(BOARD_CASES)], *HELP_CASES)
+    expected=[main] if req['mode'] in single else [main,front]
     if passive:
         require(ready['passive'] is True and data['native']['passive'] is True and data['native']['focus']==0
                 and all(r['focus'] is None and r['after'] is None for r in data['rounds']), '被动测量不允许读取前景焦点')

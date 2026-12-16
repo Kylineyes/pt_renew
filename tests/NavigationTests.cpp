@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -40,6 +41,73 @@ private:
         QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->boardToScreen(p).toPoint());
     }
 private slots:
+    void emptyHelpFits_data() {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("height");
+        QTest::addColumn<int>("pixels");
+        for (int width : {360,402,742}) {
+            for (int pixels : {13,16,20}) QTest::addRow("%d-%d",width,pixels) << width << 420 << pixels;
+        }
+        QTest::newRow("minimum") << 360 << 280 << 20;
+        QTest::newRow("large-font") << 360 << 280 << 32;
+    }
+    void emptyHelpFits() {
+        QFETCH(int,width);
+        QFETCH(int,height);
+        QFETCH(int,pixels);
+        pt::BoardCanvas canvas;
+        canvas.resize(width,height);
+        canvas.setGridVisible(false);
+        auto font=canvas.font();font.setPixelSize(pixels);canvas.setFont(font);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        // 和同一字体、同一宽度下不裁剪的完整帮助比较，不能只验证文本字符串。
+        const auto help=QStringLiteral("自由走线移动、删除与撤销重做；另存为新 PCB，保留原件\n"
+                                       "Ctrl+O 板图；网络菜单载入 NET，再运行几何分析。不是完整 DRC 或制造验收。\n"
+                                       "画布内按 F/P/N 等唤出菜单；滚轮缩放，中键拖动，Esc 返回工作区。");
+        const auto empty=canvas.grab();
+        QPixmap reference(empty.size());
+        reference.setDevicePixelRatio(empty.devicePixelRatio());
+        reference.fill(QColor(26,30,35));
+        QPainter painter(&reference);
+        painter.setFont(canvas.font());
+        painter.setPen(QColor(214,220,229));
+        auto box=canvas.rect().adjusted(32,30,-32,-30);
+        auto fits=[&] {return box.contains(painter.boundingRect(box,Qt::TextWordWrap,help));};
+        if (height==280 && !fits()) {
+            box=canvas.rect().adjusted(16,14,-16,-14);
+            // 独立逐号测量，核对小画布没有不必要地缩小字体。
+            for (int size=pixels-1;size>0 && !fits();--size) {
+                font.setPixelSize(size);
+                painter.setFont(font);
+            }
+        }
+        QVERIFY(fits());
+        QCOMPARE(canvas.font().pixelSize(),pixels);
+        painter.drawText(box,Qt::TextWordWrap | Qt::TextDontClip,help);
+        painter.end();
+        const auto expected=reference.toImage(),actual=empty.toImage();
+        int ink=0,missing=0;
+        for (int y=0;y<expected.height();++y) {
+            for (int x=0;x<expected.width();++x) {
+                if (qGray(expected.pixel(x,y))<170) continue;
+                ++ink;
+                if (qGray(actual.pixel(x,y))<140) ++missing;
+            }
+        }
+        QVERIFY(ink>0);
+        QCOMPARE(missing,0);
+        auto doc=board();
+        canvas.setDocument(doc);
+        const auto point=canvas.boardToScreen({100,100}).toPoint();
+        canvas.setDocument(board());
+        QCOMPARE(canvas.boardToScreen({100,100}).toPoint(),point);
+        QTest::mouseClick(&canvas,Qt::LeftButton,Qt::NoModifier,point);
+        QVERIFY(canvas.selection() && canvas.selection()->kind==pt::PrimitiveKind::Pad && canvas.selection()->index==0);
+        canvas.setDocument(nullptr);
+        QVERIFY(canvas.accessibleDescription().isEmpty());
+        QCOMPARE(canvas.grab().toImage(),actual);
+    }
     void documentNoticeFits_data() {
         QTest::addColumn<bool>("library");
         QTest::addColumn<int>("width");

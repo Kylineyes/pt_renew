@@ -14,7 +14,7 @@ from guest_runtime import digest
 from h2_candidate import parse, read, require, sha
 from h2_late_offline import environment
 from h2_ownership import claim, compact, create, HZ, load, tick, validate_clock, verify_wait
-from priority_uia import BINDING_CASES, NET_LOSS, PROJECTIONS, STATE_CASES, CANVAS_CASES, PASSIVE_CASES
+from priority_uia import BINDING_CASES, NET_LOSS, PROJECTIONS, STATE_CASES, CANVAS_CASES, PASSIVE_CASES, HELP_CASES
 from priority_net_selection import TARGETS, INVALID, LAYOUT, LONG_NET, audit_selection
 
 BASE = ROOT/'.local-analysis/priority-one'
@@ -124,7 +124,7 @@ def approve(base, batch, pin, materials, worker_build=False, cold=False, selecti
             and permit['cases']==[case for case in VISIBLE if case in permit['cases']], '操作者、许可或期限不符')
     if any(case in PROJECTIONS for case in permit['cases']):
         from priority_candidate import verify
-        require(any(set(permit['cases'])<=set(group) for group in (STATE_CASES,CANVAS_CASES,PASSIVE_CASES)),
+        require(any(set(permit['cases'])<=set(group) for group in (STATE_CASES,CANVAS_CASES,PASSIVE_CASES,HELP_CASES)),
                 '当前状态对照不得混批')
         exe=ROOT/'build/priority-one'/base.parent.name/'priority.exe'
         verify(base.parent/'comparison.json',permit['comparison'],exe,materials)

@@ -5,7 +5,7 @@ from h2_candidate import ROOT, SCOPES, git, identity, parse, pinned, read, requi
 from h2_ownership import compact
 
 REFERENCE = '6100ef8ce42110247d00b9b7f946748401050240'
-CURRENT = 'a5c85ac0670b4c9471e96cd63add90dbcba13762'
+CURRENT = 'c6204ed00b633a7c5448465120775c083ab94c42'
 MANIFEST = '82aec28997fc244c41674afaa899d953c481c168e2d8e52076872ad3938b64d2'
 FROZEN = '3df5a7d0f71ee4b2f3713b7110474ba654e4ea5de5f9aa804f0bf82efdbdf0a9'
 CHANGED = {'src/ui/BoardCanvas.cpp', 'src/ui/BoardCanvas.h', 'src/ui/NetlistBrowser.cpp',
