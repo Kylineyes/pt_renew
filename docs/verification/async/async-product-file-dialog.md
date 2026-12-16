@@ -8,7 +8,7 @@
 
 主窗和文件框都必须来自可信`ProductNative`采集，并在每一步再次核对原身份和物理矩形。只读UIA桥接新增对该精确类/标题的有限子树读取：文件名Edit automation ID `1148`、打开按钮 `1`、取消按钮 `2`，交叉核对PID、后代关系、启用/可见状态及物理rect；文件名ValuePattern只读取得Value/IsReadOnly，绝不通过SetValue或Invoke操作。打开按钮冻结名称“打开(O)”、取消为“取消”。
 
-以上控件 ID、按钮名称及原生 owner 在本阶段属于严格候选协议。[后续开发版 Windows 冷读](async-product-probe-runtime.md#qt-net-dialog)核到空文件名和两个按钮的 ID、类型及名称，但主窗启用状态和 Edit 可见性仍不能满足旧协议；只测了取消，没有验收正式选入。不同系统语言、Qt原生框封装或UIA字段若不同，应先记录并冻结适配，不能放宽到模糊标题、任意Edit/按钮或坐标猜测。文件框控件归属证据不能由调用者提交JSON代替可信探针。
+以上控件 ID、按钮名称及原生 owner 在本阶段属于严格候选协议。[后续开发版 Windows 冷读](async-product-probe-runtime.md#qt-net-dialog)核到空文件名和两个按钮的 ID、类型及名称，但主窗启用状态和 Edit 可见性仍不能满足旧协议；只测了取消，没有验收正式选入。[双轮见证](async-product-probe-runtime.md#qt-window-witness)中 Edit 中心点命中，但文件框根与 Edit 仅在允许 UIA 补值时返回 IsOffscreen=false。不同系统语言、Qt原生框封装或UIA字段若不同，应先记录并冻结适配，不能放宽到模糊标题、任意Edit/按钮或坐标猜测。文件框控件归属证据不能由调用者提交JSON代替可信探针。
 
 状态顺序为：
 

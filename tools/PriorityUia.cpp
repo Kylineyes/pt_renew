@@ -73,6 +73,33 @@ struct Windows {
         return TRUE;
     }
 };
+// 只对本槽已绑定的 Qt 模态请求取样，文件名不携带动作，全部等待计入原五秒。
+void sample(const Ticket& t,int index,const QByteArray& nonce) {
+    t.guard();
+    const auto prefix=QString("sample-%1").arg(index);
+    QFile ask(prefix+".new");
+    MUST(ask.open(QIODevice::WriteOnly|QIODevice::NewOnly) && ask.write(nonce)==nonce.size() && ask.flush());
+    ask.close();
+    MUST(ask.rename(prefix+".ask"));
+    QFile ack(prefix+".ack");
+    while (!ack.exists()) { t.guard();Sleep(1); }
+    MUST(ack.open(QIODevice::ReadOnly) && ack.read(33)==nonce);
+    t.guard();
+}
+
+Object shellVisibility(const Ticket& t,HWND edit) {
+    DWORD pid=0;
+    RECT dialog{},field{},intersection{};
+    wchar_t cls[64]{};
+    MUST(GetWindowThreadProcessId(edit,&pid)==t.thread && pid==t.pid && IsChild(t.front,edit)
+         && GetClassNameW(edit,cls,64) && QString::fromWCharArray(cls)=="Edit" && GetDlgCtrlID(edit)==1148);
+    MUST(GetWindowRect(t.front,&dialog) && GetWindowRect(edit,&field) && IntersectRect(&intersection,&dialog,&field)
+         && EqualRect(&field,&intersection));
+    POINT point{field.left+(field.right-field.left)/2,field.top+(field.bottom-field.top)/2};
+    MUST(IsWindowVisible(t.front) && !IsIconic(t.front) && IsWindowVisible(edit) && IsWindowEnabled(edit)
+         && MonitorFromPoint(point,MONITOR_DEFAULTTONULL) && WindowFromPoint(point)==edit);
+    return {{"edit",id(edit)},{"rect",box(field)},{"visible",true},{"centerHit",true},{"minimized",false}};
+}
 Object native(const Ticket& t) {
     t.guard();
     Windows set{t.pid};
@@ -94,8 +121,10 @@ Object native(const Ticket& t) {
     GUITHREADINFO gui{sizeof(gui)};
     MUST(GetGUIThreadInfo(t.thread,&gui) && gui.hwndActive==t.front && gui.hwndFocus
         && (gui.hwndFocus==t.front || IsChild(t.front,gui.hwndFocus)));
+    Object result{{"windows",windows},{"front",id(t.front)},{"focus",id(gui.hwndFocus)}};
+    if (windows.last().toObject()["class"].toString()=="#32770") result["visibility"]=shellVisibility(t,gui.hwndFocus);
     t.guard();
-    return {{"windows",windows},{"front",id(t.front)},{"focus",id(gui.hwndFocus)}};
+    return result;
 }
 
 // 未提供的属性记 null，不能当作 false。只保存目标字段，不写出普通节点名称。
@@ -122,9 +151,19 @@ QJsonValue property(IUIAutomationElement* element,PROPERTYID key) {
     VariantClear(&v);
     return result;
 }
+// 两种读取分列保留；允许系统默认值的结果永远不能补齐严格读取的空值。
+QJsonValue current(IUIAutomationElement* element,PROPERTYID key,bool strict) {
+    VARIANT v{};
+    CALL(element->GetCurrentPropertyValueEx(key,strict,&v));
+    QJsonValue result(QJsonValue::Null);
+    if (v.vt==VT_BOOL) result=v.boolVal!=VARIANT_FALSE;
+    if (v.vt==VT_I4) result=int(v.lVal);
+    VariantClear(&v);
+    return result;
+}
 struct Tree {
     const Ticket& ticket;
-    bool shell=false;
+    bool shell=false,modal=false;
     int count=0,maxDepth=0;
     Array nodes;
     void walk(IUIAutomationElement* item,int depth) {
@@ -148,6 +187,12 @@ struct Tree {
                 {"enabled",property(item,UIA_IsEnabledPropertyId)},{"offscreen",property(item,UIA_IsOffscreenPropertyId)},
                 {"modal",property(item,UIA_WindowIsModalPropertyId)},{"state",property(item,UIA_LegacyIAccessibleStatePropertyId)},
                 {"rect",box(rect)}};
+            if (modal && (!depth || filename || type==UIA_ButtonControlTypeId)) {
+                ticket.guard();
+                row["currentOffscreen"]=current(item,UIA_IsOffscreenPropertyId,true);
+                row["fallbackOffscreen"]=current(item,UIA_IsOffscreenPropertyId,false);
+                row["currentState"]=current(item,UIA_LegacyIAccessibleStatePropertyId,true);
+            }
             if (filename) {
                 const auto value=property(item,UIA_ValueValuePropertyId);
                 MUST(value.isString() && value.toString().isEmpty());
@@ -191,8 +236,10 @@ void observe(const Ticket& t,Object& output) {
         int pid=0;CALL(element->get_CachedProcessId(&pid));MUST(DWORD(pid)==t.pid);
         return property(element.Get(),UIA_RuntimeIdPropertyId);
     };
-    ComPtr<IUIAutomationCacheRequest> shellCache;
-    CALL(cache->Clone(&shellCache));
+    ComPtr<IUIAutomationCacheRequest> modalCache,shellCache;
+    CALL(cache->Clone(&modalCache));
+    CALL(modalCache->put_AutomationElementMode(AutomationElementMode_Full));
+    CALL(modalCache->Clone(&shellCache));
     CALL(shellCache->AddProperty(UIA_ValueValuePropertyId));
     CALL(shellCache->AddProperty(UIA_ValueIsReadOnlyPropertyId));
     const auto before=native(t);
@@ -205,12 +252,18 @@ void observe(const Ticket& t,Object& output) {
             if (!windows.empty() && h==t.main) break;
             t.guard();
             ComPtr<IUIAutomationElement> root;
+            const bool modal=h!=t.main;
+            const bool shell=modal && before["windows"].toArray().last().toObject()["class"].toString()=="#32770";
+            const auto nonce=output["nonce"].toString().toLatin1();
+            if (modal && !shell) sample(t,i*2,nonce);
             const auto begin=now();
-            const bool shell=h!=t.main && before["windows"].toArray().last().toObject()["class"].toString()=="#32770";
-            CALL(uia->ElementFromHandleBuildCache(h,shell?shellCache.Get():cache.Get(),&root));MUST(root);
+            auto* request=shell?shellCache.Get():(modal?modalCache.Get():cache.Get());
+            CALL(uia->ElementFromHandleBuildCache(h,request,&root));MUST(root);
             const auto cached=now();
-            Tree tree{t,shell};tree.walk(root.Get(),0);
-            timings.append(Object{{"hwnd",id(h)},{"begin",begin},{"cached",cached},{"walked",now()}});
+            Tree tree{t,shell,modal};tree.walk(root.Get(),0);
+            const auto walked=now();
+            if (modal && !shell) sample(t,i*2+1,nonce);
+            timings.append(Object{{"hwnd",id(h)},{"begin",begin},{"cached",cached},{"walked",walked}});
             output["timings"]=timings;
             windows.append(Object{{"hwnd",id(h)},{"count",tree.count},{"depth",tree.maxDepth},{"nodes",tree.nodes}});
             MUST(native(t)==before);

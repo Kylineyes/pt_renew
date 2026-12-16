@@ -742,7 +742,35 @@ struct Scene {
     }
 
     // 单个目标只服务一次冷读。原父进程核验读端退出后才允许目标正常收尾。
-    bool observeQt(bool dirty) {
+    // 同次客户区采样前后核对两个正文按钮，不用对话框指定值推断有效默认。
+    bool buttons(QMessageBox* box,bool tab,QJsonArray& result) {
+        CHECK(box && ours(box) && box==QApplication::activeModalWidget() && box->parentWidget()==&w
+              && box->objectName()=="discardChangesDialog" && box->devicePixelRatioF()==1.0);
+        auto* cancel=box->defaultButton();
+        auto list=box->buttons();
+        CHECK(cancel && cancel==box->escapeButton() && list.size()==2 && list.removeOne(cancel));
+        auto* discard=qobject_cast<QPushButton*>(list.first());
+        CHECK(discard && box->buttonRole(cancel)==QMessageBox::RejectRole
+              && box->buttonRole(discard)==QMessageBox::DestructiveRole);
+        for (auto* button:{cancel,discard}) {
+            auto* node=QAccessible::queryAccessibleInterface(button);
+            CHECK(node && node->isValid() && node->role()==QAccessible::Button && node->object()==button
+                  && node->text(QAccessible::Name)==button->text() && button->window()==box);
+            const auto state=node->state();
+            const auto r=node->rect();
+            CHECK(!state.disabled && !state.invisible && !state.offscreen && button->isEnabled() && button->isVisible()
+                  && r==QRect(button->mapToGlobal(QPoint()),button->size()) && !r.isEmpty()
+                  && button->isDefault()==(button==(tab?discard:cancel)) && button->hasFocus()==button->isDefault()
+                  && bool(state.defaultButton)==button->isDefault() && bool(state.focused)==button->hasFocus());
+            result.append(QJsonObject{{"name",button->text()},{"reject",button==cancel},
+                {"effective",button->isDefault()},{"focus",button->hasFocus()},
+                {"accessibleDefault",bool(state.defaultButton)},{"accessibleFocus",bool(state.focused)},
+                {"id",qint64(QAccessible::uniqueId(node))},{"rect",QJsonArray{r.x(),r.y(),r.x()+r.width(),r.y()+r.height()}}});
+        }
+        return true;
+    }
+
+    bool observeQt(bool dirty,bool tab) {
         CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
         browser->show();browser->raise();QTest::qWait(75);
         CHECK(ours(&w) && QApplication::focusWidget()==canvas);
@@ -751,15 +779,20 @@ struct Scene {
             const auto nonce=QCoreApplication::arguments().at(2).toLatin1();
             const auto main=QString::number(w.winId()),front=QString::number(top->winId());
             const auto tid=qint64(GetCurrentThreadId());
+            auto* box=qobject_cast<QMessageBox*>(top);
+            QJsonArray frameButtons;
+            if (tab) {
+                QJsonArray initial;
+                CHECK(buttons(box,false,initial) && key(box,Qt::Key_Tab));
+            }
             const auto before=QApplication::focusWidget();
             CHECK(before && before->window()==top);
             if (dirty) {
-                auto* box=qobject_cast<QMessageBox*>(top);
-                CHECK(box && box->objectName()=="discardChangesDialog" && box->parentWidget()==&w
-                      && box->defaultButton() && box->defaultButton()==box->escapeButton()
-                      && box->buttonRole(box->defaultButton())==QMessageBox::RejectRole);
-                CHECK(capture(box,"dialog",{{"default",box->defaultButton()->text()},
-                    {"focusIsDefault",before==box->defaultButton()},{"title",box->windowTitle()}}));
+                const auto begin=tick();
+                QJsonArray after;
+                CHECK(buttons(box,tab,frameButtons) && capture(box,"dialog",{{"default",box->defaultButton()->text()},
+                    {"focusIsDefault",before==box->defaultButton()},{"title",box->windowTitle()},{"buttons",frameButtons}})
+                    && buttons(box,tab,after) && after==frameButtons && tick()-begin<5000000);
             } else {
                 CHECK(frame("canvas",{{"title",w.windowTitle()},{"canvasName",canvas->accessibleName()}}));
             }
@@ -770,14 +803,30 @@ struct Scene {
             QEventLoop loop;
             QTimer monitor;
             bool valid=true;
+            int samples=0;
+            auto witness=[&]() {
+                if (!dirty) return true;
+                QJsonArray current;
+                CHECK(buttons(box,tab,current) && current==frameButtons);
+                // 四次同步点只读取状态。读端不向窗口发送按键或消息。
+                if (samples==4) return true;
+                const auto prefix=QString("sample-%1").arg(samples);
+                if (!QFileInfo::exists(prefix+".ask")) return true;
+                CHECK(unchanged(prefix+".ask",nonce));
+                note({{"sample",samples},{"buttons",current},{"front",front},{"thread",tid}});
+                CHECK(create(prefix+".tmp",nonce) && QFile::rename(prefix+".tmp",prefix+".ack"));
+                ++samples;
+                return true;
+            };
             QObject::connect(&monitor,&QTimer::timeout,&loop,[&]{
-                valid=ours(top) && QApplication::focusWidget()==before && tick()-start<55000000;
+                valid=valid && ours(top) && QApplication::focusWidget()==before && tick()-start<55000000 && witness();
                 if (!valid || QFileInfo::exists("observed")) loop.quit();
             });
             monitor.start(10);
             loop.exec();
             monitor.stop();
-            CHECK(valid && unchanged("observed",nonce) && ours(top) && QApplication::focusWidget()==before);
+            CHECK(valid && unchanged("observed",nonce) && ours(top) && QApplication::focusWidget()==before
+                  && (!dirty || (samples==4 && witness())));
             note({{"phase","observed"},{"main",main},{"front",front}});
             return true;
         };
@@ -789,6 +838,8 @@ struct Scene {
         QTimer::singleShot(85,&witness,[&] {
             auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
             if (!box || !observe(box) || !ours(box) || box!=QApplication::activeModalWidget()) return;
+            QJsonArray restored;
+            if ((tab && !key(box,Qt::Key_Tab)) || !buttons(box,false,restored)) return;
             auto* cancel=box->defaultButton();
             seen=cancel && box->buttonRole(cancel)==QMessageBox::RejectRole && click(box,cancel,cancel->rect().center());
         });
@@ -1269,7 +1320,7 @@ bool run(const QString& mode,const QString& path) {
     Scene scene;
     bool ok=false;
 #ifdef PT_COLD_UIA
-    if (mode=="uia-main" || mode=="uia-dirty") ok=scene.observeQt(mode=="uia-dirty");
+    if (mode=="uia-main" || mode=="uia-dirty" || mode=="uia-tab") ok=scene.observeQt(mode!="uia-main",mode=="uia-tab");
     else if (mode=="native-uia-net") ok=scene.observeFile();
 #elif defined(PT_WORKER_WINDOW)
     if (mode=="net-control" || mode=="net-delete" || mode=="copper-control" || mode=="copper-delete")

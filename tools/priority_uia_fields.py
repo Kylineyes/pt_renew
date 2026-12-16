@@ -1,4 +1,4 @@
-"""离线解释已核验的 v25/v26 冷读投影。只列出字段冲突，不生成窗口操作或放行凭据。"""
+"""离线解释已核验的开发版冷读投影。只列出字段冲突，不生成窗口操作或放行凭据。"""
 import json
 
 
@@ -86,7 +86,7 @@ def control(tree, identifier, cls, name, kind, conflicts, *, enabled=True, share
     return node
 
 
-def modal_focus(tree, conflicts):
+def modal_focus(tree, conflicts, *, tab=False):
     # Qt 读端还报告一个标题栏关闭按钮，不能混作正文按钮，也不能静默忽略额外按钮。
     nodes = tree['nodes'][1:]
     system = [n for n in nodes if n['id'] is None]
@@ -99,12 +99,15 @@ def modal_focus(tree, conflicts):
         conflicts.add('默认位未知')
     elif [bool(s & 0x100) for s in states] != [False, True]:
         conflicts.add('未证实唯一默认取消')
-    return cancel
+    check(discard['focus'] is tab and cancel['focus'] is not tab, '两个正文按钮的焦点与场景不符')
+    if tab:
+        conflicts.add('焦点已移至放弃更改')
+    return discard if tab else cancel
 
 
 def field_conflicts(mode, data, ready):
     """调用方先核原件、许可归属、进程、时间和原等待。空集合也不代表允许输入。"""
-    dirty = mode == 'uia-dirty'
+    dirty = mode in ('uia-dirty', 'uia-tab')
     shell = mode == 'native-uia-net'
     check(dirty or shell or mode == 'uia-main', '未知的冷读场景')
     check(len(data['rounds']) == 2, '缺少完整双轮投影')
@@ -130,7 +133,7 @@ def field_conflicts(mode, data, ready):
             conflicts, enabled=False)
     if dirty:
         window(windows[1], trees[1], front, main, '放弃工作副本更改？', DIALOG, 'QMessageBox', False, True, conflicts)
-        target = modal_focus(trees[1], conflicts)
+        target = modal_focus(trees[1], conflicts, tab=mode == 'uia-tab')
     elif shell:
         title = '只读载入 Protel 网表'
         exact(ready, dialogTitle=title, cancel='取消')
@@ -142,3 +145,60 @@ def field_conflicts(mode, data, ready):
         control(trees[1], '2', 'Button', '取消', 50000, conflicts)
     check(target['focus'] is True and runtime(target['runtime']) == focus, '焦点未指向本场景唯一目标')
     return frozenset(conflicts)
+
+
+def witness_conflicts(mode, data, qt, samples):
+    """复核 v27 的同一批观测；调用方先核原件、收发文件和两组进程原等待。"""
+    ready = qt['ready']
+    conflicts = field_conflicts(mode, data, ready)
+    check(mode != 'uia-main', '见证仅适用于模态场景')
+    exact(ready, pid=data['pid'], thread=data['thread'])
+    front = int(ready['front'])
+    modal = data['rounds'][0]['windows'][1]
+    for node in modal['nodes']:
+        # 核对即时与缓存两种严格读取。系统补值只留作对照，不用它修补未知字段。
+        exact(node, currentState=node['state'], currentOffscreen=node['offscreen'])
+        check(node['fallbackOffscreen'] is False, '系统补值对照与本批原件不同')
+    if mode == 'native-uia-net':
+        check(not samples, '原生文件框混入 Qt 按钮采样')
+        edit, = [n for n in modal['nodes'] if n['id'] == '1148']
+        native = data['native']['visibility']
+        inside(native['rect'], modal['nodes'][0]['rect'])
+        exact(native, edit=edit['hwnd'], rect=edit['rect'], visible=True, centerHit=True, minimized=False)
+        return conflicts
+
+    frame = qt['dialog']
+    tab = mode == 'uia-tab'
+    exact(frame, hwnd=ready['front'], pid=ready['pid'], title=modal['nodes'][0]['name'],
+          focusIsDefault=not tab, **{'default': '取消'})
+    buttons = frame['buttons']
+    check(len(buttons) == 2 and len(samples) == 4, '按钮或采样数量不符')
+    for name in ('取消', '放弃更改'):
+        button, = [b for b in buttons if b['name'] == name]
+        external, = [n for n in modal['nodes'] if n['id'] == BUTTON and n['name'] == name]
+        effective = (name == '取消') != tab
+        exact(button, reject=name == '取消', effective=effective, focus=effective,
+              accessibleDefault=effective, accessibleFocus=effective, rect=external['rect'])
+        inside(button['rect'], modal['nodes'][0]['rect'])
+        exact(external, focus=effective)
+        # 仅对本版本的 Qt 按钮验证这一对应关系，不按尾号跨窗查找。
+        uid = button['id']
+        check(type(uid) is int and 2**31 <= uid < 2**32 and
+              runtime(external['runtime']) == (42, front, 4, uid - 2**32), 'Qt 与 UIA 的按钮身份不一致')
+    check(frame['tick'] < ready['tick'] < data['started'] < data['finished'] < qt['observed']['tick'],
+          '截图、就绪、读端和返回顺序不符')
+    for index, row in enumerate(samples):
+        exact(row, sample=index, front=ready['front'], thread=data['thread'], pid=data['pid'])
+        check(json.dumps(row['buttons'], sort_keys=True) == json.dumps(buttons, sort_keys=True),
+              '采样与客户区截图对应的按钮变化')
+    steps = data['timings']
+    check(len(steps) == 4, '缺少双轮缓存时间')
+    for i in (0, 2):
+        panel, dialog = steps[i:i + 2]
+        exact(panel, hwnd=int(ready['main']))
+        exact(dialog, hwnd=front)
+        end = steps[2]['begin'] if i == 0 else data['finished']
+        check(data['started'] < panel['begin'] < panel['cached'] < panel['walked'] < samples[i]['tick']
+              < dialog['begin'] < dialog['cached'] < dialog['walked'] < samples[i+1]['tick'] < end,
+              'Qt 样本未夹住本轮模态缓存与读取')
+    return conflicts
