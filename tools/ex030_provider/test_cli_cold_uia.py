@@ -1,5 +1,6 @@
 """只读回放开发版 Qt 与独立冷读端；与客户端的精确字段相比较，不授权输入。"""
 from copy import deepcopy
+from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
@@ -9,6 +10,8 @@ import priority_windows as host
 from priority_uia import audit_reader
 from h2_candidate import require
 from async_product_client.commands import COMMANDS
+from async_product_client.native import ReadOnlyUia
+from async_product_client.core import Context
 from async_product_client.product import QT_CLASS
 
 
@@ -100,6 +103,20 @@ def defaults(nodes):
 
 
 class PolicyTests(unittest.TestCase):
+    def test_historical_model_is_not_current(self):
+        with self.assertRaisesRegex(ValueError,'指定模型'):
+            Context('test','test','test','test',provider='cyxbmw',model='gpt-6.2-sol',thinking='high')
+
+    def test_unknown_offscreen_is_not_negative_evidence(self):
+        # 合成输入揭示旧桥接的转换损失；不证明原 Python 包在真实机器上会返回 None。
+        root=ROOT/'tools'
+        module=SimpleNamespace(__file__=str(root/'windows_mcp/uia/__init__.py'))
+        legacy=ReadOnlyUia(module,package_root=root)
+        control=SimpleNamespace(ProcessId=1,NativeWindowHandle=2,Name='文件名(N):',ClassName='Edit',
+                                AutomationId='1148',ControlType=50004,IsEnabled=True,IsOffscreen=None)
+        self.assertIs(legacy.element(control)['offscreen'],False)
+        self.assertIsNone(control.IsOffscreen)
+
     def test_unknown_default(self):
         nodes=[dict(type=50000,name='放弃更改',state=0),dict(type=50000,name='取消',state=256)]
         self.assertEqual(defaults(nodes),['取消'])
