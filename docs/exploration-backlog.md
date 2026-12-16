@@ -418,7 +418,7 @@
 
 ### EX-035 真实 Qt／UIA、冷探针时限与完整客户端链
 
-- 状态：受阻；负责人：协调 Pi；分支：test/async-window-overlap；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。旧源码可查，缺原部署与完整依赖；未消费现场资格。
+- 状态：研究中；负责人：协调 Pi；分支：test/qt-uia-compat；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。开发版 Qt 窗口与冷 UIA 只读兼容性，非正式竞争。
 - 类型：运行兼容。依赖：无，可先独立研究。
 - 原文细节：[对象生命周期](history/async/uia-object-lifecycle-worker.md#explore-ex-035)；[时限](verification/async/async-product-deadlines.md#explore-ex-035)；[探针](verification/async/async-product-probe-runtime.md#explore-ex-035)；[证据边界](topics/engineering.md#explore-ex-035)；[门闩](verification/async/async-product-gate-binding.md#explore-ex-035)；[驱动](verification/async/async-product-drivers.md#explore-ex-035)；[文件框](verification/async/async-product-file-dialog.md#explore-ex-035)。
 - 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。[本机补齐 MCP 2.3.0](qt-development.md#异步客户端回归所需-python-sdk)后模拟连接与异步回归 202/202 通过，不代替现场或冻结依赖。[创建前核对](verification/async/async-product-drivers.md#pve-materials)九个映像均不匹配，缺原控制包和 UIA 包装。[旧分支](verification/async/async-product-drivers.md#experiment-lineage)保留门闩源码，但 NET 回调和标题与当前开发版不同。
