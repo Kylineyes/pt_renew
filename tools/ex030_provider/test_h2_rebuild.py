@@ -36,6 +36,18 @@ class Rebuild(unittest.TestCase):
         self.assertEqual({r['case']:r['waits'] for r in results},{k:[v,v] for k,v in cases.items()})
         self.assertFalse(any(r['dispatch_allowed'] for r in results))
 
+    def test_runtime_only(self):
+        import h2_rebuild_runtime as runtime
+        with self.assertRaises(Reject):
+            runtime.verify(runtime.warm.RUNTIME_PIN)
+        with self.assertRaises(Reject):
+            runtime.rebind('重复重复','重复','替换')
+        status=runtime.review()
+        self.assertEqual((status['files'],status['children'],status['remaining']),(301,17,0))
+        self.assertIs(status['dispatch_allowed'],False)
+        self.assertEqual(status['binding']['runtime'],runtime.RUNTIME_PIN)
+        self.assertNotEqual(status['binding']['hello'],runtime.warm.HELLO)
+
     def test_preload_only(self):
         self.assertIn('读取器预热超时',read(EV/'readers.log').decode('utf8'))
         phases=[p for _,p,_ in self.check['ROUTE']]+['business','control','exit']
