@@ -11,6 +11,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QLabel>
 #include <QLibraryInfo>
 #include <QLineEdit>
 #include <QMenu>
@@ -682,6 +683,95 @@ private slots:
         QVERIFY(!window.editSession().dirty() && !window.editSession().canUndo());
         capture(window, "net-owner");
         QVERIFY(window.close());
+    }
+
+    void netReadControls_data() {
+        QTest::addColumn<QString>("operation");
+        for (const auto* name : {"filter", "clear", "replace", "close"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void netReadControls() {
+        QFETCH(QString, operation);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.PCB"), b = dir.filePath("B.PCB");
+        const auto oldNet = dir.filePath("OLD.NET"), newNet = dir.filePath("NEW.NET");
+        QVERIFY(create(a, board)); QVERIFY(create(b, other));
+        QVERIFY(create(oldNet, "(\nOLD\nU1-1\nU1-2\n)\n"));
+        QVERIFY(create(newNet, "(\nNEW\nU1-1\nU1-2\n)\n"));
+        pt::MainWindow window;
+        window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(a));
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        QVERIFY(browser && browser->loadFile(oldNet));
+        auto* open = browser->findChild<QPushButton*>("netlistOpen");
+        auto* clear = browser->findChild<QPushButton*>("netlistClear");
+        auto* search = browser->findChild<QLineEdit*>("netlistSearch");
+        auto* status = browser->findChild<QLabel*>("netlistStatus");
+        QVERIFY(open && clear && search && status);
+        QSignalSpy networks(browser, &pt::NetlistBrowser::netlistLoaded);
+        ReadGate gate; QVERIFY(gate.enter());
+        const bool filter = operation == "filter";
+        browser->requestFile(filter ? dir.filePath("MISSING.NET") : oldNet);
+        auto* old = browser->findChild<QFutureWatcherBase*>(); QVERIFY(old);
+        QSignalSpy destroyed(old, &QObject::destroyed);
+        QVERIFY(!open->isEnabled() && clear->isEnabled());
+        if (filter) {
+            search->setText(QStringLiteral("OLD"));
+            QVERIFY(status->text().contains(QStringLiteral("正在后台读取网表")));
+            QVERIFY(!open->isEnabled());
+        } else {
+            if (operation == "clear") clear->click();
+            else if (operation == "close") action(window, "file.close")->trigger();
+            else QVERIFY(window.inspectFile(b));
+            QVERIFY(!browser->netlist() && destroyed.isEmpty());
+            QVERIFY(open->isEnabled());
+            QVERIFY(!clear->isEnabled());
+            QTimer timer;
+            QString accepted;
+            bool prepared = false;
+            connect(&timer, &QTimer::timeout, &window, [&] {
+                auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                if (!prepared) {
+                    prepared = true;
+                    connect(dialog, &QFileDialog::fileSelected, &timer, [&](const QString& path) { accepted = path; });
+                    dialog->setDirectory(dir.path());
+                    return;
+                }
+                auto* name = dialog->findChild<QLineEdit*>("fileNameEdit");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                QVERIFY(name && buttons && buttons->button(QDialogButtonBox::Open));
+                name->setText(QStringLiteral("NEW.NET"));
+                QCOMPARE(dialog->selectedFiles(), QStringList{newNet});
+                auto* button = buttons->button(QDialogButtonBox::Open);
+                if (button->isEnabled()) button->click();
+            });
+            QTimer::singleShot(4000, &timer, [&] {
+                timer.stop();
+                if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dialog->reject();
+                QFAIL("重新选择 NET 超时");
+            });
+            timer.start(20);
+            if (operation == "clear") open->click();
+            else action(window, "netlist.load")->trigger();
+            timer.stop();
+            QCOMPARE(accepted, newNet);
+            QCOMPARE(browser->findChildren<QFutureWatcherBase*>().size(), 2);
+            QVERIFY(!open->isEnabled() && networks.isEmpty());
+        }
+        gate.release();
+        QTRY_VERIFY(browser->findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(destroyed.size(), 1);
+        QCOMPARE(networks.size(), 1);
+        QCOMPARE(networks.first().first().toBool(), !filter);
+        QVERIFY(browser->netlist() && open->isEnabled());
+        QCOMPARE(browser->netlist()->filePath, filter ? oldNet : newNet);
+        QVERIFY(!status->text().contains(QStringLiteral("正在后台读取网表")));
+        if (filter) {
+            QCOMPARE(search->text(), QStringLiteral("OLD"));
+            QVERIFY(status->text().contains(QStringLiteral("载入失败")));
+        }
     }
 
     void startupNetOutlivesPreviousRead_data() {

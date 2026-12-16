@@ -1205,7 +1205,7 @@ struct Scene {
         if (swap) {
             CHECK(w.inspectFile(path("B.PCB")) && edit.document()!=old && edit.revision()==3 && !browser->netlist());
             browser->raise();
-            CHECK(!open->isEnabled() && loaded.isEmpty() && view("switched"));
+            CHECK(open->isEnabled() && loaded.isEmpty() && view("switched"));
         }
         const auto current=edit.document();
         CHECK(drain(w));

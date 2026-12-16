@@ -5,6 +5,7 @@
 #include <QAction>
 #include <QDockWidget>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QImage>
 #include <QListWidget>
 #include <QPainter>
@@ -187,9 +188,18 @@ private slots:
         QTRY_COMPARE(finished.size(),1);
         QVERIFY(finished.at(0).at(0).toBool());
         auto* canvas=window.findChild<pt::BoardCanvas*>(); QVERIFY(canvas->document());
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
         window.requestOpenFile(path);
+        auto* pending = window.findChild<QFutureWatcherBase*>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(pending);
+        QSignalSpy delivered(pending, &QFutureWatcherBase::finished);
+        QSignalSpy destroyed(pending, &QObject::destroyed);
         window.findChild<QAction*>(QStringLiteral("file.close"))->trigger();
-        QTRY_VERIFY(window.findChild<QAction*>(QStringLiteral("file.open"))->isEnabled());
+        QVERIFY(window.findChild<QAction*>(QStringLiteral("file.open"))->isEnabled());
+        QVERIFY(!canvas->document());
+        // 打开动作恢复并不表示原后台读取已结束，临时输入须保留到原 watcher 回收。
+        QTRY_COMPARE(destroyed.size(), 1);
+        QCOMPARE(delivered.size(), 1);
         QVERIFY(!canvas->document());
         QCOMPARE(finished.size(),1);
     }

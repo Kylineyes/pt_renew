@@ -383,6 +383,7 @@ private slots:
         QCOMPARE(loaded.size(),1); QCOMPARE(window.editSession().document(),edited); QVERIFY(window.editSession().canUndo());
         window.requestOpenFile(other); answerDiscard(true); action(window,"file.close")->trigger();
         QTRY_VERIFY(action(window,"file.open")->isEnabled());
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
         QCOMPARE(loaded.size(),1); QVERIFY(!canvas->document()); QVERIFY(!window.editSession().canUndo());
     }
 

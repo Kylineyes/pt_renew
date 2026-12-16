@@ -1,4 +1,6 @@
 """原生选入诊断：文件名回读、Qt 信号、异步结果和板图归属必须分别成立。"""
+import re
+
 from h2_candidate import require
 from h2_ownership import HZ, compact
 
@@ -15,9 +17,13 @@ def check(row, **fields):
             f"{row['phase']} 的 {','.join(fields)} 不符")
 
 
-def audit_selection(rows, slot, mode, pins):
+# 仅这份旧版本材料要求切板后继续禁用打开按钮，直到旧读取完成。
+V33_MATERIALS = 'b6acfc1478ab1175afbdc06690ff78839627cc00fffb77da1777f3b7612ab166'
+
+
+def audit_selection(rows, slot, mode, pins, *, materials=None):
     if mode not in LAYOUT:
-        return _audit_dialog(rows, slot, mode, pins)
+        return _audit_dialog(rows, slot, mode, pins, materials=materials)
 
     require(slot.name == mode, '布局槽不符')
     stages = [r for r in rows if 'phase' in r]
@@ -50,9 +56,11 @@ def audit_selection(rows, slot, mode, pins):
             and '来源摘要' not in cleared['details'], '恢复或清空后的状态不符')
 
 
-def _audit_dialog(rows, slot, mode, pins):
+def _audit_dialog(rows, slot, mode, pins, *, materials=None):
     require((mode in TARGETS or mode in LAYOUT) and slot.name == mode, '选入槽不符')
     first, invalid, switch = (mode == 'native-select-'+s for s in ('first', 'invalid', 'switch'))
+    if switch:
+        require(isinstance(materials, str) and re.fullmatch('[0-9a-f]{64}', materials), '切板回放缺少材料摘要')
     invalid = invalid or mode in LAYOUT
     expected = ['before-file', 'empty', 'entered', 'selected', 'pending',
                 'switched' if switch else 'result', 'settled']
@@ -73,10 +81,11 @@ def _audit_dialog(rows, slot, mode, pins):
     for r in frames:
         changed = switch and r['phase'] in ('switched','settled')
         board = 'B.PCB' if changed else 'ONE.PCB'
-        waiting = r['phase'] in ('pending','switched')
+        pending_watcher = r['phase'] in ('pending','switched')
+        busy = r['phase'] == 'pending' or (r['phase'] == 'switched' and materials == V33_MATERIALS)
         check(r, hwnd=str(empty['owner']), board=(slot/board).as_posix(), boardHash=pins[board],
               revision=3 if changed else 2, tracks=3 if changed else 1, dirty=False, undo=False, redo=False,
-              commands=int(r is not before), boards=0, watchers=int(waiting), open=not waiting,
+              commands=int(r is not before), boards=0, watchers=int(pending_watcher), open=not busy,
               loaded=int(r is end and not switch))
         if changed or (first and r is not end):
             check(r, path='', hash='', pads=[], resolved=0, query='')
