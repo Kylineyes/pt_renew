@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。027 已测同列查询，主会话推进 028；H2 未启动。
+[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。027 已测同列查询，028 设计已结，已修复旧终点误提交风险。无在途，H2 未启动。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v44/windows-rdp、h2。
+`.local-analysis/priority-one/`：v45（含 pi/ 失败记录）、v44/windows-rdp、h2。
 
 <a id="history"></a>
 

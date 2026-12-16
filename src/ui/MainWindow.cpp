@@ -143,9 +143,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     auto* cancel = new QPushButton(QStringLiteral("取消放置"), trackPanel);
     cancel->setObjectName(QStringLiteral("trackPlacementCancel")); trackLayout->addRow(cancel);
     connect(cancel, &QPushButton::clicked, this, &MainWindow::cancelInteraction);
-    connect(x, &QLineEdit::textChanged, commit, [commit] { commit->setEnabled(false); });
-    connect(y, &QLineEdit::textChanged, commit, [commit] { commit->setEnabled(false); });
-    connect(pick, &QPushButton::clicked, this, [this, x, y, commit] {
+    const auto pointEdited = [this] {
+        if (trackPlacement().state() != TrackPlacementState::WaitingForEnd || m_trackPointPending) return;
+        m_trackPointPending = true;
+        m_trackPlacement.clearEndPreview();
+        syncTrackPlacement();
+    };
+    connect(x, &QLineEdit::textChanged, this, pointEdited);
+    connect(y, &QLineEdit::textChanged, this, pointEdited);
+    connect(pick, &QPushButton::clicked, this, [this, x, y, pointEdited] {
+        pointEdited();
         bool xOk = false, yOk = false;
         const auto px = x->text().toLongLong(&xOk), py = y->text().toLongLong(&yOk);
         QString error;
@@ -157,7 +164,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (!error.isEmpty()) {
             syncTrackPlacement();
             m_trackStatus->setText(m_trackStatus->text() + QLatin1Char('\n') + error);
-            commit->setEnabled(false);
         }
     });
     m_trackDock->setWidget(trackPanel); addDockWidget(Qt::RightDockWidgetArea, m_trackDock);
@@ -187,7 +193,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         }
     });
     connect(m_canvas, &BoardCanvas::trackPlacementEndPreviewed, this, [this](QPointF point) {
-        if (trackPlacement().state() == TrackPlacementState::WaitingForEnd) previewTrackPlacementEnd(point);
+        if (!m_trackPointPending && trackPlacement().state() == TrackPlacementState::WaitingForEnd)
+            previewTrackPlacementEnd(point);
     });
     connect(m_canvas,&BoardCanvas::measurementChanged,this,&MainWindow::updateMeasurementInfo);
     connect(m_canvas, &BoardCanvas::selectionChanged, this, &MainWindow::updateSelectionInfo);
@@ -242,6 +249,7 @@ void MainWindow::cancelInteraction() {
 void MainWindow::syncTrackPlacement() {
     const auto& placement = trackPlacement();
     const bool active = placement.state() != TrackPlacementState::Idle;
+    if (placement.state() != TrackPlacementState::WaitingForEnd) m_trackPointPending = false;
     m_canvas->setTrackPlacementPreview(active, placement.width(), placement.layer(),
                                       placement.startPoint(), placement.previewEndPoint());
     if (m_trackStatus) {
@@ -252,6 +260,7 @@ void MainWindow::syncTrackPlacement() {
             : QStringLiteral("放置已结束；没有待提交预览。");
         const auto pointText = [](QPointF p) { return QStringLiteral("(%1, %2) mil").arg(p.x(), 0, 'f', 0).arg(p.y(), 0, 'f', 0); };
         if (placement.startPoint()) text += QStringLiteral("\n起点：") + pointText(*placement.startPoint());
+        if (m_trackPointPending) text += QStringLiteral("\n请点“使用此点”重新预览；悬停不会替换输入。");
         if (placement.previewEndPoint()) text += QStringLiteral("\n预览终点：") + pointText(*placement.previewEndPoint());
         m_trackStatus->setText(text);
     }
@@ -291,6 +300,7 @@ bool MainWindow::setTrackPlacementStart(QPointF point, QString* error) {
     if (error) error->clear();
     if (!checkTrackPlacementContext(error)) return false;
     const bool success = m_trackPlacement.setStart(point, true, error);
+    if (success) m_trackPointPending = false;
     syncTrackPlacement(); return success;
 }
 
@@ -298,6 +308,7 @@ bool MainWindow::previewTrackPlacementEnd(QPointF point, QString* error) {
     if (error) error->clear();
     if (!checkTrackPlacementContext(error)) return false;
     const bool success = m_trackPlacement.previewEnd(point, true, error);
+    if (success) m_trackPointPending = false;
     syncTrackPlacement(); return success;
 }
 

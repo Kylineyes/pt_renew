@@ -74,4 +74,4 @@ Debug、Release 配置和构建成功，两个配置均 **10/10 组 CTest 通过
 
 捕捉仅影响只读测量。当前 [dev 编辑与保存](../../topics/editing.md)已有独立实现，不会把测量候选自动用作新增走线端点。网格与约束捕捉、原文字形运行对照仍有未验条件。
 
-[探索 EX-028](../../exploration-backlog.md#ex-028)。
+[编辑取点与测量精度契约](../editing/free-track-creation-design.md#point-contract)区分当前只读捕捉和未开放的编辑策略。

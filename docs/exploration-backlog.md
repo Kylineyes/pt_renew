@@ -47,7 +47,6 @@
 | 编号 | 探索问题 | 类型 |
 | --- | --- | --- |
 | [EX-027](#ex-027) | 最大板图、索引、编辑历史与网表映射性能 | 规模验证 |
-| [EX-028](#ex-028) | 编辑网格、吸附、约束与测量精度契约 | 工程设计 |
 | [EX-029](#ex-029) | 正式新增默认策略、统一入口与真实交互验收 | 产品接入 |
 | [EX-030](#ex-030) | 载入、确认框与保存的剩余真实重入路径 | 验证缺口 |
 | [EX-032](#ex-032) | 系统会话结束时未保存文档与后台任务保护 | 平台验证 |
@@ -320,7 +319,7 @@
 ### EX-025 交互与自动布线的约束及网络状态机
 
 - 状态：待领取；负责人：无；分支：无；会话／证据：无。
-- 类型：工程设计。依赖：[EX-019](#ex-019)、[EX-024](#ex-024)、[EX-028](#ex-028)。
+- 类型：工程设计。依赖：[EX-019](#ex-019)、[EX-024](#ex-024)、[取点与精度契约](reference/editing/free-track-creation-design.md#point-contract)。
 - 原文细节：[放置约束](reference/editing/free-track-creation-design.md#explore-ex-025)。
 - 已知：内部单段自由 FT 放置存在；折线连续布线、自动避障和网络归属不在首版范围。
 - 要回答：原软件走线／自动布线如何处理网格、层切换、过孔、网络、避障、回退、取消和失败；新版最小可验证范围是什么？
@@ -348,17 +347,6 @@
 - 要回答：密集同 X 候选、最大记录、Qt 写时复制、重建索引、NET 映射和铜比较上限下，耗时／峰值内存／界面延迟是多少？
 - 完成条件：固定输入和机器条件测量代表性／极端分布，分清算法预算与用户响应，按瓶颈给出是否优化及限额依据。
 
-<a id="ex-028"></a>
-
-### EX-028 编辑网格、吸附、约束与测量精度契约
-
-- 状态：研究中；负责人：主会话；分支：docs/v45-edit-points；会话／证据：Orca 3b7be5af-8bec-843a-4993-1522abcd8ee8，`.local-analysis/priority-one/v45/`。限设计和边界验证，不放宽写入。
-- 类型：工程设计。依赖：无，可先独立研究。
-- 原文细节：[端点捕捉](reference/board/measurement-snap.md#explore-ex-028)；[放置取点](reference/editing/free-track-creation-design.md#explore-ex-028)；[自由测量](reference/board/navigation-measure.md#explore-ex-028)。
-- 已知：只读端点捕捉使用模型坐标；屏幕自由取点存在像素误差；当前新增不隐含取整或网格吸附。
-- 要回答：编辑取点怎样从浮点屏幕位置形成明确整数 mil；网格、端点、角度／轴约束的优先级和误差如何告知用户？多段测量、尺寸标注与制造测量应采用哪些模型及精度判据？
-- 完成条件：写明取点来源、取整／冲突／取消规则及单位误差判据，用边界样例验证；不能直接将测量浮点坐标送 writer。
-
 <a id="ex-029"></a>
 
 ### EX-029 正式新增默认策略、统一入口与真实交互验收
@@ -366,7 +354,7 @@
 - 状态：受阻；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仍缺外部输入和自然交错。
 - 类型：产品接入。依赖：[原生单线结论](verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)、[EX-009](#ex-009)。
 - 原文细节：[能力门](reference/editing/track-placement-ui.md#explore-ex-029)；[菜单验收](verification/product/track-placement-live-verification.md#explore-ex-029)；[编辑主题](topics/editing.md#explore-ex-029)；[焦点验收](verification/product/track-placement-live-verification.md#explore-ex-029-2)；[并行集成](history/editing/parallel-track-native-output.md#explore-ex-029)。
-- 已知：规范简单板的菜单新增、普通另存和双重重开已验。小写 p→t、参数框 IME、画布 F3 与铜层焦点、[拒绝理由及 LIB 隔离](verification/product/track-placement-live-verification.md#visible-reason-live-result)分候选成立。[本批输入与重入](verification/product/editing-stability-windows.md#focus)另核 F3、LIB 双向历史和旧参数保护，修复新载入提示被覆盖。[库文件框](verification/product/editing-stability-windows.md#library-dialog)已核 Qt 选入、原生取消、空库原生选入与主板历史；[实际异步换入](verification/product/editing-stability-windows.md#placement-switch)已核画布读取态 F3 和旧框接受，限进程内。
+- 已知：规范简单板的菜单新增、普通另存和双重重开已验。小写 p→t、参数框 IME、画布 F3 与铜层焦点、[拒绝理由及 LIB 隔离](verification/product/track-placement-live-verification.md#visible-reason-live-result)分候选成立。[本批输入与重入](verification/product/editing-stability-windows.md#focus)另核 F3、LIB 双向历史和旧参数保护，修复新载入提示被覆盖。[库文件框](verification/product/editing-stability-windows.md#library-dialog)已核 Qt 选入、原生取消、空库原生选入与主板历史；[实际异步换入](verification/product/editing-stability-windows.md#placement-switch)已核画布读取态 F3 和旧框接受；[坐标面板重取](reference/editing/track-placement-ui.md#panel-repick)已核 Windows 旧预览作废和撤销，限进程内。
 - 要回答：其余 F3 上下文、LIB 命令及加载期间重入时，动作、提示和历史是否仍与当前板图一致？
 - 完成条件：限定已证策略，复用现有菜单、保存与双重重开证据；未测条件逐项取得真实交互与输出证据。工具拒绝不等于产品通过。
 
