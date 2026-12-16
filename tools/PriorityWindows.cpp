@@ -218,6 +218,83 @@ struct Scene {
         return true;
     }
 
+    bool focusEdges() {
+        CHECK(expose());
+        auto* place=action("place.track");
+        CHECK(place && !place->isEnabled());
+        const auto mixed=QFileInfo("MIXED.PCB").absoluteFilePath();
+        QFile file(mixed);
+        CHECK(file.open(QIODevice::ReadOnly));
+        const auto simple=file.readAll();
+        const auto end=QByteArray("ENDPCB\r\n");
+        CHECK(simple.endsWith(end));
+        const QList<QPair<QString,QByteArray>> invalid{
+            {"lf",QByteArray(simple).replace("\r\n","\n")},
+            {"extra",QByteArray(simple).replace("12 1 1\r\n","12 1 42\r\n")},
+            {"embedded",QByteArray(simple).replace(end,"NETDEF\r\nGND\r\n[\r\nopaque\r\n]\r\n(\r\nU1-1\r\n)\r\nENDPCB\r\n")}
+        };
+        for (const auto& pair:invalid) {
+            const auto path=QFileInfo(pair.first+".PCB").absoluteFilePath();
+            CHECK(create(path,pair.second) && w.inspectFile(path));
+            const auto prior=edit.document();
+            CHECK(QApplication::focusWidget()==canvas && !place->isEnabled() && key(&w,Qt::Key_F3));
+            CHECK(commands.isEmpty() && edit.document()==prior && !canvas->trackPlacementMode());
+            CHECK(why->text().contains("不可用") && unchanged(path,pair.second) && frame(pair.first));
+        }
+        CHECK(w.inspectFile(mixed) && place->isEnabled() && selectFirst({1000,1012}));
+        CHECK(click(&w,attr->viewport(),attr->viewport()->rect().center()) && QApplication::focusWidget()==attr);
+        CHECK(key(&w,Qt::Key_F3) && commands.isEmpty());
+        CHECK(w.beginTrackPlacement(12,1));
+        QTest::qWait(70);
+        for (const auto name:{"trackPointX","trackPointY"}) {
+            auto* field=w.findChild<QLineEdit*>(name);
+            CHECK(field && click(&w,field,field->rect().center()) && QApplication::focusWidget()==field);
+            QTest::keyClicks(field,"1010");
+            CHECK(key(&w,Qt::Key_F3) && field->text()=="1010" && commands.isEmpty());
+        }
+        CHECK(canvas->trackPlacementMode() && frame("coordinates"));
+        auto* cancel=w.findChild<QPushButton*>("trackPlacementCancel");
+        CHECK(cancel && click(&w,cancel,cancel->rect().center()) && !canvas->trackPlacementMode());
+        CHECK(w.beginTrackPlacement(12,1) && w.setTrackPlacementStart({1040,1040}) && w.previewTrackPlacementEnd({1175,1070}));
+        CHECK(QApplication::focusWidget()==canvas && key(&w,Qt::Key_P));
+        auto* menu=w.findChild<QMenu*>("menu.P");
+        CHECK(menu && QApplication::activePopupWidget()==menu && ours(&w));
+        QTest::keyClick(menu->windowHandle(),Qt::Key_Escape);
+        QTest::qWait(40);
+        CHECK(!canvas->trackPlacementMode() && !edit.dirty() && !edit.canUndo() && !QApplication::activePopupWidget());
+        CHECK(frame("cancelled"));
+        // 同时保留可撤销、可重做两侧历史，验证库窗口不误派发主板命令。
+        CHECK(selectFirst({1000,1012}) && key(&w,Qt::Key_Delete));
+        CHECK(selectFirst({1100,1012}) && key(&w,Qt::Key_Delete) && key(&w,Qt::Key_Z,Qt::ControlModifier));
+        const auto changed=edit.document();
+        const auto revision=edit.revision();
+        CHECK(edit.dirty() && edit.canUndo() && edit.canRedo() && changed->tracks.size()==2);
+        auto* lib=w.findChild<LibraryBrowser*>();
+        CHECK(lib && frame("both"));
+        w.openLibrary(QFileInfo("OWN.LIB").absoluteFilePath());
+        CHECK(drain(w) && lib->library() && QTest::qWaitForWindowExposed(lib,1200));
+        QTest::qWait(60);
+        auto* entries=lib->findChild<QListWidget*>("libraryEntries");
+        auto* preview=lib->findChild<BoardCanvas*>("libraryPreview");
+        auto* details=lib->findChild<QPlainTextEdit*>("libraryDetails");
+        CHECK(entries && entries->count()==1 && preview && details && !place->isEnabled());
+        CHECK(click(lib,entries->viewport(),entries->visualItemRect(entries->item(0)).center()));
+        CHECK(QApplication::focusWidget()==entries && key(lib,Qt::Key_F3));
+        CHECK(click(lib,details->viewport(),details->viewport()->rect().center()) && QApplication::focusWidget()==details);
+        CHECK(key(lib,Qt::Key_F3) && click(lib,preview,preview->rect().center()) && QApplication::focusWidget()==preview);
+        for (auto k:{Qt::Key_Z,Qt::Key_Y,Qt::Key_I,Qt::Key_M,Qt::Key_G,Qt::Key_L}) CHECK(key(lib,k,Qt::ControlModifier));
+        for (auto k:{Qt::Key_F5,Qt::Key_F6,Qt::Key_F9,Qt::Key_F10,Qt::Key_Delete}) CHECK(key(lib,k));
+        CHECK(key(lib,Qt::Key_N,Qt::ControlModifier|Qt::ShiftModifier) && key(lib,Qt::Key_C,Qt::ControlModifier|Qt::AltModifier));
+        CHECK(ours(lib) && lib->library() && commands.size()==3 && edit.document()==changed && edit.revision()==revision);
+        CHECK(capture(lib,"isolated") && lib->close());
+        if (!live) { action("edit.undo")->trigger(); return !edit.dirty(); }
+        QTest::qWait(60);
+        CHECK(ours(&w) && edit.canUndo() && edit.canRedo() && frame("retained"));
+        CHECK(selectFirst({1100,1012}) && key(&w,Qt::Key_Z,Qt::ControlModifier));
+        CHECK(!edit.dirty() && edit.document()->tracks.size()==3 && edit.canRedo() && frame("restored"));
+        return true;
+    }
+
     bool placement() {
         CHECK(expose());
         auto* place=action("place.track");
@@ -437,6 +514,7 @@ bool run(const QString& mode,const QString& path) {
     bool ok=false;
     if (mode=="extreme") ok=scene.extreme();
     else if (mode=="placement") ok=scene.placement();
+    else if (mode=="edges") ok=scene.focusEdges();
     else if (mode=="session-allow" || mode=="session-cancel") ok=scene.session(mode=="session-allow");
     else if (mode=="early" || mode=="late") ok=scene.cancelWindow(mode=="early",path);
     else if (mode=="tabs") ok=scene.tabs();

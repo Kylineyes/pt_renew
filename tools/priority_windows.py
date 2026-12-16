@@ -23,8 +23,8 @@ PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12
         'A.NET':'9eb138d421f9f3af744fdefec48a4624a3154f3bf28d34bd6a08ac21db088a87',
         'MIXED.PCB':'a8752c9ae844904d05dd2fdcd909365b59d76daba2686a2bf287e8314f315840',
         'OWN.LIB':'44dba6001867150936b95b071109ff847d459914cabd8f27eb589088bb897818'}
-OFFLINE = ('extreme','placement','tabs','early','late')
-VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow')
+OFFLINE = ('extreme','placement','tabs','early','late','edges')
+VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges')
 
 
 def input_file(name):
