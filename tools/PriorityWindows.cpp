@@ -16,6 +16,13 @@
 #include <QWheelEvent>
 #include <QWindow>
 #include <QToolButton>
+#ifdef PT_OFFLINE_SESSION
+#include <QScopedValueRollback>
+#include <QtGui/private/qguiapplication_p.h>
+#include <QtGui/private/qsessionmanager_p.h>
+#include <QtGui/qpa/qplatformsessionmanager.h>
+static_assert(QT_VERSION==QT_VERSION_CHECK(6,12,0));
+#endif
 #include <QStyleOptionViewItem>
 
 namespace {
@@ -106,6 +113,7 @@ struct NativeDispatch {
     const bool replace;
     const QString b,output;
     LibraryBrowser* library=nullptr;
+    bool openingLibrary() const {return library && !output.isEmpty();}
     UINT_PTR timer=0;
     HWND dialog=nullptr;
     qint64 begin=0,seen=0;
@@ -143,7 +151,8 @@ struct NativeDispatch {
         CHECK(h==dialog && foreground(h,owner));
         if (start-seen<1200000) return true;
         const auto focus=GetFocus();
-        const auto button=GetDlgItem(h,replace?IDOK:IDCANCEL);
+        const bool accept=replace || openingLibrary();
+        const auto button=GetDlgItem(h,accept?IDOK:IDCANCEL);
         CHECK(focus && IsChild(h,focus) && button && IsWindowVisible(button) && IsWindowEnabled(button));
         if (library) CHECK(!replace && nativeText(focus).isEmpty());
         note({{"phase","native"},{"class",nativeText(h,true)},{"title",nativeText(h)},
@@ -159,6 +168,24 @@ struct NativeDispatch {
             selections.append(QDir::fromNativeSeparators(file));
             note({{"phase","selected"},{"path",selections.last()}});
         });
+        if (openingLibrary()) {
+            // 只向本进程文件框内已聚焦的空文件名框插入本槽的绝对路径。控件回读不能代替选择信号。
+            const auto name=QDir::toNativeSeparators(output);
+            const QFileInfo file(output);
+            CHECK(file.isFile() && !file.isSymLink() && output==QDir::current().absoluteFilePath("OWN.LIB")
+                && file.canonicalFilePath()==output && !library->library() && w.editSession().revision()==5);
+            auto owned=[&](HWND child) {
+                DWORD pid=0;
+                return IsChild(h,child) && GetWindowThreadProcessId(child,&pid)==GetCurrentThreadId()
+                    && pid==GetCurrentProcessId() && IsWindowVisible(child) && IsWindowEnabled(child);
+            };
+            CHECK(owned(focus) && owned(button) && nativeText(button).startsWith("打开") && foreground(h,owner)
+                && GetFocus()==focus && !GetWindowTextLengthW(focus) && tick()-start<5000000);
+            SendMessageW(focus,EM_REPLACESEL,FALSE,reinterpret_cast<LPARAM>(name.utf16()));
+            CHECK(foreground(h,owner) && GetFocus()==focus && owned(focus) && owned(button) && nativeText(focus)==name);
+            note({{"phase","entered"},{"path",QDir::fromNativeSeparators(nativeText(focus))},
+                  {"dialog",qint64(quintptr(h))},{"focus",nativeText(focus,true)}});
+        }
         if (replace) {
             // 不改 Shell 编辑框文本。接受在本槽首次出现的原生建议路径，必须取得完整路径信号。
             CHECK(!QFileInfo::exists(output) && foreground(h,owner) && GetFocus()==focus && w.inspectFile(b));
@@ -166,10 +193,10 @@ struct NativeDispatch {
                 && w.editSession().revision()==3 && nativeText(focus)=="B-edited");
             note({{"phase","replaced"},{"revision",3},{"output",output},{"dialog",qint64(quintptr(h))}});
         }
-        CHECK(foreground(h,owner) && button==GetDlgItem(h,replace?IDOK:IDCANCEL) && IsWindowEnabled(button)
+        CHECK(foreground(h,owner) && button==GetDlgItem(h,accept?IDOK:IDCANCEL) && IsWindowEnabled(button)
               && (library?GetFocus()==focus:!QFileInfo::exists(output)) && tick()-start<5000000);
         sent=true;
-        note({{"phase","dispatch"},{"accept",replace},{"duration",tick()-start}});
+        note({{"phase","dispatch"},{"accept",accept},{"duration",tick()-start}});
         SendMessageW(button,BM_CLICK,0,0);
         return true;
     }
@@ -184,7 +211,7 @@ struct NativeDispatch {
         } else if (timer) action->trigger();
         current=nullptr;
         CHECK(timer && KillTimer(nullptr,timer) && !failed && sent && warned==replace && !IsWindow(dialog));
-        CHECK(selections==(replace?QStringList{output}:QStringList{}));
+        CHECK(selections==((replace || openingLibrary())?QStringList{output}:QStringList{}));
         return true;
     }
 };
@@ -485,6 +512,72 @@ struct Scene {
     }
 
     // 仅当前 GUI 线程、自有窗口，查询是否愿意结束；绝不向系统申请注销或广播。
+#ifdef PT_OFFLINE_SESSION
+    // 固定 Qt 版本的离屏 QPA 替身。只替换本测试进程的会话后端，不向系统发送结束消息。
+    bool noninteractive(bool dirty) {
+        CHECK(!live && QApplication::platformName()=="offscreen" && qVersion()==QStringLiteral("6.12.0"));
+        CHECK(w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
+        if (dirty) CHECK(selectFirst({250,300}) && key(&w,Qt::Key_Delete) && edit.dirty());
+        const auto snapshot=edit.document();
+        QueueGate gate;
+        CHECK(gate.block());
+        const auto path=QFileInfo("MIXED.PCB").absoluteFilePath();
+        w.requestOpenFile(path);
+        auto* open=action("file.open");
+        CHECK(open && !open->isEnabled() && !action("file.save_as")->isEnabled() && frame("queued"));
+        auto* manager=QGuiApplicationPrivate::instance()->session_manager;
+        CHECK(manager && !qApp->isSavingSession());
+        auto* state=static_cast<QSessionManagerPrivate*>(QObjectPrivate::get(manager));
+        CHECK(state && state->platformSessionManager);
+        struct Session final:QPlatformSessionManager {
+            using QPlatformSessionManager::QPlatformSessionManager;
+            int queries=0,cancels=0;
+            bool allowsInteraction() override {
+                ++queries;
+                note({{"phase","denied"},{"saving",qApp->isSavingSession()}});
+                return false;
+            }
+            void cancel() override {
+                ++cancels;
+                note({{"phase","cancel"},{"saving",qApp->isSavingSession()}});
+            }
+        } backend(manager->sessionId(),manager->sessionKey());
+        struct Watch final:QObject {
+            int dialogs=0,requests=0;
+            bool eventFilter(QObject* o,QEvent* e) override {
+                if (e->type()==QEvent::Show && qobject_cast<QDialog*>(o)) ++dialogs;
+                return false;
+            }
+        } watch;
+        qApp->installEventFilter(&watch);
+        QObject::connect(qApp,&QGuiApplication::commitDataRequest,&watch,[&](QSessionManager& m) {
+            if (&m==manager && qApp->isSavingSession()) ++watch.requests;
+        });
+        QObject::connect(open,&QAction::enabledChanged,&watch,[&](bool enabled) {
+            if (enabled) note({{"phase","unlocked"},{"saving",qApp->isSavingSession()}});
+        });
+        auto* previous=state->platformSessionManager;
+        {
+            QScopedValueRollback<QPlatformSessionManager*> restore(state->platformSessionManager,&backend);
+            backend.appCommitData();
+        }
+        CHECK(state->platformSessionManager==previous && !qApp->isSavingSession() && watch.requests==1);
+        CHECK(backend.queries==int(dirty) && backend.cancels==int(dirty) && !watch.dialogs);
+        CHECK(boards.isEmpty() && edit.document()==snapshot && open->isEnabled()==dirty);
+        CHECK(frame("returned",{{"queries",backend.queries},{"cancels",backend.cancels},{"requests",watch.requests}}));
+        CHECK(gate.finish() && drain(w) && !watch.dialogs && open->isEnabled());
+        if (dirty) {
+            CHECK(boards.isEmpty() && edit.document()==snapshot && edit.dirty() && edit.revision()==3
+                && edit.canUndo() && !edit.canRedo() && frame("preserved"));
+            CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && !edit.dirty() && edit.canRedo() && frame("undone"));
+        } else {
+            CHECK(boards.size()==1 && boards.first().first().toBool() && edit.original()->filePath==path
+                && !edit.dirty() && edit.revision()==3 && edit.document()!=snapshot && frame("installed"));
+        }
+        return watch.dialogs==0;
+    }
+#endif
+
     bool session(bool discard) {
         CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
         auto hwnd=HWND(w.winId());
@@ -520,7 +613,9 @@ struct Scene {
         return true;
     }
 
-    bool libraryDialog(bool native) {
+    bool libraryDialog(const QString& mode) {
+        const bool native=mode!="lib-choose";
+        const bool cancelOnly=mode=="native-lib";
         const auto pcb=QFileInfo("MIXED.PCB").absoluteFilePath();
         const auto path=QFileInfo("OWN.LIB").absoluteFilePath();
         auto* lib=w.findChild<LibraryBrowser*>();
@@ -544,7 +639,19 @@ struct Scene {
         QSignalSpy loaded(lib,&LibraryBrowser::libraryLoaded);
         if (native) {
             CHECK(live && !QApplication::testAttribute(Qt::AA_DontUseNativeDialogs));
-            w.openLibrary(path);
+            if (cancelOnly) {
+                w.openLibrary(path);
+            } else {
+                CHECK(key(&w,Qt::Key_L,Qt::ControlModifier) && QTest::qWaitForWindowExposed(lib,1200));
+                QTest::qWait(75);
+                CHECK(ours(lib) && intact() && !lib->library() && loaded.isEmpty() && commands.size()==4
+                    && commands.last().first().toString()=="library.browse");
+                CHECK(key(lib,Qt::Key_F,Qt::ControlModifier) && QApplication::focusWidget()==lib->findChild<QLineEdit*>("librarySearch"));
+                CHECK(capture(lib,"empty-library",{{"revision",5},{"command","library.browse"}}));
+                NativeDispatch choose{w,false,{},path};
+                choose.library=lib;
+                CHECK(choose.invoke(nullptr) && intact() && commands.size()==4);
+            }
         } else {
             CHECK(QApplication::testAttribute(Qt::AA_DontUseNativeDialogs) && action("library.file")->isEnabled());
             // 主窗快捷键进入库文件框。只允许本槽的合成副本，不操作系统文件框或其它窗口。
@@ -610,7 +717,7 @@ struct Scene {
         const auto summary=status->text();
         CHECK(search->text()==filter && summary.contains("匹配 1 / 1") && entries->currentRow()==0);
         CHECK(capture(lib,"filtered",{{"path",path},{"hash",library->sha256},{"query",filter},{"status",summary}}));
-        if (native) {
+        if (cancelOnly) {
             // 在库窗口内聚焦检索框后 Ctrl+O，原生框只取消，不填文件名。
             NativeDispatch cancel{w,false,{}, {}};
             cancel.library=lib;
@@ -625,7 +732,7 @@ struct Scene {
         CHECK(!preview->document() && !clear->isEnabled() && open->isEnabled() && intact());
         CHECK(capture(lib,"cleared",{{"status",status->text()}}) && lib->close());
         QTest::qWait(75);
-        CHECK(ours(&w) && intact() && place->isEnabled() && commands.size()==(native?3:4) && frame("retained"));
+        CHECK(ours(&w) && intact() && place->isEnabled() && commands.size()==(cancelOnly?3:4) && frame("retained"));
         CHECK(selectFirst({1100,1012}) && key(&w,Qt::Key_Y,Qt::ControlModifier));
         CHECK(edit.document()->tracks.size()==1 && !edit.canRedo() && edit.revision()==6 && frame("redone"));
         CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && key(&w,Qt::Key_Z,Qt::ControlModifier));
@@ -943,10 +1050,13 @@ bool run(const QString& mode,const QString& path) {
     else if (mode=="placement") ok=scene.placement();
     else if (mode=="edges") ok=scene.focusEdges();
     else if (mode=="session-allow" || mode=="session-cancel") ok=scene.session(mode=="session-allow");
+#ifdef PT_OFFLINE_SESSION
+    else if (mode=="session-dirty" || mode=="session-clean") ok=scene.noninteractive(mode=="session-dirty");
+#endif
     else if (mode=="early" || mode=="late") ok=scene.cancelWindow(mode=="early",path);
     else if (mode=="tabs") ok=scene.tabs();
     else if (mode=="stacked") ok=scene.stacked();
-    else if (mode=="lib-choose" || mode=="native-lib") ok=scene.libraryDialog(mode=="native-lib");
+    else if (mode=="lib-choose" || mode=="native-lib" || mode=="native-lib-open") ok=scene.libraryDialog(mode);
     else if (mode=="switch-params" || mode=="switch-preview") ok=scene.switchBoard(mode=="switch-params");
     else if (mode=="native-cancel" || mode=="native-replace") ok=scene.nativeSave(mode=="native-replace");
     CHECK(ok && !scene.edit.dirty() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
@@ -959,6 +1069,9 @@ int main(int argc,char** argv) {
     if (argc!=4) return 2;
     live=qgetenv("QT_QPA_PLATFORM")=="windows";
     if (!live && qgetenv("QT_QPA_PLATFORM")!="offscreen") return 3;
+#ifdef PT_OFFLINE_SESSION
+    if (live || (QByteArray(argv[1])!="session-dirty" && QByteArray(argv[1])!="session-clean")) return 3;
+#endif
     const auto parent=GetStdHandle(STD_INPUT_HANDLE);
     DWORD server=0,read=0;
     char data[192]{};

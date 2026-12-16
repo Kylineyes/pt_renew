@@ -26,8 +26,9 @@ PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12
 OFFLINE = ('extreme','placement','tabs','early','late','edges')
 # 离屏后端拖动后不恢复活动窗。仅显式诊断该拒绝，不加入默认离屏回归。
 OFFLINE_DIAGNOSTICS = ('stacked','lib-choose','switch-preview','switch-params')
+SESSION_CASES = ('session-clean','session-dirty')
 VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace','stacked',
-           'lib-choose','native-lib','switch-preview','switch-params')
+           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params')
 
 
 def input_file(name):
@@ -41,7 +42,11 @@ def cohort(version):
     slot = BASE/version
     require(exe.resolve()==exe and slot.resolve()==slot, '候选或证据路径重定向')
     files = load(slot/'files.json')
-    require(len(files)==13 and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
+    if len(files)==17:
+        headers=['QtGui/6.12.0/QtGui/private/qguiapplication_p.h','QtGui/6.12.0/QtGui/private/qsessionmanager_p.h',
+                 'QtGui/6.12.0/QtGui/qpa/qplatformsessionmanager.h','QtCore/6.12.0/QtCore/private/qobject_p.h']
+        require([Path(p['Path']) for p in files[13:]]==[QT/'include'/h for h in headers], '会话探针头文件不符')
+    require(len(files) in (13,17) and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
     require(digest(exe)==read(slot/'image.txt').decode().strip().lower(), '探针摘要变化')
     require(all(digest(input_file(k))==v for k,v in PINS.items()), '只读输入变化')
     deps = {str(p):digest(p) for p in [SELF, *sources(), SELF.parent/'ex030_provider/h2_late_offline.py']}
@@ -91,6 +96,9 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     validate_clock()
     exe,materials=cohort(version)
     live=pin is not None
+    session_build=len(load(BASE/version/'files.json'))==17
+    require((not live and set(offline_cases)<=set(SESSION_CASES)) if session_build else
+            not set(offline_cases).intersection(SESSION_CASES), '测试模式与离屏会话构建不符')
     require(re.fullmatch(('windows-' if live else 'offline-')+'[a-z0-9]{1,32}',batch),'批号不符')
     base=BASE/version/batch
     require(base.resolve()==base, '证据槽重定向')
@@ -143,7 +151,7 @@ if __name__=='__main__':
         print(cohort(version)[1])
     elif action=='offline' and args:
         selected=args[1:] or OFFLINE
-        require(set(selected)<=set(OFFLINE+OFFLINE_DIAGNOSTICS) and len(set(selected))==len(selected),'未知离屏实验')
+        require(set(selected)<=set(OFFLINE+OFFLINE_DIAGNOSTICS+SESSION_CASES) and len(set(selected))==len(selected),'未知离屏实验')
         run(version,args[0],offline_cases=selected)
     elif action=='windows' and len(args)==2:
         run(version,*args)

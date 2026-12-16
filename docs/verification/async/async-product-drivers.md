@@ -27,6 +27,16 @@
 
 原启动35秒截止现在写入launch计划，父预检/落盘与子预检/依赖加载/驱动导入共享，子进程不能在源码校验后重新领取35秒。35/5/40退出余量、600/900总预算、失败120秒及门闩20/50/55/60秒约束均不扩大。全部角色报告仍由各原创建者持有同一Popen，并逐层等待和验收。
 
+<a id="pve-materials"></a>
+
+### WIN-DEV-PVE 的只读材料核对
+
+基线 `3d4faac`。在启动任何兼容性进程之前，分别核查 [freeze 的部署摘要](../../../tools/freeze_async_product.py)、[客户端原要求](../../../tools/async_product_client/client_driver.py)和[探针包装清单](../../../tools/async_product_client/probe_environment.py)。本机缺的不是单一 SDK：
+
+- 本机 Scoop 基础解释器 3.15.3，映像 SHA-256 前缀 095bd96a，已装 mcp。基础解释器的 Lib/site-packages 不含 windows_mcp、comtypes 及五个指定生成文件；环境变量指向的两个 uv 工具／解释器目录均不存在。不能从已通过的模拟 MCP 连接推导出 UIA 可用。
+- 只读遍历本工作树 build、.local-analysis、同机 Orca 项目工作树根及 Scoop 的 uv 持久目录，未跟随联接或符号链接。找到九份 pt-renew.exe，逐个 SHA-256 **均不等于**实验部署要求的 782a769f…；其中当前优先级一产品为 a5d3d9ac…。未发现展开的 UIAutomationClient.py 或 comtypes_cache.py。未检查压缩包内部或全盘，不断言历史材料已丢失。
+- 原始清单 `.local-analysis/priority-one/async-inventory.json`（af881189…）。仅导入项目校验模块，未加载控制包或 COM、没有创建客户端／监督器／目标，未计入 5 秒或 32 次额度。下一步须取得可逐字核对的原 22 文件部署、77 文件控制包及配套服务和探针依赖，或按新候选重新核定完整链；单装同名包、替换旧摘要、直接使用普通 Release 均不能补足原证据。仍为 `ready_for_live=false`。
+
 ## 逐条显式兼容性命令
 
 `supervisor_driver.py` 持续持有原客户端，等待其结束时只做本地原Popen观察，不把产品整段操作误限成启动后5秒；实际退出后仍按原5秒等待/报告核验。`client_driver.py` 在同一个持续客户端中持有原服务连接、ProductBootstrap和全部部分初始化对象，并运行 `DriverMailbox`。

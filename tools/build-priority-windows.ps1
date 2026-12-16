@@ -1,5 +1,5 @@
 # 独立构建；不启动桌面。
-param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run)
+param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run,[switch]$OfflineSession)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
 $qt=Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
@@ -21,6 +21,12 @@ if ((Test-Path $build) -or (Test-Path $slot)) { throw '须使用新槽' }
     if ($LASTEXITCODE -ne 0) { throw '产品库构建失败' }
 }
 $files+=@("$root/src/geometry/BoardGeometry.cpp","$root/src/ui/MainWindow.cpp","$root/src/ui/BoardCanvas.cpp")
+if ($OfflineSession) {
+    $files+=@("$qt/include/QtGui/6.12.0/QtGui/private/qguiapplication_p.h",
+              "$qt/include/QtGui/6.12.0/QtGui/private/qsessionmanager_p.h",
+              "$qt/include/QtGui/6.12.0/QtGui/qpa/qplatformsessionmanager.h",
+              "$qt/include/QtCore/6.12.0/QtCore/private/qobject_p.h")
+}
 $initial=Get-FileHash -LiteralPath $files | Select-Object Path,Hash
 $null=New-Item -ItemType Directory -Path $build,$slot,"$build/tmp"
 $initial | ConvertTo-Json | Set-Content -LiteralPath "$slot/files.json" -Encoding utf8NoBOM
@@ -32,6 +38,10 @@ $env:QT_FORCE_STDERR_LOGGING='1'
 & (Join-Path $root 'scripts/Enter-QtEnv.ps1') -QtPrefix $qt -BuildAction {
     $modules='Core','Gui','Widgets','Concurrent','Test'
     $includes=$modules | ForEach-Object { "/I$env:QTDIR/include/Qt$_" }
+    if ($OfflineSession) {
+        $includes+=@('/DPT_OFFLINE_SESSION',"/I$qt/include/QtCore/6.12.0","/I$qt/include/QtCore/6.12.0/QtCore",
+                     "/I$qt/include/QtGui/6.12.0","/I$qt/include/QtGui/6.12.0/QtGui")
+    }
     $libs=$modules | ForEach-Object { "$env:QTDIR/lib/Qt6$_.lib" }
     Push-Location $build
     try {

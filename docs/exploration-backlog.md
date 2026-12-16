@@ -363,10 +363,10 @@
 
 ### EX-029 正式新增默认策略、统一入口与真实交互验收
 
-- 状态：研究中；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仅原生库框选入，外部 F3 另计。
+- 状态：受阻；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仍缺外部输入和自然交错。
 - 类型：产品接入。依赖：[原生单线结论](verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)、[EX-009](#ex-009)。
 - 原文细节：[能力门](reference/editing/track-placement-ui.md#explore-ex-029)；[菜单验收](verification/product/track-placement-live-verification.md#explore-ex-029)；[编辑主题](topics/editing.md#explore-ex-029)；[焦点验收](verification/product/track-placement-live-verification.md#explore-ex-029-2)；[并行集成](history/editing/parallel-track-native-output.md#explore-ex-029)。
-- 已知：规范简单板的菜单新增、普通另存和双重重开已验。小写 p→t、参数框 IME、画布 F3 与铜层焦点、[拒绝理由及 LIB 隔离](verification/product/track-placement-live-verification.md#visible-reason-live-result)分候选成立。[本批输入与重入](verification/product/editing-stability-windows.md#focus)另核 F3、LIB 双向历史和旧参数保护，修复新载入提示被覆盖。[库文件框](verification/product/editing-stability-windows.md#library-dialog)已核 Qt 选入、原生取消与主板历史；[实际异步换入](verification/product/editing-stability-windows.md#placement-switch)已核画布读取态 F3 和旧框接受，限进程内。
+- 已知：规范简单板的菜单新增、普通另存和双重重开已验。小写 p→t、参数框 IME、画布 F3 与铜层焦点、[拒绝理由及 LIB 隔离](verification/product/track-placement-live-verification.md#visible-reason-live-result)分候选成立。[本批输入与重入](verification/product/editing-stability-windows.md#focus)另核 F3、LIB 双向历史和旧参数保护，修复新载入提示被覆盖。[库文件框](verification/product/editing-stability-windows.md#library-dialog)已核 Qt 选入、原生取消、空库原生选入与主板历史；[实际异步换入](verification/product/editing-stability-windows.md#placement-switch)已核画布读取态 F3 和旧框接受，限进程内。
 - 要回答：其余 F3 上下文、LIB 命令及加载期间重入时，动作、提示和历史是否仍与当前板图一致？
 - 完成条件：限定已证策略，复用现有菜单、保存与双重重开证据；未测条件逐项取得真实交互与输出证据。工具拒绝不等于产品通过。
 
@@ -385,10 +385,10 @@
 
 ### EX-032 系统会话结束时未保存文档与后台任务保护
 
-- 状态：研究中；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仅无交互保护分支；禁真实注销。
+- 状态：受阻；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。真实系统退出仍需带外见证，未获注销授权。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[退出保护](history/editing/basic-editing.md#explore-ex-032)。
-- 已知：[自有窗口询问](verification/product/editing-stability-windows.md#session)已走 Qt Windows commitDataRequest，确认与取消返回不同，模拟系统取消后保留历史并排空旧回调。插件允许交互，不能代表无交互强制注销。
+- 已知：[自有窗口询问](verification/product/editing-stability-windows.md#session)已走 Qt Windows commitDataRequest，确认与取消返回不同，模拟系统取消后保留历史并排空旧回调。[离屏会话后端](verification/product/editing-stability-windows.md#session-offline)另核脏板禁止交互时请求取消、干净板继续读取；不能代表系统强制注销。
 - 要回答：Windows 注销、关机与无交互会话结束时，dirty、后台读取、确认和取消语义是否与设计一致？
 - 完成条件：在独立可控环境验证允许／取消／无交互路径及进程退出，不在共享桌面触发破坏性验证；写明系统限制。
 
@@ -418,10 +418,10 @@
 
 ### EX-035 真实 Qt／UIA、冷探针时限与完整客户端链
 
-- 状态：研究中；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仅运行兼容预检，禁正式竞争。
+- 状态：受阻；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。本机未找到原实验部署与配套控制包。
 - 类型：运行兼容。依赖：无，可先独立研究。
 - 原文细节：[对象生命周期](history/async/uia-object-lifecycle-worker.md#explore-ex-035)；[时限](verification/async/async-product-deadlines.md#explore-ex-035)；[探针](verification/async/async-product-probe-runtime.md#explore-ex-035)；[证据边界](topics/engineering.md#explore-ex-035)；[门闩](verification/async/async-product-gate-binding.md#explore-ex-035)；[驱动](verification/async/async-product-drivers.md#explore-ex-035)；[文件框](verification/async/async-product-file-dialog.md#explore-ex-035)。
-- 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。[本机补齐 MCP 2.3.0](qt-development.md#异步客户端回归所需-python-sdk)后模拟连接与异步回归 202/202 通过，不代替现场或冻结依赖。
+- 已知：单 UIA 对象严格 COM／原 Popen／原 5 秒限定已过，无 GUI 四身份报告链已过；真实整窗、文件框及完整流程仍 ready_for_live=false。[本机补齐 MCP 2.3.0](qt-development.md#异步客户端回归所需-python-sdk)后模拟连接与异步回归 202/202 通过，不代替现场或冻结依赖。[创建前核对](verification/async/async-product-drivers.md#pve-materials)九个映像均不匹配，缺原控制包和 UIA 包装。
 - 要回答：真实 Qt 控件／owner／焦点／DPI 和默认按钮是否符合严格适配；整窗冷探针及模型读图、编辑、release、失败退出能否满足原预算并完成原创建者见证？
 - 完成条件：先做有边界的真实兼容验证再评估竞争准备；保持 5 秒／32 次、20／50／55／60 秒和 600／900 秒原预算，完整审计输入、实际 read、原退出链及失败，不靠加时或降低检查追通过。
 

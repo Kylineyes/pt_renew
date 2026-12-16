@@ -2,7 +2,7 @@
 
 [编辑主题](../../topics/editing.md) · [选择规则](../../reference/board/selection-inspector.md) · [载入时序](parallel-save-hardening-live.md#ex030-cli-natural-window) · [异步离屏对照](../async/async-result-boundaries.md#worker-overlap)
 
-基线 `db27f65`，产品修改 `5fd9b07`、`e0c2326`。Windows Qt 6.12.0，单独 Release 目录，链接实际产品库的[测试程序](../../../tools/PriorityWindows.cpp)，进程内 QtTest 输入，私有 HKCU，合成副本。不是外部键鼠、正式 CLI、原生文件框或 H2。控件图来自当前测试窗口的 QWidget::grab，不是整屏截图。观察窗口身份、焦点、状态和命令；对照前后输入摘要、父进程原管道、创建时间、继承句柄和原等待。不同候选的样本不拼成一次运行。
+基线 `db27f65`，产品修改 `5fd9b07`、`e0c2326`。Windows Qt 6.12.0，单独 Release 目录，链接实际产品库的[测试程序](../../../tools/PriorityWindows.cpp)，进程内 QtTest 输入，私有 HKCU，合成副本。不是外部键鼠、正式 CLI 或 H2；只有明确标注 Shell 的分组使用原生文件框。控件图来自当前测试窗口的 QWidget::grab，不是整屏截图。观察窗口身份、焦点、状态和命令；对照前后输入摘要、父进程原管道、创建时间、继承句柄和原等待。不同候选的样本不拼成一次运行。
 
 <a id="extreme-track"></a>
 
@@ -31,13 +31,13 @@
 - v8：无板、文件信息、元件与网表搜索框 F3 不启动放置；合法画布 F3 开参数框，层号字段 F3 不递归。框内将同路径请求排队，再输 1 接受，修订 2、三条线、无新工具，仍显示正在后台读取，加载期间再次 F3 未增加命令。释放后加载成功一次，修订 3，恢复可用。库预览和库搜索 F3、预览 M、T、Ctrl+W、Ctrl+Shift+S、库内 Ctrl+F、搜索框 Ctrl+0 均未改主板。回主板时修订 5，仍能重做、撤销至 7。
 - v10：LF、extra=42、内嵌 NETDEF 均用独立小输入，F3 不改变文档或分派命令。属性面板、X/Y 坐标框、库列表及库详情的 F3 不启动新工具。通过公开接口准备取点和预览，坐标字段输入 1010 保留；P 菜单 Esc 后结束工具，修订 5、不脏，字段值不代表活动预览。
 - 主板删两条线再撤销一次，同时具备撤销和重做。库预览内 Ctrl+Z/Y/I/M/G/L、F5/F6/F9/F10、Delete、Ctrl+Shift+N 和 Ctrl+Alt+C 均未向主板派发命令。进库前及返回后都是修订 8、两线、已修改、两侧历史均在；回主窗撤销到修订 9、三线、未修改。图像只证明可见字段；命令数和历史可用性由进程断言核定。
-- 下文补验了[库文件框](#library-dialog)和[小板换入](#placement-switch)。外部系统按键、原生库框选入新文件和自然加载中的外部交错仍未覆盖。旧 [Orca 不支持 F3](track-placement-live-verification.md#manual-f3-result)及[正式输出重开](track-placement-live-verification.md#restricted-product-live-result)仍按原候选解释，不以 QtTest 改判工具送达。
+- 下文补验了[库文件框](#library-dialog)和[小板换入](#placement-switch)。外部系统按键和自然加载中的外部交错仍未覆盖。旧 [Orca 不支持 F3](track-placement-live-verification.md#manual-f3-result)及[正式输出重开](track-placement-live-verification.md#restricted-product-live-result)仍按原候选解释，不以 QtTest 改判工具送达。
 
 <a id="library-dialog"></a>
 
 ### 库文件框、活动预览及双向历史
 
-[EX-029](../../exploration-backlog.md#ex-029)。[探针](../../../tools/PriorityWindows.cpp)分别对待两类窗口。Qt 文件框使用进程私有设置和 AA_DontUseNativeDialogs；Windows Shell 窗口只允许本进程、GUI 线程、库窗口 owner、前台、标题和空文件名焦点均匹配时，点击一次取消。后者保留原生文件框，不改文件名或选择真实用户文件；私有 Qt 设置不保证隔离所有 Shell 历史。父进程对文件框测试保留原句柄，独立于 Qt 事件循环，9 秒收尾上限、12 秒总截止。所有输入是独立合成副本。
+[EX-029](../../exploration-backlog.md#ex-029)。[探针](../../../tools/PriorityWindows.cpp)分别对待两类窗口。Qt 文件框使用进程私有设置和 AA_DontUseNativeDialogs；Windows Shell 窗口只允许本进程、GUI 线程、库窗口 owner、前台、标题和空文件名焦点均匹配时操作。v20 点击一次取消，v22 仅选入本槽合成副本；私有 Qt 设置不保证隔离所有 Shell 历史。父进程对文件框测试保留原句柄，独立于 Qt 事件循环，9 秒收尾上限、12 秒总截止。所有输入是独立合成副本。
 
 - 离屏 v19/offline-chooser：Ctrl+Shift+L 已分发 library.file，Qt 文件名框内完整路径与选中路径一致，打开按钮点击前的守卫失败，未发出点击，超时关闭，目标退出 9。不能由这条复合断言唯一确定失败原因。
 - 离屏 v20/offline-completion：键入路径后确认活动弹窗就是该输入框的补全列表，再按一次 Esc。仅在弹窗收起、焦点回到 fileNameEdit、路径仍一致、按钮可用时点击。fileSelected 和库对象均为本槽 OWN.LIB，修订 5，原等待 0。不是 Windows Shell 的选择证据。
@@ -51,6 +51,12 @@ Windows v20/windows-lib，探针与父进程见 `fc689d5`；材料 5c275012…�
 | 两组共同 | 筛选后 1/1，点击“关闭当前库”清空列表、筛选和预览。回到主窗仍为原工作文档、修订 5、两侧历史不变。重做至修订 6 剩一线，再撤销两次至修订 8、三线、未修改。未另存、无 PCB 读取完成。 |
 
 [回放](../../../tools/ex030_provider/test_cli_library_dialog.py)核输入、原等待和事件。操作者核六张和七张客户区原图，显示 OWN_TEST 槽 1 的黄色走线；协调者核对原会话、图片载荷及日志。文件框本身没有截图，路径、调用及取消结论分别依赖原始 Qt 信号、Win32 事件和进程断言。两个目标原等待均 0。此为本机进程内测试，不是外部键鼠送达或库写入验收。
+
+**Windows v22/windows-select，原生选入正例。** [探针及回放](../../../tools/ex030_provider/test_cli_library_dialog.py)版本 `793b342`，材料 2210f1fe…，映像 b6268bf2…，整槽 b25fde5b…。独立 PID 10256，原等待 0。与 v20 的原生取消不同，本组从未加载库的状态开始：
+
+1. 同样准备主板修订 5 和临时走线。画布 Ctrl+L 调用 library.browse，展示空库，未提交预览已取消。Ctrl+F 聚焦 librarySearch，再 Ctrl+O。
+2. 复核库 HWND、前台、GUI 线程、原生框及空 Edit，向本进程控件发送 EM_REPLACESEL 插入本槽绝对路径。复核编辑框和打开按钮后只发一次 BM_CLICK。依次核对 entered、唯一 fileSelected、实际载入库的路径和 SHA-256，三处路径均指向本槽 OWN.LIB，成功信号一次。没有把文件名回读当作 Shell 已接受，也没有使用全局输入。
+3. 筛选 O 后只见 OWN_TEST 槽 1、黄色走线。清库回到原主板，修订 5，仍可撤销和重做；重做至 6 剩一线，撤销两次至 8 恢复三线且干净。操作者逐张读七张客户区原图，协调者核对原始图片载荷和事件。原生框本身无图，不证明替换已有库、通用外部输入或库写入。
 
 <a id="placement-switch"></a>
 
@@ -74,6 +80,23 @@ Windows v20/windows-lib，探针与父进程见 `fc689d5`；材料 5c275012…�
 
 - 未修改时查询返回 1。删除走线并排队换板后，放弃框默认取消，点击取消返回 0，另一进程点击放弃返回 1。两组模拟系统最终取消后均保留修订 3、4 图元、2 条走线和未保存历史。旧板任务释放后无板图成功信号，原文档身份未变；撤销后均正常关窗。
 - Qt 6.12.0 的 [Windows 会话助手](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowssessionmanager.cpp#L15-L19)在 allowsInteraction() 直接返回 true；[查询与结束分派](https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowscontext.cpp#L1139-L1169)是不同阶段。当前测试无法覆盖系统强制无交互结束，也不能把查询允许当作系统一定尊重取消或正常退出。需要可回收的独立环境和带外见证。
+
+<a id="session-offline"></a>
+
+### 无交互时的应用决策（离屏，不是系统退出）
+
+[构建脚本](../../../tools/build-priority-windows.ps1)的 `-OfflineSession` 仅用于 Qt 6.12.0，记录四个私有头的摘要；父进程和映像均拒绝桌面模式。[诊断程序](../../../tools/PriorityWindows.cpp)在进程内临时给实际 QSessionManager 配置禁止交互的 QPlatformSessionManager 替身，由 appCommitData 进入 Qt 正常回调，返回时恢复原后端。没有复制或重写产品决策，也没有向操作系统发送消息。只在此独立探针使用私有 API，不保证与其他 Qt 版本兼容。
+
+两个进程均从 B.PCB 排队请求 MIXED.PCB，先占用线程池而非阻塞读文件内部。每组恰收到一次 commitDataRequest，未观察到对话框显示。
+
+| 工作副本 | 询问及放行后的实际顺序 |
+| --- | --- |
+| 未修改 | 修订 2；不查交互能力、不取消，回调返回后仍在等待读取。放行后才恢复打开动作，此时 isSavingSession 为假；成功一次，安装 MIXED，修订 3。 |
+| 已删除一条走线 | 修订 3；先恢复打开动作，再查询交互能力得到 false，随即调用 cancel 一次，三步 isSavingSession 均为真。放行并排空后无板图完成信号，仍为同一 B 工作副本、两线、已修改、可撤销。撤销至修订 4，三线、干净、可重做。 |
+
+[只读回放](../../../tools/ex030_provider/test_cli_session_offline.py)核来源、事件、输入与原等待，拒绝取消缺失、时序错置、过期回调发布或历史丢失。版本 `2599af3`，v23/offline-session 材料 fc974876…，映像 536d415b…，清单 54406814…，原等待均 0。保留离屏字体目录和尺寸提示警告。此结果说明**应用请求取消**，不能证明 Windows 一定采纳或强制退出时可恢复未保存内容；真实系统退出仍待带外见证。
+
+本批 v22、v23 与[异步材料预检](../async/async-product-drivers.md#pve-materials)共用 `.local-analysis/priority-one/`。Release 相关 CTest 5/5；Python 123+30+12+202+5 项通过，见 parallel-ctest.xml、parallel-regression.log、parallel-async.log。H2 冻结及原交接只读复核，未发起正式机会。核进程和材料后清理两个可重建目标文件，删除 4414464 字节、归档 0、净减同额，见 parallel-cleanup.json。
 
 <a id="timing"></a>
 
