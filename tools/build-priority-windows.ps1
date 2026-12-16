@@ -1,5 +1,5 @@
 # 独立构建；不启动桌面。
-param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run,[switch]$OfflineSession,[switch]$WorkerWindow,[switch]$ColdUia)
+param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run,[switch]$OfflineSession,[switch]$WorkerWindow,[switch]$ColdUia,[switch]$NetSelection)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
 $qt=Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
@@ -38,6 +38,10 @@ if ($ColdUia) {
     $files+=@("$PSScriptRoot/PriorityUia.cpp","$PSScriptRoot/priority_uia.py","$qt/bin/Qt6Core.dll",
               "$PSScriptRoot/priority_uia_fields.py","$PSScriptRoot/priority_binding.py","$PSScriptRoot/priority_net_failure.py")
 }
+if ($NetSelection) {
+    if ($WorkerWindow -or $ColdUia -or $OfflineSession) { throw '原生网表选入须使用独立配置' }
+    $files+=@("$PSScriptRoot/priority_net_selection.py","$root/src/io/LegacyNetlistReader.cpp","$root/src/ui/NetlistBrowser.cpp")
+}
 $initial=Get-FileHash -LiteralPath $files | Select-Object Path,Hash
 $null=New-Item -ItemType Directory -Path $build,$slot,"$build/tmp"
 if ($WorkerWindow) {
@@ -60,6 +64,7 @@ $env:QT_FORCE_STDERR_LOGGING='1'
         $includes+=@('/DPT_OFFLINE_SESSION',"/I$qt/include/QtCore/6.12.0","/I$qt/include/QtCore/6.12.0/QtCore",
                      "/I$qt/include/QtGui/6.12.0","/I$qt/include/QtGui/6.12.0/QtGui")
     }
+    if ($NetSelection) { $includes+='/DPT_NET_SELECTION' }
     if ($WorkerWindow) { $includes+=@('/DPT_WORKER_WINDOW',"/I$PSScriptRoot") }
     $libs=$modules | ForEach-Object { "$env:QTDIR/lib/Qt6$_.lib" }
     if ($ColdUia) {
