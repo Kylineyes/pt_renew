@@ -10,6 +10,23 @@
 
 [后续稳定性实验](editing-stability-windows.md#timing)已核实机裁切及离屏早晚送达。新版产品与原 H2 冻结的源码范围不同；旧预检按设计拒绝，须先为新检出重新验证材料，不能沿用旧资格。
 
+<a id="h2-renew"></a>
+
+## 开发版 H2 重建与无窗入口
+
+本机用户已准独立 Pi 审核签发，另一 Pi 唯一操作。独立预审会话 `01a27d90-4424-71d4-9a97-50d19823e1d9`（cyxbmw/gpt-6.2-sol，high）仅查证，未签发。**未启动正式宿主，唯一机会未消费。** 不能拿用户同意分工作为本槽的计划、批准、操作者资格或签发方的原始空闲确认。历史冻结 e15febe0… 和旧脚本均保持不变。
+
+- [重建器](../../../tools/ex030_provider/h2_rebuild.py)以 `6100ef8` 的 155 项 src/tests/根 CMake 输入为准；旧日志只提取编译选项。[独立目录](../../../tools/ex030_provider/build-h2-libraries.ps1)重新构建三库，再用原派生规则编译观察核心、公共入口、正式端和不含 Qt Gui、Widgets 的核验端。两个读端均绑定新宿主路径及 SHA，四份合成输入分别复制。旧 H2 三个 PCB 均为相同的 207 字节，不能以文件摘要代替路径、请求与文档身份。
+- 证据 `.local-analysis/priority-one/h2/renew1/`，构建 `build/ex030-h2-entry/renew1/`。独立审核核 33 步库构建、20 项制品及两份日志，入口依赖 628 项仅覆盖该编译，不声称涵盖三库所有头文件，也没有独立的读端编译回执。新映像 745be622…，清单 82aec289…，dispatch_allowed=false。
+- [独立无窗核验器](../../../tools/ex030_provider/h2_rebuild_check.py)沿用原入口协议与审计，用新槽源和清单复核替代旧构建入口。仅核验端执行正例及错持有者、错映像、创建时间、重复字段、过期、预置和重放；两层原等待分别为 0、5、7、8、8、9、10、11，异常不记为成功退出。
+- 首轮无查询预热在 preload 报错，未留下逐相原等待，不能判断是提前退出还是耗时超过 4 秒。保留 readers.log。另用独立诊断 no-query-v2 逐相记录原创建、就绪、关管道与退出，不发送 PID、窗口或查询。十次均回 query=false，原等待 24，创建至退出 100.1～277.9 ms。不把诊断当作第一次预热成功，也不代表冷启动上界或完成了正式整包预热。
+- [原件回放](../../../tools/ex030_provider/test_h2_rebuild.py)绑定上述 95 项证据。下一步仍需重绑整包运行时、无目标资格及只读冻结，再按[独立资格](#ex030-h2-warm-qualification)核用户当批原行、双批准和唯一 inspect。新构建器不提供该入口。
+
+~~~powershell
+python -X utf8 -I -S -B tools/ex030_provider/h2_rebuild.py verify renew1 82aec28997fc244c41674afaa899d953c481c168e2d8e52076872ad3938b64d2
+python -B -m unittest discover -s tools/ex030_provider -p test_h2_rebuild.py
+~~~
+
 ## 后续候选：真实重入触发与证据边界
 
 <a id="ex030-p0-provider"></a>
