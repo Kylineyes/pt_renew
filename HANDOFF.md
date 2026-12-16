@@ -11,13 +11,13 @@
 
 ## 有效授权与限制
 
-- 长程并行，独占前查 `.local-analysis/desktop-authorization.md`，限本机，非专项批准。用户指定子任务统一 Pi `anthropic/claude-opus-5`、high，至多 5 个不冲突，仅一人操作桌面。v45 三次请求均 403，未替换。
+- 长程并行，独占前查 `.local-analysis/desktop-authorization.md`，限本机，非专项批准。用户指定所有子代理统一用 Pi `cyxbmw/gpt-6.2-sol`、`high`，最多并行 5 个互不冲突的任务，同时仅一人操作桌面。
 - PVE 已准验收，勿建账号、快照或嵌套。ETW 可选，仅独立监测可申请提权，Orca 与采集器不提权。旧会话只读，旧许可不复用。
 - 可见 H2 仅一次，新槽 25 分钟；前 5 分钟准备未通过即停，末 7 分钟只收尾。移动后自动请求 B，不手动开 B，不重跑 control/H1。
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v45（含 pi/ 失败记录）、v44/windows-rdp、h2。
+`.local-analysis/priority-one/`：v46/pi（双会话并行只读验证）、v45、v44/windows-rdp、h2。
 
 <a id="history"></a>
 
