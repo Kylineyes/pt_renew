@@ -12,7 +12,7 @@
 
 <a id="explore-ex-029"></a>
 
-**验收范围**：[菜单、Windows 另存及双重重开](../../verification/product/track-placement-live-verification.md#restricted-product-live-result)、[键盘与预览](../../verification/product/track-placement-live-verification.md#input-followup-result)、[人工 F3](../../verification/product/track-placement-live-verification.md#manual-f3-result)与[拒绝原因](../../verification/product/track-placement-live-verification.md#visible-reason-live-result)按各自候选解释。未覆盖范围见[探索 EX-029](../../exploration-backlog.md#ex-029)。
+**验收范围**：[菜单、Windows 另存及双重重开](../../verification/product/track-placement-live-verification.md#restricted-product-live-result)、[键盘与预览](../../verification/product/track-placement-live-verification.md#input-followup-result)、[人工 F3](../../verification/product/track-placement-live-verification.md#manual-f3-result)与[拒绝原因](../../verification/product/track-placement-live-verification.md#visible-reason-live-result)按各自候选解释。[库文件框与预览](../../verification/product/editing-stability-windows.md#library-dialog)单列 Qt 与原生路径。未覆盖范围见[探索 EX-029](../../exploration-backlog.md#ex-029)。
 
 早期内部候选只开放显式测试接口，参数框允许指定宽度；当前用户窗口固定宽度，只让用户输入可见层 1 或 6。历史构建中头文件依赖识别错误导致 18/25 组通过，后经[双 UTF-8 修复](../../qt-development.md#ex029-incremental-dependency)全量 25/25、实际增量 8/8 通过；这不是窗口证据。
 

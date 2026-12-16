@@ -41,7 +41,9 @@ dev 移动走线后会保留旧视口。若移出画面，先按 Ctrl+0 适配�
 
 ## 浏览封装库
 
-Ctrl+L 或画布 L→B 打开独立只读库窗口，Ctrl+Shift+L 选择 LIB。库内 Ctrl+F 筛选名称、Ctrl+O 换库，可缩放平移及选择图元查看字节偏移。
+Ctrl+L 或画布 L→B 打开独立只读库窗口，Ctrl+Shift+L 选择 LIB。进入库窗口会取消主板上尚未提交的走线预览，不会把预览写入工作副本。
+
+库内 Ctrl+F 筛选名称，Ctrl+O 选择另一个库（不是打开 PCB）。取消选库会保留当前库、筛选和预览；“关闭当前库”会清空它们。可缩放、平移及选择图元查看字节偏移。参见[库文件框验证范围](verification/product/editing-stability-windows.md#library-dialog)。
 
 ~~~powershell
 & ./pt-renew.exe --library 'D:/库/示例.LIB'

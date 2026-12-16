@@ -2,6 +2,8 @@
 #include "CliProbeCommon.h"
 #include "ui/LibraryBrowser.h"
 #include <QCryptographicHash>
+#include <QCompleter>
+#include <functional>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QLabel>
@@ -103,6 +105,7 @@ struct NativeDispatch {
     MainWindow& w;
     const bool replace;
     const QString b,output;
+    LibraryBrowser* library=nullptr;
     UINT_PTR timer=0;
     HWND dialog=nullptr;
     qint64 begin=0,seen=0;
@@ -118,7 +121,7 @@ struct NativeDispatch {
     }
     bool dispatch() {
         const auto start=tick();
-        const auto owner=HWND(w.winId()), h=GetForegroundWindow();
+        const auto owner=HWND(library?library->winId():w.winId()), h=GetForegroundWindow();
         CHECK(start-begin<50000000);
         if (sent) {
             if (!replace) return true;
@@ -133,7 +136,7 @@ struct NativeDispatch {
         }
         if (!dialog) {
             if (!foreground(h,owner)) return true;
-            CHECK(nativeText(h,true)=="#32770" && nativeText(h)=="另存为新 PCB（不覆盖已有文件）");
+            CHECK(nativeText(h,true)=="#32770" && nativeText(h)==(library?"打开旧封装库（只读）":"另存为新 PCB（不覆盖已有文件）"));
             dialog=h;seen=start;
             return true;
         }
@@ -142,14 +145,16 @@ struct NativeDispatch {
         const auto focus=GetFocus();
         const auto button=GetDlgItem(h,replace?IDOK:IDCANCEL);
         CHECK(focus && IsChild(h,focus) && button && IsWindowVisible(button) && IsWindowEnabled(button));
+        if (library) CHECK(!replace && nativeText(focus).isEmpty());
         note({{"phase","native"},{"class",nativeText(h,true)},{"title",nativeText(h)},
               {"dialog",qint64(quintptr(h))},{"owner",qint64(quintptr(owner))},{"thread",qint64(GetCurrentThreadId())},
               {"focus",nativeText(focus,true)},{"name",nativeText(focus)},{"button",nativeText(button)},
               {"revision",qint64(w.editSession().revision())}});
         // 本机 Shell 隐藏建议文件名的扩展名。实际接受路径另用 Qt 的原信号核验。
-        CHECK(nativeText(button,true)=="Button" && nativeText(focus,true)=="Edit" && nativeText(focus)=="B-edited");
+        CHECK(nativeText(button,true)=="Button" && nativeText(focus,true)=="Edit" && nativeText(focus)==(library?"":"B-edited"));
         const auto dialogs=w.findChildren<QFileDialog*>();
-        CHECK(dialogs.size()==1 && dialogs.first()->acceptMode()==QFileDialog::AcceptSave);
+        CHECK(dialogs.size()==1 && dialogs.first()->acceptMode()==(library?QFileDialog::AcceptOpen:QFileDialog::AcceptSave));
+        if (library) CHECK(dialogs.first()->parentWidget()==library && dialogs.first()->fileMode()==QFileDialog::ExistingFile);
         QObject::connect(dialogs.first(),&QFileDialog::fileSelected,&observer,[this](const QString& file) {
             selections.append(QDir::fromNativeSeparators(file));
             note({{"phase","selected"},{"path",selections.last()}});
@@ -162,17 +167,21 @@ struct NativeDispatch {
             note({{"phase","replaced"},{"revision",3},{"output",output},{"dialog",qint64(quintptr(h))}});
         }
         CHECK(foreground(h,owner) && button==GetDlgItem(h,replace?IDOK:IDCANCEL) && IsWindowEnabled(button)
-              && !QFileInfo::exists(output) && tick()-start<5000000);
+              && (library?GetFocus()==focus:!QFileInfo::exists(output)) && tick()-start<5000000);
         sent=true;
         note({{"phase","dispatch"},{"accept",replace},{"duration",tick()-start}});
         SendMessageW(button,BM_CLICK,0,0);
         return true;
     }
     bool invoke(QAction* action) {
-        CHECK(!current && action && action->isEnabled() && ours(&w));
+        CHECK(!current && (library?(!action && !replace && ours(library)):(action && action->isEnabled() && ours(&w))));
         current=this;begin=tick();
         timer=SetTimer(nullptr,0,20,step);
-        if (timer) action->trigger();
+        if (timer && library) {
+            note({{"phase","shortcut"},{"key",int(Qt::Key_O)},{"modifiers",int(Qt::ControlModifier)},
+                  {"focus",QApplication::focusWidget()?QApplication::focusWidget()->objectName():QString()}});
+            QTest::keyClick(library->windowHandle(),Qt::Key_O,Qt::ControlModifier);
+        } else if (timer) action->trigger();
         current=nullptr;
         CHECK(timer && KillTimer(nullptr,timer) && !failed && sent && warned==replace && !IsWindow(dialog));
         CHECK(selections==(replace?QStringList{output}:QStringList{}));
@@ -511,6 +520,197 @@ struct Scene {
         return true;
     }
 
+    bool libraryDialog(bool native) {
+        const auto pcb=QFileInfo("MIXED.PCB").absoluteFilePath();
+        const auto path=QFileInfo("OWN.LIB").absoluteFilePath();
+        auto* lib=w.findChild<LibraryBrowser*>();
+        auto* place=action("place.track");
+        auto* commit=w.findChild<QPushButton*>("trackPlacementCommit");
+        CHECK(lib && place && commit && w.inspectFile(pcb) && expose());
+        CHECK(selectFirst({1000,1012}) && key(&w,Qt::Key_Delete) && selectFirst({1100,1012}));
+        CHECK(key(&w,Qt::Key_Delete) && key(&w,Qt::Key_Z,Qt::ControlModifier));
+        const auto changed=edit.document();
+        const auto original=edit.original();
+        auto intact=[&] {
+            return edit.document()==changed && edit.original()==original && edit.revision()==5
+                && edit.dirty() && edit.canUndo() && edit.canRedo() && changed->tracks.size()==2
+                && boards.isEmpty() && !canvas->trackPlacementMode() && !commit->isEnabled();
+        };
+        CHECK(commands.size()==3 && intact() && place->isEnabled());
+        CHECK(w.beginTrackPlacement(12,1) && w.setTrackPlacementStart({1040,1040})
+              && w.previewTrackPlacementEnd({1175,1070}) && commit->isEnabled());
+        QTest::qWait(65);
+        CHECK(canvas->trackPlacementMode() && QApplication::focusWidget()==canvas && frame("preview"));
+        QSignalSpy loaded(lib,&LibraryBrowser::libraryLoaded);
+        if (native) {
+            CHECK(live && !QApplication::testAttribute(Qt::AA_DontUseNativeDialogs));
+            w.openLibrary(path);
+        } else {
+            CHECK(QApplication::testAttribute(Qt::AA_DontUseNativeDialogs) && action("library.file")->isEnabled());
+            // 主窗快捷键进入库文件框。只允许本槽的合成副本，不操作系统文件框或其它窗口。
+            QObject observer{nullptr};
+            QStringList selected;
+            bool sent=false;
+            auto choose=[&] {
+                const auto start=tick();
+                auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                CHECK(dialog && ours(dialog) && dialog->parentWidget()==lib && dialog->fileMode()==QFileDialog::ExistingFile
+                    && dialog->windowTitle()=="打开旧封装库（只读）" && dialog->acceptMode()==QFileDialog::AcceptOpen);
+                auto* name=dialog->findChild<QLineEdit*>("fileNameEdit");
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();
+                auto* open=buttons?buttons->button(QDialogButtonBox::Open):nullptr;
+                CHECK(intact() && name && open && name->text().isEmpty() && QApplication::focusWidget()==name);
+                QObject::connect(dialog,&QFileDialog::fileSelected,&observer,[&](const QString& file){
+                    selected.append(QDir::fromNativeSeparators(file));
+                    note({{"phase","selected"},{"path",selected.last()}});
+                });
+                QTest::keyClicks(name,path);
+                auto* popup=QApplication::activePopupWidget();
+                CHECK(ours(dialog) && name->text()==path && name->completer() && popup && popup->isVisible()
+                    && popup==name->completer()->popup() && name->completer()->widget()==name && popup->windowHandle());
+                note({{"phase","completion"},{"name",name->text()},{"owner",name->objectName()}});
+                QTest::keyClick(popup->windowHandle(),Qt::Key_Escape);
+                CHECK(!QApplication::activePopupWidget() && ours(dialog) && QApplication::focusWidget()==name
+                    && name->text()==path && open->isEnabled() && dialog->selectedFiles()==QStringList{path});
+                note({{"phase","qt-open"},{"path",path},{"focus",name->objectName()},
+                      {"command",commands.last().first().toString()},{"placement",canvas->trackPlacementMode()}});
+                CHECK(tick()-start<5000000);
+                return click(dialog,open,open->rect().center());
+            };
+            QTimer::singleShot(95,&observer,[&]{ sent=choose(); });
+            CHECK(ours(&w) && !QApplication::activeModalWidget());
+            QTest::keyClick(w.windowHandle(),Qt::Key_L,Qt::ControlModifier|Qt::ShiftModifier);
+            CHECK(sent && selected==QStringList{path} && commands.size()==4 && commands.last().first().toString()=="library.file");
+        }
+        CHECK(drain(w) && loaded.size()==1 && loaded.first().first().toBool() && QTest::qWaitForWindowExposed(lib,1200));
+        QTest::qWait(70);
+        auto* search=lib->findChild<QLineEdit*>("librarySearch");
+        auto* entries=lib->findChild<QListWidget*>("libraryEntries");
+        auto* preview=lib->findChild<BoardCanvas*>("libraryPreview");
+        auto* status=lib->findChild<QLabel*>("libraryStatus");
+        auto* open=lib->findChild<QPushButton*>("libraryOpen");
+        auto* clear=lib->findChild<QPushButton*>("libraryClose");
+        const auto* library=lib->library();
+        CHECK(library && library->filePath==path && library->entries.size()==1 && intact() && search && entries && preview);
+        CHECK(library->sha256=="44dba6001867150936b95b071109ff847d459914cabd8f27eb589088bb897818");
+        if (!live) {
+            // 离屏插件的文件框关闭后没有可靠的活动窗口；只核读入和清理，不补造桌面焦点。
+            note({{"phase","offline-loaded"},{"path",path},{"revision",qint64(edit.revision())}});
+            CHECK(lib->close());
+            action("edit.undo")->trigger();
+            return !edit.dirty();
+        }
+        CHECK(ours(lib) && status && open && clear && open->isEnabled() && clear->isEnabled());
+        CHECK(!place->isEnabled() && !action("file.save_as")->isEnabled() && entries->currentRow()==0 && preview->document());
+        CHECK(key(lib,Qt::Key_F,Qt::ControlModifier) && QApplication::focusWidget()==search);
+        const auto filter=library->entries.first().name.left(1);
+        CHECK(!filter.isEmpty() && filter.front().isLetter() && filter.front().unicode()<128);
+        QTest::keyClicks(search,filter);
+        const auto current=preview->document();
+        const auto summary=status->text();
+        CHECK(search->text()==filter && summary.contains("匹配 1 / 1") && entries->currentRow()==0);
+        CHECK(capture(lib,"filtered",{{"path",path},{"hash",library->sha256},{"query",filter},{"status",summary}}));
+        if (native) {
+            // 在库窗口内聚焦检索框后 Ctrl+O，原生框只取消，不填文件名。
+            NativeDispatch cancel{w,false,{}, {}};
+            cancel.library=lib;
+            CHECK(cancel.invoke(nullptr));
+            QTest::qWait(80);
+            CHECK(ours(lib) && !QApplication::activeModalWidget() && intact() && commands.size()==3);
+            CHECK(lib->library()==library && preview->document()==current && search->text()==filter && entries->currentRow()==0
+                  && status->text()==summary && loaded.size()==1 && open->isEnabled() && clear->isEnabled());
+            CHECK(capture(lib,"cancelled",{{"query",search->text()},{"status",status->text()}}));
+        }
+        CHECK(click(lib,clear,clear->rect().center()) && !lib->library() && search->text().isEmpty() && !entries->count());
+        CHECK(!preview->document() && !clear->isEnabled() && open->isEnabled() && intact());
+        CHECK(capture(lib,"cleared",{{"status",status->text()}}) && lib->close());
+        QTest::qWait(75);
+        CHECK(ours(&w) && intact() && place->isEnabled() && commands.size()==(native?3:4) && frame("retained"));
+        CHECK(selectFirst({1100,1012}) && key(&w,Qt::Key_Y,Qt::ControlModifier));
+        CHECK(edit.document()->tracks.size()==1 && !edit.canRedo() && edit.revision()==6 && frame("redone"));
+        CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && key(&w,Qt::Key_Z,Qt::ControlModifier));
+        CHECK(!edit.dirty() && !edit.canUndo() && edit.canRedo() && edit.revision()==8 && edit.document()->tracks.size()==3);
+        return frame("clean");
+    }
+
+    bool switchBoard(bool parameters) {
+        CHECK(w.inspectFile(QFileInfo("MIXED.PCB").absoluteFilePath()) && expose());
+        const auto path=QFileInfo("B.PCB").absoluteFilePath();
+        auto* place=action("place.track");
+        auto* commit=w.findChild<QPushButton*>("trackPlacementCommit");
+        const auto before=edit.document();
+        CHECK(place && commit && place->isEnabled() && edit.revision()==2 && frame("original"));
+        auto busy=[&] {
+            return edit.document()==before && !canvas->trackPlacementMode() && !commit->isEnabled()
+                && why->text().contains("正在读取") && !place->isEnabled() && !action("file.open")->isEnabled()
+                && !action("file.save_as")->isEnabled() && w.statusBar()->currentMessage().startsWith("正在后台读取板图")
+                && boards.isEmpty() && !edit.dirty() && edit.revision()==2;
+        };
+        auto installed=[&] {
+            return boards.size()==1 && boards.first().first().toBool() && edit.original() && edit.original()->filePath==path
+                && edit.document()!=before && edit.revision()==3 && edit.document()->tracks.size()==3
+                && !canvas->trackPlacementMode() && !commit->isEnabled() && !place->isEnabled()
+                && why->text().contains("规范 CRLF") && !edit.dirty() && !edit.canUndo() && !edit.canRedo();
+        };
+        if (parameters) {
+            // 同一个模态参数框内启动小板真实异步请求，等安装完成再接受旧参数。
+            QPointer<QDialog> dialog;
+            bool requested=false,accepted=false;
+            QObject witness{nullptr};
+            QObject::connect(&w,&MainWindow::boardLoadFinished,&witness,[&](bool ok) {
+                if (!ok || !requested || !dialog || QApplication::activeModalWidget()!=dialog || !installed()) return;
+                QTimer::singleShot(20,&witness,[&]{
+                    if (!dialog || QApplication::activeModalWidget()!=dialog || !ours(dialog) || !installed()) return;
+                    auto* layer=dialog->findChild<QLineEdit*>("trackLayer");
+                    if (!layer || QApplication::focusWidget()!=layer || !key(dialog,Qt::Key_1) || layer->text()!="1") return;
+                    if (!capture(dialog,"installed",{{"revision",3},{"path",path},{"reason",why->text()}})) return;
+                    accepted=key(dialog,Qt::Key_Return);
+                });
+            });
+            QTimer::singleShot(55,&witness,[&]{
+                dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || !ours(dialog) || dialog->objectName()!="trackPlacementDialog") return;
+                w.requestOpenFile(path);
+                if (!busy()) return;
+                note({{"phase","requested"},{"revision",2},{"hint",w.statusBar()->currentMessage()}});
+                requested=true;
+            });
+            CHECK(key(&w,Qt::Key_F3) && requested && accepted && commands.size()==1
+                && commands.first().first().toString()=="place.track" && !QApplication::activeModalWidget());
+            CHECK(w.statusBar()->currentMessage().contains("选择参数期间板图或读取状态已变化"));
+        } else {
+            CHECK(w.beginTrackPlacement(12,1) && w.setTrackPlacementStart({1040,1040})
+                  && w.previewTrackPlacementEnd({1175,1070}) && commit->isEnabled());
+            QTest::qWait(65);
+            CHECK(ours(&w) && canvas->trackPlacementMode() && frame("preview"));
+            // 不阻塞线程池。发键前与画布真实收到 F3 时都要仍处于读取态。
+            struct Watch final:QObject {
+                BoardCanvas* canvas=nullptr;
+                std::function<bool()> loading;
+                int keys=0;
+                bool matched=false;
+                bool eventFilter(QObject* receiver,QEvent* event) override {
+                    if (receiver==canvas && event->type()==QEvent::KeyPress
+                        && static_cast<QKeyEvent*>(event)->key()==Qt::Key_F3) {
+                        ++keys;matched=loading();
+                        note({{"phase","received"},{"busy",matched},{"focus",QApplication::focusWidget()==canvas}});
+                    }
+                    return false;
+                }
+            } watch;
+            watch.canvas=canvas;
+            watch.loading=[&]{return busy() && ours(&w) && QApplication::focusWidget()==canvas;};
+            canvas->installEventFilter(&watch);
+            w.requestOpenFile(path);
+            CHECK(busy() && QApplication::focusWidget()==canvas && commands.isEmpty());
+            note({{"phase","requested"},{"revision",2},{"hint",w.statusBar()->currentMessage()}});
+            CHECK(key(&w,Qt::Key_F3) && watch.keys==1 && watch.matched && commands.isEmpty());
+        }
+        CHECK(drain(w) && installed() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
+        QTest::qWait(60);
+        return frame("result");
+    }
+
     bool nativeSave(bool replace) {
         const auto a=QFileInfo("B.PCB").absoluteFilePath(),b=QFileInfo("MIXED.PCB").absoluteFilePath();
         const auto output=QFileInfo("B-edited.pcb").absoluteFilePath();
@@ -746,6 +946,8 @@ bool run(const QString& mode,const QString& path) {
     else if (mode=="early" || mode=="late") ok=scene.cancelWindow(mode=="early",path);
     else if (mode=="tabs") ok=scene.tabs();
     else if (mode=="stacked") ok=scene.stacked();
+    else if (mode=="lib-choose" || mode=="native-lib") ok=scene.libraryDialog(mode=="native-lib");
+    else if (mode=="switch-params" || mode=="switch-preview") ok=scene.switchBoard(mode=="switch-params");
     else if (mode=="native-cancel" || mode=="native-replace") ok=scene.nativeSave(mode=="native-replace");
     CHECK(ok && !scene.edit.dirty() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
     CHECK(drain(scene.w) && scene.w.close());

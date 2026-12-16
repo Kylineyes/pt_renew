@@ -25,8 +25,9 @@ PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12
         'OWN.LIB':'44dba6001867150936b95b071109ff847d459914cabd8f27eb589088bb897818'}
 OFFLINE = ('extreme','placement','tabs','early','late','edges')
 # 离屏后端拖动后不恢复活动窗。仅显式诊断该拒绝，不加入默认离屏回归。
-OFFLINE_DIAGNOSTICS = ('stacked',)
-VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace','stacked')
+OFFLINE_DIAGNOSTICS = ('stacked','lib-choose','switch-preview','switch-params')
+VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace','stacked',
+           'lib-choose','native-lib','switch-preview','switch-params')
 
 
 def input_file(name):
@@ -128,7 +129,7 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
                 proc.terminate()
                 raise
         code=create(slot,'target',args,req,env,req['start']+12*HZ,packet,
-                    after=bound_native if mode.startswith('native-') else None)
+                    after=bound_native if mode.startswith('native-') or mode=='lib-choose' else None)
         require(code==0, f'{mode} 探针退出 {code}')
         if live:
             active(stamp)
