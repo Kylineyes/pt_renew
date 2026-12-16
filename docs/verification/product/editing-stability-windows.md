@@ -31,7 +31,40 @@
 - v8：无板、文件信息、元件与网表搜索框 F3 不启动放置；合法画布 F3 开参数框，层号字段 F3 不递归。框内将同路径请求排队，再输 1 接受，修订 2、三条线、无新工具，仍显示正在后台读取，加载期间再次 F3 未增加命令。释放后加载成功一次，修订 3，恢复可用。库预览和库搜索 F3、预览 M、T、Ctrl+W、Ctrl+Shift+S、库内 Ctrl+F、搜索框 Ctrl+0 均未改主板。回主板时修订 5，仍能重做、撤销至 7。
 - v10：LF、extra=42、内嵌 NETDEF 均用独立小输入，F3 不改变文档或分派命令。属性面板、X/Y 坐标框、库列表及库详情的 F3 不启动新工具。通过公开接口准备取点和预览，坐标字段输入 1010 保留；P 菜单 Esc 后结束工具，修订 5、不脏，字段值不代表活动预览。
 - 主板删两条线再撤销一次，同时具备撤销和重做。库预览内 Ctrl+Z/Y/I/M/G/L、F5/F6/F9/F10、Delete、Ctrl+Shift+N 和 Ctrl+Alt+C 均未向主板派发命令。进库前及返回后都是修订 8、两线、已修改、两侧历史均在；回主窗撤销到修订 9、三线、未修改。图像只证明可见字段；命令数和历史可用性由进程断言核定。
-- 未覆盖外部系统按键、全部库文件选择操作和自然加载中的外部交错。旧 [Orca 不支持 F3](track-placement-live-verification.md#manual-f3-result)及[正式输出重开](track-placement-live-verification.md#restricted-product-live-result)仍按原候选解释，不以 QtTest 改判工具送达。
+- 下文补验了[库文件框](#library-dialog)和[小板换入](#placement-switch)。外部系统按键、原生库框选入新文件和自然加载中的外部交错仍未覆盖。旧 [Orca 不支持 F3](track-placement-live-verification.md#manual-f3-result)及[正式输出重开](track-placement-live-verification.md#restricted-product-live-result)仍按原候选解释，不以 QtTest 改判工具送达。
+
+<a id="library-dialog"></a>
+
+### 库文件框、活动预览及双向历史
+
+[EX-029](../../exploration-backlog.md#ex-029)。[探针](../../../tools/PriorityWindows.cpp)分别对待两类窗口。Qt 文件框使用进程私有设置和 AA_DontUseNativeDialogs；Windows Shell 窗口只允许本进程、GUI 线程、库窗口 owner、前台、标题和空文件名焦点均匹配时，点击一次取消。后者保留原生文件框，不改文件名或选择真实用户文件；私有 Qt 设置不保证隔离所有 Shell 历史。父进程对文件框测试保留原句柄，独立于 Qt 事件循环，9 秒收尾上限、12 秒总截止。所有输入是独立合成副本。
+
+- 离屏 v19/offline-chooser：Ctrl+Shift+L 已分发 library.file，Qt 文件名框内完整路径与选中路径一致，打开按钮点击前的守卫失败，未发出点击，超时关闭，目标退出 9。不能由这条复合断言唯一确定失败原因。
+- 离屏 v20/offline-completion：键入路径后确认活动弹窗就是该输入框的补全列表，再按一次 Esc。仅在弹窗收起、焦点回到 fileNameEdit、路径仍一致、按钮可用时点击。fileSelected 和库对象均为本槽 OWN.LIB，修订 5，原等待 0。不是 Windows Shell 的选择证据。
+
+Windows v20/windows-lib，探针与父进程见 `fc689d5`；材料 5c275012…，映像 4948285c…，清单 c3f813cc…。两个独立进程均从合成 MIXED.PCB 删除两线、撤销一次，修订 5，剩两线，已修改，可撤销且可重做。通过公开接口准备 12 mil 顶层活动预览（未提交），不以此证明入口或文件写出。
+
+| 路径 | 实际观察 |
+| --- | --- |
+| lib-choose | 画布 Ctrl+Shift+L 进入 library.file，文件框仍打开时预览已结束且不可提交。Qt 补全框 Esc、点击打开，唯一 fileSelected 路径与实际库路径都是同槽 OWN.LIB，库摘要 44dba600…。 |
+| native-lib | 用主窗 openLibrary 准备同一合成库，Ctrl+F 筛选 O，焦点 librarySearch。Ctrl+O 打开库窗口所属的 Win32 #32770“打开旧封装库（只读）”，非主板打开命令。原生取消后无选择信号，库对象、预览对象、首行、筛选、焦点与状态均保留，库完成信号仍一次。未核原生接受新路径。 |
+| 两组共同 | 筛选后 1/1，点击“关闭当前库”清空列表、筛选和预览。回到主窗仍为原工作文档、修订 5、两侧历史不变。重做至修订 6 剩一线，再撤销两次至修订 8、三线、未修改。未另存、无 PCB 读取完成。 |
+
+[回放](../../../tools/ex030_provider/test_cli_library_dialog.py)核输入、原等待和事件。操作者核六张和七张客户区原图，显示 OWN_TEST 槽 1 的黄色走线；协调者核对原会话、图片载荷及日志。文件框本身没有截图，路径、调用及取消结论分别依赖原始 Qt 信号、Win32 事件和进程断言。两个目标原等待均 0。此为本机进程内测试，不是外部键鼠送达或库写入验收。
+
+<a id="placement-switch"></a>
+
+### 参数尚未返回和预览中换入另一块板图
+
+[时序回放](../../../tools/ex030_provider/test_cli_switch_board.py)区分两个相反顺序。v21/offline-previews 两个独立进程原等待均为 0。Qt 离屏后端的字体与尺寸提示警告保留，离屏参数框关闭后未记录画布焦点恢复。输入均为本槽副本，原始 MIXED.PCB 适用受限新增，B.PCB 是 207 字节的含元件板，不适用。通过主窗 requestOpenFile 启动实际工作线程，不设队列门闩，不暂停加载。
+
+- switch-preview：从修订 2 的活动预览发起换板，立即核工具与提交按钮已失效。仍在读取时向画布发送进程内 F3，画布上的事件过滤器重新核对收到 KeyPress 的焦点、动作状态、读取提示和旧文档身份。未发新增命令。不能只凭调用返回后未见参数框就认定命中读取窗口。
+- switch-params：先由画布 F3 打开参数框，再在框内启动 B。仅当同一个模态框仍为前台且新板已安装，才在原层号框输入 1、按回车。唯一放置命令是开框动作，旧参数返回后提示“选择参数期间板图或读取状态已变化”。与 v8 的同路径请求仍在排队不同，此时 B 已成功载入，不能用过期参数恢复旧预览。
+- 两组均为修订 2 → 3，PCB 成功一次，B 有五图元三走线，无脏状态、无历史、无可提交预览；新增不可用原因包含“规范 CRLF”。这是进程内调用和 Qt 输入的交错，不是正式 CLI 自然竞争、外部 F3 或生产写出证据。
+
+**Windows v21/windows-swap。** 探针及父进程 `dffab06`，材料 3f9e73b8…，映像 c32475d0…，清单 c1a5afb9…。与离屏同一映像的两项 Windows 交互均满足上述断言，原等待均为 0。预览组从记录请求后仍在读取，到画布收到 F3 相差 523 个 10 MHz 计数（0.0523 ms），不是读取总时长或外部可用窗口。参数组在原层号框输入 1，换板后接受旧框未开始放置。六张客户区原图显示预览或参数、返回后工作副本和提示，最终焦点均为 boardCanvas。加载中的按键是否送达以事件和状态联合断言为证，不靠图片推断。
+
+本轮 v20、v21 共四个 Windows 目标，无残留。唯一操作者与本页下方记录相同，协调核对新增 13+6 张图片的实际读取载荷与原件一致。Release 相关 CTest 5/5，CLI、修复版 H2、文档回归 120+30+12 项通过，H2 冻结与原交接复算一致，未启动正式 H2。见 `.local-analysis/priority-one/lib-and-switch-ctest.xml`、同目录 `lib-and-switch-regression.log`。核对进程、材料引用和文件归属后清理 v19～v21 三个编译对象，删除 5995469 字节，归档 0，净减同额，见 `lib-and-switch-cleanup.json`。
 
 <a id="session"></a>
 

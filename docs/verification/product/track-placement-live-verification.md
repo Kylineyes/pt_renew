@@ -1,6 +1,6 @@
 # 走线放置真实窗口验收记录
 
-后续 [Windows 参数、输入和库隔离验收](editing-stability-windows.md#focus)针对新产品库，使用 QtTest 和控件图，不追认本报告里失败的外部输入。
+后续 [Windows 参数、输入和库隔离验收](editing-stability-windows.md#focus)及[库文件框验证](editing-stability-windows.md#library-dialog)针对新产品库，使用 QtTest 和控件图，不追认本报告里失败的外部输入。
 
 <a id="visible-reason-live-result"></a>
 
