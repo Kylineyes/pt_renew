@@ -71,10 +71,10 @@ def evidence(slot, exe, req, at, challenge):
 
 
 def publish(slot, name, payload):
-    temp = slot/(name+'.tmp')
-    with temp.open('xb') as stream:
+    # 不把重命名后立即可见的路径当成读许可；数据句柄关闭后才单独发出就绪信号。
+    with (slot/name).open('xb') as stream:
         require(stream.write(payload) == len(payload), '同步标记写入失败')
-    temp.rename(slot/name)
+    (slot/(name+'.done')).touch(exist_ok=False)
 
 
 def settle(slot, exe, req, deadline, guard, launch):
@@ -88,7 +88,7 @@ def settle(slot, exe, req, deadline, guard, launch):
     require(tick() < deadline, '刷新前超时')
     challenge = (req['nonce'] + uuid.uuid4().hex).encode('ascii')
     publish(slot, 'refresh', challenge)
-    while not (slot/'refreshed').exists():
+    while not (slot/'refreshed.done').exists():
         require(tick() < deadline, '目标未及时刷新')
         guard()
         time.sleep(.005)
@@ -109,6 +109,8 @@ def settle(slot, exe, req, deadline, guard, launch):
 def audit_binding(slot, exe, req):
     """在调用方核完目标原等待后，重放判定并核对拒绝退出与工作副本。"""
     record = load(slot/'binding.json')
+    require(all(read(slot/(name+'.done')) == b'' for name in ('refresh', 'refreshed', 'settle')),
+            '同步完成标记不符')
     require(not (slot/'observed').exists() and same(record, evidence(slot, exe, req, record['at'], read(slot/'settle'))),
             '只读结论或退出标记变化')
     rows = [parse(line) for line in read(slot/'events.jsonl').splitlines()]

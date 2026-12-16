@@ -36,7 +36,7 @@
 | Qt offscreen 事件测试 | 状态与命令逻辑 | Windows 桌面焦点、原生对话框 |
 | 真实 Qt 窗口交互 | 指定候选的实际流程 | 所有历史格式、全部并发现场 |
 | 原软件现场与文件往返 | 当次目标行为与字节 | 未覆盖层、字段、NETDEF 或全部生产规则 |
-| <a id="explore-ex-035"></a> 控制驱动假环境／离线测试 | 门禁、时限、材料逻辑及[旧候选适用边界](../verification/async/async-product-drivers.md#experiment-lineage)；[独立冷读端](../verification/async/async-product-probe-runtime.md#qt-cold)另核真实 Qt 字段；[有效默认与键盘落点](../verification/async/async-product-probe-runtime.md#qt-effective-default)仅离屏，[Windows 对照](../verification/async/async-product-probe-runtime.md#qt-window-witness)只核焦点和状态，不发回车 | GUI 成功或目标实际退出  [探索 EX-035](../exploration-backlog.md#ex-035) |
+| <a id="explore-ex-035"></a> 控制驱动假环境／离线测试 | 门禁、时限、材料逻辑及[旧候选适用边界](../verification/async/async-product-drivers.md#experiment-lineage)；[独立冷读端](../verification/async/async-product-probe-runtime.md#qt-cold)另核真实 Qt 字段；[有效默认与键盘落点](../verification/async/async-product-probe-runtime.md#qt-effective-default)仅离屏，[Windows 对照](../verification/async/async-product-probe-runtime.md#qt-window-witness)只核焦点和状态，不发回车；[在线关联](../verification/async/async-product-probe-runtime.md#qt-bound-state)只读、不放行 | GUI 成功或目标实际退出  [探索 EX-035](../exploration-backlog.md#ex-035) |
 
 [固定版本验收](../releases/v0.12.0-alpha-verification.md#gui-matrix)、[开发版主窗回归](../verification/product/parallel-save-hardening-live.md#ex030-target-windows)和[原软件菜单实测](../verification/legacy/native-menu-click-audit.md#live-menu-conclusion)分别对应不同目标与证据，不能叠加为全产品通过。
 

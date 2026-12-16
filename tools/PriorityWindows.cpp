@@ -817,10 +817,14 @@ struct Scene {
                 CHECK(buttons(box,tab,current) && current==frameButtons);
                 // 四次同步点只读取状态。读端不向窗口发送按键或消息。
                 if (samples==needed) {
-                    if (binding.isEmpty() || !challenge.isEmpty() || !QFileInfo::exists("refresh")) return true;
+                    if (binding.isEmpty() || !challenge.isEmpty() || !QFileInfo::exists("refresh.done")) return true;
                     QFile file("refresh");
-                    CHECK(file.open(QIODevice::ReadOnly));
+                    if (!file.open(QIODevice::ReadOnly)) {
+                        note({{"失败行",__LINE__},{"刷新读取失败",file.errorString()}});
+                        return false;
+                    }
                     challenge=file.read(65);
+                    file.close();
                     CHECK(challenge.size()==64 && challenge.startsWith(nonce) && generation==0);
                     // 仅负对照：故意在读端退出后切走再切回。最终焦点与最初相同，但代次已变化。
                     if (binding=="uia-cycle") {
@@ -832,7 +836,7 @@ struct Scene {
                     CHECK(ours(box) && QApplication::focusWidget()==before && edit.dirty() && edit.revision()==3);
                     note({{"phase","refresh"},{"generation",generation},{"challenge",QString::fromLatin1(challenge)},
                           {"front",front},{"main",main},{"thread",tid},{"buttons",frameButtons},{"revision",3}});
-                    CHECK(create("refreshed.tmp",challenge) && QFile::rename("refreshed.tmp","refreshed"));
+                    CHECK(create("refreshed",challenge) && create("refreshed.done",{}));
                     return true;
                 }
                 const auto prefix=QString("sample-%1").arg(samples);
@@ -846,7 +850,7 @@ struct Scene {
             };
             QObject::connect(&monitor,&QTimer::timeout,&loop,[&]{
                 valid=valid && ours(top) && QApplication::focusWidget()==before && tick()-start<55000000 && witness();
-                if (!valid || QFileInfo::exists(binding.isEmpty()?"observed":"settle")) loop.quit();
+                if (!valid || QFileInfo::exists(binding.isEmpty()?"observed":"settle.done")) loop.quit();
             });
             monitor.start(10);
             loop.exec();
@@ -869,7 +873,14 @@ struct Scene {
         QObject witness{nullptr};
         QTimer::singleShot(85,&witness,[&] {
             auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            if (!box || !observe(box) || !ours(box) || box!=QApplication::activeModalWidget()) return;
+            if (!box) return;
+            if (!observe(box)) {
+                // 保留失败，避免父端在窗口已经停止取样后继续空等。
+                if (!binding.isEmpty() && ours(box) && box==QApplication::activeModalWidget()
+                    && box->parentWidget()==&w && box->objectName()=="discardChangesDialog") box->reject();
+                return;
+            }
+            if (!ours(box) || box!=QApplication::activeModalWidget()) return;
             QJsonArray restored;
             if ((tab && !key(box,Qt::Key_Tab)) || !buttons(box,false,restored)) return;
             if (!binding.isEmpty()) {
