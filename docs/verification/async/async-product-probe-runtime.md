@@ -227,6 +227,18 @@ comtypes原atexit清理登记被本作用域持有，结束时执行原回调一
 
 证据 `.local-analysis/priority-one/v37～v40/`。唯一操作者 Pi `01a2801a-284f-7188-830d-2a982323e27c`（cyxbmw/gpt-6.2-sol high），逐张 read v39 全部 10 张 Qt 客户区原图，协调核实图像字节、实际模型与原等待。v39 整槽 4390dc92…，材料 f17c4b3f…，比对 a7ce20b8…，目标 7f774885…、读端 77f59267…，五对进程均退出 0。v37～v39 错管道无窗拒绝 5/2，未启动 H2。[回放与反例](../../../tools/ex030_provider/test_cli_canvas_accessibility.py)分开验证两次拒绝、无输入样本、同错双轮及离屏命中。v37/ctest.xml 为 Release 离屏 26/26；v37/async.log 和 v39/replay.log 为 Python 202+11+202+12 项通过，pip check 无缺项。v37/h2-offline.log 为冻结专项 29/30，test_hold 仍因检出不同拒绝；[旧冻结 147 份](../product/parallel-save-hardening-live.md#h2-renew-readiness)摘要一致。各槽 cleanup.json 记录删除 7 个可重建编译对象共 7,566,954 字节，归档 0，净减同额。
 
+<a id="canvas-foreground"></a>
+
+### 自然前景与点选送达：尚缺 Windows 同轮实测
+
+[目标端](../../../tools/PriorityWindows.cpp)在主窗自然激活检查、稳定后和画布点击前后分别记录本窗是否暴露、线程与进程归属、输入戳是否变化、Win32 前景匹配、线程活动窗及焦点、Qt 活动窗及焦点。不记其它窗口的身份。库窗用 show 和 requestLibrary，不走显式激活的 showBrowser。仅当本窗满足检查才向自有 QWindow 投递 QtTest 点击；画布事件过滤器核同一点一次左键按下和释放，随后核从未选中到首条走线命中和焦点。不是外部鼠标送达。
+
+[父端](../../../tools/priority_uia.py)分别报告声明前已退出（附原码）与仍存活但超过 3 秒。只有前景组才按主板、换板、清板、库预览或清库后的相应目标核对点击记录与采图顺序，要求两轮外部焦点一致、属于真实前景树。焦点在画布时还须匹配 Qt 唯一号、矩形和说明；清库后焦点应在搜索框。原 5 秒观察限额不变。[回归](../../../tools/ex030_provider/test_cli_canvas_accessibility.py)中前景字段与提前退出使用合成反例，**不证明实机可通过**。
+
+- v42 首次只读预检通过，构建后检查发现会话 2 已断开（WTS 状态 4）、不能读取输入桌面。v44/preflight.json 复核相同。未签发、未启动可见批次，无前景截图，不能倒推 v37、v38 的失败原因。待会话 2 恢复且 Default 可读、实际空闲、材料和唯一操作者复核通过后另签新批，见 [EX-035](../../exploration-backlog.md#ex-035)。
+- v43/offline-events 是独立离屏构建，整槽 ad49fa8b…、材料 9d2444a4…。宽窄各一次主板与库预览，四次均在相应画布收到成对事件，位置与点击前投影一致，两进程原等待 0。离屏 guard 只代表窗口暴露，不代表前景；不与 v39 被动样本拼接。
+- 证据 `.local-analysis/priority-one/`。最终双进程构建 v44 材料 2be6c998…、比对 e79c8b61…，错管道无窗拒绝 5/2。产品仍为 c6204ed，旧冻结 147 份摘要一致，未启动 H2。v44/ctest.xml 为 Release 离屏 26/26；v43/replay.log 和 async.log 为 208+12+202+11 项通过。v42～44 的 cleanup.json 记录清除 5 个编译对象 6,256,852 字节，归档 0，净减同额。
+
 <a id="empty-canvas-help"></a>
 
 ### 空画布操作帮助自适应布局
