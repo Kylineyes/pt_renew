@@ -26,14 +26,38 @@ PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12
 OFFLINE = ('extreme','placement','tabs','early','late','edges')
 # 离屏后端拖动后不恢复活动窗。仅显式诊断该拒绝，不加入默认离屏回归。
 OFFLINE_DIAGNOSTICS = ('stacked','lib-choose','switch-preview','switch-params')
+WORKER_CASES = ('net-control','net-delete','copper-control','copper-delete')
+WORKER_PINS = {'ONE.PCB':'70ef48d9fac7fd03f5e11a417e07f6aa052b6e007397ae0c7cdb67db3a0d4dfc',
+               'A.NET':'0da80a2084c51afccae3a1d7ef37077bf8b784556057afa215057e2a16f93049',
+               'B.NET':'40d88df3f67044fbd76a8a7b320c77bd82269e8664a6d4e709836a0ab0151aa5'}
 SESSION_CASES = ('session-clean','session-dirty')
 VISIBLE = ('extreme','placement','tabs','session-cancel','session-allow','edges','native-cancel','native-replace','stacked',
-           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params')
+           'lib-choose','native-lib','native-lib-open','switch-preview','switch-params') + WORKER_CASES
 
 
 def input_file(name):
     group = 'ex029-reason-live' if name in ('MIXED.PCB','OWN.LIB') else 'ex030-cli-live'
     return INPUT/group/'inputs'/name
+
+
+def worker_sources(version, write=False):
+    from priority_async import derived
+    require(re.fullmatch(r'v[1-9][0-9]{0,3}',version), '版本号无效')
+    build=ROOT/'build/priority-one'/version
+    require(build.resolve()==build, '工作线程派生路径变化')
+    paths=[]
+    for name,body in derived():
+        target=build/name
+        if write:
+            with target.open('xb') as stream:
+                stream.write(body)
+        require(target.resolve()==target and read(target)==body, '工作线程派生结果不符')
+        paths.append(target)
+    return paths
+
+
+def worker_input(name):
+    return BASE/'async/v1/net-delete'/name
 
 
 def cohort(version):
@@ -46,14 +70,19 @@ def cohort(version):
         headers=['QtGui/6.12.0/QtGui/private/qguiapplication_p.h','QtGui/6.12.0/QtGui/private/qsessionmanager_p.h',
                  'QtGui/6.12.0/QtGui/qpa/qplatformsessionmanager.h','QtCore/6.12.0/QtCore/private/qobject_p.h']
         require([Path(p['Path']) for p in files[13:]]==[QT/'include'/h for h in headers], '会话探针头文件不符')
-    require(len(files) in (13,17) and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
+    if len(files)==21:
+        extras=[SELF.parent/'priority_async.py', SELF.parent/'PriorityGate.h', ROOT/'src/io/LegacyNetlistReader.cpp',
+                ROOT/'src/geometry/CopperConnectivity.cpp', ROOT/'src/ui/NetlistBrowser.cpp', *worker_sources(version)]
+        require([Path(p['Path']) for p in files[13:]]==extras, '工作线程材料不符')
+        require(all(digest(worker_input(k))==v for k,v in WORKER_PINS.items()), '工作线程原始输入不符')
+    require(len(files) in (13,17,21) and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
     require(digest(exe)==read(slot/'image.txt').decode().strip().lower(), '探针摘要变化')
     require(all(digest(input_file(k))==v for k,v in PINS.items()), '只读输入变化')
     deps = {str(p):digest(p) for p in [SELF, *sources(), SELF.parent/'ex030_provider/h2_late_offline.py']}
-    return exe, sha(compact(dict(files=files, exe=digest(exe), inputs=PINS, deps=deps)))
+    return exe, sha(compact(dict(files=files, exe=digest(exe), inputs=WORKER_PINS if len(files)==21 else PINS, deps=deps)))
 
 
-def approve(base, batch, pin, materials):
+def approve(base, batch, pin, materials, worker_build=False):
     check_machine(True)
     require(os.environ.get('PI_PROVIDER')=='cyxbmw' and os.environ.get('PI_MODEL')=='gpt-6.2-sol'
             and os.environ.get('PI_REASONING_LEVEL')=='high', '操作者模型不符')
@@ -64,6 +93,7 @@ def approve(base, batch, pin, materials):
             and permit['operator']==os.environ['PI_SESSION_ID']!=permit['coordinator']
             and permit['issued']<=now<permit['until']<=permit['issued']+120_000_000_000
             and permit['materials']==materials and permit['cases'] and isinstance(permit['cases'],list)
+            and all((case in WORKER_CASES)==worker_build for case in permit['cases'])
             and permit['cases']==[case for case in VISIBLE if case in permit['cases']], '操作者、许可或期限不符')
     stamp = active()
     claim(base/'consumed.json', dict(pin=pin,stamp=stamp,at=now))
@@ -88,7 +118,8 @@ def audit(slot, mode, exe, materials, live):
     actual = {p.stem:digest(p) for p in slot.glob('*.png')}
     require(actual==({r['phase']:r['sha'] for r in shots} if live else {}) and
             (not live or len(actual)==len(shots)), '截图不符')
-    require(all(digest(slot/k)==v for k,v in PINS.items() if k!='A.PCB'), '副本变化')
+    pins=WORKER_PINS if mode in WORKER_CASES else PINS
+    require(all(digest(slot/k)==v for k,v in pins.items() if k!='A.PCB'), '副本变化')
     return [r['phase'] for r in rows if 'phase' in r]
 
 
@@ -96,7 +127,9 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     validate_clock()
     exe,materials=cohort(version)
     live=pin is not None
-    session_build=len(load(BASE/version/'files.json'))==17
+    count=len(load(BASE/version/'files.json'))
+    session_build,worker_build=count==17,count==21
+    require(live or all((case in WORKER_CASES)==worker_build for case in offline_cases),'工作线程诊断构建不符')
     require((not live and set(offline_cases)<=set(SESSION_CASES)) if session_build else
             not set(offline_cases).intersection(SESSION_CASES), '测试模式与离屏会话构建不符')
     require(re.fullmatch(('windows-' if live else 'offline-')+'[a-z0-9]{1,32}',batch),'批号不符')
@@ -104,14 +137,15 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     require(base.resolve()==base, '证据槽重定向')
     if not live:
         base.mkdir()
-    stamp,cases=approve(base,batch,pin,materials) if live else (0,offline_cases)
+    stamp,cases=approve(base,batch,pin,materials,worker_build) if live else (0,offline_cases)
+    pins,source=(WORKER_PINS,worker_input) if worker_build else (PINS,input_file)
     for mode in cases:
         slot=base/mode
         slot.mkdir()
-        for k,v in PINS.items():
+        for k,v in pins.items():
             if k!='A.PCB':
                 with (slot/k).open('xb') as f:
-                    f.write(read(input_file(k)))
+                    f.write(read(source(k)))
                 require(digest(slot/k)==v,'副本不符')
         env=environment(slot)
         env.update(QT_PLUGIN_PATH=str(QT/'plugins'), QT_QPA_PLATFORM_PLUGIN_PATH=str(QT/'plugins/platforms'),
@@ -149,9 +183,11 @@ if __name__=='__main__':
     action,version,*args=sys.argv[1:]
     if action=='materials' and not args:
         print(cohort(version)[1])
+    elif action=='derive' and not args:
+        worker_sources(version,write=True)
     elif action=='offline' and args:
         selected=args[1:] or OFFLINE
-        require(set(selected)<=set(OFFLINE+OFFLINE_DIAGNOSTICS+SESSION_CASES) and len(set(selected))==len(selected),'未知离屏实验')
+        require(set(selected)<=set(OFFLINE+OFFLINE_DIAGNOSTICS+SESSION_CASES+WORKER_CASES) and len(set(selected))==len(selected),'未知离屏实验')
         run(version,args[0],offline_cases=selected)
     elif action=='windows' and len(args)==2:
         run(version,*args)

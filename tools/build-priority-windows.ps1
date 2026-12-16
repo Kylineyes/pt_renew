@@ -1,5 +1,5 @@
 # 独立构建；不启动桌面。
-param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run,[switch]$OfflineSession)
+param([Parameter(Mandatory)][ValidatePattern('^v[1-9][0-9]{0,3}$')][string]$Run,[switch]$OfflineSession,[switch]$WorkerWindow)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
 $qt=Join-Path $HOME 'scoop/apps/qt6-msvc/6.12.0'
@@ -27,8 +27,21 @@ if ($OfflineSession) {
               "$qt/include/QtGui/6.12.0/QtGui/qpa/qplatformsessionmanager.h",
               "$qt/include/QtCore/6.12.0/QtCore/private/qobject_p.h")
 }
+$extraSources=@()
+if ($WorkerWindow) {
+    if ($OfflineSession) { throw '不允许混合两种诊断配置' }
+    $files+=@("$PSScriptRoot/priority_async.py","$PSScriptRoot/PriorityGate.h",
+              "$root/src/io/LegacyNetlistReader.cpp","$root/src/geometry/CopperConnectivity.cpp","$root/src/ui/NetlistBrowser.cpp")
+}
 $initial=Get-FileHash -LiteralPath $files | Select-Object Path,Hash
 $null=New-Item -ItemType Directory -Path $build,$slot,"$build/tmp"
+if ($WorkerWindow) {
+    & python -X utf8 -B -I -S "$PSScriptRoot/priority_windows.py" derive $Run
+    if ($LASTEXITCODE -ne 0) { throw '工作线程副本派生失败' }
+    $extraSources=@("$build/LegacyNetlistReader.cpp","$build/CopperConnectivity.cpp","$build/NetlistBrowser.cpp")
+    $files+=$extraSources
+    $initial+=Get-FileHash -LiteralPath $extraSources | Select-Object Path,Hash
+}
 $initial | ConvertTo-Json | Set-Content -LiteralPath "$slot/files.json" -Encoding utf8NoBOM
 $env:TMP=$env:TEMP="$build/tmp"
 $env:QT_QPA_PLATFORM='offscreen'
@@ -42,10 +55,11 @@ $env:QT_FORCE_STDERR_LOGGING='1'
         $includes+=@('/DPT_OFFLINE_SESSION',"/I$qt/include/QtCore/6.12.0","/I$qt/include/QtCore/6.12.0/QtCore",
                      "/I$qt/include/QtGui/6.12.0","/I$qt/include/QtGui/6.12.0/QtGui")
     }
+    if ($WorkerWindow) { $includes+=@('/DPT_WORKER_WINDOW',"/I$PSScriptRoot") }
     $libs=$modules | ForEach-Object { "$env:QTDIR/lib/Qt6$_.lib" }
     Push-Location $build
     try {
-        & cl.exe /nologo /MD /O2 /GL- /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_WIDGETS_LIB /DQT_GUI_LIB /DQT_CORE_LIB /DQT_TESTLIB_LIB "/I$provider" "/I$root/src" "/I$root/tests" "/I$env:QTDIR/include" @includes $source "/Fe$exe" /link /SUBSYSTEM:CONSOLE @product @libs advapi32.lib user32.lib
+        & cl.exe /nologo /MD /O2 /GL- /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_WIDGETS_LIB /DQT_GUI_LIB /DQT_CORE_LIB /DQT_TESTLIB_LIB "/I$provider" "/I$root/src" "/I$root/tests" "/I$env:QTDIR/include" @includes $source @extraSources "/Fe$exe" /link /SUBSYSTEM:CONSOLE @product @libs advapi32.lib user32.lib
         if ($LASTEXITCODE -ne 0) { throw '探针编译失败' }
     } finally { Pop-Location }
 }
