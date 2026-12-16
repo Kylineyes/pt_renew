@@ -6,7 +6,9 @@ from h2_candidate import parse, read, require
 from h2_ownership import API, HZ, claim, create, load, same, tick, verify_wait
 
 
-NET_CASES = ('native-net-bound', 'native-net-focus', 'native-net-path', 'native-net-stale')
+NET_WATCH = ('native-net-watch', 'native-net-refocus', 'native-net-revert', 'native-net-abort')
+INTERRUPTIONS = ('uia-abort', 'native-net-abort')
+NET_CASES = ('native-net-bound', 'native-net-focus', 'native-net-path', 'native-net-stale') + NET_WATCH
 BINDING_CASES = ('uia-bound', 'uia-cycle', 'uia-stale', 'uia-abort') + NET_CASES
 
 
@@ -37,7 +39,7 @@ def _reader(slot,exe,req,expected_code):
     require('失败行' not in data and all([r['hwnd'] for r in view['windows']]==expected for view in rounds),
             '读取异常或窗口顺序不符')
     if expected_code==6:
-        require(req['mode']==slot.name=='uia-abort' and data.get('interrupted') is True
+        require(req['mode']==slot.name and slot.name in INTERRUPTIONS and data.get('interrupted') is True
                 and len(rounds)==1 and 'same' not in data, '中断负对照必须保留单轮')
     else:
         require(len(rounds)==2 and data['same'] is True and same(rounds[0],rounds[1])
@@ -83,7 +85,7 @@ def observe(slot,exe,req,env,proc,launch,active):
     code=create(slot,'observer',args,plan,env,deadline,packet)
     if req['mode'] in BINDING_CASES:
         from priority_binding import settle
-        require(code==(6 if req['mode']=='uia-abort' else 0),'绑定读端退出码异常：'+str(code))
+        require(code==(6 if req['mode'] in INTERRUPTIONS else 0),'绑定读端退出码异常：'+str(code))
         guard()
         settle(slot,exe,req,deadline,guard,launch)
         return

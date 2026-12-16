@@ -4,8 +4,8 @@ import uuid
 
 from h2_candidate import parse, read, require, sha
 from h2_ownership import HZ, claim, compact, load, same, tick
-from priority_uia import BINDING_CASES, NET_CASES, audit_interruption, audit_reader
-from priority_uia_fields import exact, witness_conflicts
+from priority_uia import BINDING_CASES, INTERRUPTIONS, NET_CASES, NET_WATCH, audit_interruption, audit_reader
+from priority_uia_fields import exact, interrupted_net, witness_conflicts
 
 
 # 从第一轮模态前样本起算，不从刷新、读端退出或事后回放重新起算。
@@ -39,14 +39,51 @@ def classify(data, qt, samples, at, *, interrupted=False):
     return result, sorted(conflicts)
 
 
-def net_snapshot(data, qt, at, path):
+def net_transitions(prefix, qt, end, path):
+    """按实际 Edit 事件和独立回读取证，不用初末值相同推断期间没变。"""
+    initial = qt['initial']['state']
+    fresh = qt['refresh']
+    begin, = [r for r in prefix if 'watchStarted' in r]
+    exact(begin, watchStarted=True, generation=0, edit=initial['edit'])
+    require(begin['tick'] < qt['initial']['tick'] and same(initial, fresh['state']), '监听起点或终点不符')
+    changes = fresh['changes']
+    middle = [r for r in prefix if 'intermediate' in r]
+    require(type(changes) is list and not any('watchClosed' in r for r in prefix), '监听缺失或提前结束')
+    if not changes:
+        require(not middle, '中间变化未被记录')
+        return 0, None
+    require(len(changes) == 2 and len(middle) == 1, '中间状态或往返次数不符')
+    away = middle[0]
+    exact(away, generation=1)
+    a, b = changes
+    for item in changes:
+        exact(item, edit=initial['edit'], thread=initial['thread'])
+    times = [end, a['tick'], away['tick'], b['tick'], fresh['tick']]
+    require(all(type(t) is int for t in times) and times == sorted(set(times)), '中间事件与读端退出顺序不符')
+    if a['kind'] == 'focus-out':
+        exact(a, value=initial['cancelId'])
+        exact(b, kind='focus-in', value=initial['cancelId'])
+        require(same(away['intermediate'], dict(initial, focus=initial['cancelId'])), '中间焦点不符')
+        return 2, '文件名焦点往返'
+    exact(a, kind='value', value=path)
+    exact(b, kind='value', value='')
+    require(same(away['intermediate'], dict(initial, value=path)), '中间路径不符')
+    return 2, '文件名路径往返'
+
+
+def net_snapshot(data, qt, at, path, *, interrupted=False):
     """Shell 取自实际 HWND；不借用 Qt 焦点代次，不根据场景名称推断结果。"""
     ready, fresh = qt['ready'], qt['refresh']
-    issues = witness_conflicts('native-uia-net', data, qt, [])
+    if interrupted:
+        interrupted_net(data, ready)
+        issues = []
+    else:
+        issues = witness_conflicts('native-uia-net', data, qt, [])
     native = data['native']
     main, dialog = native['windows']
     steps = data['timings']
-    require([step['hwnd'] for step in steps] == [main['hwnd'], dialog['hwnd']]*2, '文件框双轮顺序异常')
+    rounds = 1 if interrupted else 2
+    require([step['hwnd'] for step in steps] == [main['hwnd'], dialog['hwnd']]*rounds, '文件框轮数或顺序异常')
     times = [qt['initial']['tick'], ready['tick'], data['started']]
     times += [step[k] for step in steps for k in ('begin', 'cached', 'walked')]
     times += [data['finished'], fresh['tick'], at, data['deadline']]
@@ -64,6 +101,9 @@ def net_snapshot(data, qt, at, path):
             and current['value'] in ('', path), '控件归属、几何或路径不符')
     # 按首轮文件框建缓存之前的时间计算；不能从最后一轮或刷新重新起算。
     start = steps[1]['begin']
+    if interrupted:
+        require(same(current, initial), '中断后原生框已改变')
+        return start, '读端中断', []
     if current['focus'] != edit:
         result = '文件名焦点变化'
     elif current['value']:
@@ -79,7 +119,7 @@ def evidence(slot, exe, req, at, challenge):
     mode = req['mode']
     require(mode == slot.name and mode in BINDING_CASES and req['live'] is True and same(req, load(slot/'request.json')),
             '绑定请求不属于本槽')
-    interrupted = mode == 'uia-abort'
+    interrupted = mode in INTERRUPTIONS
     data = (audit_interruption if interrupted else audit_reader)(slot, exe, req)
     receipt = load(slot/'observer-exit.json')
     nonce = req['nonce'].encode('ascii')
@@ -104,8 +144,14 @@ def evidence(slot, exe, req, at, challenge):
             {f'sample-{i}.{ext}': nonce for i in range(len(samples)) for ext in ('ask', 'ack')}, '取样问答不符')
     if shell:
         require(not samples and not any('key' in r for r in prefix), '原生框混入 Qt 采样或按键')
-        start, result, issues = net_snapshot(data, qt, at, str(slot/'A.NET'))
+        path = str(slot/'A.NET')
+        start, result, issues = net_snapshot(data, qt, at, path, interrupted=interrupted)
         generation = None
+        if mode in NET_WATCH:
+            generation, reason = net_transitions(prefix, qt, receipt['end'], path)
+            if reason:
+                require(not interrupted, '中断对照混入往返事件')
+                result = reason
     else:
         result, issues = classify(data, qt, samples, at, interrupted=interrupted)
         start, generation = samples[0]['tick'], fresh['generation']
@@ -125,7 +171,7 @@ def publish(slot, name, payload):
 def settle(slot, exe, req, deadline, guard, launch):
     # 父进程持有原目标对象；只在读端返回且原等待已核实后发起一次新挑战。
     mode = req['mode']
-    (audit_interruption if mode == 'uia-abort' else audit_reader)(slot, exe, req)
+    (audit_interruption if mode in INTERRUPTIONS else audit_reader)(slot, exe, req)
     if mode in ('uia-stale', 'native-net-stale'):
         require(tick()+MAX_AGE < deadline, '过期对照剩余时间不足')
         time.sleep(MAX_AGE/HZ)
@@ -163,12 +209,18 @@ def audit_binding(slot, exe, req):
     fresh, settled, preserved = phases[-3:]
     expected = {'uia-bound': '仅只读关联', 'uia-cycle': '焦点代次变化', 'uia-stale': '样本过期', 'uia-abort': '读端中断',
                 'native-net-bound': '仅只读关联', 'native-net-focus': '文件名焦点变化',
-                'native-net-path': '文件名路径变化', 'native-net-stale': '样本过期'}
+                'native-net-path': '文件名路径变化', 'native-net-stale': '样本过期',
+                'native-net-watch': '仅只读关联', 'native-net-refocus': '文件名焦点往返',
+                'native-net-revert': '文件名路径往返', 'native-net-abort': '读端中断'}
     require(record['result'] == expected[req['mode']] and fresh['phase'] == 'refresh'
             and record['at'] < settled['tick'] < load(slot/'uia.json')['deadline'], '负对照结果或收尾时间不符')
     if record['result'] == '仅只读关联':
         require(settled['tick'] - record['start'] < MAX_AGE, '关联样本收尾时已过期')
     if req['mode'] in NET_CASES:
+        if req['mode'] in NET_WATCH:
+            closed, = [r for r in rows if 'watchClosed' in r]
+            require(closed['watchClosed'] is True and record['at'] < closed['tick'] < settled['tick']
+                    and same(closed['changes'], fresh['changes']), '取消前监听不完整或发生额外变化')
         exact(settled, phase='settled', accept=False)
         require(same(settled['state'], fresh['state']) and [p['phase'] for p in phases] ==
                 ['before-file', 'initial', 'ready', 'refresh', 'settled', 'cancelled'], '取消前文件框变化')

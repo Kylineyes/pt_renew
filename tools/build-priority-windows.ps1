@@ -61,8 +61,11 @@ $env:QT_FORCE_STDERR_LOGGING='1'
                      "/I$qt/include/QtGui/6.12.0","/I$qt/include/QtGui/6.12.0/QtGui")
     }
     if ($WorkerWindow) { $includes+=@('/DPT_WORKER_WINDOW',"/I$PSScriptRoot") }
-    if ($ColdUia) { $includes+='/DPT_COLD_UIA' }
     $libs=$modules | ForEach-Object { "$env:QTDIR/lib/Qt6$_.lib" }
+    if ($ColdUia) {
+        $includes+='/DPT_COLD_UIA'
+        $libs+='comctl32.lib'
+    }
     Push-Location $build
     try {
         & cl.exe /nologo /MD /O2 /GL- /utf-8 /permissive- /EHsc /Zc:__cplusplus /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DQT_NO_DEBUG /DQT_WIDGETS_LIB /DQT_GUI_LIB /DQT_CORE_LIB /DQT_TESTLIB_LIB "/I$provider" "/I$root/src" "/I$root/tests" "/I$env:QTDIR/include" @includes $source @extraSources "/Fe$exe" /link /SUBSYSTEM:CONSOLE @product @libs advapi32.lib user32.lib
