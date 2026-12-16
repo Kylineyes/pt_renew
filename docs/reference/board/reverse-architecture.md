@@ -2,7 +2,7 @@
 
 日期：2026-10-21。实现分支：`feat/autotrax-command-shell`。
 
-> 本文记录第一阶段设计与验收。第二阶段已加入真实图元只读预览和后台读取，最新字段覆盖、限制与模块说明见 [PCB 只读预览](pcb-readonly.md)。
+> 本文记录第一阶段设计与验收。第二阶段已加入真实图元只读预览和后台读取，当时的字段覆盖见 [PCB 只读预览](pcb-readonly.md)。现行命令以[逐项对照](../../topics/interaction.md#command-coverage)为准：文件打开 ID 为 `file.open`，dev 已接入受限 F3，下文的占位状态和填充顺序仅指首阶段。
 
 ## 1. 原程序结构：事实与推断分开
 

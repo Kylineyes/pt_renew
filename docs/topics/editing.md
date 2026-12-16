@@ -7,9 +7,9 @@
 | 范围 | 当前状态 |
 | --- | --- |
 | 发布的 v0.11.0-alpha | 只读，不含下述开发编辑功能 |
-| dev 普通用户路径 | 已载入自由 FT 整线移动／删除、Undo/Redo、保存点及另存全新 PCB |
+| main 与 dev 普通用户路径 | 已载入自由 FT 整线移动／删除、Undo/Redo、保存点及另存全新 PCB |
 | 内部显式新增路径 | 身份、预览、提交、编码、插入、画布及 MainWindow 显式另存闭环已实现 |
-| 受限新增 | 仅[规范简单板](../reference/editing/track-placement-ui.md#restricted-product-candidate)，新增段宽度 12 mil，顶层或底层。含 NETDEF 的板仍拒绝新增。 |
+| dev 受限新增（main 用户入口禁用） | 仅[规范简单板](../reference/editing/track-placement-ui.md#restricted-product-candidate)，新增段宽度 12 mil，顶层或底层。含 NETDEF 的板仍拒绝新增。 |
 
 <a id="explore-ex-007"></a>
 
@@ -47,7 +47,7 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 
 [EX-029](../exploration-backlog.md#ex-029)：[输入与预览](../verification/product/track-placement-live-verification.md#input-followup-result)、[画布 F3 与铜层焦点](../verification/product/track-placement-live-verification.md#manual-f3-result)、[禁用原因及 LIB 隔离](../verification/product/track-placement-live-verification.md#visible-reason-live-result)已有分批证据；其余输入上下文、未测命令及加载中重入仍须单独核对。
 
-[EX-030](../exploration-backlog.md#ex-030)：[诊断宿主离线 H2](../verification/product/parallel-save-hardening-live.md#ex030-target-host)已通过；不能代替外部桌控、正式 EXE 启动作废竞争或 Windows 原生另存框内的重入。
+[EX-030](../exploration-backlog.md#ex-030)：[Windows 诊断九帧](../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)在调整过的布局上核到关板、无网表、后继 B 和正常退场。[默认布局和自然加载计时](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)仅离屏，下一步要排除页签被截和命令迟到。另两项独立验收是 [Windows 原生另存框内重入](../reference/editing/pcb-save-as.md#windows-native-save-dispatch)和[异步放弃确认的外部操作](../verification/product/parallel-save-hardening-live.md#ex030-h2-late)，不能用 Qt 文件框或离屏结果替代。
 
 ## 按需深入
 
