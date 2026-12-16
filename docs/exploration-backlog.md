@@ -341,10 +341,10 @@
 
 ### EX-027 最大板图、索引、编辑历史与网表映射性能
 
-- 状态：研究中；负责人：主会话；分支：perf/v45-snap-index；会话／证据：Orca 3b7be5af-8bec-843a-4993-1522abcd8ee8，`.local-analysis/priority-one/v45/`。本批限密集同 X 端点查询。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：规模验证。依赖：无，可先独立研究。
 - 原文细节：[捕捉负载](reference/board/measurement-snap.md#explore-ex-027)；[映射负载](reference/board/netlist-compatibility.md#explore-ex-027)；[编辑历史](history/editing/basic-editing.md#explore-ex-027)；[交互性能](topics/interaction.md#explore-ex-027)；[空行索引](verification/product/engineering-review.md#blank-line-budget)。
-- 已知：已有 12000 候选查询与 200000 走线内存用例，但最大板图真实交互和 UI 线程映射响应性没有基准。2026-12-10 静态审查发现另存对每个物理行存两个 qsizetype 区间，64 MiB 空行输入的区间内容可接近 1 GiB；后续已取得资源红灯并复用严格解析布局修复，同一8MiB样本峰值提交增量约193MiB→8MiB，修复64MiB样本字节相同；详见[父集成](verification/product/engineering-review.md#cpp-fix-integration)。[空行板自然加载](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)中解除加载到板图成功仍有显著间隔，尚未分离主线程重解析、刷新与映射的成本。最大板图实际交互、其他负载和时延仍未闭环。
+- 已知：[40 万端点同列／离群／网格](reference/board/measurement-snap.md#column-cost)已测建索引、查询及进程峰值工作集；同列二分优化不解决跨列密集和重叠最坏情形。最大板图真实交互和 UI 线程映射响应性没有基准。2026-12-10 静态审查发现另存对每个物理行存两个 qsizetype 区间，64 MiB 空行输入的区间内容可接近 1 GiB；后续已取得资源红灯并复用严格解析布局修复，同一8MiB样本峰值提交增量约193MiB→8MiB，修复64MiB样本字节相同；详见[父集成](verification/product/engineering-review.md#cpp-fix-integration)。[空行板自然加载](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)中解除加载到板图成功仍有显著间隔，尚未分离主线程重解析、刷新与映射的成本。最大板图实际交互、其他负载和时延仍未闭环。
 - 要回答：密集同 X 候选、最大记录、Qt 写时复制、重建索引、NET 映射和铜比较上限下，耗时／峰值内存／界面延迟是多少？
 - 完成条件：固定输入和机器条件测量代表性／极端分布，分清算法预算与用户响应，按瓶颈给出是否优化及限额依据。
 
