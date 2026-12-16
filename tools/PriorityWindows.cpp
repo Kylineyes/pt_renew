@@ -16,6 +16,13 @@
 #include <QWheelEvent>
 #include <QWindow>
 #include <QToolButton>
+#ifdef PT_OFFLINE_SESSION
+#include <QScopedValueRollback>
+#include <QtGui/private/qguiapplication_p.h>
+#include <QtGui/private/qsessionmanager_p.h>
+#include <QtGui/qpa/qplatformsessionmanager.h>
+static_assert(QT_VERSION==QT_VERSION_CHECK(6,12,0));
+#endif
 #include <QStyleOptionViewItem>
 
 namespace {
@@ -505,6 +512,72 @@ struct Scene {
     }
 
     // 仅当前 GUI 线程、自有窗口，查询是否愿意结束；绝不向系统申请注销或广播。
+#ifdef PT_OFFLINE_SESSION
+    // 固定 Qt 版本的离屏 QPA 替身。只替换本测试进程的会话后端，不向系统发送结束消息。
+    bool noninteractive(bool dirty) {
+        CHECK(!live && QApplication::platformName()=="offscreen" && qVersion()==QStringLiteral("6.12.0"));
+        CHECK(w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
+        if (dirty) CHECK(selectFirst({250,300}) && key(&w,Qt::Key_Delete) && edit.dirty());
+        const auto snapshot=edit.document();
+        QueueGate gate;
+        CHECK(gate.block());
+        const auto path=QFileInfo("MIXED.PCB").absoluteFilePath();
+        w.requestOpenFile(path);
+        auto* open=action("file.open");
+        CHECK(open && !open->isEnabled() && !action("file.save_as")->isEnabled() && frame("queued"));
+        auto* manager=QGuiApplicationPrivate::instance()->session_manager;
+        CHECK(manager && !qApp->isSavingSession());
+        auto* state=static_cast<QSessionManagerPrivate*>(QObjectPrivate::get(manager));
+        CHECK(state && state->platformSessionManager);
+        struct Session final:QPlatformSessionManager {
+            using QPlatformSessionManager::QPlatformSessionManager;
+            int queries=0,cancels=0;
+            bool allowsInteraction() override {
+                ++queries;
+                note({{"phase","denied"},{"saving",qApp->isSavingSession()}});
+                return false;
+            }
+            void cancel() override {
+                ++cancels;
+                note({{"phase","cancel"},{"saving",qApp->isSavingSession()}});
+            }
+        } backend(manager->sessionId(),manager->sessionKey());
+        struct Watch final:QObject {
+            int dialogs=0,requests=0;
+            bool eventFilter(QObject* o,QEvent* e) override {
+                if (e->type()==QEvent::Show && qobject_cast<QDialog*>(o)) ++dialogs;
+                return false;
+            }
+        } watch;
+        qApp->installEventFilter(&watch);
+        QObject::connect(qApp,&QGuiApplication::commitDataRequest,&watch,[&](QSessionManager& m) {
+            if (&m==manager && qApp->isSavingSession()) ++watch.requests;
+        });
+        QObject::connect(open,&QAction::enabledChanged,&watch,[&](bool enabled) {
+            if (enabled) note({{"phase","unlocked"},{"saving",qApp->isSavingSession()}});
+        });
+        auto* previous=state->platformSessionManager;
+        {
+            QScopedValueRollback<QPlatformSessionManager*> restore(state->platformSessionManager,&backend);
+            backend.appCommitData();
+        }
+        CHECK(state->platformSessionManager==previous && !qApp->isSavingSession() && watch.requests==1);
+        CHECK(backend.queries==int(dirty) && backend.cancels==int(dirty) && !watch.dialogs);
+        CHECK(boards.isEmpty() && edit.document()==snapshot && open->isEnabled()==dirty);
+        CHECK(frame("returned",{{"queries",backend.queries},{"cancels",backend.cancels},{"requests",watch.requests}}));
+        CHECK(gate.finish() && drain(w) && !watch.dialogs && open->isEnabled());
+        if (dirty) {
+            CHECK(boards.isEmpty() && edit.document()==snapshot && edit.dirty() && edit.revision()==3
+                && edit.canUndo() && !edit.canRedo() && frame("preserved"));
+            CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && !edit.dirty() && edit.canRedo() && frame("undone"));
+        } else {
+            CHECK(boards.size()==1 && boards.first().first().toBool() && edit.original()->filePath==path
+                && !edit.dirty() && edit.revision()==3 && edit.document()!=snapshot && frame("installed"));
+        }
+        return watch.dialogs==0;
+    }
+#endif
+
     bool session(bool discard) {
         CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
         auto hwnd=HWND(w.winId());
@@ -977,6 +1050,9 @@ bool run(const QString& mode,const QString& path) {
     else if (mode=="placement") ok=scene.placement();
     else if (mode=="edges") ok=scene.focusEdges();
     else if (mode=="session-allow" || mode=="session-cancel") ok=scene.session(mode=="session-allow");
+#ifdef PT_OFFLINE_SESSION
+    else if (mode=="session-dirty" || mode=="session-clean") ok=scene.noninteractive(mode=="session-dirty");
+#endif
     else if (mode=="early" || mode=="late") ok=scene.cancelWindow(mode=="early",path);
     else if (mode=="tabs") ok=scene.tabs();
     else if (mode=="stacked") ok=scene.stacked();
@@ -993,6 +1069,9 @@ int main(int argc,char** argv) {
     if (argc!=4) return 2;
     live=qgetenv("QT_QPA_PLATFORM")=="windows";
     if (!live && qgetenv("QT_QPA_PLATFORM")!="offscreen") return 3;
+#ifdef PT_OFFLINE_SESSION
+    if (live || (QByteArray(argv[1])!="session-dirty" && QByteArray(argv[1])!="session-clean")) return 3;
+#endif
     const auto parent=GetStdHandle(STD_INPUT_HANDLE);
     DWORD server=0,read=0;
     char data[192]{};
