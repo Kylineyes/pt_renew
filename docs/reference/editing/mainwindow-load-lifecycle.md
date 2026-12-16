@@ -62,7 +62,7 @@
 
 [同窗无障碍对照](../../verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)进一步区分三件事：文件面板与文件菜单能显示没有 PCB，但不能排除另行打开的外部 NET；验证无网表需要检查当前网表页的来源、状态和按钮。旧 PCB 请求仍排队时，界面可以和它回收后完全相同。受控先交付旧 A 的 GUI 结果没有解锁 B 的加载状态；先交付 B 后再排空 A 也未替换 B。不能从无变化的界面反推回调已结束。[Windows 样本](../../verification/product/parallel-save-hardening-live.md#ex030-cli-uia-fields)中，未选中的网表页仍能读到字段且 IsOffscreen 为 false，但矩形在主窗外；须结合所属页签组的选中状态和控件几何核验。[离屏路由实验](../../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-focus)还观察到菜单弹窗与网表控件相交；键盘和鼠标展开文件菜单后按 Esc，焦点分别回画布和留在菜单栏。下一动作必须重核实际焦点与弹窗，不能把搜索框输入当菜单命令。[离屏分阶段采样](../../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-sampler)还发现，网表读取结束及换板清除旧网表后，标签换行仍可能引发停靠区重新布局。后台排空不能证明控件位置稳定，采样前后需独立比对。
 
-[Windows 同窗校准](../../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-timed-live)已在合成 A 受控排队时确认关板清空、网表页选中及未遮挡时无网表。再次从画布按 F 后，文件菜单实际覆盖移除按钮和来源框各 82×26 像素。此时虽能读到字段，也不能由旧帧外推本帧可见状态；本批在打开 B 前中止，不代替正式 CLI 自然竞争。[避让布局对照](../../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout)只在诊断宿主首显前增加网表内容上边距，离屏验证不代替 Windows 实读，也不是发行默认布局。
+[Windows 同窗校准](../../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-timed-live)已在合成 A 受控排队时确认关板清空、网表页选中及未遮挡时无网表。再次从画布按 F 后，文件菜单实际覆盖移除按钮和来源框各 82×26 像素。此时虽能读到字段，也不能由旧帧外推本帧可见状态；本批在打开 B 前中止，不代替正式 CLI 自然竞争。[避让布局对照](../../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout)只在诊断宿主首显前增加网表内容上边距，后续[布局版 Windows 九帧](../../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)验证键盘路径打开 B 前后菜单与网表控件净距均为 35 像素。B 前已独立核到空板且无网表，载入后修订 3、两条走线。该结果依赖诊断布局、受控排队及内部打开 B，不是发行默认布局或自然竞争证据。
 
 <a id="track-command-target"></a>
 
