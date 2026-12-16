@@ -2,14 +2,14 @@
 
 ## 当前状态
 
-[优先级一](docs/verification/product/editing-stability-windows.md)：H2 未签发或启动。
+[优先级一](docs/verification/product/editing-stability-windows.md)：H2 未启动。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. [待办](docs/exploration-backlog.md#ex-029)：029 选库待外测；030 上移属性可避挡，禁盲跑 8 MiB。032 仅离屏，禁注销，待带外。033/034 待外部放行；035 已核隔离选入，缺外部链、原包及默认位。044 待查失败提示挤压画布。
-2. [H2](docs/verification/product/parallel-save-hardening-live.md#h2-renew-readiness) 冻结 3df5a7d0，已核资格，勿重发。已准分工，签发 Pi 01a27d90-4424-71d4-9a97-50d19823e1d9、唯一操作者 01a27d2f-33f5-725b-ab59-ef7c4cd33792。须当批用户空闲原行直达签发方、双批准和 inspect 原回执。现场核空闲，先审后清。每步首次守卫前起算 <500 ms 双读并发出；禁回落、重发、旧索引、强激活、换通道及改系统、执行策略。仅准 Scoop Python 补包。
+1. [待办](docs/exploration-backlog.md#ex-029)：029 选库待外测；030 属性上移避挡，禁盲跑 8 MiB。032 仅离屏，禁注销，待带外。033/034 待外部放行；035 缺外部链、原包及默认位。045 待查窄窗顶端说明截断。
+2. [H2](docs/verification/product/parallel-save-hardening-live.md#h2-renew-readiness) 冻结 3df5a7d0，旧资格勿重发。现树偏离 6100ef8，禁沿用。已准签发 Pi 01a27d90-4424-71d4-9a97-50d19823e1d9、唯一操作者 01a27d2f-33f5-725b-ab59-ef7c4cd33792。须当批用户空闲原行直达签发方、双批准和 inspect 原回执。现场核空闲，先审后清。每步首次守卫前起算 <500 ms 双读并发出；禁回落、重发、旧索引、强激活、换通道及改系统、执行策略。仅准 Scoop Python 补包。
 
 ## 有效授权与限制
 
@@ -21,7 +21,7 @@
 
 ## 按需查证
 
-`.local-analysis/priority-one/`：v24～33、h2。
+`.local-analysis/priority-one/`：v24～34、h2。
 
 <a id="history"></a>
 

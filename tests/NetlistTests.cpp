@@ -219,6 +219,76 @@ private slots:
         QVERIFY(open->isEnabled()); QVERIFY(!clear->isEnabled()); QVERIFY(copper->isEnabled());
     }
 
+    void netStatusKeepsCanvas_data() {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("length");
+        for (int width : {1440,1100}) {
+            for (int length : {1,96}) {
+                QTest::addRow("%d-%d",width,length) << width << length;
+            }
+        }
+    }
+    void netStatusKeepsCanvas() {
+        QFETCH(int,width);
+        QFETCH(int,length);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto write=[](const QString& path,const QByteArray& bytes) {
+            QFile file(path);
+            return file.open(QIODevice::NewOnly|QIODevice::WriteOnly) && file.write(bytes)==bytes.size();
+        };
+        const auto board=dir.filePath(QStringLiteral("one.pcb"));
+        const auto valid=dir.filePath(QString(length,QLatin1Char('A'))+QStringLiteral(".net"));
+        const auto bad=dir.filePath(QStringLiteral("bad.net"));
+        QVERIFY(write(board,pcb("FT\n0 0 100 0 10 1 42\n")));
+        QVERIFY(write(valid,net()));
+        QVERIFY(write(bad,"(\nBROKEN\nU1-1\n"));
+        pt::MainWindow window;
+        QVERIFY(window.inspectFile(board));
+        auto* browser=window.findChild<pt::NetlistBrowser*>();
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QVERIFY(browser && canvas);
+        auto* status=browser->findChild<QLabel*>(QStringLiteral("netlistStatus"));
+        QVERIFY(status);
+        window.resize(width,width==1440?850:760);
+        window.show();browser->raise();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTest::qWait(40);
+        const auto initial=canvas->geometry();
+        const auto dock=browser->geometry();
+        const auto point=[&] {return canvas->mapTo(&window,canvas->boardToScreen({50,0}).toPoint());};
+        const auto hit=point();
+        const auto verify=[&](const char* stage) {
+            QTest::qWait(40);
+            QVERIFY2(browser->geometry()==dock,stage);
+            QVERIFY2(canvas->geometry()==initial,stage);
+            QVERIFY2(point()==hit,stage);
+            QVERIFY2(status->isVisible() && status->height()>=status->heightForWidth(status->width()),stage);
+        };
+        verify("初始");
+        QVERIFY(browser->loadFile(valid));
+        verify("成功");
+        QSignalSpy loaded(browser,&pt::NetlistBrowser::netlistLoaded);
+        browser->requestFile(bad);
+        QTRY_COMPARE(loaded.size(),1);
+        QVERIFY(!loaded.first().first().toBool());
+        QVERIFY(status->text().contains(valid) && status->text().contains(QStringLiteral("载入失败")));
+        verify("失败");
+        if (length>1) {
+            // 长文件名没有词间断点；仅限制横向伸展会造成实际内容被裁掉。
+            const auto bounds=status->fontMetrics().boundingRect(QRect(0,0,status->width(),0),
+                                                                 Qt::TextWrapAnywhere,status->text());
+            QVERIFY(status->height()>=bounds.height());
+        }
+        QTest::mouseClick(window.windowHandle(),Qt::LeftButton,Qt::NoModifier,hit);
+        QVERIFY(canvas->selection() && canvas->selection()->kind==pt::PrimitiveKind::Track && canvas->selection()->index==0);
+        QVERIFY(browser->loadFile(valid));
+        verify("恢复");
+        browser->clearExternal();
+        verify("清空");
+        QVERIFY(status->text().startsWith(QStringLiteral("尚无网表。")));
+    }
+
     void failedReplacementPreservesSourceSelectionAndCopper_data() {
         QTest::addColumn<bool>("asynchronous");QTest::addColumn<bool>("useInternal");
         QTest::newRow("sync-external") << false << false;

@@ -50,6 +50,17 @@ class SelectionChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit_selection(self.rows, self.slot, 'native-select-invalid', host.SELECTION_PINS)
 
+    def test_layout_requires_recovery_and_clearing_even_after_failure(self):
+        for mode in host.LAYOUT:
+            with self.subTest(mode=mode):
+                pins = host.selection_pins(mode)
+                if mode.endswith('-long'):
+                    self.assertEqual(pins[host.LONG_NET], pins['A.NET'])
+                else:
+                    self.assertNotIn(host.LONG_NET, pins)
+                with self.assertRaisesRegex(ValueError, '布局恢复次序不符'):
+                    audit_selection(self.rows, self.slot.parent/mode, mode, pins)
+
     def test_selection_and_result_must_each_occur_once(self):
         for i in (3, 5):
             for copies in (0, 2):
@@ -73,29 +84,56 @@ MATERIALS = 'b6acfc1478ab1175afbdc06690ff78839627cc00fffb77da1777f3b7612ab166'
 INVENTORY = '9039d0edf31c3725ad89d55632c621d602b44f73e38fd324488e2e2035bb2140'
 
 
+def replay(test, folder, expected, materials, cases):
+    base = BASE/folder
+    test.assertEqual(inventory(folder), expected)
+    permit = host.load(base/'permit.json')
+    used = host.load(base/'consumed.json')
+    test.assertEqual(used['pin'], digest(base/'permit.json'))
+    test.assertEqual((permit['task'], permit['batch']), ('priority-one', base.name))
+    test.assertEqual(permit['coordinator'], '01a27fdb-1dec-7149-bbf1-81f84de56119')
+    test.assertEqual(permit['operator'], '01a27fdf-2945-7149-bbf1-81fa0c05c7d9')
+    test.assertEqual(permit['materials'], materials)
+    test.assertEqual(permit['cases'], list(cases))
+    test.assertTrue(permit['issued'] <= used['at'] < permit['until'] <= permit['issued']+120_000_000_000)
+    exe = ROOT/'build/priority-one'/base.parent.name/'priority.exe'
+    test.assertEqual(digest(exe), (base.parent/'image.txt').read_text().strip().lower())
+    refused = host.load(base.parent/'priority-refused.json')
+    test.assertEqual((refused['image'], refused['code']), (digest(exe), 5))
+    for mode in permit['cases']:
+        with test.subTest(mode=mode):
+            slot = base/mode
+            test.assertEqual(host.load(slot/'request.json')['stamp'], used['stamp'])
+            host.audit(slot, mode, exe, materials, True)
+
+
+LAYOUT_FOLDER = 'v34/windows-layout'
+
+
+@unittest.skipUnless((BASE/LAYOUT_FOLDER).is_dir(), '本机网表提示布局原件')
+class WindowsLayout(unittest.TestCase):
+    def test_layout_inputs_signals_and_waits(self):
+        replay(self, LAYOUT_FOLDER,
+               '6d22b144f43a854be9a31b7bfde8d80326c83a92e6a49fd80b2c8756555eb7f8',
+               '3a5a51a02ca37a3ad625ad5ab07c5148204488e8122f08f1d0f0659c22ccc0ee', host.LAYOUT)
+
+    def test_reject_drift_clipping_and_wrong_hit(self):
+        mode = 'native-layout-narrow-long'
+        rows = events(LAYOUT_FOLDER+'/'+mode)
+        for stage, changes in [('settled', dict(area=[541,0,615,760])), ('settled', dict(point=[0,0])),
+                               ('settled', dict(label=[366,96,152])), ('pending', dict(dock=[0,0,1,1])),
+                               ('recovered', dict(hit=False)), ('recovered', dict(path='A.NET')),
+                               ('cleared', dict(resolved=2)), ('cleared', dict(window=[1440,850]))]:
+            copy = deepcopy(rows)
+            next(r for r in copy if r.get('phase') == stage).update(changes)
+            with self.subTest(stage=stage, changes=changes), self.assertRaises(ValueError):
+                audit_selection(copy, BASE/LAYOUT_FOLDER/mode, mode, host.selection_pins(mode))
+
+
 @unittest.skipUnless((BASE/FOLDER).is_dir(), '本机原生网表选入原件')
 class WindowsSelection(unittest.TestCase):
     def test_original_inputs_signals_and_waits(self):
-        base = BASE/FOLDER
-        self.assertEqual(inventory(FOLDER), INVENTORY)
-        permit = host.load(base/'permit.json')
-        used = host.load(base/'consumed.json')
-        self.assertEqual(used['pin'], digest(base/'permit.json'))
-        self.assertEqual((permit['task'], permit['batch']), ('priority-one', base.name))
-        self.assertEqual(permit['coordinator'], '01a27fdb-1dec-7149-bbf1-81f84de56119')
-        self.assertEqual(permit['operator'], '01a27fdf-2945-7149-bbf1-81fa0c05c7d9')
-        self.assertEqual(permit['materials'], MATERIALS)
-        self.assertEqual(permit['cases'], list(host.TARGETS))
-        self.assertTrue(permit['issued'] <= used['at'] < permit['until'] <= permit['issued']+120_000_000_000)
-        exe = ROOT/'build/priority-one'/base.parent.name/'priority.exe'
-        self.assertEqual(digest(exe), (base.parent/'image.txt').read_text().strip().lower())
-        refused = host.load(base.parent/'priority-refused.json')
-        self.assertEqual((refused['image'], refused['code']), (digest(exe), 5))
-        for mode in permit['cases']:
-            with self.subTest(mode=mode):
-                slot = base/mode
-                self.assertEqual(host.load(slot/'request.json')['stamp'], used['stamp'])
-                host.audit(slot, mode, exe, MATERIALS, True)
+        replay(self, FOLDER, INVENTORY, MATERIALS, host.TARGETS)
 
     def test_invalid_candidate_must_leave_filter_and_mapping_intact(self):
         mode = 'native-select-invalid'
