@@ -1,5 +1,9 @@
 // 第一优先级：同批产品库的独立交互探针。不向桌面、发行进程或第三方窗口发键。
 #include "CliProbeCommon.h"
+#ifdef PT_WORKER_WINDOW
+#include "PriorityGate.h"
+#include <mutex>
+#endif
 #include "ui/LibraryBrowser.h"
 #include <QCryptographicHash>
 #include <QCompleter>
@@ -32,6 +36,11 @@ bool live=false;
 DWORD stamp=0;
 QFile journal;
 void note(QJsonObject obj) {
+#ifdef PT_WORKER_WINDOW
+    static std::mutex lock;
+    const std::lock_guard guard(lock);
+    obj["tid"]=qint64(GetCurrentThreadId());
+#endif
     obj["tick"]=tick(); obj["pid"]=qint64(GetCurrentProcessId());
     auto line=QJsonDocument(obj).toJson(QJsonDocument::Compact)+'\n';
     if (journal.write(line)!=line.size() || !journal.flush()) std::abort();
@@ -578,6 +587,96 @@ struct Scene {
     }
 #endif
 
+#ifdef PT_WORKER_WINDOW
+    // 真实 worker 内部停住时抓本窗口客户区；只用于开发版对照，不接入正式外部放行。
+    bool workerWindow(const QString& mode) {
+        const bool copper=mode.startsWith("copper-"), remove=mode.endsWith("-delete");
+        const auto path=[](const char* name){return QDir::current().absoluteFilePath(name);};
+        const auto a=path("A.NET"),b=path("B.NET");
+        CHECK(w.inspectFile(path("ONE.PCB")) && browser && browser->loadFile(a) && expose());
+        auto* details=browser->findChild<QPlainTextEdit*>("netlistDetails");
+        auto* issues=browser->findChild<QListWidget*>("copperCoverageIssues");
+        auto* coverage=browser->findChild<QWidget*>("copperCoverageBox");
+        auto* query=browser->findChild<QLineEdit*>("netlistSearch");
+        auto* status=browser->findChild<QLabel*>("netlistStatus");
+        auto* nets=browser->findChild<QListWidget*>("netlistNets");
+        auto* nodes=browser->findChild<QListWidget*>("netlistNodes");
+        auto* open=browser->findChild<QPushButton*>("netlistOpen");
+        CHECK(details && issues && coverage && query && status && nets && nodes && open);
+        browser->show();browser->raise();QTest::qWait(65);
+        const auto old=edit.document();
+        const auto* original=browser->netlist();
+        CHECK(original && original->filePath==a && old->tracks.size()==1 && !edit.dirty() && edit.revision()==2);
+        QSignalSpy netSignal(browser,&NetlistBrowser::netlistLoaded);
+        QSignalSpy copperSignal(browser,&NetlistBrowser::copperAnalysisFinished);
+        auto view=[&](const char* stage) {
+            const auto* source=browser->netlist();
+            CHECK(source && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
+            CHECK(browser->mapping().resolved==2 && nodes->count()==2 && nets->currentRow()==0);
+            CHECK(!query->visibleRegion().isEmpty() && !details->visibleRegion().isEmpty()
+                && !nets->visibleRegion().isEmpty() && !status->visibleRegion().isEmpty());
+            return frame(stage,{{"path",source->filePath},{"hash",source->sha256},{"resolved",browser->mapping().resolved},
+                {"net",nets->currentItem()->text()},{"query",query->text()},{"details",details->toPlainText()},
+                {"status",status->text()},{"open",open->isEnabled()},{"analyzing",browser->copperAnalysisRunning()},
+                {"coverage",coverage->isVisible()},{"issues",issues->count()},{"netSignals",netSignal.size()},
+                {"copperSignals",copperSignal.size()},{"tracks",edit.document()->tracks.size()}});
+        };
+        auto held=[&] {
+            return !priority::expired && !priority::proceed.available() && netSignal.isEmpty() && copperSignal.isEmpty()
+                && browser->netlist()==original && (copper?browser->copperAnalysisRunning():!open->isEnabled()) && ours(&w);
+        };
+        CHECK(ours(&w) && commands.isEmpty() && !priority::armed);
+        priority::event("request",edit.revision());
+        priority::armed=true;
+        if (copper) browser->runCopperAnalysis();
+        else browser->requestFile(b);
+        CHECK(priority::ready.tryAcquire(1,1500) && !priority::armed && held() && edit.document()==old);
+        CHECK(details->toPlainText().contains("正在后台执行")==copper);
+        QTest::qWait(40);
+        CHECK(held() && view("waiting") && held());
+        if (remove) {
+            CHECK(selectFirst({250,300}) && held() && key(&w,Qt::Key_Delete));
+            CHECK(commands.size()==1 && commands.first().first().toString()=="delete.track");
+            CHECK(edit.dirty() && edit.revision()==3 && edit.canUndo() && edit.document()!=old);
+            CHECK(edit.document().get()==canvas->document() && edit.document()->tracks.isEmpty());
+            CHECK(held() && !coverage->isVisible() && !issues->count() && browser->mapping().resolved==2);
+            priority::event("document-published",edit.revision());
+            CHECK(click(&w,query,query->rect().center()) && QApplication::focusWidget()==query && held());
+            QTest::keyClicks(query,"SOURCE_A");
+            QTest::qWait(40);
+            CHECK(held() && query->text()=="SOURCE_A" && view("published"));
+        }
+        const auto published=edit.document();
+        const auto text=details->toPlainText(),notice=status->text();
+        CHECK(held());
+        priority::event("diagnostic-release");
+        priority::proceed.release();
+        CHECK(drain(w) && !priority::expired && !priority::proceed.available());
+        QTest::qWait(45);
+        CHECK(edit.document()==published && edit.dirty()==remove && open->isEnabled() && !browser->copperAnalysisRunning());
+        if (remove) {
+            CHECK(netSignal.isEmpty() && copperSignal.isEmpty() && browser->netlist()==original);
+            CHECK(query->text()=="SOURCE_A" && details->toPlainText()==text && status->text()==notice);
+            CHECK(!coverage->isVisible() && !issues->count() && text.contains("SOURCE_A")
+                && !text.contains("当前工作文档修订") && !text.contains("正在后台执行"));
+        } else if (copper) {
+            CHECK(browser->netlist()==original && copperSignal.size()==1 && netSignal.isEmpty());
+            CHECK(issues->count()==1 && coverage->isVisible() && details->toPlainText().contains("当前工作文档修订：2"));
+        } else {
+            CHECK(netSignal.size()==1 && netSignal.first().first().toBool() && copperSignal.isEmpty());
+            CHECK(browser->netlist()->filePath==b && details->toPlainText().contains("SOURCE_B"));
+        }
+        CHECK(view("settled"));
+        if (remove) {
+            CHECK(click(&w,canvas,canvas->rect().center()) && QApplication::focusWidget()==canvas);
+            CHECK(key(&w,Qt::Key_Z,Qt::ControlModifier) && edit.revision()==4 && edit.canRedo());
+        }
+        CHECK(!edit.dirty() && edit.document()->tracks.size()==1 && boards.isEmpty());
+        priority::event("checked",edit.revision());
+        return true;
+    }
+#endif
+
     bool session(bool discard) {
         CHECK(live && w.inspectFile(QFileInfo("B.PCB").absoluteFilePath()) && expose());
         auto hwnd=HWND(w.winId());
@@ -1046,6 +1145,10 @@ struct Scene {
 bool run(const QString& mode,const QString& path) {
     Scene scene;
     bool ok=false;
+#ifdef PT_WORKER_WINDOW
+    if (mode=="net-control" || mode=="net-delete" || mode=="copper-control" || mode=="copper-delete")
+        ok=scene.workerWindow(mode);
+#else
     if (mode=="extreme") ok=scene.extreme();
     else if (mode=="placement") ok=scene.placement();
     else if (mode=="edges") ok=scene.focusEdges();
@@ -1059,11 +1162,18 @@ bool run(const QString& mode,const QString& path) {
     else if (mode=="lib-choose" || mode=="native-lib" || mode=="native-lib-open") ok=scene.libraryDialog(mode);
     else if (mode=="switch-params" || mode=="switch-preview") ok=scene.switchBoard(mode=="switch-params");
     else if (mode=="native-cancel" || mode=="native-replace") ok=scene.nativeSave(mode=="native-replace");
+#endif
     CHECK(ok && !scene.edit.dirty() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
     CHECK(drain(scene.w) && scene.w.close());
     return true;
 }
 }
+
+#ifdef PT_WORKER_WINDOW
+void priority::event(const char* name,qint64 value) {
+    note({{"phase",QString::fromLatin1(name)},{"value",value}});
+}
+#endif
 
 int main(int argc,char** argv) {
     if (argc!=4) return 2;
