@@ -217,8 +217,15 @@ struct NativeDispatch {
     bool refreshNet(HWND h,HWND owner,qint64 start,const QString& mode) {
         QJsonObject now;
         CHECK(netState(h,owner,now) && now==(challenge.isEmpty()?initial:refreshed));
-        if (challenge.isEmpty()) {
-            if (!QFileInfo::exists("refresh.done")) return true;
+        // GUI 自有计时器独立于父端/读端。只在同一未变的空文件框上兜底取消，预留原五秒内的收尾时间。
+        const bool awaitingRefresh=challenge.isEmpty();
+        const auto marker=awaitingRefresh?"refresh.done":"settle.done";
+        if (!QFileInfo::exists(marker)) {
+            if (!watching || start-begin<35000000) return true;
+            CHECK(watchIntact() && changes.isEmpty() && now==initial && !QFileInfo::exists("observed"));
+            return cancelNet(h,owner,start,now,awaitingRefresh?"refresh":"settle");
+        }
+        if (awaitingRefresh) {
             QFile file("refresh");
             CHECK(file.open(QIODevice::ReadOnly));
             challenge=file.read(65);
@@ -268,8 +275,15 @@ struct NativeDispatch {
             CHECK(create("refreshed",challenge) && create("refreshed.done",{}));
             return true;
         }
-        if (!QFileInfo::exists("settle.done")) return true;
-        CHECK(unchanged("settle",challenge) && !QFileInfo::exists("observed") && netState(h,owner,now) && now==refreshed);
+        CHECK(unchanged("settle",challenge) && !QFileInfo::exists("observed"));
+        return cancelNet(h,owner,start,now,{});
+    }
+    bool cancelNet(HWND h,HWND owner,qint64 start,const QJsonObject& now,const QString& missing) {
+        QJsonObject currentState;
+        CHECK(netState(h,owner,currentState) && currentState==now && !sent);
+        if (!missing.isEmpty()) {
+            CHECK(!QFileInfo::exists(missing+".done") && GetFocus()==edit && !GetWindowTextLengthW(edit));
+        }
         const auto button=GetDlgItem(h,IDCANCEL);
         CHECK(button && qint64(quintptr(button))==now["cancelId"].toInteger() && foreground(h,owner) && tick()-start<5000000);
         if (watching) {
@@ -278,7 +292,10 @@ struct NativeDispatch {
             note({{"watchClosed",true},{"changes",changes}});
         }
         sent=true;
-        note({{"phase","settled"},{"state",now},{"accept",false}});
+        if (missing.isEmpty()) note({{"phase","settled"},{"state",now},{"accept",false}});
+        else note({{"phase","autocancel"},{"state",now},{"accept",false},{"missing",missing},{"begin",begin}});
+        CHECK(foreground(h,owner) && button==GetDlgItem(h,IDCANCEL) && IsWindowEnabled(button)
+              && tick()-start<5000000 && tick()-begin<50000000);
         SendMessageW(button,BM_CLICK,0,0);
         return true;
     }
@@ -302,7 +319,8 @@ struct NativeDispatch {
             edit=focus;
             if (binding) {
                 CHECK(netState(h,owner,initial));
-                if (mode=="native-net-watch" || mode=="native-net-refocus" || mode=="native-net-revert" || mode=="native-net-abort") {
+                if (mode=="native-net-watch" || mode=="native-net-refocus" || mode=="native-net-revert"
+                    || mode=="native-net-abort" || mode.startsWith("native-loss-")) {
                     CHECK(beginWatch() && watchIntact());
                     note({{"watchStarted",true},{"edit",qint64(quintptr(edit))},{"generation",0}});
                 }
@@ -1541,7 +1559,9 @@ bool run(const QString& mode,const QString& path) {
         ok=scene.observeQt(true,false,mode);
     else if (mode=="native-uia-net" || mode=="native-net-bound" || mode=="native-net-focus"
              || mode=="native-net-path" || mode=="native-net-stale" || mode=="native-net-watch"
-             || mode=="native-net-refocus" || mode=="native-net-revert" || mode=="native-net-abort") ok=scene.observeFile();
+             || mode=="native-net-refocus" || mode=="native-net-revert" || mode=="native-net-abort"
+             || mode=="native-loss-empty" || mode=="native-loss-error" || mode=="native-loss-timeout"
+             || mode=="native-loss-settle") ok=scene.observeFile();
 #elif defined(PT_WORKER_WINDOW)
     if (mode=="net-control" || mode=="net-delete" || mode=="copper-control" || mode=="copper-delete")
         ok=scene.workerWindow(mode);

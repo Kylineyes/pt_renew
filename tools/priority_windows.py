@@ -14,7 +14,7 @@ from guest_runtime import digest
 from h2_candidate import parse, read, require, sha
 from h2_late_offline import environment
 from h2_ownership import claim, compact, create, HZ, load, tick, validate_clock, verify_wait
-from priority_uia import BINDING_CASES
+from priority_uia import BINDING_CASES, NET_LOSS
 
 BASE = ROOT/'.local-analysis/priority-one'
 QT = Path.home()/'scoop/apps/qt6-msvc/6.12.0'
@@ -27,7 +27,8 @@ PINS = {'A.PCB':'7bb829861f68a08f7e3c63a86257e01ef491edbf9586dcaa8e092f3c3f9ad12
 OFFLINE = ('extreme','placement','tabs','early','late','edges')
 # 离屏后端拖动后不恢复活动窗。仅显式诊断该拒绝，不加入默认离屏回归。
 OFFLINE_DIAGNOSTICS = ('stacked','lib-choose','switch-preview','switch-params')
-UIA_CASES = ('uia-main','uia-dirty','uia-tab','native-uia-net') + BINDING_CASES
+UIA_CASES = ('uia-main','uia-dirty','uia-tab','native-uia-net') + tuple(
+    case for case in BINDING_CASES if case not in NET_LOSS) + NET_LOSS
 WORKER_CASES = ('net-control','net-delete','copper-control','copper-delete')
 WORKER_PINS = {'ONE.PCB':'70ef48d9fac7fd03f5e11a417e07f6aa052b6e007397ae0c7cdb67db3a0d4dfc',
                'A.NET':'0da80a2084c51afccae3a1d7ef37077bf8b784556057afa215057e2a16f93049',
@@ -77,17 +78,17 @@ def cohort(version):
                 ROOT/'src/geometry/CopperConnectivity.cpp', ROOT/'src/ui/NetlistBrowser.cpp', *worker_sources(version)]
         require([Path(p['Path']) for p in files[13:]]==extras, '工作线程材料不符')
         require(all(digest(worker_input(k))==v for k,v in WORKER_PINS.items()), '工作线程原始输入不符')
-    if len(files)==18:
+    if len(files)==19:
         extras=[SELF.parent/'PriorityUia.cpp', SELF.parent/'priority_uia.py', QT/'bin/Qt6Core.dll',
-                SELF.parent/'priority_uia_fields.py', SELF.parent/'priority_binding.py']
+                SELF.parent/'priority_uia_fields.py', SELF.parent/'priority_binding.py', SELF.parent/'priority_net_failure.py']
         require([Path(p['Path']) for p in files[13:]]==extras, '只读端来源变化')
         reader=exe.with_name('observe.exe')
         require(reader.resolve()==reader and digest(reader)==read(slot/'observer.txt').decode().strip().lower(), '读端映像变化')
-    require(len(files) in (13,17,18,21) and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
+    require(len(files) in (13,17,19,21) and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
     require(digest(exe)==read(slot/'image.txt').decode().strip().lower(), '探针摘要变化')
     require(all(digest(input_file(k))==v for k,v in PINS.items()), '只读输入变化')
     deps = {str(p):digest(p) for p in [SELF, *sources(), SELF.parent/'ex030_provider/h2_late_offline.py']}
-    if len(files)==18:
+    if len(files)==19:
         deps[str(reader)]=digest(reader)
     return exe, sha(compact(dict(files=files, exe=digest(exe), inputs=WORKER_PINS if len(files)==21 else PINS, deps=deps)))
 
@@ -138,7 +139,7 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     exe,materials=cohort(version)
     live=pin is not None
     count=len(load(BASE/version/'files.json'))
-    session_build,worker_build,cold=count==17,count==21,count==18
+    session_build,worker_build,cold=count==17,count==21,count==19
     require(live or not cold,'冷读端只适用独立 Windows 预检')
     require(live or all((case in WORKER_CASES)==worker_build for case in offline_cases),'工作线程诊断构建不符')
     require((not live and set(offline_cases)<=set(SESSION_CASES)) if session_build else
@@ -195,11 +196,18 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
         if live:
             active(stamp)
         phases=audit(slot,mode,exe,materials,live)
-        if mode in BINDING_CASES:
+        if mode in NET_LOSS:
+            from priority_net_failure import audit_failure
+            print(mode,audit_failure(slot,exe,req),flush=True)
+        elif mode in BINDING_CASES:
             from priority_binding import audit_binding
             print(mode,audit_binding(slot,exe,req),flush=True)
         print(mode,phases,flush=True)
         require(cohort(version)==(exe,materials), '探针或材料变化')
+    if any(case in NET_LOSS for case in cases):
+        # 仅负对照矩阵全部核完才返回 10；不能被上层误当作正常观察成功。
+        print('无回执对照已核，原观察仍失败',flush=True)
+        raise SystemExit(10)
 
 
 if __name__=='__main__':
