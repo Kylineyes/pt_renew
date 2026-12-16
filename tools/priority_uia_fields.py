@@ -107,14 +107,25 @@ def modal_focus(tree, conflicts, *, tab=False):
 
 def field_conflicts(mode, data, ready):
     """调用方先核原件、许可归属、进程、时间和原等待。空集合也不代表允许输入。"""
-    dirty = mode in ('uia-dirty', 'uia-tab')
-    shell = mode == 'native-uia-net'
-    check(dirty or shell or mode == 'uia-main', '未知的冷读场景')
     check(len(data['rounds']) == 2, '缺少完整双轮投影')
     first, second = data['rounds']
     # JSON 严格区分 false、0 和 null；两轮投影不允许发生类型漂移。
     check(data['same'] is True and json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True),
           '双轮投影不一致')
+    return _projection(mode, data, ready, first)
+
+
+def interrupted_net(data, ready):
+    """只核失败原件中的单轮身份，不返回双轮冲突集或任何可用结论。"""
+    check(data.get('interrupted') is True and len(data['rounds']) == 1 and 'same' not in data, '不是中断单轮')
+    exact(ready, pid=data['pid'], thread=data['thread'])
+    _projection('native-uia-net', data, ready, data['rounds'][0])
+
+
+def _projection(mode, data, ready, first):
+    dirty = mode in ('uia-dirty', 'uia-tab')
+    shell = mode == 'native-uia-net'
+    check(dirty or shell or mode == 'uia-main', '未知的冷读场景')
     focus = runtime(first['focus'])
     check(focus == runtime(first['after']), '焦点发生变化')
     native = data['native']

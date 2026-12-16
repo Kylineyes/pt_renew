@@ -1,5 +1,8 @@
 // 第一优先级：同批产品库的独立交互探针。不向桌面、发行进程或第三方窗口发键。
 #include "CliProbeCommon.h"
+#ifdef PT_COLD_UIA
+#include <commctrl.h>
+#endif
 #ifdef PT_WORKER_WINDOW
 #include "PriorityGate.h"
 #include <mutex>
@@ -135,6 +138,53 @@ struct NativeDispatch {
     HWND edit=nullptr;
     QByteArray challenge;
     QJsonObject initial, refreshed;
+    bool watching=false;
+    qsizetype refreshedCount=0;
+    QJsonArray changes;
+    QString lastValue;
+
+    // 只观察同一 GUI 线程中已经验证归属的文件名 Edit；按实际通知及回读值计数。
+    static LRESULT CALLBACK editEvent(HWND h,UINT message,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
+        auto* p=current;
+        if (!p || !p->watching || p->edit!=h || reinterpret_cast<DWORD_PTR>(p)!=data)
+            return DefSubclassProc(h,message,wp,lp);
+        if (message==WM_NCDESTROY) {
+            RemoveWindowSubclass(h,editEvent,id);
+            p->watching=false;
+            p->failed=true;
+        }
+        if (message==WM_SETFOCUS || message==WM_KILLFOCUS)
+            p->change(message==WM_SETFOCUS?"focus-in":"focus-out",qint64(wp));
+        const auto result=DefSubclassProc(h,message,wp,lp);
+        if (p->watching && (message==EM_REPLACESEL || message==WM_SETTEXT || message==WM_CLEAR
+                || message==WM_CUT || message==WM_PASTE || message==WM_UNDO || message==WM_CHAR)) {
+            const auto value=nativeText(h);
+            if (value!=p->lastValue) {
+                if (!value.isEmpty() && value!=p->netPath()) p->failed=true;
+                else {
+                    p->lastValue=value;
+                    p->change("value",value);
+                }
+            }
+        }
+        return result;
+    }
+    void change(const QString& kind,QJsonValue value) {
+        if (changes.size()>=8) {failed=true;return;}
+        changes.append(QJsonObject{{"kind",kind},{"value",value},{"edit",qint64(quintptr(edit))},
+                                    {"thread",qint64(GetCurrentThreadId())},{"tick",tick()}});
+    }
+    bool beginWatch() {
+        CHECK(!watching && current==this && GetFocus()==edit && !GetWindowTextLengthW(edit));
+        CHECK(SetWindowSubclass(edit,editEvent,1,reinterpret_cast<DWORD_PTR>(this)));
+        watching=true;
+        return true;
+    }
+    bool watchIntact() const {
+        DWORD_PTR data=0;
+        return watching && !failed && GetWindowSubclass(edit,editEvent,1,&data)
+            && data==reinterpret_cast<DWORD_PTR>(this) && nativeText(edit)==lastValue;
+    }
 
     // 仅在自有原生框上采样。读端和父端都不指定控件、路径或点击动作。
     bool netState(HWND h,HWND owner,QJsonObject& state) {
@@ -176,11 +226,19 @@ struct NativeDispatch {
             CHECK(challenge.size()==64 && challenge.startsWith(QCoreApplication::arguments().at(2).toLatin1())
                   && tick()-start<5000000 && foreground(h,owner) && GetFocus()==edit);
             const auto cancel=GetDlgItem(h,IDCANCEL);
-            if (mode=="native-net-focus") {
+            const bool refocus=mode=="native-net-refocus",revert=mode=="native-net-revert";
+            if (watching) CHECK(watchIntact() && changes.isEmpty());
+            if (mode=="native-net-focus" || refocus) {
                 // 控制变量：只让本进程当前模态的焦点移至取消，不激活任何窗口。
                 SendMessageW(h,WM_NEXTDLGCTL,reinterpret_cast<WPARAM>(cancel),TRUE);
                 CHECK(GetFocus()==cancel);
-            } else if (mode=="native-net-path") {
+                if (refocus) {
+                    CHECK(netState(h,owner,now) && watchIntact() && changes.size()==1 && tick()-start<5000000);
+                    note({{"intermediate",now},{"generation",changes.size()}});
+                    SendMessageW(h,WM_NEXTDLGCTL,reinterpret_cast<WPARAM>(edit),TRUE);
+                    CHECK(GetFocus()==edit);
+                }
+            } else if (mode=="native-net-path" || revert) {
                 const auto name=netPath();
                 QFile input(name);
                 CHECK(QFileInfo(input).canonicalFilePath()==QDir::fromNativeSeparators(name)
@@ -190,9 +248,23 @@ struct NativeDispatch {
                 CHECK(foreground(h,owner) && GetFocus()==edit && !GetWindowTextLengthW(edit) && tick()-start<5000000);
                 SendMessageW(edit,EM_REPLACESEL,FALSE,reinterpret_cast<LPARAM>(name.utf16()));
                 CHECK(GetFocus()==edit && nativeText(edit)==name);
+                if (revert) {
+                    CHECK(netState(h,owner,now) && watchIntact() && changes.size()==1 && tick()-start<5000000);
+                    note({{"intermediate",now},{"generation",changes.size()}});
+                    SendMessageW(edit,EM_SETSEL,0,-1);
+                    CHECK(foreground(h,owner) && GetFocus()==edit && nativeText(edit)==name && tick()-start<5000000);
+                    SendMessageW(edit,EM_REPLACESEL,FALSE,reinterpret_cast<LPARAM>(L""));
+                    CHECK(GetFocus()==edit && !GetWindowTextLengthW(edit));
+                }
             }
             CHECK(netState(h,owner,refreshed) && tick()-start<5000000);
-            note({{"phase","refresh"},{"challenge",QString::fromLatin1(challenge)},{"state",refreshed}});
+            QJsonObject row{{"phase","refresh"},{"challenge",QString::fromLatin1(challenge)},{"state",refreshed}};
+            if (watching) {
+                CHECK(watchIntact() && initial==refreshed && changes.size()==(refocus || revert?2:0));
+                refreshedCount=changes.size();
+                row["changes"]=changes;
+            }
+            note(row);
             CHECK(create("refreshed",challenge) && create("refreshed.done",{}));
             return true;
         }
@@ -200,6 +272,11 @@ struct NativeDispatch {
         CHECK(unchanged("settle",challenge) && !QFileInfo::exists("observed") && netState(h,owner,now) && now==refreshed);
         const auto button=GetDlgItem(h,IDCANCEL);
         CHECK(button && qint64(quintptr(button))==now["cancelId"].toInteger() && foreground(h,owner) && tick()-start<5000000);
+        if (watching) {
+            CHECK(watchIntact() && changes.size()==refreshedCount && RemoveWindowSubclass(edit,editEvent,1));
+            watching=false;
+            note({{"watchClosed",true},{"changes",changes}});
+        }
         sent=true;
         note({{"phase","settled"},{"state",now},{"accept",false}});
         SendMessageW(button,BM_CLICK,0,0);
@@ -225,6 +302,10 @@ struct NativeDispatch {
             edit=focus;
             if (binding) {
                 CHECK(netState(h,owner,initial));
+                if (mode=="native-net-watch" || mode=="native-net-refocus" || mode=="native-net-revert" || mode=="native-net-abort") {
+                    CHECK(beginWatch() && watchIntact());
+                    note({{"watchStarted",true},{"edit",qint64(quintptr(edit))},{"generation",0}});
+                }
                 note({{"phase","initial"},{"state",initial}});
             }
             note({{"phase","ready"},{"main",QString::number(quintptr(owner))},{"front",QString::number(quintptr(h))},
@@ -343,6 +424,13 @@ struct NativeDispatch {
                   {"focus",QApplication::focusWidget()?QApplication::focusWidget()->objectName():QString()}});
             QTest::keyClick(library->windowHandle(),Qt::Key_O,Qt::ControlModifier);
         } else if (timer) action->trigger();
+#ifdef PT_COLD_UIA
+        if (watching) {
+            RemoveWindowSubclass(edit,editEvent,1);
+            watching=false;
+            failed=true;
+        }
+#endif
         current=nullptr;
         CHECK(timer && KillTimer(nullptr,timer) && !failed && sent && warned==replace && !IsWindow(dialog));
         CHECK(selections==((replace || openingLibrary())?QStringList{output}:QStringList{}));
@@ -1452,7 +1540,8 @@ bool run(const QString& mode,const QString& path) {
     else if (mode=="uia-bound" || mode=="uia-cycle" || mode=="uia-stale" || mode=="uia-abort")
         ok=scene.observeQt(true,false,mode);
     else if (mode=="native-uia-net" || mode=="native-net-bound" || mode=="native-net-focus"
-             || mode=="native-net-path" || mode=="native-net-stale") ok=scene.observeFile();
+             || mode=="native-net-path" || mode=="native-net-stale" || mode=="native-net-watch"
+             || mode=="native-net-refocus" || mode=="native-net-revert" || mode=="native-net-abort") ok=scene.observeFile();
 #elif defined(PT_WORKER_WINDOW)
     if (mode=="net-control" || mode=="net-delete" || mode=="copper-control" || mode=="copper-delete")
         ok=scene.workerWindow(mode);

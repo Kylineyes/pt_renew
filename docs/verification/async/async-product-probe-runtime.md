@@ -175,4 +175,4 @@ comtypes原atexit清理登记被本作用域持有，结束时执行原回调一
 
 [回放与反例](../../../tools/ex030_provider/test_cli_uia_binding.py)覆盖原始失败、过期等号、挑战替换、错身份、错代次、收尾标记和中断不能作为成功。v29 下 ctest.xml 全量 Release 离屏 26/26；replay.log、async.log 为 Python 152+30+12+202+11 项通过，pip check 无缺项。两版共删除 4 个可重建编译对象 2625526 字节，归档 0、净减同额，见 v29/cleanup.json。
 
-[EX-035](../../exploration-backlog.md#ex-035)仍未闭环。[原生 NET 框刷新](async-product-file-dialog.md#net-refresh)已核焦点、路径变化和过期后的拒绝及取消，不能用本批 Qt 代次推断 Shell 控件的中间变化。正式链仍缺部署、模型绑定及外部证据，保持 ready_for_live=false，不改旧协议、H2 冻结或发行默认值。
+[EX-035](../../exploration-backlog.md#ex-035)仍未闭环。[原生 NET 框刷新](async-product-file-dialog.md#net-refresh)已核焦点、路径变化和过期后的拒绝及取消，[Shell 往返与中断](async-product-file-dialog.md#net-transitions)另以自有 Edit 事件验证，不借用 Qt 的焦点代次。正式链仍缺部署、模型绑定及外部证据，保持 ready_for_live=false，不改旧协议、H2 冻结或发行默认值。

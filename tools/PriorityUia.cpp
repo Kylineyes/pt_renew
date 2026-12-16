@@ -271,7 +271,8 @@ void observe(const Ticket& t,Object& output) {
         rounds.append(Object{{"windows",windows},{"focus",focus},{"after",focused()}});
         output["rounds"]=rounds;
         // 独立负对照只完成第一轮；保存部分原件并按非零退出，不伪造第二轮。
-        if (QDir::current().dirName()=="uia-abort") {
+        const auto mode=QDir::current().dirName();
+        if (mode=="uia-abort" || mode=="native-net-abort") {
             output["interrupted"]=true;
             return;
         }
