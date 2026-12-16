@@ -518,7 +518,7 @@
 
 ### EX-046 主板与库画布的无障碍限制说明
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：画布无障碍核验；分支：fix/canvas-accessibility；会话／证据：Pi 01a28015-3b7f-7188-830d-2a97b1b47f4c，.local-analysis/priority-one/v37/。
 - 类型：验证缺口。依赖：无；可复用独立 Qt／UIA 对照与合成板、库。
 - 原文细节：[画布说明与外部字段](verification/async/async-product-probe-runtime.md#explore-ex-046)。
 - 已知：主板画布顶端说明在截图可见，UIA 名称只有“板图工作区”，值和帮助字段为空。库预览仅核过布局和点选。
