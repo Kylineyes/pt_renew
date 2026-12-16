@@ -8,7 +8,7 @@
 
 主窗和文件框都必须来自可信`ProductNative`采集，并在每一步再次核对原身份和物理矩形。只读UIA桥接新增对该精确类/标题的有限子树读取：文件名Edit automation ID `1148`、打开按钮 `1`、取消按钮 `2`，交叉核对PID、后代关系、启用/可见状态及物理rect；文件名ValuePattern只读取得Value/IsReadOnly，绝不通过SetValue或Invoke操作。打开按钮冻结名称“打开(O)”、取消为“取消”。
 
-以上控件 ID、按钮名称及原生 owner 在本阶段属于严格候选协议。[后续开发版 Windows 冷读](async-product-probe-runtime.md#qt-net-dialog)核到空文件名和两个按钮的 ID、类型及名称，但主窗启用状态和 Edit 可见性仍不能满足旧协议；只测了取消，没有验收正式选入。[双轮见证](async-product-probe-runtime.md#qt-window-witness)中 Edit 中心点命中，但文件框根与 Edit 仅在允许 UIA 补值时返回 IsOffscreen=false。不同系统语言、Qt原生框封装或UIA字段若不同，应先记录并冻结适配，不能放宽到模糊标题、任意Edit/按钮或坐标猜测。文件框控件归属证据不能由调用者提交JSON代替可信探针。
+以上控件 ID、按钮名称及原生 owner 在本阶段属于严格候选协议。[后续开发版 Windows 冷读](async-product-probe-runtime.md#qt-net-dialog)核到空文件名和两个按钮的 ID、类型及名称，但主窗启用状态和 Edit 可见性仍不能满足旧协议；只测了取消，没有验收正式选入。[双轮见证](async-product-probe-runtime.md#qt-window-witness)中 Edit 中心点命中，但文件框根与 Edit 仅在允许 UIA 补值时返回 IsOffscreen=false。不同系统语言、Qt原生框封装或UIA字段若不同，应先记录并冻结适配，不能放宽到模糊标题、任意Edit/按钮或坐标猜测。文件框控件归属证据不能由调用者提交JSON代替可信探针。[后续原生框刷新](#net-refresh)另核焦点及文件名变化后拒绝旧结果。
 
 状态顺序为：
 
@@ -37,6 +37,27 @@
 `OwnedProductProcess`与`BoundedUiaProbe`新增可选同账本接入。产品创建后立即登记，身份读取后补原身份；探针创建后登记为产品子角色，正常退出或失败后的本地reap均写回原对象退出证据。创建后身份失败、非0退出、超时unknown都阻断完整生命周期结论。
 
 账本区分`lifecycle_complete`与`action_succeeded`。所有必需角色正常退出0且无身份/子孙缺口才可完成生命周期；原动作若已有failed ID，即使后来各进程exit0，动作仍失败且token/冷却截止不改。GUI字段始终false，未知短命子孙覆盖始终不宣称通过。
+
+<a id="net-refresh"></a>
+
+### 原生 NET 文件框：读端退出后刷新与取消
+
+[独立冷读](async-product-probe-runtime.md#qt-window-witness)的两个回合均在文件名为空、Edit 获焦时结束。即使两轮相同，**也不能说明当前文件名和焦点仍然相同**。本批只在开发版自有原生窗口做对照，并未接入上面的正式输入协议。
+
+[目标](../../../tools/PriorityWindows.cpp)从 `netlist.load` 打开原生文件框，先记主窗、文件框、文件名 Edit、打开和取消按钮的句柄、线程、矩形及空值。独立 UIA 读端完成双轮并由父端原对象等待退出后，[父端](../../../tools/priority_binding.py)发一次仅含本槽随机串和新挑战的刷新请求。目标检查前景、owner、实际焦点、同线程归属、控件 ID、启用、可见、Edit 中心命中和板图修订。父端按实际刷新值而非用例名判定，所有记录均 `dispatch=false`。目标收到收尾标记后再核状态一致，仅点击本进程的“取消”。不使用回车、打开按钮或系统级键鼠。
+
+| 场景 | 读端原等待耗时 / 样本年龄（ms） | 刷新实测及结论 |
+| --- | ---: | --- |
+| native-net-bound | 495.154 / 371.846 | Edit 仍获焦、文件名为空，仅只读关联 |
+| native-net-focus | 490.325 / 347.060 | 目标在框内移焦到取消，文件名仍为空，拒绝旧焦点 |
+| native-net-path | 496.239 / 337.393 | 焦点仍是 Edit，目标填入经摘要核对的本槽 A.NET 绝对路径，拒绝旧空值 |
+| native-net-stale | 484.287 / 839.993 | 原等待后有意延迟，焦点与空值未变仍拒绝过期样本 |
+
+读端耗时从父端观察开始到读端原等待结束；样本年龄从首轮文件框建缓存前至父端取判定时间戳，刷新不重置 500 ms 限制。稳定场另核取消前年龄。四场目标与读端原等待均为 0，均在原时限内。没有选择信号、NET 载入信号或新网表；仍是原 B.PCB 文档，修订 2、五图元三走线、未修改，所有副本摘要不变。路径变化只证明本进程的 Edit 回读，不是外部 Type 成功。
+
+证据 `.local-analysis/priority-one/v30/windows-netrefresh/`，材料 668dda63…、整槽 b5f8800f…、目标 10fd3359…、读端 320d60fa…。唯一操作者 Pi `01a27f77-3e27-7769-ba11-f682fadacb9b`（cyxbmw/gpt-6.2-sol high）在当批许可下串行操作，逐张 read 八张 1440×850 主窗原图，协调者核对会话、执行和每张载荷。截图仅为进入前和取消后；框内变化依赖原始事件，不据图推断。错管道无窗退出 5/2。[回放和反例](../../../tools/ex030_provider/test_cli_net_refresh.py)另核错控件、错路径、改写取消为接受、伪造加载、乱序及超时等号。v30 的 ctest.xml 为 Release 离屏 26/26，replay.log、async.log 为 Python 158+30+12+202+11 项通过，pip check 无缺项。清理两个可重建编译对象，删除 1427265 字节、归档 0、净减同额，见 cleanup.json。
+
+[EX-035](../../exploration-backlog.md#ex-035)仍保留。四场仍有主窗启用冲突，文件框根和 Edit 的严格可见性未知。Shell 没有借用 Qt 的焦点代次，本批不能排除两次取样之间焦点或路径已变化又恢复；后续需分别验证这两种往返，以及原生框中断后的取消，不将此处结果当作正式选入或竞争放行。
 
 <a id="explore-ex-035"></a>
 

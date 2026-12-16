@@ -133,7 +133,82 @@ struct NativeDispatch {
 #ifdef PT_COLD_UIA
     NetlistBrowser* net=nullptr;
     HWND edit=nullptr;
+    QByteArray challenge;
+    QJsonObject initial, refreshed;
+
+    // 仅在自有原生框上采样。读端和父端都不指定控件、路径或点击动作。
+    bool netState(HWND h,HWND owner,QJsonObject& state) {
+        CHECK(h==dialog && foreground(h,owner) && nativeText(h,true)=="#32770"
+              && nativeText(h)=="只读载入 Protel 网表" && GetDpiForWindow(h)==96
+              && selections.isEmpty() && !net->netlist() && w.editSession().revision()==2 && !w.editSession().dirty());
+        const auto open=GetDlgItem(h,IDOK),cancel=GetDlgItem(h,IDCANCEL),focus=GetFocus();
+        auto child=[&](HWND handle,int id,const QString& cls) {
+            DWORD pid=0;
+            return handle && IsChild(h,handle) && GetWindowThreadProcessId(handle,&pid)==GetCurrentThreadId()
+                && pid==GetCurrentProcessId() && IsWindowEnabled(handle) && IsWindowVisible(handle)
+                && GetDlgCtrlID(handle)==id && nativeText(handle,true)==cls;
+        };
+        CHECK(child(edit,1148,"Edit") && child(open,IDOK,"Button") && child(cancel,IDCANCEL,"Button")
+              && nativeText(cancel)=="取消" && (focus==edit || focus==cancel));
+        RECT field{},window{};
+        CHECK(GetWindowRect(edit,&field) && GetWindowRect(h,&window) && !IsIconic(h));
+        const POINT center{field.left+(field.right-field.left)/2,field.top+(field.bottom-field.top)/2};
+        CHECK(MonitorFromPoint(center,MONITOR_DEFAULTTONULL) && WindowFromPoint(center)==edit);
+        const auto value=nativeText(edit);
+        CHECK(GetWindowTextLengthW(edit)==value.size() && (value.isEmpty() || value==netPath()));
+        auto rect=[](RECT r) { return QJsonArray{int(r.left),int(r.top),int(r.right),int(r.bottom)}; };
+        state={{"main",QString::number(quintptr(owner))},{"front",QString::number(quintptr(h))},
+               {"thread",qint64(GetCurrentThreadId())},{"edit",qint64(quintptr(edit))},{"open",qint64(quintptr(open))},
+               {"cancelId",qint64(quintptr(cancel))},{"focus",qint64(quintptr(focus))},{"value",value},
+               {"rect",rect(field)},{"window",rect(window)},{"revision",2}};
+        return foreground(h,owner) && GetFocus()==focus;
+    }
+    QString netPath() const { return QDir::toNativeSeparators(QDir::current().absoluteFilePath("A.NET")); }
+    bool refreshNet(HWND h,HWND owner,qint64 start,const QString& mode) {
+        QJsonObject now;
+        CHECK(netState(h,owner,now) && now==(challenge.isEmpty()?initial:refreshed));
+        if (challenge.isEmpty()) {
+            if (!QFileInfo::exists("refresh.done")) return true;
+            QFile file("refresh");
+            CHECK(file.open(QIODevice::ReadOnly));
+            challenge=file.read(65);
+            file.close();
+            CHECK(challenge.size()==64 && challenge.startsWith(QCoreApplication::arguments().at(2).toLatin1())
+                  && tick()-start<5000000 && foreground(h,owner) && GetFocus()==edit);
+            const auto cancel=GetDlgItem(h,IDCANCEL);
+            if (mode=="native-net-focus") {
+                // 控制变量：只让本进程当前模态的焦点移至取消，不激活任何窗口。
+                SendMessageW(h,WM_NEXTDLGCTL,reinterpret_cast<WPARAM>(cancel),TRUE);
+                CHECK(GetFocus()==cancel);
+            } else if (mode=="native-net-path") {
+                const auto name=netPath();
+                QFile input(name);
+                CHECK(QFileInfo(input).canonicalFilePath()==QDir::fromNativeSeparators(name)
+                      && !QFileInfo(input).isSymLink() && input.open(QIODevice::ReadOnly) && input.size()==38
+                      && QCryptographicHash::hash(input.readAll(),QCryptographicHash::Sha256).toHex()
+                          =="9eb138d421f9f3af744fdefec48a4624a3154f3bf28d34bd6a08ac21db088a87");
+                CHECK(foreground(h,owner) && GetFocus()==edit && !GetWindowTextLengthW(edit) && tick()-start<5000000);
+                SendMessageW(edit,EM_REPLACESEL,FALSE,reinterpret_cast<LPARAM>(name.utf16()));
+                CHECK(GetFocus()==edit && nativeText(edit)==name);
+            }
+            CHECK(netState(h,owner,refreshed) && tick()-start<5000000);
+            note({{"phase","refresh"},{"challenge",QString::fromLatin1(challenge)},{"state",refreshed}});
+            CHECK(create("refreshed",challenge) && create("refreshed.done",{}));
+            return true;
+        }
+        if (!QFileInfo::exists("settle.done")) return true;
+        CHECK(unchanged("settle",challenge) && !QFileInfo::exists("observed") && netState(h,owner,now) && now==refreshed);
+        const auto button=GetDlgItem(h,IDCANCEL);
+        CHECK(button && qint64(quintptr(button))==now["cancelId"].toInteger() && foreground(h,owner) && tick()-start<5000000);
+        sent=true;
+        note({{"phase","settled"},{"state",now},{"accept",false}});
+        SendMessageW(button,BM_CLICK,0,0);
+        return true;
+    }
     bool observeNet(HWND h,HWND owner,qint64 start) {
+        const auto mode=QCoreApplication::arguments().at(1);
+        const bool binding=mode!="native-uia-net";
+        if (binding && edit) return refreshNet(h,owner,start,mode);
         const auto focus=GetFocus(),button=GetDlgItem(h,IDCANCEL);
         CHECK(net && !library && !replace && h==dialog && foreground(h,owner) && nativeText(h,true)=="#32770"
               && nativeText(h)=="只读载入 Protel 网表" && focus && IsChild(h,focus) && nativeText(focus,true)=="Edit"
@@ -148,6 +223,10 @@ struct NativeDispatch {
                 selections.append(path);
             });
             edit=focus;
+            if (binding) {
+                CHECK(netState(h,owner,initial));
+                note({{"phase","initial"},{"state",initial}});
+            }
             note({{"phase","ready"},{"main",QString::number(quintptr(owner))},{"front",QString::number(quintptr(h))},
                   {"thread",qint64(GetCurrentThreadId())},{"title",w.windowTitle()},{"edit",qint64(quintptr(edit))},
                   {"dialogTitle",nativeText(h)},{"cancel",nativeText(button)}});
@@ -1372,7 +1451,8 @@ bool run(const QString& mode,const QString& path) {
     if (mode=="uia-main" || mode=="uia-dirty" || mode=="uia-tab") ok=scene.observeQt(mode!="uia-main",mode=="uia-tab");
     else if (mode=="uia-bound" || mode=="uia-cycle" || mode=="uia-stale" || mode=="uia-abort")
         ok=scene.observeQt(true,false,mode);
-    else if (mode=="native-uia-net") ok=scene.observeFile();
+    else if (mode=="native-uia-net" || mode=="native-net-bound" || mode=="native-net-focus"
+             || mode=="native-net-path" || mode=="native-net-stale") ok=scene.observeFile();
 #elif defined(PT_WORKER_WINDOW)
     if (mode=="net-control" || mode=="net-delete" || mode=="copper-control" || mode=="copper-delete")
         ok=scene.workerWindow(mode);
