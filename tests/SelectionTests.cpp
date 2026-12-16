@@ -42,6 +42,27 @@ private slots:
         QVERIFY(tester.hitTest({-6,-6},0,{1}).isEmpty());
         QCOMPARE(tester.hitTest({-6,-6},5,{1}).size(),1);
     }
+    void shortTrackWithinLargePickTolerance() {
+        // 大幅移动后适配全板：六个逻辑像素的容差可能远大于整条走线。
+        auto board=std::make_shared<pt::BoardDocument>();
+        board->tracks.append({{900100,900100},{900400,900500},10,1});
+        board->tracks.append({{-900000,-900000},{-900000,-900000},11,6});
+        pt::BoardHitTester tester; tester.setDocument(board);
+        for (int x=-5;x<=5;++x) for (int y=-5;y<=5;++y) {
+            if (x*x+y*y>25) continue;
+            const auto hits=tester.hitTest({900250.0+x*1300,900300.0+y*1300},7800,{1});
+            QCOMPARE(hits.size(),1);
+            QCOMPARE(hits.first().kind,pt::PrimitiveKind::Track);
+            QCOMPARE(hits.first().index,0);
+        }
+        // 不按膨胀包围盒直接选中；端帽、线宽一半、零长度及隐藏层分别判断。
+        QVERIFY(tester.hitTest({907800,908000},7800,{1}).isEmpty());
+        QCOMPARE(tester.hitTest({900400,908305},7800,{1}).size(),1);
+        QVERIFY(tester.hitTest({900400,908305.1},7800,{1}).isEmpty());
+        QVERIFY(tester.hitTest({900250,900300},7800,{6}).isEmpty());
+        QCOMPARE(tester.hitTest({-900005.5,-900000},0,{6}).size(),1);
+        QVERIFY(tester.hitTest({-900005.6,-900000},0,{6}).isEmpty());
+    }
     void padsUseActualOutlinesAndIncludeLogicalDrill() {
         auto board=std::make_shared<pt::BoardDocument>();
         board->pads.append({{0,0},40,40,1,20,1,13,{}});

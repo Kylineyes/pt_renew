@@ -45,7 +45,7 @@
 
 自动测试覆盖标准窗口关闭事件，没有触发宿主 Windows 注销或关机；系统会话结束的实际操作仍需单独受控验收。
 
-[探索 EX-032](../../exploration-backlog.md#ex-032)。
+[后续自有窗口会话询问](../../verification/product/editing-stability-windows.md#session)未触发真实系统退出；剩余限制见[探索 EX-032](../../exploration-backlog.md#ex-032)。
 
 ## 自动验证结果
 

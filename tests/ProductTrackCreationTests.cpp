@@ -292,6 +292,36 @@ private slots:
         checkUnavailable(w,QStringLiteral("先载入"));
     }
 
+    void loadingOwnsStatusWhenPlacementParametersExpire() {
+        QTemporaryDir dir;
+        const auto source=dir.filePath(QStringLiteral("N.PCB"));
+        QVERIFY(writeFile(source,header+nativeTrack+endTag));
+        pt::MainWindow w; expose(w);
+        QVERIFY(w.inspectFile(source));
+        auto* place=action(w,"place.track");
+        QSignalSpy messages(w.statusBar(),&QStatusBar::messageChanged);
+        QSignalSpy loaded(&w,&pt::MainWindow::boardLoadFinished);
+        QString busy;
+        useParameters(w,[&]{place->trigger();},[&](QDialog& dialog){
+            // 在参数确认的同步回调里接管；检验消息顺序，不靠磁盘速度控制结果。
+            connect(&dialog,&QDialog::accepted,&w,[&]{
+                w.requestOpenFile(source);
+                busy=w.statusBar()->currentMessage();
+            });
+            acceptLayer(dialog,1);
+        });
+        QVERIFY(busy.startsWith(QStringLiteral("正在后台读取板图")));
+        checkIdle(w);
+        QTRY_COMPARE(loaded.size(),1);
+        QVERIFY(loaded.first().first().toBool());
+        const auto index=messages.indexOf({busy});
+        QVERIFY(index>=0 && index+1<messages.size());
+        QCOMPARE(messages.at(index+1).first().toString(),QString());
+        QVERIFY(place->isEnabled());
+        QVERIFY(!w.editSession().dirty());
+        QVERIFY(!w.editSession().canUndo());
+    }
+
     void cachedSourceAndStaleParameters() {
         QTemporaryDir dir; const auto source = dir.filePath(QStringLiteral("EMPTY.PCB"));
         const auto compatible = dir.filePath(QStringLiteral("N.PCB"));

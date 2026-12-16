@@ -12,7 +12,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | [main 的 v0.12.0-alpha 源码](docs/releases/v0.12.0-alpha.md) | 有 | 有 | 用户入口禁用 |
 | dev 源码 | 有 | 有 | 仅规范简单板，固定 12 mil，层 1 或 6 |
 
-核对基线：main `61bddbd`，dev 最近产品源码 `8c7b0ce`。远端标签及公开发行页仅见 v0.11.0-alpha。main 的[固定候选 48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)不覆盖 dev 后续变更。两个源码版本均需[自行构建](docs/qt-development.md#build-presets)。
+核对基线：main `61bddbd`，dev 最近产品源码 `e0c2326`。远端标签及公开发行页仅见 v0.11.0-alpha。main 的[固定候选 48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)不覆盖 dev 后续变更。两个源码版本均需[自行构建](docs/qt-development.md#build-presets)。
 
 <a id="implemented"></a>
 
@@ -22,7 +22,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | --- | --- | --- |
 | [板图](docs/topics/board.md) | 后台读取 PCB FILE 4，显示走线、焊盘、过孔、圆弧、填充、文字和元件，查看来源、图层与摘要 | 只支持已识别记录；文字和部分轮廓近似 |
 | [交互与测量](docs/topics/interaction.md) | 顶部菜单、旧式字母和快捷键；缩放平移、重叠切换、属性、检索定位、两点测量和端点捕捉 | 只读测量捕捉不等于编辑吸附 |
-| [编辑与保存](docs/topics/editing.md) | 自由走线按整数 mil 整线移动、删除，撤销／重做；另存新 PCB，保留原件、历史和保存点 | 元件内走线只读；不能覆盖已有文件 |
+| [编辑与保存](docs/topics/editing.md) | 自由走线按整数 mil 整线移动、删除，撤销／重做；另存新 PCB，保留原件、历史和保存点 | [极端远移已修复漏选](docs/verification/product/editing-stability-windows.md#extreme-track)；元件内走线只读，不覆盖已有文件 |
 | [受限新增](docs/reference/editing/track-placement-ui.md#restricted-product-candidate) | 菜单、画布 F3 或 P→T，选择可见层、取点、预览或提交、另存并重开 | 先载入规范 CRLF 空板或符合条件的纯自由走线板，不支持含元件或 NETDEF 的输入 |
 | [封装库](docs/topics/library.md) | 独立浏览 LIB，筛选名称、预览封装、查图元字节位置；板上元件可检索定位 | 浏览不等于放置、替换或写库 |
 | [网络与检查](docs/topics/connectivity.md) | 外部 NET 与内嵌 NETDEF 分源查看，引脚映射、冲突报告、焊盘高亮；受限铜几何分析 | 不自动合并或把外部 NET 写入 PCB；无法确定的连接不能判作通过 |
@@ -32,8 +32,8 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 
 ## 接下来：先补齐载入保护和现场验证
 
-1. **载入、关板与另存**（[EX-030](docs/exploration-backlog.md#ex-030)）。[Windows 诊断九帧](docs/verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核关板、无网表、后继板与退出；[离屏计时](docs/verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)证明不能把“打开”恢复后的安装耗时计入取消窗口。先给验收工具增加页签裁切检测和关板命令早到／迟到对照；身份、焦点或加载状态无法确认时禁止发送。再用正式程序验证加载中关板、后继板不继承旧网表。Windows 原生另存框内换板和外部异步确认框重入（H2）分别验收。
-2. **编辑和结果归属**。补齐[新增入口与焦点](docs/exploration-backlog.md#ex-029)、[极端位移](docs/exploration-backlog.md#ex-031)、[会话结束保护](docs/exploration-backlog.md#ex-032)，验证[旧网表](docs/exploration-backlog.md#ex-033)和[旧铜分析](docs/exploration-backlog.md#ex-034)完成时不能覆盖新板结果。
+1. **载入、关板与另存**（[EX-030](docs/exploration-backlog.md#ex-030)）。[Windows 诊断九帧](docs/verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核关板、无网表、后继板与退出；[离屏计时](docs/verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)证明不能把“打开”恢复后的安装耗时计入取消窗口。[早晚送达对照与实机拖动](docs/verification/product/editing-stability-windows.md#timing)发现缩窄会截断页签；仍需在正式程序中不依赖遮挡或裁切，验证加载中关板、后继板不继承旧网表。Windows 原生另存框内换板和外部异步确认框重入（H2）分别验收。
+2. **编辑和结果归属**。已修复[放置参数过期覆盖加载提示](docs/verification/product/editing-stability-windows.md#focus)，[会话询问](docs/verification/product/editing-stability-windows.md#session)仅核自有窗口，[NET 与铜分析](docs/verification/async/async-result-boundaries.md#worker-overlap)已核工作线程离屏过期分支。另需外部输入、独立会话环境和门内实图。
 3. **扩大可用范围前**。核对[原软件往返](docs/exploration-backlog.md#ex-009)、[大板响应](docs/exploration-backlog.md#ex-027)和[干净 Windows 部署](docs/exploration-backlog.md#ex-040)。待设计的产品扩展包括[编辑吸附与取整规则](docs/exploration-backlog.md#ex-028)、[走线属性和其他图元写出](docs/exploration-backlog.md#ex-043)。先明确可撤销、可重开和原件保护条件，再决定开放范围，不是发版承诺。
 
 <a id="remaining"></a>

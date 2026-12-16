@@ -365,7 +365,8 @@ void MainWindow::trackPlacementDialog() {
     if (dialog.exec() != QDialog::Accepted) return;
     if (original != m_editSession.original() || document != m_editSession.document()
         || revision != m_editSession.revision() || generation != m_loadGeneration) {
-        statusBar()->showMessage(QStringLiteral("选择参数期间板图或读取状态已变化，请重新开始放置。"), 10000);
+        // 新读取尚未交付时，过期参数不能把持续加载提示换成旧命令的临时消息。
+        if (!m_loading) statusBar()->showMessage(QStringLiteral("选择参数期间板图或读取状态已变化，请重新开始放置。"), 10000);
         return;
     }
     auto error = trackPlacementEntryRejection();

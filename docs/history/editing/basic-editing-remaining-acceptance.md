@@ -47,7 +47,7 @@
 | 严格文本焦点 | 明确点击ΔX框，123→Delete空→Ctrl+Z恢复123→Ctrl+Y空；板图5图元/3走线、修订2及几何不变，取消后Undo/Redo禁用。通过。 | `checkpoint-1.json`；0024/0032/0036/0040/0048 |
 | 旧式/现代入口与历史 | 画布M→T及现代移动菜单打开相同移动框；D→T实际删除，E→U/E→R实际撤销/重做。移动无独立现代快捷键，记N/A。 | `command-matrix.json`、`checkpoint-2-3.json` |
 | 可视远移与reset | 单次ΔX/ΔY均10000，移出旧视野后显式reset可见可选，属性(10100,10100)→(10400,10500)、宽10mil/长500mil；Undo原几何clean、Redo远处dirty，底层隐藏保持。通过此范围。 | 0126/0130/0134/0147/0157 |
-| <a id="explore-ex-031"></a> 900000极端远移 | 提交dirty修订3、100%视图及底层隐藏保持；reset后亚像素，三次未命中远处属性。未验证该极端完整可见性/属性，不以10000结果外推。 | `checkpoint-3.json`；0075、0095  [探索 EX-031](../../exploration-backlog.md#ex-031) |
+| <a id="explore-ex-031"></a> 900000极端远移 | 提交dirty修订3、100%视图及底层隐藏保持；reset后亚像素，三次未命中远处属性。未验证该极端完整可见性/属性，不以10000结果外推。 | `checkpoint-3.json`；0075、0095  [后续修复与限定重选结论](../../verification/product/editing-stability-windows.md#extreme-track) |
 | 五类只读图元 | 自由焊盘FP、过孔FV、圆弧FA、填充FF、文字FS逐类选中后Delete不改6图元/1走线、clean修订19，移动自由线命令禁用，末尾Undo/Redo禁用。通过。 | `checkpoint-2-readonly.json`；0259/0271/0281/0291/0301/0307 |
 | 定向取消与历史 | Ctrl+W取消、换empty.pcb取消、missing.pcb原生拒绝后取消、窗口关闭取消，均保留工作与历史；Undo原端点/长500/clean及Redo删除有直接图。missing只证明原生拒绝。通过各已测路径。 | `checkpoint-5.json`；0173/0181/0185/0197/0205/0209/0217/0227/0231/0235/0243 |
 | 铜分析迟到 | 新合成板3905图元/3903走线，元素上界3915<4000；两次机会均未捕获后台运行中→编辑先完成→迟到结果未覆写的完整时间线。停止该类，未覆盖。 | `checkpoint-4-races.json`；0333/0337/0341/0347、m140回执 |

@@ -1,5 +1,7 @@
 # 走线放置真实窗口验收记录
 
+后续 [Windows 参数、输入和库隔离验收](editing-stability-windows.md#focus)针对新产品库，使用 QtTest 和控件图，不追认本报告里失败的外部输入。
+
 <a id="visible-reason-live-result"></a>
 
 ## 固定可见理由修复：新父候选真实 Windows 验收通过

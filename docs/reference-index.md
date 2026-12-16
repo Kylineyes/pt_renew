@@ -4,7 +4,7 @@
 
 [文档导航](README.md) · [当前能力](../PROGRESS.md) · [探索待办](exploration-backlog.md) · [维护规则](exploration-workflow.md)
 
-共 **155 篇**。不计导航、操作指南、主题页、待办和维护规则。按目录归组，组内按路径排序。
+共 **156 篇**。不计导航、操作指南、主题页、待办和维护规则。按目录归组，组内按路径排序。
 
 历史计划、失败和验收只适用于当时的目标与条件，不是当前授权。本机证据不随仓库分发，入口见[交接](../HANDOFF.md#evidence)。
 
@@ -15,7 +15,7 @@
 | [编辑与写出约束](#reference-editing) | 12 |
 | [配置与启动研究](#research-config) | 15 |
 | [原软件语义研究](#research-legacy) | 10 |
-| [产品验收](#verification-product) | 4 |
+| [产品验收](#verification-product) | 5 |
 | [原软件与兼容验收](#verification-legacy) | 7 |
 | [异步验证方法](#verification-async) | 12 |
 | [桌面观测与控制工具](#verification-control) | 8 |
@@ -104,6 +104,7 @@
 
 ## 产品验收
 
+- [自由走线远移、输入焦点与主窗会话询问验收](verification/product/editing-stability-windows.md)
 - [全工程审查与离线验收记录](verification/product/engineering-review.md)
 - [原生另存与重新打开验证](verification/product/native-save-roundtrip-verification.md)
 - [主窗载入生命周期与写出保留：独立现场验收](verification/product/parallel-save-hardening-live.md)
