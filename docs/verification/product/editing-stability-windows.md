@@ -110,6 +110,16 @@ Windows v20/windows-lib，探针与父进程见 `fc689d5`；材料 5c275012…�
 
 原件 v8/offline-b 两组仍通过，四个反例均拒绝。证据在 `.local-analysis/priority-one/` 的 v42/order-before.log、order-after.log 与 v43/order.log。v42/early-late.log 保留一次测试构造失败：迟组决策前一行是字体警告而非采样，复制它不构成重复阶段；改为按名称复制 decision，早晚各核八种反例。未重跑 8 MiB。结合[自然加载计时](parallel-save-hardening-live.md#ex030-cli-natural-window)与[旧请求回收](parallel-save-hardening-live.md#ex030-cli-accessible)，恢复打开后的安装耗时不是可取消窗口。正式 CLI 仍须同轮区分发出前加载、实际作废、B 前空板无 NET 和旧回调丢弃及回收，不能用命令通知或空板截图代替。
 
+<a id="startup-reclamation"></a>
+
+### 命令行入口的小板关板与原 watcher 回收（离屏）
+
+v47 诊断构建链接实际 `src/main.cpp` 与同批 Release 三库，以 52 字节 A.PCB、`--netlist OLD.NET` 走参数解析与零延时载入。在首次加载提示的同步通知里排入一次 GUI 回调，绑定 A 的原 watcher，确认画布焦点、文件菜单展开、打开和另存禁用、关板可用且尚无文档，才由 QtTest 发 F 菜单中的 C。不暂停线程池、不指定磁盘返回顺序；提前排入 GUI 回调仍是受控时序，**不是独立客户端自然送达**。
+
+首个离屏实验 `early/result.log` 退出 1：要求按键调用返回后 A 仍在途的联合断言未过，不算作 A、B 在途重叠。独立的 `phases/result.log` 分别记录原对象 `finished` 和 `destroyed`：关板命令通知时修订 1，A 完成通知时已无板、无网表、修订 2；按键调用返回时 A 已销毁。此时无 PCB 或 NET 完成信号。再次确认空板后才请求 76 字节 B.PCB，分别观察 B 的完成通知和销毁，再等 100 ms，唯一成功板为 B、修订 3，NET 信号零、无历史，正常退出。说明等按键返回再寻找旧对象可能错过回收，不能据其缺席推断未提交或用 B 的销毁顶替 A。
+
+证据 `.local-analysis/priority-one/v47/`。正式程序不含此驱动；本批没有重跑 8 MiB、没有生产插桩和 H2。仍缺正式同进程的独立时序与回收证据，见[EX-030](../../exploration-backlog.md#ex-030)。
+
 <a id="stacked"></a>
 
 ### 保留三页签：空板上拖动图元属性窗

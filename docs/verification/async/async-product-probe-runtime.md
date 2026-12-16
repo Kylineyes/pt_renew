@@ -152,6 +152,22 @@ comtypes原atexit清理登记被本作用域持有，结束时执行原回调一
 
 [回放](../../../tools/ex030_provider/test_cli_uia_witness.py)核许可、整槽、原等待、双轮、四对问答文件和时序，含错身份、旧样本、补值冒充、中心误命中等反例。操作者逐张 read 六张原图；协调者核会话、工具执行和六份图像载荷 SHA-256。两张确认框图的描边从右侧取消切到左侧放弃；两张 NET 图仅为打开前、取消后主窗，不能用于判定原生框显示。无窗错管道拒绝退出 5/2；此前两次辅助命令因引号或换行转义错误未启动探针，不计测试。v27 下 ctest.xml 全量 Release 离屏 26/26，replay.log、async.log 合计 Python 143+30+12+202+11 项通过，pip check 无缺项。清理两个可重建编译对象，删除 1237633 字节、归档 0、净减同额，见 cleanup.json。
 
+<a id="legacy-modal-conflicts"></a>
+
+### 唯一默认取消不足以证明按钮状态一致
+
+v47 用内存假 Win32／UIA 控件走[原桥接和双轮采集](../../../tools/async_product_client/native.py)及[窗口策略](../../../tools/async_product_client/product.py)，不是直接给 `default` 赋值。`ReadOnlyUia.inspect` 从 `Legacy.State` 提取 `0x100` 后不保留其余状态位；`collect_native` 虽要求唯一默认取消及两轮相同，却未将未保存框当前焦点与该按钮核对。其余窗口身份与几何使用[原测试夹具](../../../tests/test_async_product_native.py)；控制器没有启动，没有 COM、读图授权或输入。
+
+| 放弃／取消的原始 Legacy 状态 | 两轮所见 | 旧链结果 |
+| --- | --- | --- |
+| `0x100000 / 0x100104` | 取消有焦点且为唯一默认 | 通过合成对照 |
+| `0x100004 / 0x100100` | 焦点在放弃，默认位在取消 | **未拒绝冲突** |
+| `0x100000 / 0x100105` | 取消同时有不可用位及 `IsEnabled=true` | **未拒绝冲突** |
+
+另五组均拒绝：v27 两种无默认位组合、默认位在放弃、取消确实禁用、原框不在前景。前两种冲突只是合成反例，不证明真实 Qt 报过这些组合，亦不证明旧链其他条件已通过。独立[回放测试](../../../tools/ex030_provider/test_cli_uia_witness.py)在 v27 两轮的内存副本同时改变缓存和即时值；[开发版检查](../../../tools/priority_uia_fields.py)对第一种保留焦点冲突，对第二种拒绝 Legacy 与启用状态不一致。旧客户端模块属 H2 冻结材料，未改动。新候选需要保留状态原值、交叉核对同窗唯一焦点、可用性和有效默认，未知或冲突不得放行。仍为 `ready_for_live=false`。
+
+本机证据 `.local-analysis/v47-modal/replay.py`、`replay.jsonl`，Pi `01a280b2-de46-752d-a431-ad6ba3092caa`（cyxbmw/gpt-6.2-sol high），协调复算八组一致。
+
 <a id="qt-bound-state"></a>
 
 ### 在线只读关联与拒绝收尾（Windows，Qt 6.12.0）

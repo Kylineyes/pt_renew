@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v47 在研 030、035，分工和会话见下方待办；H2 未启动。
+[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v47 已修 NET 旧选框和后继请求，离屏已核原任务回收；无在途，H2 未启动。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v46/pi（双会话并行只读验证）、v45、v44/windows-rdp、h2。
+`.local-analysis/priority-one/`：v47（phases、windowsChooser、pi）、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
 
 <a id="history"></a>
 
