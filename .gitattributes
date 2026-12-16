@@ -5,6 +5,8 @@ tools/ex030_provider/H2Entry*.cpp text eol=lf
 tools/ex030_provider/build-h2-entry.ps1 text eol=lf
 tools/ex030_provider/build-h2-libraries.ps1 text eol=lf
 tools/ex030_provider/h2_rebuild.py text eol=lf
+tools/ex030_provider/h2_rebuild_runtime.py text eol=lf
+tools/ex030_provider/h2_renew*.py text eol=lf
 tools/ex030_provider/h2-rebuild-cli.cjs text eol=lf
 tools/ex030_provider/h2_entry_check.py text eol=lf
 # 按原字节核对离线冻结工具，避免首次合并转换换行。
