@@ -111,6 +111,7 @@ private:
     QHash<QString, QMenu*> m_menus;
     quint64 m_loadGeneration = 0;
     quint64 m_saveGeneration = 0;
+    quint64 m_editActionsGeneration = 0;
     QString m_statusTip;
     bool m_loading = false;
     bool m_confirmingDiscard = false;

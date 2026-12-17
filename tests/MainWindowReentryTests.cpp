@@ -332,6 +332,82 @@ private slots:
         QVERIFY(window.close());
     }
 
+    void placementCancellationKeepsNewerBoard_data() {
+        QTest::addColumn<bool>("async");
+        QTest::newRow("async-net") << true;
+        QTest::newRow("inspect") << false;
+    }
+    void placementCancellationKeepsNewerBoard() {
+        QFETCH(bool, async);
+        QTemporaryDir dir;
+        const auto input = dir.filePath("N.PCB"), a = dir.filePath("A.PCB"), b = dir.filePath("B.PCB");
+        const auto net = dir.filePath("A.NET");
+        QVERIFY(dir.isValid());
+        QVERIFY(create(input, "PCB FILE 4\r\nFT\r\n1000 1000 1000 1025 12 1 1\r\nENDPCB\r\n"));
+        QVERIFY(create(a, board)); QVERIFY(create(b, other)); QVERIFY(create(net, "(\nVCC\nU1-1\n)\n"));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(input));
+        QVERIFY(window.beginTrackPlacement(12, 1));
+        auto* undo = action(window, "edit.undo");
+        QVERIFY(undo->isEnabled());
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        QSignalSpy boards(&window, &pt::MainWindow::boardLoadFinished);
+        QSignalSpy nets(browser, &pt::NetlistBrowser::netlistLoaded);
+        const auto& session = window.editSession();
+        std::shared_ptr<const pt::BoardDocument> replacement;
+        connect(undo, &QAction::enabledChanged, &window, [&](bool enabled) {
+            QVERIFY(!enabled);
+            QVERIFY(window.inspectFile(b));
+            replacement = session.document();
+        }, Qt::SingleShotConnection);
+        if (async) window.requestOpenFileWithNetlist(a, net);
+        else QVERIFY(!window.inspectFile(a));
+        QVERIFY(replacement);
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(session.document(), replacement);
+        QCOMPARE(session.original()->filePath, b);
+        QCOMPARE(boards.size(), 0); QCOMPARE(nets.size(), 0);
+        QVERIFY(!browser->netlist());
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        QVERIFY(action(window, "file.open")->isEnabled() && action(window, "file.save_as")->isEnabled());
+        QVERIFY(window.statusBar()->currentMessage().contains("B.PCB"));
+        QVERIFY(window.close());
+    }
+
+    void closeActionRefreshKeepsNewSelection() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.PCB"), b = dir.filePath("B.PCB");
+        QVERIFY(create(a, board)); QVERIFY(create(b, other));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* moveAction = action(window, "move.track");
+        auto* remove = action(window, "delete.track");
+        QVERIFY(window.inspectFile(a));
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 1}));
+        QVERIFY(moveAction->isEnabled() && remove->isEnabled());
+        connect(moveAction, &QAction::enabledChanged, &window, [&](bool enabled) {
+            QVERIFY(!enabled);
+            QVERIFY(window.inspectFile(b));
+            QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 0}));
+            QVERIFY(moveAction->isEnabled() && remove->isEnabled());
+        }, Qt::SingleShotConnection);
+        action(window, "file.close")->trigger();
+        const auto& session = window.editSession();
+        QVERIFY(session.original());
+        QCOMPARE(session.original()->filePath, b);
+        QCOMPARE(canvas->document(), session.document().get());
+        QVERIFY(canvas->selection() && canvas->selection()->index == 0);
+        QVERIFY(moveAction->isEnabled());
+        QVERIFY(remove->isEnabled());
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        QVERIFY(window.close());
+    }
+
     void saveNotificationMayCloseBoard() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
