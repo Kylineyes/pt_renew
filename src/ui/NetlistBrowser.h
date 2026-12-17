@@ -31,6 +31,7 @@ signals:
     void netlistLoaded(bool success);
     void copperAnalysisFinished();
 private:
+    void clearCoverage();
     void rebuild(bool samePins=false);
     void filter();
     void updateStatus();
@@ -59,6 +60,8 @@ private:
     QString m_copperReport;
     quint64 m_copperGeneration=0;
     bool m_analyzing=false;
+    bool m_changingCoverage=false;
+    bool m_restartCopper=false;
     std::optional<quint64> m_loadingGeneration;
     quint64 m_generation=0;
     QString m_error, m_notice;

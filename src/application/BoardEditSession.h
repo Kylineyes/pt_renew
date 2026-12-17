@@ -19,7 +19,7 @@ public:
     bool editable(PrimitiveId id, quint64 revision) const;
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr);
     bool deleteTrack(PrimitiveId id, quint64 revision);
-    // 仅供核心编辑使用；新增 FT 的原文件编码尚未核定，界面与写出入口不开放。
+    // 核心编辑不承诺可写出；正式入口另按原输入、编码和全板记录数限制新增。
     bool addTrack(QPointF start, QPointF end, int width, int layer, quint64 revision, QString* error = nullptr);
     bool undo();
     bool redo();

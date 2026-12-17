@@ -12,6 +12,7 @@
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -109,8 +110,12 @@ NetlistBrowser::NetlistBrowser(QWidget* parent):QDockWidget(QStringLiteral("网�
     m_coverageStatus->setWordWrap(true);m_coverageStatus->setTextFormat(Qt::PlainText);coverageLayout->addWidget(m_coverageStatus);
     m_coverageIssues=new QListWidget(m_coverageBox);m_coverageIssues->setObjectName(QStringLiteral("copperCoverageIssues"));
     m_coverageIssues->setAccessibleName(QStringLiteral("未覆盖图元，双击或 Enter 定位"));coverageLayout->addWidget(m_coverageIssues);
+    m_coverageIssues->setWordWrap(true);
+    m_coverageIssues->setTextElideMode(Qt::ElideNone);
+    m_coverageIssues->setResizeMode(QListView::Adjust);
     m_coverageBox->hide();
     connect(m_coverageIssues,&QListWidget::itemActivated,this,[this](QListWidgetItem* item) {
+        if (m_changingCoverage) return;
         const auto index=item->data(Qt::UserRole).toLongLong();
         if (index>=0) emit primitiveActivated({static_cast<PrimitiveKind>(item->data(Qt::UserRole+1).toInt()),index});
     });
@@ -140,8 +145,8 @@ void NetlistBrowser::setBoard(std::shared_ptr<const BoardDocument> board, bool p
         m_loadingGeneration.reset();
     }
     m_notice = preserveExternal
-        ? (m_loadingGeneration ? QStringLiteral("工作文档已更新；正在读取的 NET 结果已放弃，请重新打开 NET。网表映射已同步，旧铜层结论已清除。")
-                     : QStringLiteral("工作文档已更新；网表映射已同步，旧铜层结论已清除，请重新分析。"))
+        ? (m_loadingGeneration ? QStringLiteral("工作文档已更新；正在读取的 NET 结果已放弃，请重新打开 NET。网表映射已同步。")
+                     : QStringLiteral("工作文档已更新；网表映射已同步。"))
         : QString();
     m_error.clear();rebuild(samePins);
 }
@@ -205,13 +210,35 @@ void NetlistBrowser::clearHighlight() {
     if (m_nets->currentRow()>=0) m_nets->setCurrentRow(-1);
     else emit padsHighlighted({});
 }
+void NetlistBrowser::clearCoverage() {
+    m_coverageBox->hide();
+    if (m_changingCoverage || !m_coverageIssues->count()) return;
+    QScopedValueRollback<bool> changing(m_changingCoverage,true);
+    m_coverageIssues->clear();
+}
 void NetlistBrowser::runCopperAnalysis() {
-    if (m_analyzing || m_loadingGeneration || !m_board || !m_active) return;
-    m_analyzing=true;const auto generation=++m_copperGeneration;
-    m_coverageIssues->clear();m_coverageBox->hide();
+    if (m_analyzing || m_loadingGeneration || !m_rowsReady || !m_board || !m_active) return;
+    // Qt 的插入前通知早于行真正落入模型。等待本次插入返回，再清旧行并启动后继分析。
+    if (m_changingCoverage) {
+        ++m_copperGeneration;
+        m_restartCopper=true;
+        return;
+    }
+    const auto board=m_board;
+    const auto network=m_active;
+    const auto generation=++m_copperGeneration;
+    m_analyzing=true;
     m_copperReport=QStringLiteral("正在后台执行受限铜层几何分析……不是完整 DRC。\n");
-    m_copper->setEnabled(false);showCurrent();
-    const auto board=m_board;const auto network=m_active;
+    clearCoverage();
+    m_copper->setEnabled(false);
+    if (generation==m_copperGeneration) updateStatus();
+    if (generation==m_copperGeneration) showCurrent();
+    // 刷新高亮等同步通知可以关板或切换来源，不能让旧命令转而分析后继快照。
+    if (generation!=m_copperGeneration) {
+        m_analyzing=false;
+        m_copper->setEnabled(m_board && m_active && !m_loadingGeneration);
+        return;
+    }
     auto* watcher=new QFutureWatcher<CopperAnalysis>(this);
     connect(watcher,&QFutureWatcher<CopperAnalysis>::finished,this,[this,watcher,generation,board,network] {
         const auto report=watcher->result();watcher->deleteLater();m_analyzing=false;
@@ -221,21 +248,34 @@ void NetlistBrowser::runCopperAnalysis() {
             .arg(board->sha256).arg(board->workingRevision).arg(network->sha256)+copperAnalysisText(report);
         m_coverageStatus->setText(QStringLiteral("未覆盖图元：%1 条诊断，列出 %2 条；双击或 Enter 定位，隐藏图层不会自动开启。")
             .arg(report.coverageIssueCount).arg(report.coverageIssues.size()));
+        if (generation!=m_copperGeneration) return;
         for (const auto& issue:report.coverageIssues) {
-            auto* item=new QListWidgetItem(copperCoverageIssueText(issue),m_coverageIssues);
+            // 插入信号可同步清空列表；移交所有权后不再访问此项。
+            auto* item=new QListWidgetItem(copperCoverageIssueText(issue));
             item->setToolTip(item->text());item->setData(Qt::UserRole,qlonglong(issue.primitive.index));
             item->setData(Qt::UserRole+1,static_cast<int>(issue.primitive.kind));
             if (issue.primitive.index<0) item->setFlags(item->flags()&~Qt::ItemIsSelectable);
+            {
+                QScopedValueRollback<bool> changing(m_changingCoverage,true);
+                m_coverageIssues->addItem(item);
+            }
+            if (generation!=m_copperGeneration) {
+                clearCoverage();
+                if (std::exchange(m_restartCopper,false)) runCopperAnalysis();
+                return;
+            }
         }
         m_coverageBox->setVisible(!report.coverageIssues.isEmpty());
-        showCurrent();emit copperAnalysisFinished();
+        if (generation!=m_copperGeneration) return;
+        showCurrent();
+        if (generation==m_copperGeneration) emit copperAnalysisFinished();
     });
     watcher->setFuture(QtConcurrent::run([board,network] { return analyzeCopper(*board,*network); }));
 }
 
 void NetlistBrowser::rebuild(bool samePins) {
     const auto generation=++m_viewGeneration;
-    ++m_copperGeneration;m_copperReport.clear();
+    ++m_copperGeneration;m_copperReport.clear();m_restartCopper=false;
     const auto internal=m_board?m_board->embeddedNetlist:nullptr;
     if (!m_external) m_useExternal=false;
     if (!internal && m_external) m_useExternal=true;
@@ -249,7 +289,8 @@ void NetlistBrowser::rebuild(bool samePins) {
     }
     if (m_nodes->rowCount()) m_nodes->setNodes({});
     if (generation!=m_viewGeneration) return;
-    m_coverageIssues->clear();m_coverageBox->hide();
+    clearCoverage();
+    if (generation!=m_viewGeneration) return;
     emit padsHighlighted({});
     if (generation!=m_viewGeneration) return;
     {
@@ -318,7 +359,12 @@ void NetlistBrowser::updateStatus() {
     else text=QStringLiteral("尚无网表。可打开外部 NET；载入含 NETDEF 的板图后自动查看内嵌网络。");
     if (!m_board && m_active) text.prepend(QStringLiteral("未载入板图：仅查看声明，未执行焊盘映射。\n"));
     if (!m_error.isEmpty()) text.prepend(QStringLiteral("载入失败：%1\n").arg(m_error));
-    if (!m_notice.isEmpty()) text.prepend(m_notice+QLatin1Char('\n'));
+    if (!m_notice.isEmpty()) {
+        auto notice=m_notice;
+        if (m_error.isEmpty() && m_active && m_copperReport.isEmpty())
+            notice+=QStringLiteral("旧铜层结论已清除，请重新分析。");
+        text.prepend(notice+QLatin1Char('\n'));
+    }
     m_status->setText(text);
 }
 void NetlistBrowser::showCurrent() {

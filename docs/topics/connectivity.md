@@ -38,7 +38,7 @@
 
 [探索 EX-022](../exploration-backlog.md#ex-022)。
 
-编辑或换图使旧分析失效；后台结果依文档身份与代次核对后才可发布。[开发版离屏工作线程对照](../verification/async/async-result-boundaries.md#worker-overlap)和 [Windows 客户区对照](../verification/async/async-result-boundaries.md#worker-window)已核旧 NET 返回后仍保留 A 筛选，过期铜诊断未恢复。门内采图、进程内放行、事后读图不等同正式客户端先读图后放行。
+编辑或换图使旧分析失效；后台结果依文档身份与代次核对后才可发布。[报告发布中的换板和重算](../verification/async/async-result-boundaries.md#copper-publication)也要检查覆盖列表和详情通知，不能仅核回调入口。已属同一明确组的候选仍计入[比较预算](../reference/board/copper-analysis.md#pair-budget)，但无需重复求交。[开发版离屏工作线程对照](../verification/async/async-result-boundaries.md#worker-overlap)和 [Windows 客户区对照](../verification/async/async-result-boundaries.md#worker-window)已核旧 NET 返回后仍保留 A 筛选，过期铜诊断未恢复。门内采图、进程内放行、事后读图不等同正式客户端先读图后放行。
 
 ## 第三层分析：已有证据说明什么
 

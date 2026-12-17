@@ -790,7 +790,7 @@ void MainWindow::publishWorkingDocument() {
     const auto edited = fileState();
     refreshBoardViews(true);
     if (!m_loading && isCurrent(edited))
-        statusBar()->showMessage(QStringLiteral("工作副本已更新；选择、测量与铜层结论已清除，网表映射已同步。可另存为新 PCB。"), 10000);
+        statusBar()->showMessage(QStringLiteral("工作副本已更新；编辑前的选择、测量和铜层结论已失效，网表映射已同步。可另存为新 PCB。"), 10000);
 }
 
 bool MainWindow::saveAsFile(const QString& path, QString* error) {

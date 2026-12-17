@@ -6,6 +6,7 @@
 #include "ui/BoardCanvas.h"
 #include <QAction>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QMenu>
 #include <QListWidget>
 #include <QLabel>
@@ -280,6 +281,146 @@ private slots:
         const auto result=pt::analyzeCopper(b,netlist(),limits);QVERIFY(result.limitReached);QVERIFY(!result.coverageComplete);
         QCOMPARE(result.nets[0].state,pt::CopperNetState::Indeterminate);
     }
+    void pairBudgetCountsOnlyAdmittedCandidates_data() {
+        QTest::addColumn<int>("count");
+        QTest::addColumn<int>("budget");
+        QTest::newRow("negative") << 2 << -1;
+        QTest::newRow("zero") << 2 << 0;
+        QTest::newRow("exact") << 3 << 3;
+        QTest::newRow("last-refused") << 3 << 2;
+        QTest::newRow("default-within") << 707 << 250000;
+        QTest::newRow("default-limit") << 708 << 250000;
+    }
+    void pairBudgetCountsOnlyAdmittedCandidates() {
+        QFETCH(int,count); QFETCH(int,budget);
+        auto b=board();
+        for (int i=0;i<count;++i) b.fills.append({QRectF(500,i*30,10,10),1});
+        pt::CopperAnalysisLimits limits;
+        limits.maximumPairChecks=budget;
+        const auto result=pt::analyzeCopper(b,netlist(),limits);
+        const int pairs=count*(count-1)/2;
+        const int admitted=qMin(pairs,qMax(0,budget));
+        QCOMPARE(result.pairChecks,admitted);
+        QCOMPARE(result.limitReached,admitted<pairs);
+        QCOMPARE(result.coverageComplete,admitted==pairs);
+        QCOMPARE(result.nets.first().state,admitted<pairs ? pt::CopperNetState::Indeterminate : pt::CopperNetState::Separated);
+        QVERIFY(pt::copperAnalysisText(result).contains(QStringLiteral("候选比较：%1\n").arg(admitted)));
+    }
+
+    void overlappingCopperStillConsumesCandidateBudget() {
+        auto b=board();
+        for (int i=0;i<100;++i) b.fills.append({QRectF(-25,-5,250,10),1});
+        pt::CopperAnalysisLimits limits;
+        limits.maximumPairChecks=100*99/2+200;
+        const auto complete=pt::analyzeCopper(b,netlist(),limits);
+        QCOMPARE(complete.pairChecks,limits.maximumPairChecks);
+        QVERIFY(complete.coverageComplete && !complete.limitReached);
+        QCOMPARE(complete.nets.first().state,pt::CopperNetState::Connected);
+        QCOMPARE(complete.nets.first().definiteGroups,1);
+        QCOMPARE(complete.nets.first().possibleGroups,1);
+        --limits.maximumPairChecks;
+        const auto limited=pt::analyzeCopper(b,netlist(),limits);
+        QCOMPARE(limited.pairChecks,limits.maximumPairChecks);
+        QVERIFY(!limited.coverageComplete && limited.limitReached);
+        QCOMPARE(limited.nets.first().state,pt::CopperNetState::Indeterminate);
+    }
+
+    void analysisKeepsOriginalOwner_data() {
+        QTest::addColumn<QString>("stage");
+        for (auto stage : {"start", "close", "finish", "details", "insert", "before-insert"})
+            QTest::newRow(stage) << QString::fromLatin1(stage);
+    }
+    void analysisKeepsOriginalOwner() {
+        QFETCH(QString,stage);
+        auto first=std::make_shared<pt::BoardDocument>(board());
+        first->workingRevision=10;
+        first->embeddedNetlist=std::make_shared<pt::Netlist>(netlist());
+        first->texts.append({{0,0},10,0,1,1,false,QStringLiteral("OLD")});
+        auto next=std::make_shared<pt::BoardDocument>(board());
+        next->workingRevision=11;
+        next->embeddedNetlist=std::make_shared<pt::Netlist>(netlist());
+        pt::NetlistBrowser browser;
+        browser.setBoard(first);
+        auto* button=browser.findChild<QPushButton*>(QStringLiteral("copperAnalyze"));
+        auto* details=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        auto* issues=browser.findChild<QListWidget*>(QStringLiteral("copperCoverageIssues"));
+        auto* box=browser.findChild<QWidget*>(QStringLiteral("copperCoverageBox"));
+        QVERIFY(button && details && issues && box);
+        QSignalSpy finished(&browser,&pt::NetlistBrowser::copperAnalysisFinished);
+        bool switched=false;
+        const bool starting=stage=="start" || stage=="close";
+        auto replace=[&] {
+            if (switched) return;
+            switched=true;
+            if (stage=="close") browser.setBoard({});
+            else browser.setBoard(next);
+            if (!starting) browser.runCopperAnalysis();
+        };
+        if (!starting) browser.runCopperAnalysis();
+        if (stage=="details") connect(details,&QPlainTextEdit::textChanged,&browser,replace,Qt::SingleShotConnection);
+        else if (stage=="before-insert") connect(issues->model(),&QAbstractItemModel::rowsAboutToBeInserted,&browser,replace,Qt::SingleShotConnection);
+        else if (stage=="insert") connect(issues->model(),&QAbstractItemModel::rowsInserted,&browser,replace,Qt::SingleShotConnection);
+        else connect(&browser,&pt::NetlistBrowser::padsHighlighted,&browser,replace,Qt::SingleShotConnection);
+        if (starting) {
+            browser.runCopperAnalysis();
+            QVERIFY(switched);
+            QVERIFY(!browser.copperAnalysisRunning());
+            QVERIFY(browser.findChildren<QFutureWatcherBase*>().isEmpty());
+            if (stage=="close") {
+                QVERIFY(!button->isEnabled());
+                QVERIFY(!browser.netlist());
+                browser.setBoard(next);
+            }
+            QVERIFY(button->isEnabled());
+            QVERIFY(!details->toPlainText().contains(QStringLiteral("正在后台执行")));
+            browser.runCopperAnalysis();
+        }
+        QTRY_VERIFY(switched);
+        QTRY_VERIFY(browser.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(finished.size(),1);
+        QVERIFY(!browser.copperAnalysisRunning() && button->isEnabled());
+        QCOMPARE(browser.netlist(),next->embeddedNetlist.get());
+        QCOMPARE(issues->count(),0);
+        QVERIFY(box->isHidden());
+        QVERIFY(details->toPlainText().contains(QStringLiteral("当前工作文档修订：11")));
+        QVERIFY(!details->toPlainText().contains(QStringLiteral("OLD")));
+    }
+
+    void pendingAnalysisDoesNotMoveToAnotherBoard() {
+        auto first=std::make_shared<pt::BoardDocument>(board());
+        first->embeddedNetlist=std::make_shared<pt::Netlist>(netlist());
+        for (int i=0;i<3;++i) first->texts.append({{0,0},10,0,1,1,false,QStringLiteral("OLD")});
+        auto next=std::make_shared<pt::BoardDocument>(board());
+        next->embeddedNetlist=first->embeddedNetlist;
+        auto last=std::make_shared<pt::BoardDocument>(*next);
+        last->workingRevision=92;
+        pt::NetlistBrowser browser;
+        browser.setBoard(first);
+        auto* issues=browser.findChild<QListWidget*>(QStringLiteral("copperCoverageIssues"));
+        auto* button=browser.findChild<QPushButton*>(QStringLiteral("copperAnalyze"));
+        auto* details=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        QVERIFY(issues && button && details);
+        bool switched=false;
+        QSignalSpy finished(&browser,&pt::NetlistBrowser::copperAnalysisFinished);
+        connect(issues->model(),&QAbstractItemModel::rowsAboutToBeInserted,&browser,[&](const QModelIndex&,int row,int) {
+            if (row!=1 || switched) return;
+            switched=true;
+            browser.setBoard(next);
+            browser.runCopperAnalysis();
+            browser.setBoard(last);
+        });
+        browser.runCopperAnalysis();
+        QTRY_VERIFY(switched);
+        QTRY_VERIFY(browser.findChildren<QFutureWatcherBase*>().isEmpty());
+        QVERIFY(!browser.copperAnalysisRunning() && button->isEnabled());
+        QCOMPARE(finished.size(),0);
+        QCOMPARE(issues->count(),0);
+        QVERIFY(!details->toPlainText().contains(QStringLiteral("当前工作文档修订")));
+        browser.runCopperAnalysis();
+        QTRY_COMPARE(finished.size(),1);
+        QVERIFY(details->toPlainText().contains(QStringLiteral("当前工作文档修订：92")));
+    }
+
     void coverageIssuesKeepPrimitiveAndSourceIdentity() {
         auto b=board();
         b.tracks.append({{0,0},{200,0},10,1,0,{21,0}});

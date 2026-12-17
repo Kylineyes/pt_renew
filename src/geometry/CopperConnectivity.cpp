@@ -244,8 +244,11 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         if (result.pairChecks%64==0 && timer.elapsed()>=qMax<qint64>(0,limits.maximumMilliseconds)) {
             result.limitReached=true;unknown(QStringLiteral("接触分析超过时间预算，结果不完整。"));stopped=true;break;
         }
-        if (++result.pairChecks>qMax<qsizetype>(0,limits.maximumPairChecks)) { result.limitReached=true;unknown(QStringLiteral("候选比较次数达到上限，结果不完整。"));stopped=true;break; }
+        if (result.pairChecks>=qMax<qsizetype>(0,limits.maximumPairChecks)) { result.limitReached=true;unknown(QStringLiteral("候选比较次数达到上限，结果不完整。"));stopped=true;break; }
+        ++result.pairChecks;
         if (!(x.layers&y.layers) || !x.bounds.intersects(y.bounds)) continue;
+        // 明确接触也必在可能图中合并；已同属明确组的候选仍计入预算，但无需再求交。
+        if (definite.find(left)==definite.find(right)) continue;
         if (positiveIntersection(x.inside,y.inside)) { definite.join(left,right);possible.join(left,right); }
         else if (x.outside.intersects(y.outside)) possible.join(left,right);
     }
