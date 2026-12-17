@@ -89,7 +89,7 @@
 
 `MainWindow.cpp:475` 只保护通用命令消息；`:599–638` 在加载时仍允许旧板移动/删除/历史操作，`publishWorkingDocument()` 用 10 秒编辑提示覆盖加载消息，超时后也不恢复持续提示。原策略允许旧工作副本继续编辑，本轮不改变此策略。
 
-归入[EX-030](../../exploration-backlog.md#ex-030)。在载入闸门未释放时依次移动、删除、撤销/重做，核 StatusBar Name 持续体现加载，任务完成/放弃后再清除。复用现有[状态栏可访问性测试](../../reference/editing/mainwindow-load-lifecycle.md#loading-status-accessibility)，无需为取证给产品加延时。
+归入[EX-030](../../exploration-backlog.md#ex-030)。在载入闸门未释放时依次移动、删除、撤销/重做，核 StatusBar Name 持续体现加载，任务完成/放弃后再清除。复用现有[状态栏可访问性测试](../../reference/editing/mainwindow-load-lifecycle.md#loading-status-accessibility)，无需为取证给产品加延时。后续开发版另修复了[菜单临时提示与模态框返回覆盖读取错误](../../reference/editing/mainwindow-load-lifecycle.md#loading-menu-status)，不回填旧候选。
 
 <a id="cpp-fix-integration"></a>
 

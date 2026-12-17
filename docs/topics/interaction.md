@@ -68,7 +68,7 @@
 
 文字按近似边界选择，八角／圆角焊盘仍有近似轮廓。[40 万端点对照](../reference/board/measurement-snap.md#column-cost)显示同列捕捉可通过列内二分缩短查询，但部分分布建索引变慢；不代表最大板图的帧率、延迟或制造测量精度。
 
-[探索 EX-027](../exploration-backlog.md#ex-027)。[单次解析与载入实测](../verification/product/editing-stability-windows.md#load-policy-cost)已区分后台和主线程发布，满板不再开放无法写出的新增操作。历史[空行填充板对照](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)只测了加载信号间隔；默认布局下拖动分隔条虽能避开文件菜单，也会缩短页签，[Windows 实测](../verification/product/editing-stability-windows.md#timing)证实缩窄后实际出现标题省略，不能据 UIA 仍返回全名判为未裁切。
+[探索 EX-027](../exploration-backlog.md#ex-027)。[单次解析与载入实测](../verification/product/editing-stability-windows.md#load-policy-cost)已区分后台和主线程发布，满板不再开放无法写出的新增操作。[编辑时复用映射](../verification/product/editing-stability-windows.md#edit-remap)降低同步耗时，未解决密集焊盘板的绘制成本。加载时[菜单和定位](../reference/editing/mainwindow-load-lifecycle.md#loading-menu-status)不再覆盖持续提示。历史[空行填充板对照](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)只测了加载信号间隔；默认布局下拖动分隔条虽能避开文件菜单，也会缩短页签，[Windows 实测](../verification/product/editing-stability-windows.md#timing)证实缩窄后实际出现标题省略，不能据 UIA 仍返回全名判为未裁切。
 
 ## 下一步怎样推进
 
