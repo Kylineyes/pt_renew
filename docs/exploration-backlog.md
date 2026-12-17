@@ -340,7 +340,7 @@
 
 ### EX-027 最大板图、索引、编辑历史与网表映射性能
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi；分支：perf/v52-budget、test/v52-history；会话／证据：Pi 01a28259-fbf3-74a6-b80e-efafff7ba04a，`.local-analysis/priority-one/v52/`，深历史与铜分析预算。
 - 类型：规模验证。依赖：无，可先独立研究。
 - 原文细节：[捕捉负载](reference/board/measurement-snap.md#explore-ex-027)；[映射负载](reference/board/netlist-compatibility.md#explore-ex-027)；[编辑历史](history/editing/basic-editing.md#explore-ex-027)；[交互性能](topics/interaction.md#explore-ex-027)；[空行索引](verification/product/engineering-review.md#blank-line-budget)。
 - 已知：[40 万端点同列／离群／网格](reference/board/measurement-snap.md#column-cost)已测建索引、查询及进程峰值工作集；同列二分优化不解决跨列密集和重叠最坏情形。[网表规模对照](verification/product/editing-stability-windows.md#net-scale)已测单网和 2 万网络各 20 万节点，UI 重映射仍在百毫秒级，Windows 前景交互待补。2026-12-10 静态审查发现另存对每个物理行存两个 qsizetype 区间，64 MiB 空行输入的区间内容可接近 1 GiB；后续已取得资源红灯并复用严格解析布局修复，同一8MiB样本峰值提交增量约193MiB→8MiB，修复64MiB样本字节相同；详见[父集成](verification/product/engineering-review.md#cpp-fix-integration)。[空行板自然加载](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)中解除加载到板图成功仍有显著间隔；[单次解析对照](verification/product/editing-stability-windows.md#load-policy-cost)已移除主线程二次解析，测至 199999 条规范 FT，并修复满板入口。[密集匹配与编辑](verification/product/editing-stability-windows.md#edit-remap)已测 199996 焊盘、纯走线大板的快照分离与移动／删除／历史，走线编辑可复用引脚映射。[画布分项](verification/product/editing-stability-windows.md#canvas-cost)已测命中分层、首次与后续捕捉、切网和缩放，固定视图可复用受限底图，首次捕捉承担排序。仍需测量深历史、铜分析、含文字或分数倍率下的连续交互、长时平移与完整重绘。
@@ -395,7 +395,7 @@
 
 ### EX-034 铜分析迟到结果的有效竞争与覆盖失效
 
-- 状态：受阻；负责人：协调 Pi；分支：test/async-window-overlap；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。已核铜分析门内采图；外部放行待 EX-035。
+- 状态：研究中；负责人：主会话与 Pi；分支：perf/v52-budget、test/v52-copper；会话／证据：Pi 01a28259-fc00-72ee-83c9-c32e41145b07，`.local-analysis/priority-one/v52/`。只核铜分析启动和发布期间的同步重入，正式外测仍待 EX-035。
 - 类型：并发验证。依赖：[EX-035](#ex-035)。
 - 原文细节：[竞争续验](history/async/async-races-adaptive.md#explore-ex-034)；[正对照](history/async/async-gui-recovered-120.md#explore-ex-034)；[本批离屏](verification/async/async-result-boundaries.md#worker-overlap)。
 - 已知：旧候选删除后丢弃仅在 aborted 路径观察到。本批离屏及[开发版 Windows](verification/async/async-result-boundaries.md#worker-window)已核真实算法进入、删除发布、放行、返回、回调丢弃和覆盖清空；仍缺正式客户端门内先读图及有效外部 release。
