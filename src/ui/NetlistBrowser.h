@@ -43,7 +43,9 @@ private:
     QComboBox* m_source=nullptr;
     bool m_useExternal=true;
     QListWidget* m_nets=nullptr;
-    QListWidget* m_nodes=nullptr;
+    class NodeListModel;
+    NodeListModel* m_nodes=nullptr;
+    int m_matchCount=0;
     QWidget* m_coverageBox=nullptr;
     QLabel* m_coverageStatus=nullptr;
     QListWidget* m_coverageIssues=nullptr;
