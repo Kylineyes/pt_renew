@@ -155,6 +155,47 @@ private slots:
         canvas.setDocument(nullptr); QVERIFY(!canvas.document());
     }
 
+    void largeCanvasMatchesDirectPainting() {
+        auto board=std::make_shared<pt::BoardDocument>();
+        for (int i=0;i<5000;++i)
+            board->pads.append({{qreal((i%100)*40),qreal((i/100)*40)},32,28,1+i%4,12,0,13});
+        board->tracks.append({{0,1000},{3960,1000},24,1});
+        board->vias.append({{2000,1000},40,10});
+        board->fills.append({QRectF(0,0,120,120),6});
+        auto directBoard=std::make_shared<pt::BoardDocument>(*board);
+        // 层 6 全程隐藏；改用不绘制的文字走直绘路径，保持图元数和板框不变。
+        directBoard->fills.clear();
+        directBoard->texts.append({{100,100},10,0,1,6,false,QStringLiteral("X")});
+        QCOMPARE(directBoard->bounds(),board->bounds());
+        pt::BoardCanvas cached, direct;
+        auto both=[&](auto apply) {
+            apply(cached); apply(direct);
+            const auto expected=direct.grab().toImage();
+            QVERIFY(!expected.isNull());
+            QCOMPARE(cached.grab().toImage(),expected);
+        };
+        cached.setDocument(board);
+        direct.setDocument(directBoard);
+        both([](auto& c){ c.resize(777,581); c.setLayerVisible(6,false); });
+        both([](auto& c){ c.setNetPads({50,2540,3542}); });
+        both([](auto& c){ c.setNetPads({}); c.setGridVisible(false); });
+        both([](auto& c){ c.zoomIn(); });
+        both([](auto& c){ c.centerOn({1133.25,858.75}); });
+        both([](auto& c){ c.setLayerVisible(13,false); });
+        both([](auto& c){ c.setLayerVisible(13,true); c.resize(853,601); });
+        both([](auto& c){ c.resetView(); });
+        auto edit=[](const auto& original) {
+            auto next=std::make_shared<pt::BoardDocument>(*original);
+            next->tracks[0].start.setY(1700);
+            return next;
+        };
+        cached.setDocument(edit(board),true);
+        direct.setDocument(edit(directBoard),true);
+        both([](auto& c){ c.setTrackPlacementPreview(true,12,1,QPointF(100,100),QPointF(3500,1600)); });
+        both([](auto& c){ c.setTrackPlacementPreview(false); });
+        both([](auto& c){ c.setDocument({}); });
+    }
+
     void layerCheckboxFollowsMouseAndPanelCanBeRestored() {
         pt::MainWindow window; window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));

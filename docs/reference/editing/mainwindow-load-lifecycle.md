@@ -81,6 +81,14 @@ v50 修复前，在视图菜单用下方向键选中命令后按 Esc 或 R，Qt 
 
 现在主窗加载时不接受临时状态提示，空提示只清除先前菜单提示对应的文字。若命令开始时或返回时正在加载，则不发通用命令提示；定位元件和未覆盖图元也不覆盖正在读取的消息。未在菜单关闭后用定时器补写旧状态。[主窗回归](../../../tests/MainWindowReentryTests.cpp)复核实际菜单、非空临时提示及“关于”框交付，检查状态文字、Qt 无障碍 Name、原文档和读取对象回收；[编辑回归](../../../tests/EditingTests.cpp)另核两个定位入口。见[联合验证](../../verification/product/editing-stability-windows.md#edit-remap)。
 
+<a id="placement-load-owner"></a>
+
+### 取消放置时的读取归属与动作刷新
+
+读取请求还没创建 watcher，取消走线预览就可能同步禁用撤销，槽内可以成功打开另一块板。若返回后才领取读取代次，反而会让较早的请求覆盖新板。`requestBoardRead`（含附带 NET）和 `inspectFile` 都在取消前取得文件状态；返回时检查载入和保存代次、修订、工作文档与原件，过期则不再启动或作废读取。
+
+动作启用状态另有发布次序。关板使移动命令禁用时，槽内可能换板并选择另一条可编辑走线。只看文件代次也不能覆盖同一板上的换选。`updateEditingActions` 在同步通知后检查是否已发生嵌套刷新，避免将旧选择的禁用值写给新选择的删除命令。此序号不代表后台请求完成或回收。[三个反例与实际主窗](../../verification/product/editing-stability-windows.md#canvas-cost)只验证受控重入，不替代独立客户端。
+
 <a id="startup-close-order"></a>
 
 ### 启动关板的通知、清空和修订不是同一件事

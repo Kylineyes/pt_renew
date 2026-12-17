@@ -82,8 +82,9 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     m_document = std::move(document);
     m_netPads.clear();
     m_panning=false;
+    m_background = {};
+    m_snapIndex.reset();
     m_hitTester.setDocument(m_document);
-    m_snapIndex.setDocument(m_document.get());
     // 同步槽也能读到新文档的完整说明；视觉换行不改变无障碍文本。
     setAccessibleDescription(m_document ? noticeFor(*m_document).text() : QString());
     if (generation != m_documentGeneration) return;
@@ -128,6 +129,7 @@ bool BoardCanvas::focusPad(qsizetype index) {
 void BoardCanvas::setLayerVisible(int layer, bool visible) {
     clearSnapPreview();
     if (visible) m_visibleLayers.insert(layer); else m_visibleLayers.remove(layer);
+    m_background = {};
     emit trackPlacementContextChanged();
     if (m_selection && m_document && !visible && primitiveLayer(*m_document,*m_selection)==layer) {
         clearSelection();
@@ -177,6 +179,7 @@ void BoardCanvas::centerOn(const QPointF& position) {
     const auto center=m_document?m_boardBounds.center():QPointF();
     const qreal scale=baseScale()*m_zoom;
     m_pan=QPointF((center.x()-position.x())*scale,(position.y()-center.y())*scale);
+    m_background = {};
     m_lastPickScreen.reset();
     update(); emit viewChanged();
 }
@@ -230,10 +233,11 @@ void BoardCanvas::setMeasurementSnapEnabled(bool enabled) {
     update(); emit measurementChanged();
 }
 
-std::optional<SnapPoint> BoardCanvas::measurementSnapAt(const QPointF& screen) const {
+std::optional<SnapPoint> BoardCanvas::measurementSnapAt(const QPointF& screen) {
     if (!m_measurementMode || !m_measurementSnap || !m_document) return {};
+    if (!m_snapIndex) m_snapIndex.emplace().setDocument(m_document.get());
     // 捕捉半径保持为10个逻辑像素，不随缩放改变屏幕操作距离。
-    return m_snapIndex.nearest(screenToBoard(screen), 10.0 / (baseScale() * m_zoom), m_visibleLayers);
+    return m_snapIndex->nearest(screenToBoard(screen), 10.0 / (baseScale() * m_zoom), m_visibleLayers);
 }
 
 void BoardCanvas::clearSnapPreview() {
@@ -252,11 +256,13 @@ void BoardCanvas::resizeEvent(QResizeEvent* event) {
                                   qMax(1,event->oldSize().height()-100)/qMax(1.0,m_boardBounds.height()));
         if (previous>0) m_pan*=baseScale()/previous;
     }
+    m_background = {};
     QWidget::resizeEvent(event);
     update();
 }
 
 void BoardCanvas::setGridVisible(bool visible) {
+    m_background = {};
     m_gridVisible = visible;
     update();
     emit viewChanged();
@@ -268,6 +274,7 @@ void BoardCanvas::zoomOut() { zoomAt(0.8, rect().center()); }
 void BoardCanvas::centerView() {
     clearSnapPreview();
     m_pan = {};
+    m_background = {};
     update();
     emit viewChanged();
 }
@@ -285,6 +292,7 @@ void BoardCanvas::zoomAt(qreal factor, const QPointF& anchor) {
     const QPointF origin = center + m_pan;
     m_pan = anchor + (origin - anchor) * (next / m_zoom) - center;
     m_zoom = next;
+    m_background = {};
     update();
     emit viewChanged();
 }
@@ -297,8 +305,14 @@ QString BoardCanvas::documentNotice() const {
     return fontMetrics().horizontalAdvance(line)<=width()-32 ? line : notice.summary+QLatin1Char('\n')+notice.limit;
 }
 
-void BoardCanvas::paintEvent(QPaintEvent*) {
-    QPainter painter(this);
+void BoardCanvas::applyBoardTransform(QPainter& painter) const {
+    painter.translate(QPointF(rect().center()) + m_pan);
+    const qreal scale = baseScale() * m_zoom;
+    painter.scale(scale, -scale);
+    painter.translate(-m_boardBounds.center());
+}
+
+void BoardCanvas::drawBackground(QPainter& painter) const {
     painter.fillRect(rect(), QColor(26, 30, 35));
     const QPointF origin = QPointF(rect().center()) + m_pan;
     if (m_gridVisible) {
@@ -318,11 +332,44 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
     painter.drawLine(origin + QPointF(0, -12), origin + QPointF(0, 12));
     if (m_document) {
         painter.save();
-        painter.translate(QPointF(rect().center()) + m_pan);
-        const qreal scale = baseScale() * m_zoom;
-        painter.scale(scale, -scale);
-        painter.translate(-m_boardBounds.center());
+        applyBoardTransform(painter);
         drawBoard(painter, *m_document, m_visibleLayers);
+        painter.restore();
+    }
+}
+
+void BoardCanvas::paintBackground(QPainter& painter) {
+    // 只缓存网格与板图，不含选择、网络和测量。分数缩放的像素相位、文字的字体环境可能改变。
+    const qreal ratio = devicePixelRatioF();
+    const QSize pixels = size() * ratio;
+    constexpr qint64 maxPixels = 8 * 1024 * 1024;
+    if (!m_document || m_document->primitiveCount() < 5000 || !m_document->texts.isEmpty()
+        || ratio != std::floor(ratio) || qint64(pixels.width()) * pixels.height() > maxPixels) {
+        m_background = {};
+        drawBackground(painter);
+        return;
+    }
+    if (m_background.size() != pixels || m_background.devicePixelRatio() != ratio) {
+        m_background = QImage(pixels, QImage::Format_RGB32);
+        if (m_background.isNull()) {
+            drawBackground(painter);
+            return;
+        }
+        m_background.setDevicePixelRatio(ratio);
+        QPainter background(&m_background);
+        background.setWindow(rect());
+        background.setViewport(rect());
+        drawBackground(background);
+    }
+    painter.drawImage(QPointF(), m_background);
+}
+
+void BoardCanvas::paintEvent(QPaintEvent*) {
+    QPainter painter(this);
+    paintBackground(painter);
+    if (m_document) {
+        painter.save();
+        applyBoardTransform(painter);
         if (!m_netPads.isEmpty()) {
             QPen netPen(QColor(100,240,220));netPen.setCosmetic(true);netPen.setWidthF(2);
             painter.setPen(netPen);painter.setBrush(Qt::NoBrush);
@@ -460,6 +507,7 @@ void BoardCanvas::mousePressEvent(QMouseEvent* event) {
 void BoardCanvas::mouseMoveEvent(QMouseEvent* event) {
     if (m_panning) {
         m_pan += event->position() - m_lastMouse;
+        m_background = {};
         m_lastMouse = event->position();
         update();
         event->accept();

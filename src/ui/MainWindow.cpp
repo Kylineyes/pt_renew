@@ -584,9 +584,10 @@ void MainWindow::requestOpenFileWithNetlist(const QString& path, const QString& 
 }
 
 void MainWindow::requestBoardRead(const QString& path, std::optional<QString> netlistPath) {
+    const auto before = fileState();
     cancelTrackPlacement();
-    // 保留当前工作副本直至读取成功；失败、取消或迟到的结果不能丢弃修改。
-    if (m_loading) return;
+    // 取消预览也会同步发布动作状态，槽内可能已有后继读取或换板。
+    if (!isCurrent(before) || m_loading) return;
     const quint64 generation = ++m_loadGeneration;
     if (!updateLoadState(generation, true)) return;
     auto* watcher = new QFutureWatcher<TrackCreationPolicy::CheckedBoard>(this);
@@ -629,8 +630,9 @@ bool MainWindow::invalidatePendingLoad() {
 }
 
 bool MainWindow::inspectFile(const QString& path) {
+    const auto before = fileState();
     cancelTrackPlacement();
-    if (!invalidatePendingLoad()) return false;
+    if (!isCurrent(before) || !invalidatePendingLoad()) return false;
     const auto generation = m_loadGeneration;
     return applyReadResult(TrackCreationPolicy::readForEditing(path), path, generation);
 }
@@ -734,27 +736,38 @@ bool MainWindow::selectedTrackEditable() const {
 }
 
 void MainWindow::updateEditingActions() {
+    // QAction 的同步通知可重新选线或换板；嵌套刷新接管后不能再发布外层计算的值。
+    const auto generation = ++m_editActionsGeneration;
     const bool placing = trackPlacement().state() != TrackPlacementState::Idle;
     // Qt 模态本身阻止用户访问后台动作；不要把临时模态状态留在 QAction 的启用状态里。
     const auto rejection = trackPlacementEntryRejection(false);
     auto* place = m_actions.value(QStringLiteral("place.track"));
     place->setEnabled(rejection.isEmpty());
+    if (generation != m_editActionsGeneration) return;
     place->setToolTip(rejection.isEmpty()
         ? QStringLiteral("放置 12 mil 自由走线；须明确选择可见顶层或底层，编辑后另存新文件。") : rejection);
+    if (generation != m_editActionsGeneration) return;
     place->setStatusTip(place->toolTip());
+    if (generation != m_editActionsGeneration) return;
     const auto availability = rejection.isEmpty()
         ? QStringLiteral("新增自由走线：可用（12 mil；须明确选择可见顶层或底层）")
         : QStringLiteral("新增自由走线：不可用 — ") + rejection;
     if (m_trackAvailability->text() != availability)
         m_trackAvailability->setText(availability);
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("selection.clear"))->setEnabled(placing || m_canvas->measurementMode()
         || m_canvas->selection().has_value() || m_canvas->focusedComponent().has_value());
+    if (generation != m_editActionsGeneration) return;
     const bool editable = selectedTrackEditable();
     m_actions.value(QStringLiteral("move.track"))->setEnabled(editable);
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("delete.track"))->setEnabled(editable);
+    if (generation != m_editActionsGeneration) return;
     const bool boardContext = !m_libraryBrowser->isActiveWindow();
     m_actions.value(QStringLiteral("edit.undo"))->setEnabled(boardContext && (placing || m_editSession.canUndo()));
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("edit.redo"))->setEnabled(boardContext && (placing || m_editSession.canRedo()));
+    if (generation != m_editActionsGeneration) return;
     const auto& original = m_editSession.original();
     m_actions.value(QStringLiteral("file.save_as"))->setEnabled(boardContext && !m_loading && original
         && original->sourceContext.isEmpty() && !original->sourceBytes.isEmpty());

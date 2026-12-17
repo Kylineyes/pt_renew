@@ -28,9 +28,9 @@ public:
     void setDocument(std::shared_ptr<const BoardDocument> document);
     QList<PrimitiveId> hitTest(const QPointF& position, qreal toleranceMil, const QSet<int>& visible) const;
 private:
-    struct Item { PrimitiveId id; QRectF bounds; int layer; };
+    struct Item { PrimitiveId id; QRectF bounds; };
     std::shared_ptr<const BoardDocument> m_document;
-    QList<Item> m_items;
+    std::array<QList<Item>, 14> m_layers;
 };
 
 }

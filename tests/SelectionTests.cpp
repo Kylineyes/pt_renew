@@ -121,6 +121,24 @@ private slots:
         QVERIFY(tester.hitTest({std::numeric_limits<qreal>::infinity(),0},1,{1}).isEmpty());
         tester.setDocument(nullptr); QVERIFY(tester.hitTest({0,0},1,{1}).isEmpty());
     }
+    void layerBucketsPreserveReverseDrawOrder() {
+        using Kind=pt::PrimitiveKind;
+        auto board=std::make_shared<pt::BoardDocument>();
+        board->fills.append({QRectF(-20,-20,40,40),1});
+        for (const int layer : {1,6,1,13,7,0,14})
+            board->tracks.append({{-20,0},{20,0},10,layer});
+        board->pads.append({{0,0},30,30,2,10,0,1});
+        board->pads.append({{0,0},30,30,2,10,0,13});
+        board->vias.append({{0,0},20,10});
+        pt::BoardHitTester tester;
+        tester.setDocument(board);
+        const QList<pt::PrimitiveId> expected{{Kind::Track,4},{Kind::Via,0},{Kind::Pad,1},{Kind::Track,3},
+            {Kind::Pad,0},{Kind::Track,2},{Kind::Track,0},{Kind::Fill,0},{Kind::Track,1}};
+        QCOMPARE(tester.hitTest({0,0},0,{0,1,6,7,13,14}),expected);
+        QCOMPARE(tester.hitTest({0,0},0,{1}),expected.mid(4,4));
+        tester.setDocument(std::make_shared<pt::BoardDocument>());
+        QVERIFY(tester.hitTest({0,0},0,{1,6,7,13}).isEmpty());
+    }
     void sourceRowsAndOwnershipSurviveParsing() {
         const QByteArray bytes(
             "PCB FILE 4\nCOMP\nU9\nDIP\nComment\n10 20 60 0 10 7\n20 30 60 0 10 7\n100 200 1 1 2\n"

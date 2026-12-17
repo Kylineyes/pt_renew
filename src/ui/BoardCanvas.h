@@ -3,6 +3,7 @@
 #include "geometry/BoardGeometry.h"
 #include "geometry/EndpointSnapIndex.h"
 #include "domain/Measurement.h"
+#include <QImage>
 #include <QPointF>
 #include <QSet>
 #include <QWidget>
@@ -75,8 +76,12 @@ protected:
 private:
     qreal baseScale() const;
     void zoomAt(qreal factor, const QPointF& anchor);
-    std::optional<SnapPoint> measurementSnapAt(const QPointF& screen) const;
+    std::optional<SnapPoint> measurementSnapAt(const QPointF& screen);
     void clearSnapPreview();
+    void applyBoardTransform(QPainter& painter) const;
+    void drawBackground(QPainter& painter) const;
+    void paintBackground(QPainter& painter);
+    QImage m_background;
     bool m_trackPlacementMode = false;
     int m_trackWidth = 0, m_trackLayer = 0;
     std::optional<QPointF> m_trackStart, m_trackEnd;
@@ -100,7 +105,7 @@ private:
     std::optional<QPointF> m_measurementStart;
     std::optional<Measurement> m_measurement;
     bool m_measurementSnap = false;
-    EndpointSnapIndex m_snapIndex;
+    std::optional<EndpointSnapIndex> m_snapIndex;
     std::optional<SnapPoint> m_snapPreview;
     std::optional<PrimitiveId> m_startAnchor;
     QList<qsizetype> m_netPads;
