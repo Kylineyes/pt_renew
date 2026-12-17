@@ -153,6 +153,32 @@ private slots:
         canvas.setDocument(board());
         QVERIFY(!canvas.measurement()); QVERIFY(!canvas.measurementSnapEnabled());
     }
+    void editInvalidatesLazySnapEvenWhenViewIsPreserved() {
+        pt::BoardCanvas canvas;
+        canvas.resize(900,650);
+        const auto original = board();
+        canvas.setDocument(original);
+        expose(canvas);
+        canvas.setMeasurementSnapEnabled(true);
+        canvas.setMeasurementMode(true);
+        hover(canvas,canvas.boardToScreen({100,100}).toPoint());
+        QVERIFY(canvas.snapPreview());
+        auto moved = std::make_shared<pt::BoardDocument>(*original);
+        moved->tracks[0].start = {200,200};
+        canvas.setDocument(moved,true);
+        QVERIFY(!canvas.snapPreview());
+        QVERIFY(canvas.measurementSnapEnabled());
+        canvas.setMeasurementMode(true);
+        pick(canvas,{200,200});
+        QCOMPARE(canvas.measurementStart(),std::optional<QPointF>(QPointF(200,200)));
+        hover(canvas,canvas.boardToScreen({100,100}).toPoint());
+        QVERIFY(!canvas.snapPreview());
+        canvas.setDocument(original,true);
+        canvas.setMeasurementMode(true);
+        hover(canvas,canvas.boardToScreen({100,100}).toPoint());
+        QVERIFY(canvas.snapPreview());
+        QCOMPARE(canvas.snapPreview()->position,QPointF(100,100));
+    }
     void screenRadiusHiddenLayersAndPreviewLifecycle() {
         pt::BoardCanvas canvas; canvas.resize(900,650); canvas.setDocument(board()); expose(canvas);
         canvas.setMeasurementSnapEnabled(true); canvas.setMeasurementMode(true);

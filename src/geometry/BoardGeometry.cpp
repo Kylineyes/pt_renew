@@ -240,47 +240,49 @@ QString componentDescription(const BoardDocument& board, qsizetype index) {
 
 void BoardHitTester::setDocument(std::shared_ptr<const BoardDocument> document) {
     m_document=std::move(document);
-    m_items.clear();
+    m_layers = {};
     if (!m_document) return;
     const auto& board=*m_document;
-    auto append=[&](PrimitiveKind kind, qsizetype count, int layer) {
+    auto append=[&](PrimitiveKind kind, qsizetype count) {
         for (qsizetype index=0;index<count;++index) {
             const PrimitiveId id{kind,index};
-            if (primitiveLayer(board,id)==layer) {
-                const auto box=primitiveBounds(board,id);
-                if (!box.isEmpty()) m_items.append({id,box,layer});
-            }
+            const int layer=primitiveLayer(board,id);
+            if (layer < 1 || layer >= int(m_layers.size())) continue;
+            const auto box=primitiveBounds(board,id);
+            if (!box.isEmpty()) m_layers[layer].append({id,box});
         }
     };
-    // 与渲染顺序一致：结果逆序返回，优先选择上方可见图层和后绘制图元。
-    for (int layer : boardLayerDrawOrder) {
-        append(PrimitiveKind::Fill,board.fills.size(),layer);
-        append(PrimitiveKind::Track,board.tracks.size(),layer);
-        append(PrimitiveKind::Arc,board.arcs.size(),layer);
-        append(PrimitiveKind::Pad,board.pads.size(),layer);
-        if (layer==13) append(PrimitiveKind::Via,board.vias.size(),layer);
-        append(PrimitiveKind::Text,board.texts.size(),layer);
-    }
+    // 每层内部须保持渲染器的类型顺序和原始下标顺序。
+    append(PrimitiveKind::Fill,board.fills.size());
+    append(PrimitiveKind::Track,board.tracks.size());
+    append(PrimitiveKind::Arc,board.arcs.size());
+    append(PrimitiveKind::Pad,board.pads.size());
+    append(PrimitiveKind::Via,board.vias.size());
+    append(PrimitiveKind::Text,board.texts.size());
 }
 
 QList<PrimitiveId> BoardHitTester::hitTest(const QPointF& position, qreal toleranceMil, const QSet<int>& visible) const {
     QList<PrimitiveId> result;
     if (!m_document || !std::isfinite(position.x()) || !std::isfinite(position.y()) ||
         !std::isfinite(toleranceMil) || toleranceMil<0) return result;
-    for (auto item=m_items.crbegin();item!=m_items.crend();++item) {
-        if (!visible.contains(item->layer) || !item->bounds.adjusted(-toleranceMil,-toleranceMil,toleranceMil,toleranceMil).contains(position)) continue;
-        if (item->id.kind==PrimitiveKind::Track) {
-            // 对细线轮廓再描很粗的边会产生自交和空洞。圆头走线直接按到有限线段的距离命中。
-            const auto& track=m_document->tracks[item->id.index];
-            const auto delta=track.end-track.start;
-            const auto squared=QPointF::dotProduct(delta,delta);
-            const auto t=squared>0 ? std::clamp(QPointF::dotProduct(position-track.start,delta)/squared,0.0,1.0) : 0.0;
-            const auto offset=position-(track.start+t*delta);
-            if (std::hypot(offset.x(),offset.y())<=track.width/2.0+toleranceMil) result.append(item->id);
-            continue;
+    for (auto layer=boardLayerDrawOrder.crbegin();layer!=boardLayerDrawOrder.crend();++layer) {
+        if (!visible.contains(*layer)) continue;
+        const auto& items=m_layers[*layer];
+        for (auto item=items.crbegin();item!=items.crend();++item) {
+            if (!item->bounds.adjusted(-toleranceMil,-toleranceMil,toleranceMil,toleranceMil).contains(position)) continue;
+            if (item->id.kind==PrimitiveKind::Track) {
+                // 对细线轮廓再描很粗的边会产生自交和空洞。圆头走线直接按到有限线段的距离命中。
+                const auto& track=m_document->tracks[item->id.index];
+                const auto delta=track.end-track.start;
+                const auto squared=QPointF::dotProduct(delta,delta);
+                const auto t=squared>0 ? std::clamp(QPointF::dotProduct(position-track.start,delta)/squared,0.0,1.0) : 0.0;
+                const auto offset=position-(track.start+t*delta);
+                if (std::hypot(offset.x(),offset.y())<=track.width/2.0+toleranceMil) result.append(item->id);
+                continue;
+            }
+            const auto outline=primitiveOutline(*m_document,item->id);
+            if (outline.contains(position) || (toleranceMil>0 && stroke(outline,2*toleranceMil).contains(position))) result.append(item->id);
         }
-        const auto outline=primitiveOutline(*m_document,item->id);
-        if (outline.contains(position) || (toleranceMil>0 && stroke(outline,2*toleranceMil).contains(position))) result.append(item->id);
     }
     return result;
 }
