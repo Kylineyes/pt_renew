@@ -340,7 +340,7 @@
 
 ### EX-027 最大板图、索引、编辑历史与网表映射性能
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi；分支：perf/v49-net-browser、test/v49-net-scale；会话／证据：Pi 01a281f9-c9dd-7028-95cf-cec8ffc90c9f，`.local-analysis/priority-one/v49/`。本批测量网表映射和筛选。
 - 类型：规模验证。依赖：无，可先独立研究。
 - 原文细节：[捕捉负载](reference/board/measurement-snap.md#explore-ex-027)；[映射负载](reference/board/netlist-compatibility.md#explore-ex-027)；[编辑历史](history/editing/basic-editing.md#explore-ex-027)；[交互性能](topics/interaction.md#explore-ex-027)；[空行索引](verification/product/engineering-review.md#blank-line-budget)。
 - 已知：[40 万端点同列／离群／网格](reference/board/measurement-snap.md#column-cost)已测建索引、查询及进程峰值工作集；同列二分优化不解决跨列密集和重叠最坏情形。UI 线程映射响应性仍无基准。2026-12-10 静态审查发现另存对每个物理行存两个 qsizetype 区间，64 MiB 空行输入的区间内容可接近 1 GiB；后续已取得资源红灯并复用严格解析布局修复，同一8MiB样本峰值提交增量约193MiB→8MiB，修复64MiB样本字节相同；详见[父集成](verification/product/engineering-review.md#cpp-fix-integration)。[空行板自然加载](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)中解除加载到板图成功仍有显著间隔；[单次解析对照](verification/product/editing-stability-windows.md#load-policy-cost)已移除主线程二次解析，测至 199999 条规范 FT，并修复满板入口。仍需测量映射、写时复制、铜分析及连续交互。
@@ -362,7 +362,7 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：受阻；负责人：主会话与 Pi；分支：perf/v48-load-policy、test/v48-net-reentry；会话／证据：Pi 01a280c6-48c2-71c4-b9a5-6aa9cdc6bdf7，`.local-analysis/priority-one/v48/`。仍缺正式 CLI 自然送达与回收；H2 禁用旧资格。
+- 状态：研究中；负责人：主会话与 Pi；分支：perf/v49-net-browser、test/v49-startup；会话／证据：Pi 01a281f9-c9ee-7146-a27d-4adae5789cda，`.local-analysis/priority-one/v49/`。仅研究自然读取与新旧请求交叠，不启动 H2。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
 - 已知：[产品主窗](verification/product/parallel-save-hardening-live.md#ex030-target-windows)及[同批离线宿主](verification/product/parallel-save-hardening-live.md#ex030-target-host)已核部分重入保护。[正式 CLI 旧样本](verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只完成正常载入；[关板先后](verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)及[旧回调对照](verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)表明，B 的修订、空板、无网表和旧任务回收须分别取证。[离屏小板](verification/product/editing-stability-windows.md#startup-reclamation)已分别见证原 watcher 完成、销毁；[网表归属](reference/editing/mainwindow-load-lifecycle.md#net-owner-generation)已修复旧选框及后继板附带 NET 被旧任务挡住。[手动重选](reference/editing/mainwindow-load-lifecycle.md#net-manual-reopen)另核清空和换板后的按钮归属。[Windows 诊断九帧](verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核受控关板到 B 和正常退出，不是默认布局。[自然加载计时](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[早晚送达、页签拖动](verification/product/editing-stability-windows.md#timing)排除用安装耗时或裁切页签补证。[属性窗上移](verification/product/editing-stability-windows.md#stacked)在 Windows 受控关板后保留三页签，展开文件菜单与网表项净距 286 px。[H2 转场](verification/product/parallel-save-hardening-live.md#ex030-p2-late)是同步对照，[异步宿主](verification/product/parallel-save-hardening-live.md#ex030-h2-late)和[独立资格](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)不代替正式外部验收。[修复版现场链](verification/product/parallel-save-hardening-live.md#h2-renew-readiness)已核冻结、操作者原资格及无窗交接，未签发。[Windows 原生框](reference/editing/pcb-save-as.md#native-save-result)已核取消及同步换板后接受新路径拒写。
