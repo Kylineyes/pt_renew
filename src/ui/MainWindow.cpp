@@ -24,6 +24,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QStatusBar>
+#include <QStatusTipEvent>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDialog>
@@ -101,7 +102,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (m_canvas->focusPrimitive(id)) {
             m_selectionDock->show();m_selectionDock->raise();
             m_canvas->setFocus(Qt::ShortcutFocusReason);
-            statusBar()->showMessage(QStringLiteral("已定位未覆盖图元；仅改变视图与选择，隐藏图层保持关闭。"),8000);
+            if (!m_loading) statusBar()->showMessage(QStringLiteral("已定位未覆盖图元；仅改变视图与选择，隐藏图层保持关闭。"),8000);
         }
     });
     m_measureDock=new QDockWidget(QStringLiteral("两点测量（只读）"),this);
@@ -176,7 +177,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_componentBrowser,&ComponentBrowser::componentActivated,this,[this](qsizetype index) {
         if (m_canvas->focusComponent(index)) {
             m_canvas->setFocus(Qt::ShortcutFocusReason);
-            statusBar()->showMessage(QStringLiteral("已定位元件，仅改变视图，不移动元件。"),8000);
+            if (!m_loading) statusBar()->showMessage(QStringLiteral("已定位元件，仅改变视图，不移动元件。"),8000);
         }
     });
     connect(m_canvas, &BoardCanvas::interactionCancelRequested, this, &MainWindow::cancelTrackPlacement);
@@ -219,6 +220,12 @@ MainWindow::~MainWindow() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == this && event->type() == QEvent::StatusTip) {
+        // 收起菜单发来的空提示只能清除自己的文字，不能清掉嵌套事件循环中交付的读取结果。
+        const auto tip = static_cast<QStatusTipEvent*>(event)->tip();
+        if (m_loading || (tip.isEmpty() && statusBar()->currentMessage() != m_statusTip)) return true;
+        m_statusTip = tip;
+    }
     if (trackPlacement().state() != TrackPlacementState::Idle && event->type() == QEvent::KeyPress
         && (qobject_cast<QMenu*>(watched) || watched == menuBar())) {
         auto* key = static_cast<QKeyEvent*>(event);
@@ -447,6 +454,7 @@ void MainWindow::executeCommand(const QString& id) {
     const bool fileCommand = id == QStringLiteral("file.open") || id == QStringLiteral("file.close")
         || id == QStringLiteral("file.save_as") || id == QStringLiteral("app.exit");
     const auto before = fileState();
+    const bool startedDuringLoad = m_loading;
     const auto selection = m_canvas->selection();
     emit commandInvoked(id);
     // 命令通知可以同步换选或重开同一路径；旧命令不能转而编辑新的目标。
@@ -545,8 +553,9 @@ void MainWindow::executeCommand(const QString& id) {
                            "文字与部分轮廓为近似显示；不支持其它图元新增、自动布线或生产输出。")
                 .arg(QString::fromLatin1(ApplicationVersion)));
     }
-    // 后台读取期间保留用户可见且可访问的加载状态，不能被通用命令提示立即覆盖。
-    if (!m_loading && isCurrent(before)) statusBar()->showMessage(QStringLiteral("命令：%1").arg(id), 4000);
+    // 读取失败不会换板或改变修订，但其提示可能已在命令的模态框内交付。
+    if (!startedDuringLoad && !m_loading && isCurrent(before))
+        statusBar()->showMessage(QStringLiteral("命令：%1").arg(id), 4000);
 }
 
 void MainWindow::openNetlist(const QString& path) {
@@ -630,7 +639,9 @@ bool MainWindow::applyReadResult(const TrackCreationPolicy::CheckedBoard& checke
     if (generation != m_loadGeneration) return false;
     const auto& result = checked.read;
     if (!result.succeeded()) {
-        statusBar()->showMessage(QStringLiteral("读取失败：%1；当前工作副本和历史已保留。").arg(result.error), 15000);
+        auto reason = result.error;
+        if (reason.endsWith(QLatin1Char('.')) || reason.endsWith(QChar(u'。'))) reason.chop(1);
+        statusBar()->showMessage(QStringLiteral("读取失败：%1；当前工作副本和历史已保留。").arg(reason), 15000);
         if (generation != m_loadGeneration) return false;
         if (!m_editSession.document()) m_infoText->setPlainText(QStringLiteral("探测失败：%1\n未载入板图。").arg(result.error));
         if (generation == m_loadGeneration)
@@ -766,7 +777,7 @@ void MainWindow::publishWorkingDocument() {
     const auto edited = fileState();
     refreshBoardViews(true);
     if (!m_loading && isCurrent(edited))
-        statusBar()->showMessage(QStringLiteral("工作副本已更新；选择、测量与铜层结论已清除，外部网表已重新映射。可另存为新 PCB。"), 10000);
+        statusBar()->showMessage(QStringLiteral("工作副本已更新；选择、测量与铜层结论已清除，网表映射已同步。可另存为新 PCB。"), 10000);
 }
 
 bool MainWindow::saveAsFile(const QString& path, QString* error) {

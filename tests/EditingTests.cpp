@@ -621,6 +621,16 @@ private slots:
         const auto preservesLoading = [&] {
             return window.statusBar()->currentMessage() == loading && accessible->text(QAccessible::Name) == loading;
         };
+        auto* component = window.findChild<QPushButton*>(QStringLiteral("componentGo"));
+        QVERIFY(component && component->isEnabled());
+        component->click();
+        QVERIFY(canvas->focusedComponent());
+        QVERIFY2(preservesLoading(), "定位元件覆盖了加载提示");
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        QVERIFY(browser);
+        emit browser->primitiveActivated({pt::PrimitiveKind::Track,1});
+        QVERIFY(canvas->selection() && canvas->selection()->index == 1);
+        QVERIFY2(preservesLoading(), "定位未覆盖图元覆盖了加载提示");
         QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0}));
         QVERIFY(action(window, "move.track")->isEnabled()); QVERIFY(window.moveSelectedTrack({10,20}));
         QVERIFY2(preservesLoading(), "移线覆盖了加载提示");
