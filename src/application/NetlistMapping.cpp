@@ -23,8 +23,10 @@ NetlistMapping mapNetlist(const Netlist& netlist,const BoardDocument* board) {
     }
     for (auto it=components.cbegin();it!=components.cend();++it) if (it.value().size()>1)
         result.diagnostics.append(QStringLiteral("板上存在重复元件标号：%1；相关节点不视为唯一归属。").arg(it.key()));
-    QHash<QString,QSet<qsizetype>> memberships;
-    QHash<qsizetype,QSet<qsizetype>> physicalMemberships;
+    // 每个物理焊盘仅以一个完整标识进入 pins；同一焊盘的跨网冲突必然也是该标识的冲突。
+    // 只区分首次归属与跨网，负值一旦出现就不再恢复为单网。
+    QHash<QString,qsizetype> memberships;
+    constexpr qsizetype multipleNets=-1;
     QHash<QString,qsizetype> names;
     QSet<QString> duplicateNetNames;
     for (qsizetype i=0;i<netlist.nets.size();++i) {
@@ -35,9 +37,9 @@ NetlistMapping mapNetlist(const Netlist& netlist,const BoardDocument* board) {
         }
         names.insert(net.name,i);
         for (const auto& node:net.nodes) {
-            memberships[node.token].insert(i);
-            const auto matched=pins.value(node.token);
-            for (const auto pad:matched) physicalMemberships[pad].insert(i);
+            auto it=memberships.find(node.token);
+            if (it==memberships.end()) memberships.insert(node.token,i);
+            else if (it.value()!=i) it.value()=multipleNets;
         }
     }
     QSet<QString> declared,duplicateDeclarations;
@@ -62,6 +64,7 @@ NetlistMapping mapNetlist(const Netlist& netlist,const BoardDocument* board) {
     }
     for (const auto& net:netlist.nets) {
         ResolvedNet mapped; mapped.name=net.name;
+        mapped.nodes.reserve(net.nodes.size());
         if (!net.metadata.isEmpty()) result.diagnostics.append(QStringLiteral("网络 %1 含未解释元数据，映射仅覆盖显式节点。").arg(net.name));
         if (net.nodes.size()<2) result.diagnostics.append(QStringLiteral("网络 %1 的声明节点少于两个；不据此判断导通情况。").arg(net.name));
         QSet<QString> seen; QSet<qsizetype> unique;
@@ -76,8 +79,7 @@ NetlistMapping mapNetlist(const Netlist& netlist,const BoardDocument* board) {
                     item.ambiguous=item.ambiguous || components.value(ref).size()>1 || duplicateDeclarations.contains(ref);
                 }
             }
-            bool collision=memberships.value(node.token).size()>1;
-            for (const auto pad:item.pads) collision=collision || physicalMemberships.value(pad).size()>1;
+            const bool collision=memberships.value(node.token)==multipleNets;
             item.conflicting=collision;
             if (collision) ++result.conflicting;
             if (seen.contains(node.token)) { ++result.duplicates;item.status=QStringLiteral("同网络重复节点；未重复绘制。"); }

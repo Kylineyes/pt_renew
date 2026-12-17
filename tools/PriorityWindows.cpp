@@ -1051,7 +1051,7 @@ struct Scene {
         auto* query=browser->findChild<QLineEdit*>("netlistSearch");
         auto* status=browser->findChild<QLabel*>("netlistStatus");
         auto* nets=browser->findChild<QListWidget*>("netlistNets");
-        auto* nodes=browser->findChild<QListWidget*>("netlistNodes");
+        auto* nodes=browser->findChild<QListView*>("netlistNodes");
         auto* open=browser->findChild<QPushButton*>("netlistOpen");
         CHECK(details && issues && coverage && query && status && nets && nodes && open);
         browser->show();browser->raise();QTest::qWait(65);
@@ -1063,7 +1063,7 @@ struct Scene {
         auto view=[&](const char* stage) {
             const auto* source=browser->netlist();
             CHECK(source && !QApplication::activeModalWidget() && !QApplication::activePopupWidget());
-            CHECK(browser->mapping().resolved==2 && nodes->count()==2 && nets->currentRow()==0);
+            CHECK(browser->mapping().resolved==2 && nodes->model()->rowCount()==2 && nets->currentRow()==0);
             CHECK(!query->visibleRegion().isEmpty() && !details->visibleRegion().isEmpty()
                 && !nets->visibleRegion().isEmpty() && !status->visibleRegion().isEmpty());
             return frame(stage,{{"path",source->filePath},{"hash",source->sha256},{"resolved",browser->mapping().resolved},
@@ -1150,7 +1150,7 @@ struct Scene {
         auto* query=browser->findChild<QLineEdit*>("netlistSearch");
         auto* status=browser->findChild<QLabel*>("netlistStatus");
         auto* open=browser->findChild<QPushButton*>("netlistOpen");
-        auto* nodes=browser->findChild<QListWidget*>("netlistNodes");
+        auto* nodes=browser->findChild<QListView*>("netlistNodes");
         auto* details=browser->findChild<QPlainTextEdit*>("netlistDetails");
         CHECK(query && status && open && nodes && details && open->isEnabled() && !status->visibleRegion().isEmpty());
         if (!first) query->setText("SOURCE_A");
@@ -1168,7 +1168,7 @@ struct Scene {
             const auto doc=edit.document();
             CHECK(doc && doc.get()==canvas->document() && !edit.dirty() && !edit.canUndo() && !edit.canRedo());
             QJsonArray pads;
-            for (int i=0;i<nodes->count();++i) pads.append(nodes->item(i)->data(Qt::UserRole).toLongLong());
+            for (int i=0;i<nodes->model()->rowCount();++i) pads.append(nodes->model()->index(i,0).data(Qt::UserRole).toLongLong());
             QJsonObject record={{"board",doc->filePath},{"boardHash",doc->sha256},{"tracks",doc->tracks.size()},
                 {"path",source?source->filePath:QString()},{"hash",source?source->sha256:QString()},
                 {"resolved",browser->mapping().resolved},{"pads",pads},{"details",details->toPlainText()},
@@ -1214,7 +1214,7 @@ struct Scene {
         if (swap) CHECK(loaded.isEmpty() && !browser->netlist() && !browser->mapping().resolved);
         else {
             CHECK(loaded.size()==1 && loaded.first().first().toBool()==!bad && browser->netlist()
-                  && browser->mapping().resolved==2 && nodes->count()==2);
+                  && browser->mapping().resolved==2 && nodes->model()->rowCount()==2);
             if (bad) CHECK(browser->netlist()==prior && query->text()=="SOURCE_A" && details->toPlainText()==priorDetails
                            && status->text().contains("网络块缺少 )。"));
             else CHECK(browser->netlist()->filePath==target && browser->netlist()->sha256==choose.expectedHash);
