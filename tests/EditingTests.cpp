@@ -182,6 +182,50 @@ private slots:
         session.reset(board); QVERIFY(!session.canUndo()); QVERIFY(!session.canRedo());
     }
 
+    void deepHistoryBranchDoesNotRecoverDiscardedSavePoint() {
+        const auto original=pt::LegacyPcbReader::parse(boardBytes()).document;
+        QVERIFY(original);
+        pt::BoardEditSession session;
+        session.reset(original);
+        const pt::PrimitiveId track{pt::PrimitiveKind::Track,0};
+        const auto base=session.revision();
+        constexpr int depth=4096;
+        for (int i=1;i<=depth;++i) {
+            std::weak_ptr<const pt::BoardDocument> previous=session.document();
+            QVERIFY(session.moveTrack(track,session.revision(),{1,0}));
+            QVERIFY(previous.expired());
+            if (i==depth/2) session.markSaved();
+            QCOMPARE(session.dirty(),i!=depth/2);
+        }
+        for (int i=depth-1;i>=0;--i) {
+            QVERIFY(session.undo());
+            QCOMPARE(session.dirty(),i!=depth/2);
+        }
+        QVERIFY(!session.canUndo());
+        for (int i=1;i<=depth;++i) {
+            QVERIFY(session.redo());
+            QCOMPARE(session.dirty(),i!=depth/2);
+        }
+        QCOMPARE(session.revision(),base+3*depth);
+        session.markSaved();
+        const auto saved=session.document();
+        QVERIFY(session.undo());
+        const auto before=session.document();
+        QVERIFY(!session.moveTrack(track,saved->workingRevision,{1,0}));
+        QCOMPARE(session.document(),before);
+        QVERIFY(session.dirty() && session.canRedo());
+        QVERIFY(session.moveTrack(track,session.revision(),{1,0}));
+        QCOMPARE(session.document()->tracks.first().start,saved->tracks.first().start);
+        QCOMPARE(session.document()->tracks.first().identity,saved->tracks.first().identity);
+        QVERIFY(session.dirty() && !session.canRedo());
+        const auto revision=session.revision();
+        session.reset();
+        QVERIFY(!session.document() && !session.canUndo() && !session.canRedo() && !session.dirty());
+        session.reset(original);
+        QVERIFY(!session.moveTrack(track,revision,{1,0}));
+        QCOMPARE(session.document()->tracks.first().start,QPointF(100,100));
+    }
+
     void onlyVisibleSelectedFreeTracksAreEditable() {
         QTemporaryDir dir; const auto path=dir.filePath(QStringLiteral("board.pcb")); QVERIFY(writeInput(path,boardBytes()));
         pt::MainWindow window; auto* canvas=window.findChild<pt::BoardCanvas*>();
@@ -668,11 +712,18 @@ private slots:
         QVERIFY(details->toPlainText().contains(QStringLiteral("支持模型内已连接")));
         QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0})); QVERIFY(window.deleteSelectedTrack());
         QVERIFY(!details->toPlainText().contains(QStringLiteral("支持模型内已连接")));
-        browser->runCopperAnalysis(); QTRY_COMPARE(finished.size(),2);
+        auto* status=browser->findChild<QLabel*>(QStringLiteral("netlistStatus"));
+        QVERIFY(status && status->text().contains(QStringLiteral("请重新分析")));
+        browser->runCopperAnalysis();
+        QVERIFY(!status->text().contains(QStringLiteral("请重新分析")));
+        QTRY_COMPARE(finished.size(),2);
+        QVERIFY(!status->text().contains(QStringLiteral("旧铜层结论")));
         QVERIFY(details->toPlainText().contains(QStringLiteral("支持模型内仍分离")));
         action(window,"edit.undo")->trigger();
+        QVERIFY(status->text().contains(QStringLiteral("请重新分析")));
         QVERIFY(!details->toPlainText().contains(QStringLiteral("支持模型内仍分离")));
         browser->runCopperAnalysis(); QTRY_COMPARE(finished.size(),3);
+        QVERIFY(!status->text().contains(QStringLiteral("旧铜层结论")));
         QVERIFY(details->toPlainText().contains(QStringLiteral("支持模型内已连接")));
     }
 
