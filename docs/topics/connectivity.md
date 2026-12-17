@@ -20,7 +20,7 @@
 
 网表状态按停靠区现有宽度换行。dev 在后台读取时保留进度提示，移除、关板或换板后可[立即手动重选](../reference/editing/mainwindow-load-lifecycle.md#net-manual-reopen)。无效候选保留已有网表、筛选和映射；在已验常规窗和窄窗内，长文件名和报错不再把画布挤窄。见[布局与原坐标命中验证](../verification/async/async-product-file-dialog.md#net-status-layout)。
 
-节点列表[按需显示](../reference/board/netlist-compatibility.md#node-model)，不再为单网全部节点逐行创建列表项。已测[两万网络与单网二十万节点](../verification/product/editing-stability-windows.md#net-scale)；节点映射仍在界面线程，筛选命中数不改变全表统计。
+节点列表[按需显示](../reference/board/netlist-compatibility.md#node-model)，不再为单网全部节点逐行创建列表项。已测[两万网络与单网二十万节点](../verification/product/editing-stability-windows.md#net-scale)；节点映射仍在界面线程，筛选命中数不改变全表统计。编辑走线时若元件、焊盘及活动网络快照未变，[复用引脚映射](../reference/board/netlist-compatibility.md#edit-mapping)，但旧铜分析结论一律清除。
 
 ## 第二层分析：从声明到几何报告
 

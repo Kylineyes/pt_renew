@@ -56,7 +56,7 @@ v45 复验：Release 全量 CTest 26/26。另将 QtTest 交互驱动链接同批
 
 没有放置会话时，主菜单 Esc 维持原行为：只关菜单，不清除已有选择或测量。文本框内字母 P/T、F3 和 Esc 不触发画布工具。画布 Esc 与明确取消命令退出当前工具，已完成的只读测量结果仍按原规则保留。
 
-提交后复用 `publishWorkingDocument()`：清除旧选择、测量和捕捉，保留视图参考范围及缩放，重新映射外部 NET，并使用原有 NetlistBrowser 的文档身份/代次规则使铜分析及迟到回调失效。没有修改该浏览器或异步核心。
+提交后复用 `publishWorkingDocument()`：清除旧选择、测量和捕捉，保留视图参考范围及缩放，同步外部 NET，并使用 NetlistBrowser 的文档身份和代次使铜分析及迟到回调失效。[引脚映射复用](../board/netlist-compatibility.md#edit-mapping)不包括旧铜分析。
 
 新建 Created 走线的选择、移动、删除直接复用 `BoardEditSession::editable()`；该规则不依赖正数 source.line，而检查真实修订、有效会话身份和自由图元归属，因此不需要补造来源行。专项验证 Created 线可移动、删除，Undo/Redo 保留身份。
 

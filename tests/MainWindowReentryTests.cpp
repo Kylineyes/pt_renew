@@ -3,7 +3,9 @@
 #include "ui/MainWindow.h"
 #include "ui/NetlistBrowser.h"
 
+#include <QAccessible>
 #include <QAction>
+#include <QStatusTipEvent>
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -973,6 +975,95 @@ private slots:
         QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
         capture(window, "retained");
         QVERIFY(window.close());
+    }
+
+    void loadMessageSurvivesMenu_data() {
+        QTest::addColumn<QByteArray>("operation");
+        for (const auto* name : {"escape", "redraw", "failed-in-menu", "failed-in-about", "status-tip"})
+            QTest::newRow(name) << QByteArray(name);
+    }
+
+    void loadMessageSurvivesMenu() {
+        QFETCH(QByteArray, operation);
+        QTemporaryDir dir;
+        const auto path = dir.filePath("A.PCB");
+        QVERIFY(create(path, board));
+        pt::MainWindow window;
+        QVERIFY(window.inspectFile(path));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* menu = window.findChild<QMenu*>("menu.Z");
+        QVERIFY(canvas && menu);
+        const auto previous = window.editSession().document();
+        auto* bar = window.statusBar();
+        auto* accessible = QAccessible::queryAccessibleInterface(bar);
+        QVERIFY(accessible);
+        ReadGate gate;
+        QVERIFY(gate.enter());
+        QSignalSpy boards(&window, &pt::MainWindow::boardLoadFinished);
+        QSignalSpy commands(&window, &pt::MainWindow::commandInvoked);
+        window.requestOpenFile(dir.filePath("MISSING.PCB"));
+        const auto loading = bar->currentMessage();
+        QVERIFY(loading.startsWith(QStringLiteral("正在后台读取板图")));
+        if (operation == "failed-in-about") {
+            QTimer timer;
+            bool released = false;
+            connect(&timer, &QTimer::timeout, &window, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box || box->windowTitle() != QStringLiteral("关于当前阶段")) return;
+                if (!released) {
+                    released = true;
+                    gate.release();
+                } else if (!boards.isEmpty()) {
+                    timer.stop();
+                    box->accept();
+                }
+            });
+            boundModal(timer, window);
+            action(window, "app.about")->trigger();
+            QVERIFY(released);
+            QCOMPARE(boards.size(), 1);
+        } else if (operation == "status-tip") {
+            QStatusTipEvent tip(QStringLiteral("菜单提示"));
+            QApplication::sendEvent(&window, &tip);
+        } else {
+            QTest::keyClick(canvas, Qt::Key_Z);
+            QTRY_VERIFY(menu->isVisible());
+            QTest::keyClick(menu->windowHandle(), Qt::Key_Down);
+            QVERIFY(menu->activeAction());
+            if (operation == "failed-in-menu") {
+                gate.release();
+                QTRY_COMPARE(boards.size(), 1);
+                QVERIFY(menu->isVisible());
+                QVERIFY(bar->currentMessage().startsWith(QStringLiteral("读取失败")));
+            }
+            QTest::keyClick(menu->windowHandle(), operation == "redraw" ? Qt::Key_R : Qt::Key_Escape);
+            QTRY_VERIFY(!menu->isVisible());
+            QCOMPARE(commands.size(), operation == "redraw" ? 1 : 0);
+            if (!commands.isEmpty()) QCOMPARE(commands.first().first().toString(), QStringLiteral("view.redraw"));
+        }
+        if (boards.isEmpty()) {
+            QCOMPARE(bar->currentMessage(), loading);
+            QCOMPARE(accessible->text(QAccessible::Name), loading);
+            QVERIFY(!action(window, "file.open")->isEnabled());
+            gate.release();
+        }
+        QTRY_COMPARE(boards.size(), 1);
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        QVERIFY(!boards.first().first().toBool());
+        QCOMPARE(previous, window.editSession().document());
+        QVERIFY(action(window, "file.open")->isEnabled());
+        QVERIFY2(bar->currentMessage().startsWith(QStringLiteral("读取失败")), qPrintable(bar->currentMessage()));
+        QVERIFY(!bar->currentMessage().contains(QStringLiteral("。；")));
+        QVERIFY(!bar->currentMessage().contains(QStringLiteral(".；")));
+        QCOMPARE(accessible->text(QAccessible::Name), bar->currentMessage());
+        bar->clearMessage();
+        QStatusTipEvent tip(QStringLiteral("菜单提示")), clear(QString{});
+        QApplication::sendEvent(&window, &tip);
+        QCOMPARE(bar->currentMessage(), tip.tip());
+        QApplication::sendEvent(&window, &clear);
+        QVERIFY(bar->currentMessage().isEmpty());
     }
 
     void publicationCannotHidePendingRead_data() {

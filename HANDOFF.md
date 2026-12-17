@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v49 优化网表映射和节点显示；离屏见证旧 A 晚于 B 回收。Windows 空闲但未获前景，仅被动布局通过。无在途，H2 未启动。
+[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v50 已优化编辑时的网表映射，修复菜单与模态框覆盖读取提示。Windows 空闲、前景仍属其他程序，仅被动核验；离屏已交互。无在途，H2 未启动。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v49（before、after、negative、windowsLayout、pi）、v48、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
+`.local-analysis/priority-one/`：v50（baseline、optimized、readable、windowsFinal、pi）、v49、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
 
 <a id="history"></a>
 

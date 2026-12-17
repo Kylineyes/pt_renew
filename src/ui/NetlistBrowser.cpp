@@ -53,8 +53,13 @@ public:
     using QAbstractListModel::QAbstractListModel;
 
     void setNodes(QList<NodeResolution> nodes) {
+        // modelAboutToBeReset 的同步槽可能重新选网或关板；同一轮重置只安装最后的快照。
+        m_pending=std::move(nodes);
+        if (m_resetting) return;
+        m_resetting=true;
         beginResetModel();
-        m_rows=std::move(nodes);
+        m_rows=std::move(m_pending);
+        m_resetting=false;
         endResetModel();
     }
     int rowCount(const QModelIndex& parent={}) const override {
@@ -73,7 +78,8 @@ public:
     }
 private:
     // 共享只读快照；映射替换到视图重置之间也不能引用已释放的网络。
-    QList<NodeResolution> m_rows;
+    QList<NodeResolution> m_rows, m_pending;
+    bool m_resetting=false;
 };
 
 NetlistBrowser::NetlistBrowser(QWidget* parent):QDockWidget(QStringLiteral("网表与引脚映射（只读）"),parent) {
@@ -124,16 +130,20 @@ NetlistBrowser::NetlistBrowser(QWidget* parent):QDockWidget(QStringLiteral("网�
     rebuild();
 }
 void NetlistBrowser::setBoard(std::shared_ptr<const BoardDocument> board, bool preserveExternal) {
+    // mapNetlist 只读取有序焊盘和元件。两个不可变快照都在生存期内时才能比较共享范围。
+    const bool samePins=preserveExternal && m_board && board
+        && m_board->pads.size()==board->pads.size() && m_board->pads.constData()==board->pads.constData()
+        && m_board->components.size()==board->components.size() && m_board->components.constData()==board->components.constData();
     ++m_generation;m_board=std::move(board);
     if (!preserveExternal) {
         m_external.reset();
         m_loadingGeneration.reset();
     }
     m_notice = preserveExternal
-        ? (m_loadingGeneration ? QStringLiteral("工作文档已更新；正在读取的 NET 结果已放弃，请重新打开 NET。已有网表已重新映射，旧铜层结论已清除。")
-                     : QStringLiteral("工作文档已更新；已有网表已重新映射，旧铜层结论已清除，请重新分析。"))
+        ? (m_loadingGeneration ? QStringLiteral("工作文档已更新；正在读取的 NET 结果已放弃，请重新打开 NET。网表映射已同步，旧铜层结论已清除。")
+                     : QStringLiteral("工作文档已更新；网表映射已同步，旧铜层结论已清除，请重新分析。"))
         : QString();
-    m_error.clear();rebuild();
+    m_error.clear();rebuild(samePins);
 }
 void NetlistBrowser::chooseFile() {
     if (m_loadingGeneration) return;
@@ -223,15 +233,25 @@ void NetlistBrowser::runCopperAnalysis() {
     watcher->setFuture(QtConcurrent::run([board,network] { return analyzeCopper(*board,*network); }));
 }
 
-void NetlistBrowser::rebuild() {
+void NetlistBrowser::rebuild(bool samePins) {
+    const auto generation=++m_viewGeneration;
     ++m_copperGeneration;m_copperReport.clear();
-    if (m_nodes->rowCount()) m_nodes->setNodes({});
-    m_coverageIssues->clear();m_coverageBox->hide();
-    emit padsHighlighted({});
     const auto internal=m_board?m_board->embeddedNetlist:nullptr;
     if (!m_external) m_useExternal=false;
     if (!internal && m_external) m_useExternal=true;
-    m_active=m_useExternal?m_external:internal;
+    const auto active=m_useExternal?m_external:internal;
+    // 在任何模型或高亮信号之前同步来源和映射，避免重入时将旧映射当作新板的结果。
+    const bool reuseRows=m_rowsReady && samePins && active==m_active;
+    m_rowsReady=false;
+    if (!samePins || active!=m_active) {
+        m_active=active;
+        m_mapping=m_active?mapNetlist(*m_active,m_board.get()):NetlistMapping();
+    }
+    if (m_nodes->rowCount()) m_nodes->setNodes({});
+    if (generation!=m_viewGeneration) return;
+    m_coverageIssues->clear();m_coverageBox->hide();
+    emit padsHighlighted({});
+    if (generation!=m_viewGeneration) return;
     {
         QSignalBlocker block(m_source);m_source->clear();
         if (internal) m_source->addItem(QStringLiteral("板内 NETDEF（不与外部自动合并）"),0);
@@ -239,24 +259,35 @@ void NetlistBrowser::rebuild() {
         if (m_source->count()==0) m_source->addItem(QStringLiteral("尚无网络来源"),-1);
         m_source->setCurrentIndex(qMax(0,m_source->findData(m_useExternal?1:0)));
     }
-    m_mapping=m_active?mapNetlist(*m_active,m_board.get()):NetlistMapping();
+    if (generation!=m_viewGeneration) return;
     m_copper->setEnabled(m_board!=nullptr && m_active!=nullptr && !m_analyzing && !m_loadingGeneration);
+    if (generation!=m_viewGeneration) return;
     {
         QSignalBlocker block(m_nets);
-        m_nets->clear();
-        for (const auto& net:std::as_const(m_mapping.nets)) {
-            auto* item=new QListWidgetItem(QStringLiteral("%1（%2 显式节点）").arg(net.name,QString::number(net.nodes.size())));
-            item->setToolTip(QStringLiteral("网络：%1").arg(net.name));
-            item->setData(Qt::UserRole,qsizetype(m_nets->count()));
-            m_nets->addItem(item);
+        if (reuseRows) {
+            m_nets->setCurrentRow(-1);
+        } else {
+            m_nets->clear();
+            if (generation!=m_viewGeneration) return;
+            const auto rows=m_mapping.nets;
+            for (const auto& net:rows) {
+                auto* item=new QListWidgetItem(QStringLiteral("%1（%2 显式节点）").arg(net.name,QString::number(net.nodes.size())));
+                item->setToolTip(QStringLiteral("网络：%1").arg(net.name));
+                item->setData(Qt::UserRole,qsizetype(m_nets->count()));
+                m_nets->addItem(item);
+                if (generation!=m_viewGeneration) return;
+            }
         }
     }
+    if (generation!=m_viewGeneration) return;
+    m_rowsReady=true;
     m_clear->setEnabled(m_external!=nullptr || m_loadingGeneration);
     if (m_search->text().isEmpty()) filter();
     else m_search->clear();
     m_open->setEnabled(!m_loadingGeneration);
 }
 void NetlistBrowser::filter() {
+    if (!m_rowsReady) return;
     const auto query=m_search->text();
     QListWidgetItem* first=nullptr;
     m_matchCount=0;
@@ -291,7 +322,10 @@ void NetlistBrowser::updateStatus() {
     m_status->setText(text);
 }
 void NetlistBrowser::showCurrent() {
+    if (!m_rowsReady) return;
+    const auto generation=++m_viewGeneration;
     emit padsHighlighted({});
+    if (generation!=m_viewGeneration) return;
     QString details=QStringLiteral("只读引脚归属映射；未计算铜线实际连通、短路或 DRC。\n"
         "网络名、元件标号和引脚名精确区分大小写匹配；不拆分含多个连字符的标识，冲突/歧义节点不自动高亮。\n");
     if (m_active) {
@@ -301,15 +335,19 @@ void NetlistBrowser::showCurrent() {
     }
     auto* item=m_nets->currentItem();
     if (m_active && item && !item->isHidden()) {
-        const auto index=item->data(Qt::UserRole).toLongLong();const auto& net=m_mapping.nets[index];
+        const auto index=item->data(Qt::UserRole).toLongLong();
+        const auto& net=m_mapping.nets.at(index);
+        const auto pads=net.uniquePads;
         QString nodesText=QStringLiteral("网络：%1\n源行：%2\n\n").arg(net.name).arg(m_active->nets[index].sourceLine);
         if (!m_active->nets[index].metadata.isEmpty()) nodesText+=QStringLiteral("附加元数据 %1 字节已保留但未解释。\n").arg(m_active->nets[index].metadata.size());
         m_nodes->setNodes(net.nodes);
         nodesText+=QStringLiteral("激活唯一匹配节点可居中查看，隐藏图层不会自动开启；高亮只标识焊盘，不绘制代表实际布线的连线。\n\n");
-        details.prepend(nodesText);emit padsHighlighted(net.uniquePads);
+        if (generation!=m_viewGeneration) return;
+        details.prepend(nodesText);emit padsHighlighted(pads);
     } else {
         m_nodes->setNodes({});
     }
+    if (generation!=m_viewGeneration) return;
     if (!m_copperReport.isEmpty()) details=m_copperReport+QStringLiteral("\n\n网表映射信息：\n")+details;
     m_details->setPlainText(details);
 }

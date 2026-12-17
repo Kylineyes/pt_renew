@@ -31,7 +31,7 @@ signals:
     void netlistLoaded(bool success);
     void copperAnalysisFinished();
 private:
-    void rebuild();
+    void rebuild(bool samePins=false);
     void filter();
     void updateStatus();
     void showCurrent();
@@ -39,6 +39,8 @@ private:
     std::shared_ptr<const BoardDocument> m_board;
     std::shared_ptr<const Netlist> m_external,m_active;
     NetlistMapping m_mapping;
+    quint64 m_viewGeneration=0;
+    bool m_rowsReady=false;
     QLineEdit* m_search=nullptr;
     QComboBox* m_source=nullptr;
     bool m_useExternal=true;
