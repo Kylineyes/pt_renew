@@ -23,6 +23,17 @@ def image(machine=0x8664, magic=0x20b, dll=True):
     return bytes(data)
 
 
+def fake_imports(path):
+    dependencies = {
+        'pt-renew.exe': ['qt6widgets.dll', 'msvcp140.dll'],
+        'qt6widgets.dll': ['qt6gui.dll'],
+        'qt6gui.dll': ['qt6core.dll'],
+        'qsvg.dll': ['qt6svg.dll'],
+        'qschannelbackend.dll': ['qt6network.dll'],
+    }
+    return '14.44.35230.0', dependencies.get(path.name.lower(), ['kernel32.dll']), []
+
+
 class PackageTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -43,19 +54,26 @@ class PackageTests(unittest.TestCase):
             'release-info.json': json.dumps(info).encode(), release.RECEIPT: receipt,
         }
 
-    def build(self):
+    def build(self, scanner=fake_imports):
         for name, data in self.files.items():
             path = self.stage / name
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_bytes(data)
-        return release.write_verified_zip(self.stage, self.archive, self.digest)
+        with patch.object(release, 'read_imports', side_effect=scanner):
+            return release.write_verified_zip(self.stage, self.archive, self.digest)
 
     def test_reads_complete_zip_and_manifest_without_requiring_x64_installer_stub(self):
-        self.assertEqual(self.build(), len(self.files) + 1)
+        self.assertEqual(self.build(), len(self.files) + 2)
         with zipfile.ZipFile(self.archive) as archive:
+            raw = archive.read('package/' + release.IMPORTS)
+            report = json.loads(raw)
+            self.assertEqual(report['external'], {'windows': ['kernel32.dll'], 'vc_runtime': ['msvcp140.dll']})
+            self.assertEqual(set(report['images']), {'pt-renew.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll',
+                                                      'platforms/qwindows.dll'})
             manifest = archive.read('package/FILES.sha256').decode().splitlines()
+            members = {**self.files, release.IMPORTS: raw}
             self.assertCountEqual(manifest, [f'{hashlib.sha256(data).hexdigest()}  {name}'
-                                             for name, data in self.files.items()])
+                                             for name, data in members.items()])
 
     def test_rejects_wrong_copy_even_if_metadata_matches_staged_exe(self):
         self.files['pt-renew.exe'] += b'other'
@@ -99,13 +117,72 @@ class PackageTests(unittest.TestCase):
 
     def test_svg_plugin_requires_svg_library(self):
         self.files['imageformats/QSVG.DLL'] = image()
-        with self.assertRaisesRegex(ValueError, 'Qt6Svg.dll'):
+        with self.assertRaisesRegex(ValueError, 'qt6svg.dll'):
             self.build()
 
     def test_tls_plugin_requires_network_library(self):
         self.files['tls/qschannelbackend.dll'] = image()
-        with self.assertRaisesRegex(ValueError, 'Qt6Network.dll'):
+        with self.assertRaisesRegex(ValueError, 'qt6network.dll'):
             self.build()
+
+    def test_dumpbin_separates_delay_imports_and_normalizes_case(self):
+        text = ('Microsoft (R) COFF/PE Dumper Version 14.44.35230.0\r\nDump of file C:/测试/test.dll\r\n'
+                '  Image has the following dependencies:\r\n    Qt6Gui.DLL\r\n    KERNEL32.dll\r\n'
+                '  Image has the following delay load dependencies:\r\n    Qt6Svg.dll\r\n  Summary\r\n')
+        self.assertEqual(release.parse_dependents(text),
+                         ('14.44.35230.0', ['kernel32.dll', 'qt6gui.dll'], ['qt6svg.dll']))
+        for invalid in ('', text.split('Summary')[0], text.replace('Qt6Svg.dll', ''),
+                        text.replace('KERNEL32.dll', 'unknown output'), text.replace('Qt6Gui.DLL', 'sub/Qt6Gui.dll')):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                release.parse_dependents(invalid)
+
+    def test_new_plugin_and_transitive_dependency_are_checked(self):
+        self.files['styles/test.dll'] = image()
+        self.files['QT6NEW.DLL'] = image()
+        self.files['sub/Qt6Missing.dll'] = image()
+
+        def scan(path):
+            version, direct, delayed = fake_imports(path)
+            if path.name == 'test.dll':
+                direct.append('qt6new.dll')
+            if path.name == 'QT6NEW.DLL':
+                delayed.append('qt6missing.dll')
+            return version, direct, delayed
+
+        with self.assertRaisesRegex(ValueError, 'QT6NEW.DLL.*qt6missing.dll'):
+            self.build(scan)
+        self.assertFalse(self.archive.exists())
+
+    def test_unclassified_external_library_stops_packaging(self):
+        with self.assertRaisesRegex(ValueError, 'thirdparty.dll'):
+            self.build(lambda path: ('14.44', ['thirdparty.dll'], []))
+        self.assertFalse(self.archive.exists())
+
+    def test_scanner_failure_does_not_create_archive(self):
+        with self.assertRaises(OSError):
+            self.build(OSError('工具不可用'))
+        self.assertFalse(self.archive.exists())
+
+    def test_replacing_image_during_scan_is_rejected(self):
+        def scan(path):
+            path.write_bytes(b'changed')
+            return fake_imports(path)
+
+        with self.assertRaisesRegex(ValueError, '扫描期间部署映像'):
+            self.build(scan)
+
+    def test_zip_readback_rejects_missing_image_in_report(self):
+        scan = release.import_report
+
+        def incomplete(stage, files):
+            report = scan(stage, files)
+            del report['images']['platforms/qwindows.dll']
+            return report
+
+        with patch.object(release, 'import_report', side_effect=incomplete), self.assertRaisesRegex(ValueError, '映像集合'):
+            self.build()
+        self.assertFalse(self.archive.exists())
+        self.assertTrue(self.archive.with_suffix('.zip.unverified').exists())
 
     def test_checks_optional_dll_inside_zip(self):
         self.files['styles/optional.DLL'] = image(0xaa64)
@@ -115,8 +192,9 @@ class PackageTests(unittest.TestCase):
     def test_rejects_archive_drift_from_staged_hashes(self):
         self.build()
         expected = {name: hashlib.sha256(data).hexdigest() for name, data in self.files.items()}
+        expected[release.IMPORTS] = release.sha256(self.stage / release.IMPORTS)
         expected['FILES.sha256'] = release.sha256(self.stage / 'FILES.sha256')
-        for name in ['FILES.sha256', 'licenses/含 空格.txt', 'pt-renew.exe']:
+        for name in [release.IMPORTS, 'FILES.sha256', 'licenses/含 空格.txt', 'pt-renew.exe']:
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, '成员摘要'):
                 release.verify_zip(self.archive, self.stage.name, {**expected, name: '0' * 64})
         with self.assertRaisesRegex(ValueError, '大小写'):
@@ -147,6 +225,7 @@ class PackageTests(unittest.TestCase):
     def mock_package(self, deploy):
         build, digest = self.candidate()
         with patch.object(release, 'QT_SOURCE_HASHES', {}), patch.object(release.subprocess, 'run', side_effect=deploy), \
+                patch.object(release, 'read_imports', side_effect=fake_imports), \
                 patch.object(release, 'clean_head', return_value='a' * 40), patch.object(release, 'git', return_value='c' * 40):
             return release.package(build, self.root / 'out', self.root, self.root, 'b' * 40, digest)
 
@@ -221,11 +300,11 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(json.loads(receipt)['executable_sha256'], self.digest)
 
     def test_failed_deployment_does_not_emit_success_receipts(self):
-        with self.assertRaisesRegex(ValueError, '缺少必要文件'):
+        with self.assertRaisesRegex(ValueError, 'qt6widgets.dll'):
             self.mock_package(None)
         output = self.root / 'out'
         self.assertFalse(list(output.glob('*.zip')))
-        self.assertEqual(len(list(output.glob('*.zip.unverified'))), 1)
+        self.assertFalse(list(output.glob('*.zip.unverified')))
         self.assertFalse((output / 'SHA256SUMS.txt').exists())
         self.assertFalse((output / 'package-result.json').exists())
 
