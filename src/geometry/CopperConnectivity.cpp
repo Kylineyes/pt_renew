@@ -245,21 +245,32 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
     DisjointSet definite(elements.size()),possible(elements.size());
     QList<qsizetype> order(elements.size());std::iota(order.begin(),order.end(),qsizetype(0));
     std::sort(order.begin(),order.end(),[&](qsizetype a,qsizetype b) { return elements[a].bounds.left()<elements[b].bounds.left(); });
-    bool stopped=result.limitReached;
-    for (qsizetype a=0;a<order.size() && !stopped;++a) for (qsizetype b=a+1;b<order.size();++b) {
+    const auto contactTimeExceeded=[&] {
+        if (timer.elapsed()<qMax<qint64>(0,limits.maximumMilliseconds)) return false;
+        result.limitReached=true;
+        unknown(QStringLiteral("接触分析超过时间预算，结果不完整。"));
+        return true;
+    };
+    for (qsizetype a=0;a<order.size() && !result.limitReached;++a) for (qsizetype b=a+1;b<order.size();++b) {
         const auto left=order[a],right=order[b];auto& x=elements[left];auto& y=elements[right];
         if (y.bounds.left()>x.bounds.right()) break;
-        if (result.pairChecks%64==0 && timer.elapsed()>=qMax<qint64>(0,limits.maximumMilliseconds)) {
-            result.limitReached=true;unknown(QStringLiteral("接触分析超过时间预算，结果不完整。"));stopped=true;break;
-        }
-        if (result.pairChecks>=qMax<qsizetype>(0,limits.maximumPairChecks)) { result.limitReached=true;unknown(QStringLiteral("候选比较次数达到上限，结果不完整。"));stopped=true;break; }
+        if (result.pairChecks%64==0 && contactTimeExceeded()) break;
+        if (result.pairChecks>=qMax<qsizetype>(0,limits.maximumPairChecks)) { result.limitReached=true;unknown(QStringLiteral("候选比较次数达到上限，结果不完整。"));break; }
         ++result.pairChecks;
         if (!(x.layers&y.layers) || !x.bounds.intersects(y.bounds)) continue;
         // 明确接触也必在可能图中合并；已同属明确组的候选仍计入预算，但无需再求交。
         if (definite.find(left)==definite.find(right)) continue;
         if (positiveIntersection(x.inside,y.inside)) { definite.join(left,right);possible.join(left,right); }
-        else if (possibleOutline(x).intersects(possibleOutline(y))) possible.join(left,right);
+        // 同属可能组只可省去外轮廓求交，不能跳过上面的明确接触判断。
+        else if (possible.find(left)!=possible.find(right)) {
+            // 含孔路径的扩带可能比整批粗筛更慢，不能只等下一批检查时间。
+            if (contactTimeExceeded()) break;
+            const auto& outline=possibleOutline(x);
+            if (!y.bandApplied && contactTimeExceeded()) break;
+            if (outline.intersects(possibleOutline(y))) possible.join(left,right);
+        }
     }
+    if (!result.limitReached && result.pairChecks>0) contactTimeExceeded();
     const auto mapping=mapNetlist(netlist,&board);
     QHash<qsizetype,QSet<QString>> componentNets;QHash<qsizetype,QList<qsizetype>> componentPads;
     for (qsizetype i=0;i<mapping.nets.size();++i) {
