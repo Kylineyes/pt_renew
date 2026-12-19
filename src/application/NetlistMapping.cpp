@@ -70,7 +70,8 @@ NetlistMapping mapNetlist(const Netlist& netlist,const BoardDocument* board) {
         QSet<QString> seen; QSet<qsizetype> unique;
         for (const auto& node:net.nodes) {
             NodeResolution item; item.token=node.token;item.sourceLine=node.sourceLine;
-            item.pads=pins.value(node.token);
+            // 内存网表可能绕过 ASCII 读取器；不同旧代码页字节会显示为同一替代字符。
+            if (!node.token.contains(QChar::ReplacementCharacter)) item.pads=pins.value(node.token);
             item.ambiguous=item.pads.size()>1 || duplicateNetNames.contains(net.name);
             if (board) for (const auto pad:item.pads) {
                 const auto owner=board->pads[pad].source.component;

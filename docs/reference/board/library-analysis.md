@@ -81,9 +81,10 @@ HW/LI 的目录顺序与数据物理顺序不同。读取器根据记录号排�
 - 输入保持原始快照，库 SHA-256 指向**整个文件**，不是单个封装的独立摘要。未引用的数据区和历史残留不会被当成有效条目，也没有被改写或删除。
 <a id="explore-ex-012"></a>
 
-- 非 ASCII 代码页尚未确认，相关字节显示替代字符并警告。字体、八角和圆角焊盘继续使用前阶段的近似显示。
+- 非 ASCII 代码页尚未确认。目录名、焊盘名和文字按每个高位字节显示一个 `U+FFFD` 并警告，不自动猜测 UTF-8。字体、八角和圆角焊盘继续使用前阶段的近似显示。
+- `LibraryTests::equalDisplayNamesKeepSeparateSlotsAndRawBytes` 从中文路径读取合成库。零基槽 5、0 的原名称分别为十六进制 `82`、`83`，数据体先后写入，目录按槽顺序返回。两个同显名称分别对应 1、6 个图元的预览，没有按名称合并。焊盘名 `C3 A9` 显示两个替代符。原字节由 `FootprintLibrary::sourceBytes` 保留，不应从独立预览的显示字符串恢复。
 
-[探索 EX-012](../../exploration-backlog.md#ex-012)。
+[探索 EX-012](../../exploration-backlog.md#ex-012)；[电气匹配与文件路径边界](netlist-compatibility.md#replacement-key-v59)。
 
 ## 5. 窗口与键盘入口
 
