@@ -22,6 +22,10 @@
 #include <QTimer>
 #include <QtTest/QTest>
 #include <limits>
+#include <array>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 namespace {
 QByteArray fixture() {
@@ -238,6 +242,37 @@ private slots:
         QCOMPARE(read(input),fixture());
         QVERIFY(!pt::LegacyPcbWriter::saveAs({},*original,*session.document()).succeeded());
         QVERIFY(QDir(directory.path()).entryList({".pt-renew-*"},QDir::Files|QDir::Hidden).isEmpty());
+    }
+    void concurrentSaveAsCannotReplaceWinner() {
+        QTemporaryDir directory;QVERIFY(directory.isValid());
+        QByteArray raw="PCB FILE 4\r\n";
+        for(int i=0;i<12000;++i)raw+="FT\r\n"+QByteArray::number(i*20)+" 100 "+QByteArray::number(i*20+10)+" 500 10 1 42\r\n";
+        raw+="ENDPCB\r\n";
+        const auto input=directory.filePath("input.pcb");QVERIFY(write(input,raw));
+        const auto original=pt::LegacyPcbReader::readFile(input).document;QVERIFY(original);
+        auto current=*original;current.tracks[0].start.rx()+=1;current.tracks[0].end.rx()+=1;
+        for(int round=0;round<4;++round){
+            const auto destination=directory.filePath(QStringLiteral("competing-%1.pcb").arg(round));
+            std::mutex mutex;std::condition_variable readyCondition,startCondition;int ready=0;bool start=false;
+            std::array<pt::BoardWriteResult,2> results;
+            std::array<std::thread,2> workers;
+            for(int i=0;i<2;++i)workers[i]=std::thread([&,i]{
+                {std::unique_lock<std::mutex> lock(mutex);++ready;readyCondition.notify_one();startCondition.wait(lock,[&]{return start;});}
+                results[i]=pt::LegacyPcbWriter::saveAs(destination,*original,current);
+            });
+            {std::unique_lock<std::mutex> lock(mutex);readyCondition.wait(lock,[&]{return ready==2;});start=true;}
+            startCondition.notify_all();for(auto& worker:workers)worker.join();
+            const int successes=int(results[0].succeeded())+int(results[1].succeeded());
+            QCOMPARE(successes,1);
+            const int winner=results[0].succeeded()?0:1;
+            QVERIFY(results[1-winner].error.contains(QStringLiteral("已存在"))
+                || results[1-winner].error.contains(QStringLiteral("无法发布")));
+            QCOMPARE(read(destination),results[winner].bytes);
+            const auto reopened=pt::LegacyPcbReader::readFile(destination);QVERIFY(reopened.succeeded());
+            QCOMPARE(reopened.document->tracks.first().start,current.tracks.first().start);
+            QVERIFY(QDir(directory.path()).entryList({".pt-renew-*"},QDir::Files|QDir::Hidden).isEmpty());
+            QCOMPARE(read(input),raw);
+        }
     }
     void failedPublishRemovesTemporaryAndPreservesInputs() {
         QTemporaryDir directory; const auto input=directory.filePath("input.pcb"); QVERIFY(write(input,fixture()));

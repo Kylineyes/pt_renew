@@ -114,13 +114,21 @@ void BoardCanvas::setNetPads(const QList<qsizetype>& pads) {
 }
 
 bool BoardCanvas::focusPrimitive(PrimitiveId id) {
-    if (!m_document || primitiveLayer(*m_document,id)==0) return false;
-    const auto bounds=primitiveBounds(*m_document,id);
+    const auto document=m_document;
+    const auto generation=m_documentGeneration;
+    if (!document || primitiveLayer(*document,id)==0) return false;
+    const auto bounds=primitiveBounds(*document,id);
     if (!bounds.isValid()) return false;
     emit interactionCancelRequested();
-    setMeasurementMode(false);clearSelection();
+    if (generation!=m_documentGeneration || document!=m_document) return false;
+    setMeasurementMode(false);
+    if (generation!=m_documentGeneration || document!=m_document) return false;
+    clearSelection();
+    if (generation!=m_documentGeneration || document!=m_document) return false;
     centerOn(bounds.center());
-    m_selection=id;update();emit selectionChanged();return true;
+    if (generation!=m_documentGeneration || document!=m_document) return false;
+    m_selection=id;update();emit selectionChanged();
+    return generation==m_documentGeneration && document==m_document;
 }
 
 bool BoardCanvas::focusPad(qsizetype index) {
@@ -186,18 +194,25 @@ void BoardCanvas::centerOn(const QPointF& position) {
 }
 
 bool BoardCanvas::focusComponent(qsizetype index) {
-    if (!m_document || index<0 || index>=m_document->components.size()) return false;
+    const auto document=m_document;
+    const auto generation=m_documentGeneration;
+    if (!document || index<0 || index>=document->components.size()) return false;
     emit interactionCancelRequested();
+    if (generation!=m_documentGeneration || document!=m_document) return false;
     setMeasurementMode(false);
+    if (generation!=m_documentGeneration || document!=m_document) return false;
     clearSelection();
-    m_componentBox=componentBounds(*m_document,index);
-    m_focusedComponent=index;
-    const qreal fit=qMin(qMax(1,width()-100)/qMax(1.0,m_componentBox.width()),
-                        qMax(1,height()-100)/qMax(1.0,m_componentBox.height()));
+    if (generation!=m_documentGeneration || document!=m_document) return false;
+    const auto box=componentBounds(*document,index);
+    const qreal fit=qMin(qMax(1,width()-100)/qMax(1.0,box.width()),
+                        qMax(1,height()-100)/qMax(1.0,box.height()));
     m_zoom=std::clamp(fit/baseScale(),0.125,16.0);
-    centerOn(m_componentBox.center());
+    centerOn(box.center());
+    if (generation!=m_documentGeneration || document!=m_document) return false;
+    m_componentBox=box;
+    m_focusedComponent=index;
     emit selectionChanged();
-    return true;
+    return generation==m_documentGeneration && document==m_document;
 }
 
 void BoardCanvas::setMeasurementMode(bool enabled) {
