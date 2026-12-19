@@ -173,7 +173,7 @@
 
 ### EX-012 PCB／LIB／NET 旧代码页与非 ASCII 名称
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（编码与电气匹配）；分支：test/v59-encoding；会话／证据：Pi `01a28fd3-4abb-755d-8069-52719fc4bbd9`，`.local-analysis/priority-one/v59/pi/encoding/`；仅合成输入。
 - 类型：编码语义。依赖：无，可先独立研究。
 - 原文细节：[网表编码](reference/board/netlist-compatibility.md#explore-ex-012)；[库编码](reference/board/library-analysis.md#explore-ex-012)。
 - 已知：PCB／LIB 可保留原字节并提示替代显示；NET 电气名称只接受已确认 ASCII；原软件非 ASCII 文件名未验证。
@@ -448,7 +448,7 @@
 
 ### EX-040 干净 Windows、平台版本与发行依赖矩阵
 
-- 状态：受阻；负责人：主会话与 Pi（成品核验）；分支：build/v58-package；会话／证据：Pi `01a28fcb-116e-7351-b7fa-d808130a938d`，`.local-analysis/priority-one/v58/`；缺正式候选及独立干净 Windows 验收。
+- 状态：研究中；负责人：主会话与 Pi（构建回执）；分支：build/v59-receipt；会话／证据：Pi `01a28fd3-4a8b-75ab-b8c0-8cc0cee6424c`，`.local-analysis/priority-one/v59/pi/receipt/`；未启动正式发行或干净机验收。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)；[大板前景输入与 DPI](verification/product/editing-stability-windows.md#scale-results)。
 - 已知：[平台矩阵](qt-development.md#platform-matrix-v56)与[构建来源边界](qt-development.md#package-provenance-v57)区分本机冒烟和发行验收。v58 [成品读回](qt-development.md#package-verification-v58)已核输入 EXE 复制一致性、ZIP 全成员摘要、产品及 DLL 架构和六个插件的条件依赖；真实诊断包 21 项通过。打包树 HEAD 不等于构建提交，仍缺构建回执、完整依赖及加载路径验证。公开只读 alpha 与 dev 能力不同；Win10、干净 Windows、真实 DPI／IME／原生框及自然前景大板仍未完整验。
