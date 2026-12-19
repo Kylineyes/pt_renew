@@ -21,6 +21,7 @@ struct Element {
     QRectF bounds;
     int layers=0;
     qsizetype pad=-1;
+    bool bandApplied=false;
 };
 struct DisjointSet {
     explicit DisjointSet(qsizetype count):parent(count) { std::iota(parent.begin(),parent.end(),qsizetype(0)); }
@@ -109,6 +110,14 @@ QPainterPath expanded(const QPainterPath& path) {
     QPainterPathStroker stroker;stroker.setWidth(2*numericalBand);stroker.setJoinStyle(Qt::RoundJoin);
     return path.united(stroker.createStroke(path));
 }
+const QPainterPath& possibleOutline(Element& item) {
+    // 候选筛选使用已包含数值带的包围框；只有可能接触判定需要实际扩展路径。
+    if (!item.bandApplied) {
+        item.outside=expanded(item.outside);
+        item.bandApplied=true;
+    }
+    return item.outside;
+}
 QString stateText(CopperNetState state) {
     switch (state) {
     case CopperNetState::Connected:return QStringLiteral("支持模型内已连接");
@@ -152,7 +161,6 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         }
         if (item.inside.isEmpty() || item.outside.isEmpty()) { unknown(QStringLiteral("铜图元没有可验证的正面积轮廓。"),primitive);return; }
         item.bounds=item.outside.boundingRect().adjusted(-numericalBand,-numericalBand,numericalBand,numericalBand);
-        item.outside=expanded(item.outside);
         if (item.pad>=0) padElements.insert(item.pad,elements.size());
         elements.append(std::move(item));
     };
@@ -239,7 +247,7 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
     std::sort(order.begin(),order.end(),[&](qsizetype a,qsizetype b) { return elements[a].bounds.left()<elements[b].bounds.left(); });
     bool stopped=result.limitReached;
     for (qsizetype a=0;a<order.size() && !stopped;++a) for (qsizetype b=a+1;b<order.size();++b) {
-        const auto left=order[a],right=order[b];const auto& x=elements[left];const auto& y=elements[right];
+        const auto left=order[a],right=order[b];auto& x=elements[left];auto& y=elements[right];
         if (y.bounds.left()>x.bounds.right()) break;
         if (result.pairChecks%64==0 && timer.elapsed()>=qMax<qint64>(0,limits.maximumMilliseconds)) {
             result.limitReached=true;unknown(QStringLiteral("接触分析超过时间预算，结果不完整。"));stopped=true;break;
@@ -250,7 +258,7 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         // 明确接触也必在可能图中合并；已同属明确组的候选仍计入预算，但无需再求交。
         if (definite.find(left)==definite.find(right)) continue;
         if (positiveIntersection(x.inside,y.inside)) { definite.join(left,right);possible.join(left,right); }
-        else if (x.outside.intersects(y.outside)) possible.join(left,right);
+        else if (possibleOutline(x).intersects(possibleOutline(y))) possible.join(left,right);
     }
     const auto mapping=mapNetlist(netlist,&board);
     QHash<qsizetype,QSet<QString>> componentNets;QHash<qsizetype,QList<qsizetype>> componentPads;

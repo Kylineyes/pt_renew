@@ -36,6 +36,7 @@ private:
     void filter();
     void updateStatus();
     void showCurrent();
+    void updateDetails(QString nodesText);
     bool apply(const NetlistReadResult& result);
     std::shared_ptr<const BoardDocument> m_board;
     std::shared_ptr<const Netlist> m_external,m_active;
@@ -53,6 +54,11 @@ private:
     QLabel* m_coverageStatus=nullptr;
     QListWidget* m_coverageIssues=nullptr;
     QPlainTextEdit* m_details=nullptr;
+    int m_networkStart=-1;
+    int m_networkLength=0;
+    bool m_writingDetails=false;
+    std::optional<QString> m_pendingDetails;
+    std::optional<quint64> m_pendingCopperFinished;
     QLabel* m_status=nullptr;
     QPushButton* m_open=nullptr;
     QPushButton* m_clear=nullptr;
