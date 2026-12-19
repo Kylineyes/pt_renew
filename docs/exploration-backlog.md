@@ -294,7 +294,7 @@
 
 ### EX-023 圆弧、端帽和近似包络边界的原规则
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（独立几何对照）；分支：test/v60-arcs；会话／证据：Pi `01a28fe9-562f-733e-937c-1bda88483550`，`.local-analysis/priority-one/v60/pi/arcs/`；仅合成几何。
 - 类型：几何语义。依赖：[EX-011](#ex-011)。
 - 原文细节：[圆弧端点](reference/board/copper-arcs.md#explore-ex-023)；[包络](reference/board/copper-arcs.md#explore-ex-023-2)。
 - 已知：圆弧象限已有受限内外包络；圆端帽是模型假设，细线大圆弧可能因连续性条件被拒绝。
@@ -448,7 +448,7 @@
 
 ### EX-040 干净 Windows、平台版本与发行依赖矩阵
 
-- 状态：受阻；负责人：主会话与 Pi（构建回执）；分支：build/v59-receipt；会话／证据：Pi `01a28fd3-4a8b-75ab-b8c0-8cc0cee6424c`，`.local-analysis/priority-one/v59/`；缺正式发行候选与独立干净 Windows 验收。
+- 状态：研究中；负责人：主会话与 Pi（部署导入核验）；分支：build/v60-imports；会话／证据：Pi `01a28fe9-55f8-701f-b379-fe212de4bad7`，`.local-analysis/priority-one/v60/pi/imports/`；仅本机静态依赖。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)；[大板前景输入与 DPI](verification/product/editing-stability-windows.md#scale-results)。
 - 已知：[平台矩阵](qt-development.md#platform-matrix-v56)区分本机冒烟和发行验收。[成品读回](qt-development.md#package-verification-v58)核 ZIP 摘要、PE 架构及插件条件依赖；[构建回执](qt-development.md#release-receipt-v59)绑定指定提交、tree、配置、EXE 和 QtCore，跨提交部署诊断包 22 项通过，同版本错误提交拒绝。打包树 HEAD 不是构建提交。仍缺正式包完整依赖及加载路径、Win10、干净 Windows、真实 DPI／IME／原生框及自然前景大板验证。
