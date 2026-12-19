@@ -205,16 +205,33 @@ ninja --version
 | Qt | Qt 6.12.0 MSVC x64，产品链接 Core、Gui、Widgets、Concurrent；测试另用 Test | 目标机缺少 Qt SDK 时的完整部署包和插件集合 |
 | 编译器 | 当前开发环境由 `Enter-QtEnv.ps1` 导入 MSVC x64，现场工具集为 14.44.35207，Pi 静态核到 VS Build Tools 2022 17.14.46、`cl` 19.44.35230、Windows SDK 10.0.26100.0；Qt 配置摘要记录其构建编译器 19.44.35227.0 | `CMakeLists.txt` 要求 Qt **至少** 6.12，并未锁定 `EXACT`。`Enter-QtEnv.ps1` 选择最新可用 VS，未锁定工具集或 SDK。Scoop 清单只固定 Qt 归档，不固定整套工具链 |
 | QPA | `windows` 被动窗口和 `offscreen` 离屏入口均有证据。`offscreen` 只用于测试 | 自然前景、系统 DPI、IME 和原生文件框的干净机行为 |
-| 发布依赖 | 历史 `windeployqt --release --compiler-runtime` 冒烟收集过 DLL、平台插件和 VC++ 运行库安装器 | 当前脚本不校验输入 EXE 对应的实际构建目标、PE 架构或 ZIP 依赖闭包，也不安装 VC++ 运行库 |
+| 发布依赖 | [成品读回](#package-verification-v58)检查最小成员、已核实插件的条件依赖、EXE 与 DLL 的 x64 头和全包文件摘要 | 未绑定 EXE 实际构建提交，未核完整依赖闭包，不安装 VC++ 运行库 |
 | 产品能力 | v0.11.0-alpha 仍是只读包。`dev` 源码包含受限编辑和另存，但能力门、文档和发布包版本不同 | 不能把公开 alpha 包的验证外推到 `dev`，也不能把开发机运行外推到干净 Windows |
 
 因此当前支持结论仅限于本机 Windows 11、Qt 6.12.0 MSVC x64 开发环境。Windows 10、干净 Windows、自然前景 DPI／IME、原生文件框和正式发行包仍需独立验收。本机 SDK 的完整性校验也不是对所有二进制行为的安全证明。
 
-v56 的只读审查还核对了发行脚本边界。`scripts/package-release.py` 会调用 `windeployqt --compiler-runtime` 并生成 `qt.conf`、许可、SBOM、清单和 ZIP，但不会自动安装 VC++ 运行库，也不以脚本断言 ZIP 包含 `vc_redist.x64.exe`、`platforms/qwindows.dll` 或完整 DLL 闭包。脚本的 `source_commit` 取打包树 `HEAD`，没有绑定 EXE 的实际构建来源、PE 架构、Qt 或编译器版本。公开 v0.11.0-alpha 的固定 ZIP 与未公开 v0.12.0-alpha C 候选均只代表各自的 Windows 11 本机有限验证，不能外推当前 dev。
+公开 v0.11.0-alpha 的固定 ZIP 与未公开 v0.12.0-alpha C 候选均只代表各自的 Windows 11 本机有限验证，不能外推当前 dev。
+
+<a id="package-verification-v58"></a>
+
+### Windows x64 成品读回（v58）
+
+`scripts/package-release.py` 在复制前取输入 EXE 摘要，复制后及部署完毕再核对。`packaging_commit` 与兼容字段 `source_commit` 记录打包树 HEAD；没有构建回执时 `build_commit` 为 `null`。这能发现复制或部署时换包，不能识别打包前就拿错的同版本 EXE。Qt 版本仍为发行配置，不是从 DLL 读取的版本。
+
+脚本生成 `FILES.sha256` 后先写 `.zip.unverified`，关闭后从头读回，核对唯一顶层目录下的成员集合、重复名、大小写冲突及每项 SHA-256。清单本身与生成时字节比对，不自列摘要；`release-info.json` 中的 EXE 摘要须与暂存快照一致。读回失败不改成 `.zip`，不产生 `SHA256SUMS.txt` 或 `package-result.json`。12 项 `tests/test_package_release.py` 合成回归覆盖成功与失败路径，包括错置插件、架构不符、摘要漂移及重复成员。
+
+- 必需非空：`pt-renew.exe`、`Qt6Core.dll`、`Qt6Gui.dll`、`Qt6Widgets.dll`、`platforms/qwindows.dll`、`qt.conf`、`vc_redist.x64.exe`、发行元数据和清单。产品 EXE 与每个 DLL 检查 MZ、PE 偏移和签名、AMD64、PE32+ 及映像类型。安装器外壳不套用 x64 门；存在不证明已安装。
+- 对与部署摘要一致的本机 Qt 6.12.0 插件运行 `dumpbin /dependents`：`qsvgicon`、`qsvg` 直接导入 `Qt6Svg.dll`，`qtuiotouchplugin`、`qnetworklistmanager`、`qcertonlybackend`、`qschannelbackend` 直接导入 `Qt6Network.dll`。脚本按已核实的六个插件路径检查相应库，不强制安装可选插件。换 SDK 或插件布局须重新核定。
+
+**本机实测，仅诊断包**：干净工作树 `a25e6d94` 的 `pt-renew` Release，Qt 6.12.0、MSVC 19.44.35230.0、SDK 10.0.26100.0；EXE 721,920 字节，SHA-256 `e48b6d905be27231e4c5898910e4776d0cba1b87867a4ee2620c84bb4c0ed692`。`dumpbin /dependents` 与 `windeployqt` 均只列出 Core、Gui、Widgets 三个直接 Qt 依赖，没有 `Qt6Concurrent.dll`；还需 MSVCP140、VCRUNTIME140 与 VCRUNTIME140_1 等运行时。真实部署另收集 Network、Svg，跳过可选 OpenSSL 后端。最终诊断 ZIP 21 项（含 16 个 DLL），38,706,260 字节，SHA-256 `947404bb819292567973c2c37a8f87ac745482b1edd2e10c236c4c0f7fd9843b`；临时包已清理，成员摘要见 `.local-analysis/priority-one/v58/deployment-947404bb8192.json`。
+
+该实验使用真实部署与脚本的 `write_verified_zip`，不含正式许可和源码附件，未重打发行包或启动产品。成员与头部核验不等于完整导入、延迟加载和动态插件解析。独立干净 Windows、运行库初态及真实 DPI／IME／原生框仍见[探索 EX-040](exploration-backlog.md#ex-040)。
 
 <a id="package-provenance-v57"></a>
 
-### v57 构建来源与部署清单边界
+### v57 构建来源与部署清单边界（当时的静态审查）
+
+以下只描述 v57 时的打包脚本；后续成员、摘要与 PE 检查见[成品读回](#package-verification-v58)。
 
 只读复核 `scripts/package-release.py` 的实际逻辑后，确认版本检查读取的是构建目录 `generated/application/Version.h`，随后直接复制同目录的 `pt-renew.exe`。该检查只绑定版本字符串，不能识别同版本但来自不同构建的 EXE。元数据中的 `source_commit` 则由脚本所在的打包仓库执行 `git rev-parse HEAD` 得到，表示打包脚本仓库的提交，不是生成该 EXE 的源码提交。当前没有随构建产物传递、可供脚本核验的构建回执。
 
