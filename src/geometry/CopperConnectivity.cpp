@@ -77,7 +77,11 @@ QPainterPath arcQuadrantEnvelope(const Arc& arc,int quadrant,bool outer) {
     const qreal outerRadius=(arc.radius+halfWidth)/(outer?cosine:1);
     const qreal innerRadius=qMax<qreal>(0,arc.radius-halfWidth)/(outer?1:cosine);
     QPolygonF sector;
+    constexpr QPointF axes[]{{1,0},{0,1},{-1,0},{0,-1}};
     const auto point=[&](qreal radius,int index) {
+        // 扇区边界与端帽共用精确轴向，避免大半径放大三角函数的轴向残差。
+        if (index==0) return arc.center+axes[quadrant]*radius;
+        if (index==circleSides/4) return arc.center+axes[(quadrant+1)%4]*radius;
         const qreal angle=quadrant*pi/2+index*step;
         return arc.center+QPointF(radius*std::cos(angle),radius*std::sin(angle));
     };
@@ -85,11 +89,9 @@ QPainterPath arcQuadrantEnvelope(const Arc& arc,int quadrant,bool outer) {
     if (innerRadius>0) for (int i=circleSides/4;i>=0;--i) sector.append(point(innerRadius,i));
     else sector.append(arc.center);
     QPainterPath result;result.addPolygon(sector);result.closeSubpath();
-    const QPointF endpoints[]{{qreal(arc.radius),0},{0,qreal(arc.radius)},
-                              {-qreal(arc.radius),0},{0,-qreal(arc.radius)}};
     // 圆环扇区加两端圆头；各象限单独入图，避免隔开的弧段被同一记录隐式连通。
     for (const int index:{quadrant,(quadrant+1)%4}) {
-        const auto center=arc.center+endpoints[index];
+        const auto center=arc.center+axes[index]*arc.radius;
         result=result.united(capsule(center,center,halfWidth,outer));
     }
     return result;

@@ -129,6 +129,105 @@ private slots:
         const auto expected=(reachable&(1<<targetQuadrant))?pt::CopperNetState::Connected:pt::CopperNetState::Separated;
         QCOMPARE(result.nets[0].state,expected);
     }
+    void arcObliqueContact_data() {
+        QTest::addColumn<int>("quadrant");
+        QTest::addColumn<QPointF>("probe");
+        for (int quadrant=0;quadrant<4;++quadrant) {
+            for (int dx : {-1,0,1}) {
+                // 相切时焊盘中心距弧心 155 或 125，或距端点 15；用 3:4:5 三角形避免取整。
+                const QPointF probes[]{{93.0+dx,124},{75.0+dx,100},{149.0+dx,-12},{-9.0+dx,152}};
+                for (int i=0;i<4;++i) {
+                    const auto name=QStringLiteral("q%1-probe%2-dx%3").arg(quadrant).arg(i).arg(dx);
+                    QTest::newRow(qPrintable(name)) << quadrant << probes[i];
+                }
+            }
+        }
+    }
+    void arcObliqueContact() {
+        QFETCH(int,quadrant); QFETCH(QPointF,probe);
+        const auto place=[quadrant](QPointF point) {
+            for (int i=0;i<quadrant;++i) point={-point.y(),point.x()};
+            return QPointF(123456,-234567)+point;
+        };
+        const QPointF start(140,0),end(0,140);
+        const auto distance=probe.x()>=0 && probe.y()>=0
+            ? std::abs(std::hypot(probe.x(),probe.y())-140)
+            : qMin(std::hypot(probe.x()-140,probe.y()),std::hypot(probe.x(),probe.y()-140));
+        const auto gap=distance-15;
+        const bool tangent=std::abs(gap)<1e-9;
+        QVERIFY(tangent || std::abs(gap)>0.5);
+        auto b=board(1,1);
+        for (auto& pad:b.pads) pad.width=pad.height=10;
+        b.pads[0].center=place(probe.y()<0?end:start);
+        b.pads[1].center=place(probe);
+        b.arcs.append({place({}),140,1<<quadrant,20,1});
+        const auto result=pt::analyzeCopper(b,netlist());
+        QVERIFY(result.coverageComplete);
+        const auto& net=result.nets.first();
+        QCOMPARE(net.state,tangent?pt::CopperNetState::Indeterminate:
+                 gap<0?pt::CopperNetState::Connected:pt::CopperNetState::Separated);
+        QCOMPARE(net.definiteGroups,!tangent && gap<0?1:2);
+        QCOMPARE(net.possibleGroups,!tangent && gap>0?2:1);
+    }
+    void arcEnvelopePhase_data() {
+        QTest::addColumn<QPointF>("probe");
+        QTest::addColumn<bool>("overlap");
+        QTest::addColumn<bool>("uncertain");
+        QTest::newRow("outer-vertex-overlap") << QPointF(2128,2128) << true << false;
+        QTest::newRow("outer-chord-overlap") << QPointF(2018,2232) << true << true;
+        QTest::newRow("outer-vertex-gap") << QPointF(2129,2129) << false << true;
+        QTest::newRow("outer-chord-gap") << QPointF(2022,2231) << false << false;
+        QTest::newRow("inner-vertex-overlap") << QPointF(2115,2115) << true << true;
+        QTest::newRow("inner-chord-overlap") << QPointF(2009,2216) << true << false;
+        QTest::newRow("inner-vertex-gap") << QPointF(2114,2114) << false << false;
+        QTest::newRow("inner-chord-gap") << QPointF(2007,2215) << false << true;
+    }
+    void arcEnvelopePhase() {
+        QFETCH(QPointF,probe); QFETCH(bool,overlap); QFETCH(bool,uncertain);
+        const auto gap=std::abs(std::hypot(probe.x(),probe.y())-3000)-10;
+        QCOMPARE(gap<0,overlap);
+        QVERIFY(std::abs(gap)>0.3 && std::abs(gap)<1.2);
+        auto b=board(1,1);
+        for (auto& pad:b.pads) pad.width=pad.height=10;
+        b.pads[0].center={3000,0}; b.pads[1].center=probe;
+        b.arcs.append({{0,0},3000,1,10,1});
+        const auto result=pt::analyzeCopper(b,netlist());
+        QVERIFY(result.coverageComplete);
+        const auto& net=result.nets.first();
+        QCOMPARE(net.state,uncertain?pt::CopperNetState::Indeterminate:
+                 overlap?pt::CopperNetState::Connected:pt::CopperNetState::Separated);
+        QCOMPARE(net.definiteGroups,overlap && !uncertain?1:2);
+        QCOMPARE(net.possibleGroups,overlap || uncertain?1:2);
+    }
+    void arcContinuityNearNumericalBand_data() {
+        QTest::addColumn<int>("radius");
+        QTest::addColumn<int>("quadrant");
+        for (int radius : {18000,18667,18668,18669}) for (int quadrant=0;quadrant<4;++quadrant) {
+            const auto name=QStringLiteral("r%1-q%2").arg(radius).arg(quadrant);
+            QTest::newRow(qPrintable(name)) << radius << quadrant;
+        }
+    }
+    void arcContinuityNearNumericalBand() {
+        QFETCH(int,radius); QFETCH(int,quadrant);
+        auto b=board(1,1);
+        const qreal r=radius;
+        const QPointF endpoints[]{{r,0},{0,r},{-r,0},{0,-r}};
+        b.pads[0].center=endpoints[quadrant]; b.pads[1].center=endpoints[(quadrant+1)%4];
+        b.arcs.append({{0,0},radius,1<<quadrant,45,1,{17,-1}});
+        const auto result=pt::analyzeCopper(b,netlist());
+        const bool accepted=radius<=18667;
+        QVERIFY(!result.limitReached);
+        QCOMPARE(result.coverageComplete,accepted);
+        QCOMPARE(result.copperElements,accepted?3:2);
+        QCOMPARE(result.coverageIssueCount,accepted?0:1);
+        QCOMPARE(result.nets.first().state,accepted?pt::CopperNetState::Connected:pt::CopperNetState::Indeterminate);
+        if (!accepted) {
+            const auto& issue=result.coverageIssues.first();
+            QCOMPARE(issue.primitive.kind,pt::PrimitiveKind::Arc);
+            QCOMPARE(issue.source.line,17);
+            QVERIFY(issue.reason.contains(QStringLiteral("连续")));
+        }
+    }
     void arcEndpointsAndLayerIsolation() {
         auto b=board();b.pads[0].center={100,-8};b.pads[1].center={-8,100};
         for (auto& pad:b.pads) { pad.width=2;pad.height=2; }
