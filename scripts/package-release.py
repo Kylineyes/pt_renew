@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -29,16 +30,90 @@ def sha256(path):
 
 
 # 运行库安装器的引导程序不一定为 x64，不按产品 DLL 检查其机器类型。
+IMPORTS = 'release-imports.json'
 REQUIRED_DEPLOYMENT = {
     'pt-renew.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'platforms/qwindows.dll',
-    'qt.conf', 'vc_redist.x64.exe', 'release-info.json', RECEIPT, 'FILES.sha256',
+    'qt.conf', 'vc_redist.x64.exe', 'release-info.json', RECEIPT, IMPORTS, 'FILES.sha256',
 }
-# 只覆盖本版已核实的插件直接导入，不要求部署所有可选插件。
-PLUGIN_DEPENDENCIES = {
-    'Qt6Svg.dll': {'iconengines/qsvgicon.dll', 'imageformats/qsvg.dll'},
-    'Qt6Network.dll': {'generic/qtuiotouchplugin.dll', 'networkinformation/qnetworklistmanager.dll',
-                       'tls/qcertonlybackend.dll', 'tls/qschannelbackend.dll'},
-}
+# 本版允许依赖的外部组件；列入清单不代表目标 Windows 已提供这些模块。
+WINDOWS_DLLS = {name + '.dll' for name in (
+    'advapi32 authz bcrypt comdlg32 crypt32 d3d11 d3d12 d3d9 dnsapi dwmapi dwrite dxgi gdi32 '
+    'icuuc imm32 iphlpapi kernel32 mpr mscms ncrypt netapi32 ntdll ole32 oleaut32 secur32 '
+    'setupapi shell32 shlwapi uiautomationcore user32 userenv uxtheme version winhttp winmm ws2_32 wtsapi32'
+).split()}
+RUNTIME_DLLS = {'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'}
+
+
+def parse_dependents(output):
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    version = re.fullmatch(r'Microsoft \(R\) COFF/PE Dumper Version ([0-9.]+)', lines[0] if lines else '')
+    header = 'Image has the following dependencies:'
+    delay = 'Image has the following delay load dependencies:'
+    if not version or lines.count(header) != 1 or lines.count('Summary') != 1:
+        raise ValueError('无法识别 dumpbin /dependents 输出或输出不完整')
+    start, end = lines.index(header), lines.index('Summary')
+    if delay in lines and not start < lines.index(delay) < end:
+        raise ValueError('dumpbin 延迟导入段位置异常')
+    direct, delayed = [], []
+    section = direct
+    for line in lines[start + 1:end]:
+        if line == delay and section is direct:
+            section = delayed
+        elif re.fullmatch(r'[A-Za-z0-9_+.\-]+\.dll', line, re.IGNORECASE | re.ASCII):
+            section.append(line.lower())
+        else:
+            raise ValueError('无法识别 dumpbin 依赖行：' + line)
+    if not direct or (section is delayed and not delayed):
+        raise ValueError('dumpbin 依赖段为空')
+    return version[1], sorted(set(direct)), sorted(set(delayed))
+
+
+def read_imports(path):
+    tools = os.environ.get('VCToolsInstallDir')
+    if not tools or not Path(tools).is_absolute():
+        raise ValueError('请先启用 MSVC x64 开发环境')
+    dumpbin = Path(tools) / 'bin/Hostx64/x64/dumpbin.exe'
+    output = subprocess.check_output([str(dumpbin), '/dependents', str(path)], stderr=subprocess.STDOUT)
+    return parse_dependents(output.decode('ascii', errors='replace'))
+
+
+def image_hashes(files):
+    return {name: digest for name, digest in files.items()
+            if name == 'pt-renew.exe' or name.lower().endswith('.dll')}
+
+
+def external_dependencies(images, files):
+    expected = image_hashes(files)
+    if {name: item['sha256'] for name, item in images.items()} != expected:
+        raise ValueError('导入记录与部署映像集合或摘要不一致')
+    # 包内导入只认应用根目录；不借用插件子目录、开发机 PATH 或 Qt SDK 补缺。
+    root = {name.lower() for name in expected if '/' not in name}
+    windows, runtime = set(), set()
+    for name, item in images.items():
+        for dependency in item['direct'] + item['delayed']:
+            if dependency in root:
+                continue
+            if dependency in RUNTIME_DLLS:
+                runtime.add(dependency)
+            elif dependency in WINDOWS_DLLS or dependency.startswith('api-ms-win-'):
+                windows.add(dependency)
+            else:
+                raise ValueError(f'{name} 导入的 {dependency} 不在包根目录，且不是已核定的外部依赖')
+    return dict(windows=sorted(windows), vc_runtime=sorted(runtime))
+
+
+def import_report(stage, files):
+    images = {}
+    version = None
+    for name, digest in image_hashes(files).items():
+        current, direct, delayed = read_imports(stage / name)
+        if version is not None and current != version:
+            raise ValueError('扫描期间 dumpbin 版本发生变化')
+        version = current
+        if sha256(stage / name) != digest:
+            raise ValueError('扫描期间部署映像发生变化：' + name)
+        images[name] = dict(sha256=digest, direct=direct, delayed=delayed)
+    return dict(dumpbin_version=version, images=images, external=external_dependencies(images, files))
 
 
 def check_x64_image(source, size, name):
@@ -61,9 +136,6 @@ def verify_zip(archive, root, expected):
     if len(names) != len(expected):
         raise ValueError('部署路径忽略大小写后重复')
     missing = REQUIRED_DEPLOYMENT - expected.keys()
-    for library, plugins in PLUGIN_DEPENDENCIES.items():
-        if names & plugins and library.casefold() not in names:
-            missing.add(library)
     if missing:
         raise ValueError('部署缺少必要文件：' + '、'.join(sorted(missing)))
     paths = {root + '/' + name: name for name in expected}
@@ -81,6 +153,9 @@ def verify_zip(archive, root, expected):
                     source.seek(0)
                 if hashlib.file_digest(source, 'sha256').hexdigest() != expected[name]:
                     raise ValueError('ZIP 成员摘要不符：' + name)
+        imports = json.loads(zipped.read(root + '/' + IMPORTS))
+        if imports['external'] != external_dependencies(imports['images'], expected):
+            raise ValueError('ZIP 内导入记录的外部依赖分类不一致')
         info = json.loads(zipped.read(root + '/release-info.json'))
         receipt = json.loads(zipped.read(root + '/' + RECEIPT))
         shared = ('build_commit', 'build_tree', 'version', 'architecture', 'qt_version', 'executable_sha256')
@@ -95,6 +170,10 @@ def write_verified_zip(stage, archive, executable_sha256):
     files = {p.relative_to(stage).as_posix(): sha256(p) for p in sorted(stage.rglob('*')) if p.is_file()}
     if files.get('pt-renew.exe') != executable_sha256:
         raise ValueError('部署 EXE 与输入构建摘要不一致')
+    report = json.dumps(import_report(stage, files), ensure_ascii=False, indent=2).encode('utf-8')
+    with (stage / IMPORTS).open('xb') as output:
+        output.write(report)
+    files[IMPORTS] = hashlib.sha256(report).hexdigest()
     manifest = ''.join(f'{digest}  {name}\n' for name, digest in files.items()).encode('utf-8')
     with (stage / 'FILES.sha256').open('xb') as output:
         output.write(manifest)
