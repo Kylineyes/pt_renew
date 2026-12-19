@@ -7,6 +7,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import struct
 import subprocess
 import tarfile
 import zipfile
@@ -23,6 +24,84 @@ QT_SOURCE_HASHES = {
 def sha256(path):
     with Path(path).open('rb') as source:
         return hashlib.file_digest(source, 'sha256').hexdigest()
+
+
+# 运行库安装器的引导程序不一定为 x64，不按产品 DLL 检查其机器类型。
+REQUIRED_DEPLOYMENT = {
+    'pt-renew.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'platforms/qwindows.dll',
+    'qt.conf', 'vc_redist.x64.exe', 'release-info.json', 'FILES.sha256',
+}
+# 只覆盖本版已核实的插件直接导入，不要求部署所有可选插件。
+PLUGIN_DEPENDENCIES = {
+    'Qt6Svg.dll': {'iconengines/qsvgicon.dll', 'imageformats/qsvg.dll'},
+    'Qt6Network.dll': {'generic/qtuiotouchplugin.dll', 'networkinformation/qnetworklistmanager.dll',
+                       'tls/qcertonlybackend.dll', 'tls/qschannelbackend.dll'},
+}
+
+
+def check_x64_image(source, size, name):
+    dos = source.read(64)
+    if len(dos) != 64 or dos[:2] != b'MZ':
+        raise ValueError('DOS 头无效：' + name)
+    offset = struct.unpack_from('<I', dos, 60)[0]
+    if offset < 64 or offset + 26 > size:
+        raise ValueError('PE 头越界：' + name)
+    source.seek(offset)
+    signature, machine, optional_size, flags, magic = struct.unpack('<4sH14xHHH', source.read(26))
+    if (signature != b'PE\0\0' or machine != 0x8664 or magic != 0x20b
+            or optional_size < 112 or offset + 24 + optional_size > size
+            or not flags & 0x0002 or bool(flags & 0x2000) != name.lower().endswith('.dll')):
+        raise ValueError('不是预期的 x64 PE32+ 映像：' + name)
+
+
+def verify_zip(archive, root, expected):
+    names = {name.casefold() for name in expected}
+    if len(names) != len(expected):
+        raise ValueError('部署路径忽略大小写后重复')
+    missing = REQUIRED_DEPLOYMENT - expected.keys()
+    for library, plugins in PLUGIN_DEPENDENCIES.items():
+        if names & plugins and library.casefold() not in names:
+            missing.add(library)
+    if missing:
+        raise ValueError('部署缺少必要文件：' + '、'.join(sorted(missing)))
+    paths = {root + '/' + name: name for name in expected}
+    with zipfile.ZipFile(archive) as zipped:
+        members = zipped.infolist()
+        if len(members) != len(paths) or set(zipped.namelist()) != paths.keys():
+            raise ValueError('ZIP 成员缺失、重复或与暂存清单不一致')
+        for member in members:
+            name = paths[member.filename]
+            if name in REQUIRED_DEPLOYMENT and not member.file_size:
+                raise ValueError('部署必要文件为空：' + name)
+            with zipped.open(member) as source:
+                if name == 'release-info.json':
+                    if json.load(source).get('executable_sha256') != expected['pt-renew.exe']:
+                        raise ValueError('ZIP 中发行元数据与 EXE 摘要不一致')
+                    source.seek(0)
+                if name == 'pt-renew.exe' or name.lower().endswith('.dll'):
+                    check_x64_image(source, member.file_size, name)
+                    source.seek(0)
+                if hashlib.file_digest(source, 'sha256').hexdigest() != expected[name]:
+                    raise ValueError('ZIP 成员摘要不符：' + name)
+
+
+def write_verified_zip(stage, archive, executable_sha256):
+    files = {p.relative_to(stage).as_posix(): sha256(p) for p in sorted(stage.rglob('*')) if p.is_file()}
+    if files.get('pt-renew.exe') != executable_sha256:
+        raise ValueError('部署 EXE 与输入构建摘要不一致')
+    manifest = ''.join(f'{digest}  {name}\n' for name, digest in files.items()).encode('utf-8')
+    with (stage / 'FILES.sha256').open('xb') as output:
+        output.write(manifest)
+    files['FILES.sha256'] = hashlib.sha256(manifest).hexdigest()
+    pending = archive.with_suffix('.zip.unverified')
+    with zipfile.ZipFile(pending, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zipped:
+        for name in files:
+            zipped.write(stage / name, stage.name + '/' + name)
+    verify_zip(pending, stage.name, files)
+    if archive.exists():
+        raise FileExistsError('不能覆盖既有 ZIP：' + str(archive))
+    pending.rename(archive)
+    return len(files)
 
 
 def copy_licenses(archive, target):
@@ -62,7 +141,10 @@ def package(build, output, qt, sources):
     stage = output / f'pt-renew-v{VERSION}-windows-x64'
     stage.mkdir()
     executable = stage / 'pt-renew.exe'
+    input_digest = sha256(build / executable.name)
     shutil.copyfile(build / executable.name, executable)
+    if sha256(executable) != input_digest:
+        raise ValueError('复制 EXE 后摘要不一致')
     # 保持官方Qt DLL原字节；本包qt.conf将插件等路径限定到部署目录。
     command = [str(qt / 'bin/windeployqt.exe'), '--release', '--compiler-runtime', '--no-translations',
                '--no-patchqt', '--no-opengl-sw', '--no-system-d3d-compiler', '--no-system-dxc-compiler', str(executable)]
@@ -110,18 +192,15 @@ windeployqt收集的vc_redist.x64.exe是Microsoft Visual C++运行库安装器�
 本包不包含原Protel/AUTOTRAX程序、安装盘、原库、用户板图或字体。examples/preview.pcb是本项目合成图形示例。
 '''
     (stage / 'THIRD_PARTY_NOTICES.md').write_text(notices, encoding='utf-8')
-    source_commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    metadata = dict(version=VERSION, architecture='windows-x64', source_commit=source_commit, qt_version=QT_VERSION,
+    packaging_commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    metadata = dict(version=VERSION, architecture='windows-x64', packaging_commit=packaging_commit,
+                    source_commit=packaging_commit, build_commit=None, qt_version=QT_VERSION,
                     readonly=False, editing=True, saving=True, clean_windows_verified=False,
                     overwrite_saving=False, track_creation=False, original_autotrax_roundtrip_verified=False,
-                    qt_source_sha256=QT_SOURCE_HASHES, executable_sha256=sha256(executable), license_files=counts)
+                    qt_source_sha256=QT_SOURCE_HASHES, executable_sha256=input_digest, license_files=counts)
     (stage / 'release-info.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding='utf-8')
-    files = {p.relative_to(stage).as_posix(): sha256(p) for p in sorted(stage.rglob('*')) if p.is_file()}
-    (stage / 'FILES.sha256').write_text(''.join(f'{digest}  {name}\n' for name, digest in files.items()), encoding='utf-8')
     archive = output / (stage.name + '.zip')
-    with zipfile.ZipFile(archive, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zipped:
-        for path in sorted(stage.rglob('*')):
-            if path.is_file(): zipped.write(path, stage.name + '/' + path.relative_to(stage).as_posix())
+    package_files = write_verified_zip(stage, archive, input_digest)
     # Qt对应源码单独作为发行附件，不把SDK或源归档提交进仓库。
     assets = [archive]
     for module in QT_SOURCE_HASHES:
@@ -130,7 +209,7 @@ windeployqt收集的vc_redist.x64.exe是Microsoft Visual C++运行库安装器�
         shutil.copyfile(source, destination)
         assets.append(destination)
     (output / 'SHA256SUMS.txt').write_text(''.join(f'{sha256(path)}  {path.name}\n' for path in assets), encoding='utf-8')
-    result = dict(metadata, package=str(stage), zip=str(archive), zip_sha256=sha256(archive), package_files=len(files) + 1,
+    result = dict(metadata, package=str(stage), zip=str(archive), zip_sha256=sha256(archive), package_files=package_files,
                   assets=[str(path) for path in assets] + [str(output / 'SHA256SUMS.txt')])
     (output / 'package-result.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
     return result
