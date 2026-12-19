@@ -3,6 +3,7 @@
 #include "geometry/BoardGeometry.h"
 #include "geometry/EndpointSnapIndex.h"
 #include "domain/Measurement.h"
+#include "ui/BoardRenderer.h"
 #include <QImage>
 #include <QPointF>
 #include <QSet>
@@ -95,6 +96,7 @@ private:
     QSet<int> m_visibleLayers;
     QRectF m_boardBounds;
     BoardHitTester m_hitTester;
+    BoardRenderIndex m_renderIndex;
     std::optional<PrimitiveId> m_selection;
     QList<PrimitiveId> m_hits;
     qsizetype m_hitPosition = -1;

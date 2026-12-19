@@ -122,7 +122,7 @@ NETDEF
 
 - 外部文件读取在后台执行，板图更换或显式放弃后丢弃迟到结果。dev 在移除外部 NET、关板或换板后即可[手动重选](../editing/mainwindow-load-lifecycle.md#net-manual-reopen)，不用等旧任务回收。筛选旧网络不再覆盖有效读取的进度提示。映射与列表更新仍在 UI 线程执行。[上限规模对照](../../verification/product/editing-stability-windows.md#net-scale)已测两种 20 万节点分布，不承诺大型数据全部无延迟。
 
-[探索 EX-027](../../exploration-backlog.md#ex-027)。
+密集匹配时的[分析与切网](../../verification/product/editing-stability-windows.md#dense-copper)和[实际重绘](../../verification/product/editing-stability-windows.md#pan-cost)分别计时，切网同步返回并不等于画面已经更新。
 
 修正了定位后 Dock 布局改变引起的视口中心漂移：画布尺寸改变时同步缩放平移量，保持中心板坐标。测试同时覆盖隐藏图层定位的像素不变。
 

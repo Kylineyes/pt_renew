@@ -85,6 +85,7 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     m_background = {};
     m_snapIndex.reset();
     m_hitTester.setDocument(m_document);
+    m_renderIndex.setDocument(m_document);
     // 同步槽也能读到新文档的完整说明；视觉换行不改变无障碍文本。
     setAccessibleDescription(m_document ? noticeFor(*m_document).text() : QString());
     if (generation != m_documentGeneration) return;
@@ -333,7 +334,7 @@ void BoardCanvas::drawBackground(QPainter& painter) const {
     if (m_document) {
         painter.save();
         applyBoardTransform(painter);
-        drawBoard(painter, *m_document, m_visibleLayers);
+        m_renderIndex.draw(painter,m_visibleLayers);
         painter.restore();
     }
 }

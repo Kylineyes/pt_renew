@@ -327,6 +327,46 @@ private slots:
         QCOMPARE(limited.nets.first().state,pt::CopperNetState::Indeterminate);
     }
 
+    void possibleGroupCanStillGainDefiniteContacts() {
+        auto b=board();
+        b.pads[0].center={1,40};
+        b.pads[1].center={2,40};
+        // 左端最小的填充先与两个焊盘相切，两个焊盘彼此仍须检出正面积重叠。
+        b.fills.append({QRectF(-20,-20,40,40),1});
+        auto n=netlist();
+        const auto result=pt::analyzeCopper(b,n);
+        QCOMPARE(result.pairChecks,3);
+        QCOMPARE(result.nets.first().state,pt::CopperNetState::Connected);
+        n.nets[0].nodes.removeLast();
+        n.nets.append({QStringLiteral("B"),{{QStringLiteral("U2-1"),2}},2,{}});
+        const auto split=pt::analyzeCopper(b,n);
+        QCOMPARE(split.crossNetContacts.size(),1);
+        QCOMPARE(split.crossNetContacts.first().pads,QList<qsizetype>({0,1}));
+    }
+
+    void tangentStacksKeepSeparateDefiniteGroups() {
+        auto b=board(1,1,16);
+        b.pads[1].center={0,40};
+        for (int i=0;i<78;++i) {
+            auto pad=b.pads.at(i%2);
+            pad.name=QString::number(i+2);
+            b.pads.append(pad);
+        }
+        pt::CopperAnalysisLimits limits;
+        limits.maximumPairChecks=3160;
+        const auto result=pt::analyzeCopper(b,netlist(),limits);
+        QVERIFY(result.coverageComplete && !result.limitReached);
+        QCOMPARE(result.pairChecks,3160);
+        QCOMPARE(result.nets.first().definiteGroups,2);
+        QCOMPARE(result.nets.first().possibleGroups,1);
+        QCOMPARE(result.nets.first().state,pt::CopperNetState::Indeterminate);
+        --limits.maximumPairChecks;
+        const auto limited=pt::analyzeCopper(b,netlist(),limits);
+        QVERIFY(!limited.coverageComplete && limited.limitReached);
+        QCOMPARE(limited.pairChecks,3159);
+        QCOMPARE(limited.nets.first().state,pt::CopperNetState::Indeterminate);
+    }
+
     void numericalBandIsAppliedOncePerElement() {
         auto b=board();
         b.pads[1].center={40.00015,0};

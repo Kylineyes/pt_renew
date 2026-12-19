@@ -34,7 +34,7 @@
 
 <a id="explore-ex-027"></a>
 
-`geometry/EndpointSnapIndex.*` 按 X、同 X 内按 Y 排序。先二分查 X 闭区间；仅当区间内只有一列时，再二分排除 Y 半径外的点。跨列时 Y 不全局有序，只能逐点排除。最终检查显隐、圆形距离和原始收集序号；不依赖排序稳定性。候选重叠或多列密集时仍可能线性扫描，最大板图交互待[探索 EX-027](../../exploration-backlog.md#ex-027)。
+`geometry/EndpointSnapIndex.*` 按 X、同 X 内按 Y 排序。先二分查 X 闭区间；仅当区间内只有一列时，再二分排除 Y 半径外的点。跨列时 Y 不全局有序，只能逐点排除。最终检查显隐、圆形距离和原始收集序号；不依赖排序稳定性。候选重叠或多列密集时仍可能线性扫描，最大板图交互见[规模验证结论](../../verification/product/editing-stability-windows.md#scale-results)。
 
 画布在测量模式和捕捉都开启后，首次悬停或点击才同步建立端点索引。同一快照内开关捕捉或切换可见层不必重新排序；换板、关板、编辑、撤销或重做均丢弃旧索引，即使保留视图和捕捉开关也不保留候选。首次取点因此可能比后续更慢，见[大板分项实测](../../verification/product/editing-stability-windows.md#canvas-cost)。这与选择图元的命中索引不同，后者安装文档时即按层建立。
 

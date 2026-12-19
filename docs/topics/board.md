@@ -47,7 +47,7 @@
 
 只读工具 pt-pcb-check 输出输入摘要、记录计数、自由 FT 与布局；成功退出仍明确标记原软件兼容未验证。其字段观察可以帮助核对样例，不自动选择新增默认编码。
 
-**读入、能改、能新增是三个条件。** [开发版新增策略](../../src/application/TrackCreationPolicy.cpp)重新核对原始字节和记录布局。能显示或移动已有自由线的板，不一定能通过新增检查。空行多、图元少的板也可能有显著解析开销，参见[自然加载分段计时](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[规模验证](../exploration-backlog.md#ex-027)。
+**读入、能改、能新增是三个条件。** [开发版新增策略](../../src/application/TrackCreationPolicy.cpp)重新核对原始字节和记录布局。能显示或移动已有自由线的板，不一定能通过新增检查。空行多、图元少的板也可能有显著解析开销，参见[自然加载分段计时](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[规模验证](../verification/product/editing-stability-windows.md#scale-results)。
 
 ## 下一步怎样推进
 

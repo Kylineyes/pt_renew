@@ -11,6 +11,7 @@ namespace pt {
 inline constexpr std::array<int,13> boardLayerDrawOrder{11,12,9,10,5,4,3,2,6,1,13,8,7};
 
 // 与显示端共享的轮廓，均为板坐标（mil，Y 向上）。
+void setPadOutline(QPainterPath& path, const Pad& pad);
 QPainterPath padOutline(const Pad& pad);
 QPainterPath arcCenterline(const Arc& arc);
 QFont boardTextFont();

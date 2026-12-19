@@ -47,6 +47,12 @@ QFont boardTextFont() {
 
 QPainterPath padOutline(const Pad& pad) {
     QPainterPath path;
+    setPadOutline(path,pad);
+    return path;
+}
+
+void setPadOutline(QPainterPath& path, const Pad& pad) {
+    path.clear();
     const QRectF box=centered(pad.center,pad.width,pad.height);
     switch (pad.shape) {
     case 1: path.addRoundedRect(box,qMin(pad.width,pad.height)/2.0,qMin(pad.width,pad.height)/2.0); break;
@@ -63,7 +69,6 @@ QPainterPath padOutline(const Pad& pad) {
     }
     case 4: path.addRoundedRect(box,qMin(pad.width,pad.height)/4.0,qMin(pad.width,pad.height)/4.0); break;
     }
-    return path;
 }
 
 QPainterPath arcCenterline(const Arc& arc) {
