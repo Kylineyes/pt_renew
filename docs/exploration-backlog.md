@@ -451,7 +451,7 @@
 - 状态：研究中；负责人：主会话与 Pi（发行来源）；分支：research/v57-platform；会话／证据：Pi `01a28db5-afff-71d2-a9f9-0efc950af0d5`，`.local-analysis/priority-one/v57/`；干净 Windows、系统 DPI、自然前景仍未验。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)；[大板前景输入与 DPI](verification/product/editing-stability-windows.md#scale-results)。
-- 已知：Qt／运行库和本机移除 SDK PATH 冒烟存在，当前矩阵见[平台依赖盘点](qt-development.md#platform-matrix-v56)；v56 静态审查发现 `Enter-QtEnv.ps1` 选择最新 VS，CMake 只要求 Qt 6.12 以上，打包脚本不锁 EXE 来源、架构、Qt／编译器版本，也不自动安装或断言 VC++ Redist 与完整插件闭包。已发布只读 alpha 与 dev 编辑能力不同，Win10／干净机器未完整验。大板已有离屏和 Windows 被动图，仍需在自然前景下核对网表导航、拖动回位和选中身份，区分真实 DPI 与进程倍率。
+- 已知：Qt／运行库和移除 SDK PATH 的本机冒烟已有证据，矩阵见[平台依赖盘点](qt-development.md#platform-matrix-v56)。v56 核出环境脚本未锁 VS 工具集／SDK、CMake 未锁 Qt EXACT、打包脚本未核 EXE 来源／PE／依赖闭包；v57 确认版本头只校版本，`source_commit` 是打包树 HEAD，架构与 Qt 版本为常量，ZIP 未做依赖成员复核，详见[构建来源与部署边界](qt-development.md#package-provenance-v57)。公开只读 alpha 与 dev 能力不同；Win10、干净 Windows、真实 DPI／IME／原生框及自然前景大板仍未完整验。
 - 要回答：锁定 Qt／MSVC 后哪些 Windows 版本、DPI／IME、原生文件框和运行库部署可支持；发布包实际包含哪些已验能力？
 - 完成条件：用可追溯包摘要和独立干净环境验证平台／依赖／入口矩阵，明确支持与不支持；更新环境及发布说明，功能与包版本不混同。
 
@@ -462,7 +462,7 @@
 - 状态：研究中；负责人：主会话与 Pi（OVR 静态控制流）；分支：research/v57-overlays；会话／证据：Pi `01a28db5-affa-76dc-9967-e9d9ad7cba09`，`.local-analysis/priority-one/v57/`；仅只读静态阶段。
 - 类型：静态逻辑。依赖：无，可先独立研究。
 - 原文细节：[覆盖模块](research/legacy/legacy-overlays.md#explore-ex-041)；[静态复核](research/legacy/legacy-menu-static-validation.md#explore-ex-041)。
-- 已知：MZ／TPOV 描述符、入口与远调用候选已有只读映射；字节模式不是可达 CFG，间接调用和完整类型未恢复。
+- 已知：MZ／TPOV 描述符、入口与远调用候选已有只读映射。v57 按已提交静态记录梳理了启动探测、Information→Status 和 Un-Delete 绘图到常驻代码的有条件路径，未证明 `GRAPH.DRV` 槽位目标或运行时远指针；旧导出原字节本轮不可得。候选计数不等于 CFG，另补了 9A 有而重定位缺的合成测试，详见[静态消费者路径](research/legacy/legacy-overlays.md#ex041-v57-static-flow)。
 - 要回答：为具体功能所需的候选调用是否可达；常驻／覆盖块／GRAPH.DRV 的调用约定与模块状态如何衔接？工具导出缺锚点如何补齐？
 - 完成条件：围绕实际消费者补足指令、重定位、调用约定与可达证据，标明间接路径和未知；不以函数识别数或编译器线索声称恢复源码。
 
