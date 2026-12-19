@@ -349,7 +349,7 @@
 
 ### EX-030 载入、确认框与保存的剩余真实重入路径
 
-- 状态：研究中；负责人：主会话与 Pi（图元定位）；分支：fix/v55-owner、test/v55-focus；会话／证据：01a28d69-97e6-7186-ad58-5d50a1d50cb9；`.local-analysis/priority-one/v55/`。前景仍属其他程序，缺正式外部送达及原请求回收。H2 不沿用旧资格。
+- 状态：研究中；负责人：主会话与 Pi（自然送达静态边界）；分支：research/v56-platform、test/v56-startup；会话／证据：`.local-analysis/priority-one/v56/`；前景仍属其他程序，正式现场未启动。前景仍属其他程序，缺正式外部送达及原请求回收。H2 不沿用旧资格。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
 - 已知：[产品主窗](verification/product/parallel-save-hardening-live.md#ex030-target-windows)及[同批离线宿主](verification/product/parallel-save-hardening-live.md#ex030-target-host)已核部分重入保护。[正式 CLI 旧样本](verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只完成正常载入；[关板先后](verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)及[旧回调对照](verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)表明，B 的修订、空板、无网表和旧任务回收须分别取证。[离屏小板](verification/product/editing-stability-windows.md#startup-reclamation)见证原 watcher 完成与销毁；[大板在途交叠](verification/product/editing-stability-windows.md#startup-overlap)见证 B 提交时 A 未完成、B 先回收、A 迟到未启动 NET；[网表归属](reference/editing/mainwindow-load-lifecycle.md#net-owner-generation)已修复旧选框及后继板附带 NET 被旧任务挡住。[手动重选](reference/editing/mainwindow-load-lifecycle.md#net-manual-reopen)另核清空和换板后的按钮归属。[菜单与模态框提示](reference/editing/mainwindow-load-lifecycle.md#loading-menu-status)已保护加载和失败文字；[取消放置与动作刷新](reference/editing/mainwindow-load-lifecycle.md#placement-load-owner)已核同步换板、旧请求启动前退出及后继选线。离屏 F→C 后焦点可为空，动作验证不等于快捷键或正式外部送达。[Windows 诊断九帧](verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核受控关板到 B 和正常退出，不是默认布局。[自然加载计时](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[早晚送达、页签拖动](verification/product/editing-stability-windows.md#timing)排除用安装耗时或裁切页签补证。[属性窗上移](verification/product/editing-stability-windows.md#stacked)在 Windows 受控关板后保留三页签，展开文件菜单与网表项净距 286 px。[H2 转场](verification/product/parallel-save-hardening-live.md#ex030-p2-late)是同步对照，[异步宿主](verification/product/parallel-save-hardening-live.md#ex030-h2-late)和[独立资格](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)不代替正式外部验收。[修复版现场链](verification/product/parallel-save-hardening-live.md#h2-renew-readiness)已核冻结、操作者原资格及无窗交接，未签发。[Windows 原生框](reference/editing/pcb-save-as.md#native-save-result)已核取消及同步换板后接受新路径拒写。[图元定位同步换板](verification/async/async-result-boundaries.md#canvas-navigation-v55)另核清选、居中及结果通知三个槽，不能代替启动时外部输入送达。
@@ -448,7 +448,7 @@
 
 ### EX-040 干净 Windows、平台版本与发行依赖矩阵
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（依赖矩阵）；分支：research/v56-platform、test/v56-platform；会话／证据：`.local-analysis/priority-one/v56/`；缺独立干净 Windows，暂不宣称支持。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)；[大板前景输入与 DPI](verification/product/editing-stability-windows.md#scale-results)。
 - 已知：Qt／运行库和本机移除 SDK PATH 冒烟存在；已发布只读 alpha 与 dev 编辑能力不同，Win10／干净机器未完整验。大板已有离屏和 Windows 被动图，仍需在自然前景下核对网表导航、拖动回位和选中身份，区分真实 DPI 与进程倍率。
