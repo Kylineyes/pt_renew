@@ -145,12 +145,25 @@ class OverlayTests(unittest.TestCase):
         report = inspector.inspect_overlays(executable, overlay, "full")
         self.assertEqual(report["segments"][0]["direct_far_call_candidates"][0]["destination"], "unresolved")
 
-    def test_unrelocated_bytes_do_not_become_call_candidates(self):
+    def test_relocation_without_far_call_opcode_is_not_candidate(self):
         executable, overlay = fixture()
         overlay[4] = 0
         report = inspector.inspect_overlays(executable, overlay)
         self.assertEqual(report["resolved_overlay_call_candidates"], 0)
         self.assertEqual(report["segments"][0]["direct_far_call_candidate_count"], 1)
+
+    def test_far_call_opcode_without_relocation_is_not_candidate(self):
+        executable, overlay = fixture()
+        struct.pack_into("<H", executable, 58, 2)
+        struct.pack_into("<I", executable, 116, 24)
+        struct.pack_into("<H", overlay, 22, 8)
+        overlay[24:42] = overlay[26:44]
+        del overlay[42:44]
+        report = inspector.inspect_overlays(executable, overlay, "full")
+        first = report["segments"][0]
+        self.assertEqual(first["direct_far_call_candidate_count"], 1)
+        self.assertEqual(report["resolved_overlay_call_candidates"], 0)
+        self.assertEqual(report["resident_call_candidates"], 1)
 
     def test_size_and_detail_limits(self):
         executable, overlay = fixture()
