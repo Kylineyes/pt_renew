@@ -1,13 +1,13 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v55 修复定位通知中换板旧选择；同名并发新文件发布每轮仅一方成功。v56 补平台依赖矩阵，EX-030／040 仍受阻，外部送达与干净 Windows 未验。H2 未启动。
+[进度](PROGRESS.md)：无人值守 GUI 已完成。v55 修复定位重入与并发另存；v56 补启动送达和平台矩阵。EX-030 仍缺外部送达，EX-040 正查发行来源，EX-041 开展只读 OVR 静态研究。H2 未启动，桌面输入未发送。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. [待办](docs/exploration-backlog.md)：优先 030 自然送达与回收，禁盲跑 8 MiB；040 待自然前景与真实 DPI；035 缺原包、默认位与外部链。029/033/034 待外测，032 禁注销。
-2. [H2](docs/verification/product/parallel-save-hardening-live.md#h2-renew-readiness) 冻结 3df5a7d0，旧资格勿重发。现树偏离 6100ef8，禁沿用。已准签发 Pi 01a27d90-4424-71d4-9a97-50d19823e1d9、唯一操作者 01a27d2f-33f5-725b-ab59-ef7c4cd33792。须当批用户空闲原行直达签发方、双批准和 inspect 原回执。现场核空闲，先审后清。每步首次守卫前起算 <500 ms 双读并发出；禁回落、重发、旧索引、强激活、换通道及改系统、执行策略。仅准 Scoop Python 补包。
+1. [待办](docs/exploration-backlog.md)：030 待正式自然送达与回收，禁盲跑 8 MiB；040 待发行来源核实及干净 Windows／真实 DPI；041 只读静态。035 缺原包与外部链；029/033/034 待外测，032 禁注销。
+2. [H2](docs/verification/product/parallel-save-hardening-live.md#h2-renew-readiness)：冻结 3df5a7d0、签发原候选 6100ef8；旧资格不复用。签发者 Pi 01a27d90-4424-71d4-9a97-50d19823e1d9、唯一操作者 01a27d2f-33f5-725b-ab59-ef7c4cd33792。需当批用户空闲原行双批准及 inspect 原回执。首次守卫前 <500 ms 双读并发出。禁回落、重发、旧索引、强激活、换通道、改系统或执行策略。仅准 Scoop Python 补包。
 
 ## 有效授权与限制
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v56（pi）、v55（focus-final2、save-final、release、pi）、v54（baseline、after、longAfter、index.log、oldBand、newBand、releaseUI、windows、pi）、v53、v52、v51、v50、v49、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
+`.local-analysis/priority-one/`：v57（platform、overlays、Pi）、v56（Pi）、v55（focus-final2、save-final、release、Pi）、v54（baseline、after、longAfter、index.log、oldBand、newBand、releaseUI、windows、Pi）、v53、v52、v51、v50、v49、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
 
 <a id="history"></a>
 
