@@ -173,10 +173,10 @@
 
 ### EX-012 PCB／LIB／NET 旧代码页与非 ASCII 名称
 
-- 状态：研究中；负责人：主会话与 Pi（编码与电气匹配）；分支：test/v59-encoding；会话／证据：Pi `01a28fd3-4abb-755d-8069-52719fc4bbd9`，`.local-analysis/priority-one/v59/pi/encoding/`；仅合成输入。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：编码语义。依赖：无，可先独立研究。
 - 原文细节：[网表编码](reference/board/netlist-compatibility.md#explore-ex-012)；[库编码](reference/board/library-analysis.md#explore-ex-012)。
-- 已知：PCB／LIB 可保留原字节并提示替代显示；NET 电气名称只接受已确认 ASCII；原软件非 ASCII 文件名未验证。
+- 已知：PCB／LIB 留存完整输入快照，每个高位字节显示一个替代符；NET／NETDEF 连注释和元数据也按整行拒绝高位字节。[编码碰撞与路径实测](reference/board/netlist-compatibility.md#replacement-key-v59)已修复内存网表含替代字符时误配唯一焊盘，合成中文路径和另存字节通过。本机结果不证明旧代码页、DOS 文件名或原软件往返。
 - 要回答：原文件、DOS 显示、元件／引脚名及 Windows 路径各用什么编码？怎样避免替代字符导致名称误匹配或保存损失？
 - 完成条件：用来源明确的字节与目标显示／往返确立各格式编码及错误策略，区分文件内容编码与操作系统路径，不静默猜 UTF-8。
 
@@ -448,10 +448,10 @@
 
 ### EX-040 干净 Windows、平台版本与发行依赖矩阵
 
-- 状态：研究中；负责人：主会话与 Pi（构建回执）；分支：build/v59-receipt；会话／证据：Pi `01a28fd3-4a8b-75ab-b8c0-8cc0cee6424c`，`.local-analysis/priority-one/v59/pi/receipt/`；未启动正式发行或干净机验收。
+- 状态：受阻；负责人：主会话与 Pi（构建回执）；分支：build/v59-receipt；会话／证据：Pi `01a28fd3-4a8b-75ab-b8c0-8cc0cee6424c`，`.local-analysis/priority-one/v59/`；缺正式发行候选与独立干净 Windows 验收。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)；[大板前景输入与 DPI](verification/product/editing-stability-windows.md#scale-results)。
-- 已知：[平台矩阵](qt-development.md#platform-matrix-v56)与[构建来源边界](qt-development.md#package-provenance-v57)区分本机冒烟和发行验收。v58 [成品读回](qt-development.md#package-verification-v58)已核输入 EXE 复制一致性、ZIP 全成员摘要、产品及 DLL 架构和六个插件的条件依赖；真实诊断包 21 项通过。打包树 HEAD 不等于构建提交，仍缺构建回执、完整依赖及加载路径验证。公开只读 alpha 与 dev 能力不同；Win10、干净 Windows、真实 DPI／IME／原生框及自然前景大板仍未完整验。
+- 已知：[平台矩阵](qt-development.md#platform-matrix-v56)区分本机冒烟和发行验收。[成品读回](qt-development.md#package-verification-v58)核 ZIP 摘要、PE 架构及插件条件依赖；[构建回执](qt-development.md#release-receipt-v59)绑定指定提交、tree、配置、EXE 和 QtCore，跨提交部署诊断包 22 项通过，同版本错误提交拒绝。打包树 HEAD 不是构建提交。仍缺正式包完整依赖及加载路径、Win10、干净 Windows、真实 DPI／IME／原生框及自然前景大板验证。
 - 要回答：锁定 Qt／MSVC 后哪些 Windows 版本、DPI／IME、原生文件框和运行库部署可支持；发布包实际包含哪些已验能力？
 - 完成条件：用可追溯包摘要和独立干净环境验证平台／依赖／入口矩阵，明确支持与不支持；更新环境及发布说明，功能与包版本不混同。
 
