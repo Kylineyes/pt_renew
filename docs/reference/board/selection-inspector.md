@@ -39,7 +39,7 @@ Esc 与 Ctrl+Tab 的命令快捷键仅在工作区获得焦点时生效。菜单
 
 [探索 EX-011](../../exploration-backlog.md#ex-011)。
 
-当前采用线性遍历缓存包围盒加候选精测，并非已实现 R 树或对大型板图作过性能基准。以后应根据实际大型板图测量决定是否增加空间索引，不能仅因小样例操作正常就承诺所有规模下的帧率或延迟。
+当前采用线性遍历缓存包围盒加候选精测，并非已实现 R 树或对大型板图作过性能基准。以后应根据实际大型板图测量决定是否增加空间索引，不能仅因小样例操作正常就承诺所有规模下的帧率或延迟。[大板规模验证](../../verification/product/editing-stability-windows.md#scale-results)已记录分块重绘限制；同步换板时的定位归属见[定位重入验证](../../verification/async/async-result-boundaries.md#canvas-navigation-v55)。
 
 [极端远移实测](../../verification/product/editing-stability-windows.md#extreme-track)：移动后保留旧视口，先用 Ctrl+0 适配全板，在目标附近点击并看属性，再围绕该点放大。适配不能让亚像素对象自动变成肉眼可分辨的线段。
 

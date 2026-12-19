@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v54 [大板规模验证](docs/verification/product/editing-stability-windows.md#scale-results)结项。分块加速平移，减少相切求交；密集全板仍慢。离屏已交互；Windows 空闲但前景属其他程序，仅被动核验。无在途，H2 未启动。
+[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v55 修复定位通知中换板旧选择；同名并发新文件发布每轮仅一方成功。EX-030 阶段结果入文档，外部送达与文件系统边界未结。H2 未启动。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v54（baseline、after、longAfter、index.log、oldBand、newBand、releaseUI、windows、pi）、v53、v52、v51、v50、v49、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
+`.local-analysis/priority-one/`：v55（focus-final2、save-final、release、pi）、v54（baseline、after、longAfter、index.log、oldBand、newBand、releaseUI、windows、pi）、v53、v52、v51、v50、v49、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
 
 <a id="history"></a>
 
