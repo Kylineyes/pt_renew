@@ -15,6 +15,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '0.12.0-alpha'
 QT_VERSION = '6.12.0'
+RECEIPT = 'release-build.json'
+RELEASE_TARGET = 'pt-renew'
 QT_SOURCE_HASHES = {
     'qtbase': 'a951bd163c7b80fc6b8c88d7668fb56abf91c152373e13c10666763238131307',
     'qtsvg': 'e4ab39534ec97987b1b9b60ef7f4d3253d5912a69f8c713a01753174a4029331',
@@ -29,7 +31,7 @@ def sha256(path):
 # 运行库安装器的引导程序不一定为 x64，不按产品 DLL 检查其机器类型。
 REQUIRED_DEPLOYMENT = {
     'pt-renew.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'platforms/qwindows.dll',
-    'qt.conf', 'vc_redist.x64.exe', 'release-info.json', 'FILES.sha256',
+    'qt.conf', 'vc_redist.x64.exe', 'release-info.json', RECEIPT, 'FILES.sha256',
 }
 # 只覆盖本版已核实的插件直接导入，不要求部署所有可选插件。
 PLUGIN_DEPENDENCIES = {
@@ -74,15 +76,19 @@ def verify_zip(archive, root, expected):
             if name in REQUIRED_DEPLOYMENT and not member.file_size:
                 raise ValueError('部署必要文件为空：' + name)
             with zipped.open(member) as source:
-                if name == 'release-info.json':
-                    if json.load(source).get('executable_sha256') != expected['pt-renew.exe']:
-                        raise ValueError('ZIP 中发行元数据与 EXE 摘要不一致')
-                    source.seek(0)
                 if name == 'pt-renew.exe' or name.lower().endswith('.dll'):
                     check_x64_image(source, member.file_size, name)
                     source.seek(0)
                 if hashlib.file_digest(source, 'sha256').hexdigest() != expected[name]:
                     raise ValueError('ZIP 成员摘要不符：' + name)
+        info = json.loads(zipped.read(root + '/release-info.json'))
+        receipt = json.loads(zipped.read(root + '/' + RECEIPT))
+        shared = ('build_commit', 'build_tree', 'version', 'architecture', 'qt_version', 'executable_sha256')
+        if (info.get('build_receipt_sha256') != expected[RECEIPT]
+                or receipt.get('executable_sha256') != expected['pt-renew.exe']
+                or receipt.get('qt_core_sha256') != expected['Qt6Core.dll']
+                or any(not receipt.get(key) or receipt[key] != info.get(key) for key in shared)):
+            raise ValueError('ZIP 中发行元数据、构建回执与部署文件不一致')
 
 
 def write_verified_zip(stage, archive, executable_sha256):
@@ -124,10 +130,6 @@ def copy_licenses(archive, target):
     if not count:
         raise ValueError('对应Qt源码未提供许可文件')
     return count
-
-
-RECEIPT = 'release-build.json'
-RELEASE_TARGET = 'pt-renew'
 
 
 def git(*args):

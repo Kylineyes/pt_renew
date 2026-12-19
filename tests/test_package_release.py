@@ -32,11 +32,15 @@ class PackageTests(unittest.TestCase):
         self.archive = self.root / 'package.zip'
         self.exe = image(dll=False)
         self.digest = hashlib.sha256(self.exe).hexdigest()
+        info = dict(build_commit='b' * 40, build_tree='c' * 40, version=release.VERSION, architecture='windows-x64',
+                    qt_version=release.QT_VERSION, executable_sha256=self.digest)
+        receipt = json.dumps(dict(info, qt_core_sha256=hashlib.sha256(image()).hexdigest())).encode()
+        info['build_receipt_sha256'] = hashlib.sha256(receipt).hexdigest()
         self.files = {
             'pt-renew.exe': self.exe, 'Qt6Core.dll': image(), 'Qt6Gui.dll': image(), 'Qt6Widgets.dll': image(),
             'platforms/qwindows.dll': image(), 'vc_redist.x64.exe': image(0x14c, 0x10b, False),
             'qt.conf': b'[Paths]\r\nPrefix=.\r\nPlugins=.\r\n', 'licenses/含 空格.txt': b'license',
-            'release-info.json': json.dumps({'executable_sha256': self.digest}).encode(),
+            'release-info.json': json.dumps(info).encode(), release.RECEIPT: receipt,
         }
 
     def build(self):
@@ -63,6 +67,18 @@ class PackageTests(unittest.TestCase):
     def test_rejects_incorrect_metadata(self):
         self.files['release-info.json'] = b'{}'
         with self.assertRaisesRegex(ValueError, '元数据'):
+            self.build()
+
+    def test_missing_zipped_receipt_is_rejected(self):
+        del self.files[release.RECEIPT]
+        with self.assertRaisesRegex(ValueError, 'release-build.json'):
+            self.build()
+
+    def test_matching_manifest_does_not_hide_wrong_build_commit(self):
+        info = json.loads(self.files['release-info.json'])
+        info['build_commit'] = 'a' * 40
+        self.files['release-info.json'] = json.dumps(info).encode()
+        with self.assertRaisesRegex(ValueError, '构建回执'):
             self.build()
 
     def test_rejects_misplaced_windows_plugin(self):
