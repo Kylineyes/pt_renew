@@ -205,9 +205,23 @@ ninja --version
 | Qt | Qt 6.12.0 MSVC x64，产品链接 Core、Gui、Widgets、Concurrent；测试另用 Test | 目标机缺少 Qt SDK 时的完整部署包和插件集合 |
 | 编译器 | 当前开发环境由 `Enter-QtEnv.ps1` 导入 MSVC x64，现场工具集为 14.44.35207，Pi 静态核到 VS Build Tools 2022 17.14.46、`cl` 19.44.35230、Windows SDK 10.0.26100.0；Qt 配置摘要记录其构建编译器 19.44.35227.0 | `CMakeLists.txt` 要求 Qt **至少** 6.12，并未锁定 `EXACT`。`Enter-QtEnv.ps1` 选择最新可用 VS，未锁定工具集或 SDK。Scoop 清单只固定 Qt 归档，不固定整套工具链 |
 | QPA | `windows` 被动窗口和 `offscreen` 离屏入口均有证据。`offscreen` 只用于测试 | 自然前景、系统 DPI、IME 和原生文件框的干净机行为 |
-| 发布依赖 | 历史 `windeployqt --release --compiler-runtime` 冒烟收集过 DLL、平台插件和 VC++ 运行库安装器 | 当前 `dev` 提交 `52aab94` 的新部署目录、逐文件摘要和安装器实际安装结果 |
+| 发布依赖 | 历史 `windeployqt --release --compiler-runtime` 冒烟收集过 DLL、平台插件和 VC++ 运行库安装器 | 当前脚本不校验输入 EXE 对应的实际构建目标、PE 架构或 ZIP 依赖闭包，也不安装 VC++ 运行库 |
 | 产品能力 | v0.11.0-alpha 仍是只读包。`dev` 源码包含受限编辑和另存，但能力门、文档和发布包版本不同 | 不能把公开 alpha 包的验证外推到 `dev`，也不能把开发机运行外推到干净 Windows |
 
 因此当前支持结论仅限于本机 Windows 11、Qt 6.12.0 MSVC x64 开发环境。Windows 10、干净 Windows、自然前景 DPI／IME、原生文件框和正式发行包仍需独立验收。本机 SDK 的完整性校验也不是对所有二进制行为的安全证明。
 
 v56 的只读审查还核对了发行脚本边界。`scripts/package-release.py` 会调用 `windeployqt --compiler-runtime` 并生成 `qt.conf`、许可、SBOM、清单和 ZIP，但不会自动安装 VC++ 运行库，也不以脚本断言 ZIP 包含 `vc_redist.x64.exe`、`platforms/qwindows.dll` 或完整 DLL 闭包。脚本的 `source_commit` 取打包树 `HEAD`，没有绑定 EXE 的实际构建来源、PE 架构、Qt 或编译器版本。公开 v0.11.0-alpha 的固定 ZIP 与未公开 v0.12.0-alpha C 候选均只代表各自的 Windows 11 本机有限验证，不能外推当前 dev。
+
+<a id="package-provenance-v57"></a>
+
+### v57 构建来源与部署清单边界
+
+只读复核 `scripts/package-release.py` 的实际逻辑后，确认版本检查读取的是构建目录 `generated/application/Version.h`，随后直接复制同目录的 `pt-renew.exe`。该检查只绑定版本字符串，不能识别同版本但来自不同构建的 EXE。元数据中的 `source_commit` 则由脚本所在的打包仓库执行 `git rev-parse HEAD` 得到，表示打包脚本仓库的提交，不是生成该 EXE 的源码提交。当前没有随构建产物传递、可供脚本核验的构建回执。
+
+元数据把 `architecture` 写成固定的 `windows-x64`，`qt_version` 写成固定的 `6.12.0`。脚本未读取 PE 头、Qt 导入库或实际部署 DLL 来确认这些值。构建版本头、文件名、Qt 安装路径和打包目录名一致，仍不能证明二进制架构或工具链来源一致。
+
+打包步骤会执行 `windeployqt --compiler-runtime`，生成暂存目录文件摘要并压成 ZIP。它没有检查 `platforms/qwindows.dll`、VC++ 运行库安装器或 DLL 传递依赖是否在最终 ZIP 中，也没有在写入后独立重读 ZIP 成员与摘要。收集安装器也不等于在目标系统安装运行库。当前 Windows x64 标记和依赖完整性因此属于脚本声明，尚不是对成品二进制及闭包的检查结果。
+
+后续可由构建步骤为具体 EXE 生成回执，至少绑定源码提交与 tree、目标配置、Qt／MSVC／SDK 版本、实际 EXE 路径、PE 架构、字节数和 SHA-256。打包时应核对输入 EXE 与回执摘要一致，分别记录构建提交和打包提交，并在复制及 ZIP 读回后复核成员和摘要。依赖检查需要单独列出包内 DLL、系统组件、可选插件和 VC++ 运行库前置条件，并对遗漏、错架构或同版本错 EXE 设置失败测试。
+
+本次只审阅源码和现有说明，没有重新打包、检查当前 EXE 的 PE、解析依赖闭包或启动程序。EX-040 仍缺独立干净 Windows 10／11、VC++ 运行库不同初态、真实系统 DPI、IME、原生文件框与自然前景验证。在这些证据完成前，不提高平台支持声明。
