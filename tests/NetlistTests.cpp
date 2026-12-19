@@ -154,6 +154,84 @@ private slots:
         QVERIFY(network.nets[0].metadata.contains("original metadata"));QVERIFY(network.nets[0].metadata.contains("raw node table"));
         QCOMPARE(pt::mapNetlist(network,result.document.get()).resolved,2);
     }
+    void failedEmbeddedSectionReturnsNoPartialNet_data() {
+        QTest::addColumn<QByteArray>("tail");
+        QTest::newRow("missing-close") << QByteArray();
+        QTest::newRow("nested-node-list") << QByteArray("(\n)\n");
+        QTest::newRow("unclosed-block") << QByteArray("{\nraw\n");
+        QTest::newRow("wrong-block-end") << QByteArray("{\nraw\n]\n)\n");
+        QTest::newRow("premature-netdef") << QByteArray("[\nNETDEF\n]\n)\n");
+        QTest::newRow("premature-endpcb") << QByteArray("[\nENDPCB\n]\n)\n");
+        QTest::newRow("spaced-node") << QByteArray("U1-A B\n)\n");
+    }
+    void failedEmbeddedSectionReturnsNoPartialNet() {
+        QFETCH(QByteArray,tail);
+        const QByteArray block="NETDEF\nA\n[\nX\n]\n(\nU1-1\n"+tail;
+        const auto result=pt::LegacyNetlistReader::readEmbedded(block,7,1);
+        QVERIFY(!result.error.isEmpty());
+        QCOMPARE(result.nextOffset,0); QCOMPARE(result.nextLine,0);
+        const auto board=pt::LegacyPcbReader::parseWithLayout(pcb(block));
+        QVERIFY(!board.document); QVERIFY(board.layout.topLevelRecords.isEmpty());
+        QVERIFY(!board.layout.insertion.isValid());
+        QVERIFY(result.net.name.isEmpty()); QVERIFY(result.net.nodes.isEmpty());
+        QVERIFY(result.net.metadata.isEmpty()); QVERIFY(result.net.metadataBlocks.isEmpty());
+        QCOMPARE(result.net.sourceLine,0);
+    }
+    void sameMetadataAndNodeLinesStillDistinguishListPosition() {
+        const auto before=pt::LegacyNetlistReader::readEmbedded("N\n[\nX\n]\n(\nU1-1\n)\n",0,0);
+        const auto inside=pt::LegacyNetlistReader::readEmbedded("N\n(\n[\nX\n]\nU1-1\n)\n",0,0);
+        QVERIFY(before.error.isEmpty()); QVERIFY(inside.error.isEmpty());
+        QCOMPARE(before.net.metadata,inside.net.metadata);
+        QCOMPARE(before.net.nodes.first().sourceLine,inside.net.nodes.first().sourceLine);
+        QCOMPARE(before.net.metadataBlocks.size(),1); QCOMPARE(inside.net.metadataBlocks.size(),1);
+        QCOMPARE(before.net.metadataBlocks.first().precedingNodes,-1);
+        QCOMPARE(inside.net.metadataBlocks.first().precedingNodes,0);
+        QCOMPARE(before.net.metadataBlocks.first().sectionOffset,2);
+        QCOMPARE(inside.net.metadataBlocks.first().sectionOffset,4);
+    }
+    void metadataRangesSurviveEarlierTrackDeletion() {
+        const QByteArray first="FT\r\n0 0 10 10 1 1\r\n";
+        const QByteArray last="FT\n10 0 20 10 1 1\n";
+        const QByteArray network="\t[ \r\nFT\r\n0 0 12 12 1 1\ntext ENDPCB\r\n ]\r\n";
+        const QByteArray between="{\nU9-9\n}\n";
+        const QByteArray tail="[\r\n]\r\n";
+        const QByteArray body="N\r\n"+network+"(\nU1-1\n"+between+"U1-2\r\n"+tail+")\r\n";
+        const auto bytes=pcb(first+"NETDEF\n"+body+last);
+        const auto loaded=pt::LegacyPcbReader::parseWithLayout(bytes);
+        QVERIFY2(loaded.succeeded(),qPrintable(loaded.error));
+        const auto& board=*loaded.document;
+        QVERIFY(board.embeddedNetlist); QCOMPARE(board.tracks.size(),2);
+        const auto& net=board.embeddedNetlist->nets.first();
+        QCOMPARE(net.metadata,network+between+tail);
+        QCOMPARE(net.metadataBlocks.size(),3);
+        const QByteArray blocks[]={network,between,tail};
+        const int positions[]={-1,1,2};
+        for (int i=0;i<3;++i) {
+            const auto& block=net.metadataBlocks[i];
+            QCOMPARE(block.precedingNodes,positions[i]);
+            QCOMPARE(bytes.mid(bytes.indexOf(body)+block.sectionOffset,block.byteCount),blocks[i]);
+        }
+        QCOMPARE(net.nodes.size(),2);
+        QCOMPARE(pt::mapNetlist(*board.embeddedNetlist,&board).resolved,2);
+        const auto following=bytes.indexOf(last);
+        QCOMPARE(loaded.layout.topLevelRecords[2].endOffset,following);
+        QCOMPARE(loaded.layout.topLevelRecords[3].beginOffset,following);
+        QCOMPARE(board.tracks.last().source.line,bytes.left(following).count('\n')+1);
+        auto current=board;
+        current.tracks.removeFirst();
+        const auto output=pt::LegacyPcbWriter::prepare(board,current);
+        QVERIFY2(output.succeeded(),qPrintable(output.error));
+        QCOMPARE(output.bytes,pcb("NETDEF\n"+body+last));
+        const auto reopened=pt::LegacyPcbReader::parse(output.bytes);
+        QVERIFY(reopened.succeeded());
+        const auto& reloaded=reopened.document->embeddedNetlist->nets.first();
+        QCOMPARE(reloaded.sourceLine,net.sourceLine-2);
+        QVERIFY(reloaded.metadataBlocks==net.metadataBlocks);
+        auto forged=std::make_shared<pt::Netlist>(*current.embeddedNetlist);
+        forged->nets.first().metadataBlocks[1].precedingNodes=0;
+        current.embeddedNetlist=forged;
+        QVERIFY(!pt::LegacyPcbWriter::prepare(board,current).succeeded());
+    }
     void badEmbeddedNeverReturnsPartialBoard_data() {
         QTest::addColumn<QByteArray>("block");
         QTest::newRow("missing-list-end")<<QByteArray("NETDEF\nGND\n(\nU1-1\n");
