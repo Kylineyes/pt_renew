@@ -1,5 +1,6 @@
 #include "io/LegacyNetlistReader.h"
 #include "io/LegacyPcbReader.h"
+#include "io/LegacyPcbWriter.h"
 #include "io/LegacyPcbInspector.h"
 #include "application/NetlistMapping.h"
 #include "ui/MainWindow.h"
@@ -60,6 +61,90 @@ private slots:
         QTest::newRow("empty")<<QByteArray();
     }
     void invalidExternal() { QFETCH(QByteArray,input);const auto result=pt::LegacyNetlistReader::parse(input);QVERIFY(!result.succeeded());QVERIFY(!result.netlist); }
+    void displayCollisionsDoNotResolveAsciiPinsOrChangeSavedBytes() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFile boardFile(dir.filePath(QStringLiteral("测试板.pcb")));
+        auto bytes = pcb("FT\n0 0 10 10 12 1\n");
+        bytes.replace("\n1\nCP", "\n\x82\nCP");
+        bytes.replace("\n2\nENDCOMP", "\n\x83\nENDCOMP");
+        bytes.replace("Value", QByteArray::fromHex("c3a9"));
+        QVERIFY(boardFile.open(QIODevice::WriteOnly));
+        QCOMPARE(boardFile.write(bytes), bytes.size()); boardFile.close();
+        const auto loaded = pt::LegacyPcbReader::readFile(boardFile.fileName());
+        QVERIFY2(loaded.succeeded(), qPrintable(loaded.error));
+        const auto& board = *loaded.document;
+        QCOMPARE(board.sourceBytes, bytes);
+        QCOMPARE(board.pads.size(), 2);
+        const QString replacement(1, QChar::ReplacementCharacter);
+        QCOMPARE(board.pads[0].name, replacement);
+        QCOMPARE(board.pads[1].name, replacement);
+        QCOMPARE(board.components.first().comment, replacement.repeated(2));
+        QVERIFY(board.warnings.join('\n').contains(QStringLiteral("代码页")));
+
+        QFile netFile(dir.filePath(QStringLiteral("网络.net")));
+        const QByteArray ascii = "(\nGND\nU1-?\nU1-1\n)\n";
+        QVERIFY(netFile.open(QIODevice::WriteOnly));
+        QCOMPARE(netFile.write(ascii), ascii.size()); netFile.close();
+        const auto network = pt::LegacyNetlistReader::readFile(netFile.fileName());
+        QVERIFY2(network.succeeded(), qPrintable(network.error));
+        const auto mapped = pt::mapNetlist(*network.netlist, &board);
+        QCOMPARE(mapped.missing, 2); QCOMPARE(mapped.resolved, 0);
+        QVERIFY(mapped.nets.first().uniquePads.isEmpty());
+
+        auto moved = board;
+        moved.tracks.first().start += QPointF(2, 3);
+        moved.tracks.first().end += QPointF(2, 3);
+        const auto path = dir.filePath(QStringLiteral("移动后.pcb"));
+        const auto saved = pt::LegacyPcbWriter::saveAs(path, board, moved);
+        QVERIFY2(saved.succeeded(), qPrintable(saved.error));
+        const auto reopened = pt::LegacyPcbReader::readFile(path);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        auto expected = bytes;
+        expected.replace("FT\n0 0 10 10", "FT\n2 3 12 13");
+        QCOMPARE(reopened.document->sourceBytes, expected);
+        QVERIFY(boardFile.open(QIODevice::ReadOnly)); QCOMPARE(boardFile.readAll(), bytes);
+    }
+    void replacementCharacterIsNeverAnElectricalKey_data() {
+        QTest::addColumn<bool>("inDesignator");
+        QTest::newRow("pad") << false;
+        QTest::newRow("component") << true;
+    }
+    void replacementCharacterIsNeverAnElectricalKey() {
+        QFETCH(bool, inDesignator);
+        auto bytes = pcb();
+        if (inDesignator) bytes.replace("\nU1\n", "\nU\x82\n");
+        else bytes.replace("\n1\nCP", "\n\x82\nCP");
+        const auto board = pt::LegacyPcbReader::parse(bytes);
+        QVERIFY2(board.succeeded(), qPrintable(board.error));
+        const auto key = board.document->components.first().designator + QLatin1Char('-')
+            + board.document->pads.first().name;
+        QVERIFY(key.contains(QChar::ReplacementCharacter));
+        pt::Netlist network;
+        pt::Net signal;
+        signal.name = QStringLiteral("GND");
+        signal.nodes.append(pt::NetNode{key, 1});
+        network.nets.append(signal);
+        const auto mapped = pt::mapNetlist(network, board.document.get());
+        QCOMPARE(mapped.resolved, 0);
+        QCOMPARE(mapped.missing, 1);
+        QVERIFY(mapped.nets.first().nodes.first().pads.isEmpty());
+        QVERIFY(mapped.nets.first().uniquePads.isEmpty());
+    }
+    void nonAsciiNetFieldsFailWithoutPartialResults_data() {
+        QTest::addColumn<QByteArray>("external");
+        QTest::addColumn<QByteArray>("embedded");
+        QTest::newRow("name") << QByteArray("(\nG\x82\nU1-1\n)\n") << QByteArray("NETDEF\nG\x82\n(\nU1-1\n)\n");
+        QTest::newRow("utf8-node") << QByteArray("(\nN\nU1-\xc3\xa9\n)\n") << QByteArray("NETDEF\nN\n(\nU1-\xc3\xa9\n)\n");
+        QTest::newRow("comment-metadata") << QByteArray("[\nU1\nDIP\n\x83\n]\n") << QByteArray("NETDEF\nN\n[\n\x83\n]\n(\nU1-1\n)\n");
+        QTest::newRow("extra-node-metadata") << QByteArray("[\nU1\nDIP\nV\n\x82\n]\n") << QByteArray("NETDEF\nN\n(\nU1-1\n{\n\x82\n}\n)\n");
+    }
+    void nonAsciiNetFieldsFailWithoutPartialResults() {
+        QFETCH(QByteArray, external); QFETCH(QByteArray, embedded);
+        const auto network = pt::LegacyNetlistReader::parse(net() + external);
+        QVERIFY(!network.netlist); QVERIFY(network.error.contains(QStringLiteral("ASCII")));
+        const auto board = pt::LegacyPcbReader::parse(pcb(embedded));
+        QVERIFY(!board.document); QVERIFY(board.error.contains(QStringLiteral("ASCII")));
+    }
     void embeddedKeepsMetadataAndContinuesGeometry() {
         const QByteArray block="NETDEF\nGND\n[\noriginal metadata\n]\n(\nU1-1\n{\nraw node table\n}\nU1-2\n)\nFT\n0 0 100 0 12 1\n";
         const auto result=pt::LegacyPcbReader::parse(pcb(block));QVERIFY2(result.succeeded(),qPrintable(result.error));

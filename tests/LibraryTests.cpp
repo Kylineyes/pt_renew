@@ -76,6 +76,29 @@ private slots:
         QVERIFY(pt::primitiveDescription(b,{pt::PrimitiveKind::Pad,0}).contains(QStringLiteral("独立预览，未放置")));
         QCOMPARE(result.library->sourceBytes,bytes);
     }
+    void equalDisplayNamesKeepSeparateSlotsAndRawBytes() {
+        auto first = allPrimitives();
+        first.replace("P1", QByteArray::fromHex("c3a9"));
+        const auto bytes = library({{5, QByteArray::fromHex("82"), 6, first},
+                                    {0, QByteArray::fromHex("83"), 1, track()}});
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("器件库.lib")));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes), bytes.size()); file.close();
+        const auto result = pt::LegacyLibraryReader::readFile(file.fileName());
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        const auto& lib = *result.library;
+        QCOMPARE(lib.sourceBytes, bytes);
+        QVERIFY(lib.warnings.join('\n').contains(QStringLiteral("代码页")));
+        QCOMPARE(lib.entries.size(), 2);
+        const QString replacement(1, QChar::ReplacementCharacter);
+        QCOMPARE(lib.entries[0].name, replacement); QCOMPARE(lib.entries[1].name, replacement);
+        QCOMPARE(lib.entries[0].slot, 0); QCOMPARE(lib.entries[1].slot, 5);
+        QVERIFY(lib.entries[0].preview); QVERIFY(lib.entries[1].preview);
+        QCOMPARE(lib.entries[0].preview->primitiveCount(), 1);
+        QCOMPARE(lib.entries[1].preview->primitiveCount(), 6);
+        QCOMPARE(lib.entries[1].preview->pads.first().name, replacement.repeated(2));
+        QVERIFY(lib.entries[1].preview->warnings.join('\n').contains(QStringLiteral("代码页")));
+    }
     void directoryOrderIsNotPhysicalOrder() {
         const auto result=pt::LegacyLibraryReader::parse(library({{5,"FIRST",1,track()},{0,"SECOND",1,track()}}));
         QVERIFY(result.succeeded());

@@ -57,10 +57,14 @@ v0.12.0-alpha真实窗口G25发现：外部GND网表及两节点映射已载入�
 - 保存原始输入快照与 SHA-256，大小/摘要包括原 EOF、换行及空白；用于解析的文本边界不改变输入身份。
 <a id="explore-ex-012"></a>
 
-- 标签与节点当前只接受已确认的 ASCII；非 ASCII 或未知代码页会明确拒绝，不能将含替代符的名称当作精确电气标识。
-
-[探索 EX-012](../../exploration-backlog.md#ex-012)。
+- [探索 EX-012](../../exploration-backlog.md#ex-012)：`LegacyNetlistReader::Cursor::next` 对整行检查，不只检查电气标识。外部 NET 的注释和附加字段、内嵌 NETDEF 的网络及节点元数据也拒绝高位字节，即使字节能组成 UTF-8。拒绝时不返回部分网表或板图。
 - 顶层未知记录、块嵌套、缺失终止符、错误节点和控制字符均停止读取。不会返回半份成功网表。
+
+<a id="replacement-key-v59"></a>
+
+**替代字符不是电气身份**。合成反例中，PCB 两个焊盘名分别为十六进制 `82`、`83`，均显示一个 `U+FFFD`。ASCII `U1-?` 与 `U1-1` 均无法匹配。正常 NET／NETDEF 文件不会产生含替代符的键，但调用者可直接传入内存 `Netlist`。修复前，在只有一个同显候选时，`NetlistTests::replacementCharacterIsNeverAnElectricalKey` 的焊盘名和元件标号两例均错误得到 `resolved=1`。现在 `mapNetlist` 不用含 `U+FFFD` 的节点查找焊盘；有板时计为缺失，不产生候选或唯一定位。修复后两例通过，原始失败见 `.local-analysis/priority-one/v59/netlist-before.txt`。
+
+本机 Windows 合成回归从中文路径读入 PCB、NET 与 [LIB](library-analysis.md#explore-ex-012)，并向新中文路径另存移动后的 FT。PCB 注释 `C3 A9` 按两个高位字节显示两个替代符；除 FT 坐标外，输出与输入字节相同，原文件不变。这只证明本程序的文件路径和内容分开处理，不能据此认定 DOS 文件名编码、原软件字形或原软件往返。
 
 资源保护：NET 文件最多 8 MiB，单行最多 64 KiB，最多 300000 行、20000 个元件声明、20000 个网络及 200000 个节点。元件块附加字段最多 64 行，标识最长 255 字节。这些是本工具限制，不是对原软件规格的推断。
 
