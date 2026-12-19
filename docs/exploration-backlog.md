@@ -272,7 +272,7 @@
 
 ### EX-021 真实 NETDEF、元数据和其他网表语法
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（网表语法边界）；分支：test/v61-netdef；会话／证据：Pi `01a2902e-5141-77d5-bfe1-9d375c44046c`，`.local-analysis/priority-one/v61/pi/netdef/`；仅合成用例。
 - 类型：格式语义。依赖：无，可先独立研究。
 - 原文细节：[网表语法](reference/board/netlist-compatibility.md#explore-ex-021)；[引脚映射](topics/connectivity.md#explore-ex-021)。
 - 已知：NETDEF 当前主要依公开结构与合成测试；非嵌套元数据原样保留，不据未知字段推电气属性。
@@ -283,7 +283,7 @@
 
 ### EX-022 铜层、负片平面、孔与镀通的实际连接规则
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（孔环及跨层对照）；分支：test/v61-annuli；会话／证据：Pi `01a2902e-516a-74dd-98c7-38a5c4ad6cfb`，`.local-analysis/priority-one/v61/pi/annuli/`；仅合成几何。
 - 类型：电气语义。依赖：[EX-008](#ex-008)、[EX-018](#ex-018)。
 - 原文细节：[铜层模型](reference/board/copper-analysis.md#explore-ex-022)；[网络边界](topics/connectivity.md#explore-ex-022)。
 - 已知：当前模型是分层几何，贯穿孔按理想镀通假设；9／10 平面、部分 13 层几何、零孔多层焊盘仍不完整。
