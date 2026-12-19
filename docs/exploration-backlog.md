@@ -448,7 +448,7 @@
 
 ### EX-040 干净 Windows、平台版本与发行依赖矩阵
 
-- 状态：研究中；负责人：主会话与 Pi（依赖矩阵）；分支：research/v56-platform、test/v56-platform；会话／证据：`.local-analysis/priority-one/v56/`；缺独立干净 Windows，暂不宣称支持。
+- 状态：研究中；负责人：主会话与 Pi（发行来源）；分支：research/v57-platform；会话／证据：Pi `01a28db5-afff-71d2-a9f9-0efc950af0d5`，`.local-analysis/priority-one/v57/`；干净 Windows、系统 DPI、自然前景仍未验。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)；[大板前景输入与 DPI](verification/product/editing-stability-windows.md#scale-results)。
 - 已知：Qt／运行库和本机移除 SDK PATH 冒烟存在，当前矩阵见[平台依赖盘点](qt-development.md#platform-matrix-v56)；v56 静态审查发现 `Enter-QtEnv.ps1` 选择最新 VS，CMake 只要求 Qt 6.12 以上，打包脚本不锁 EXE 来源、架构、Qt／编译器版本，也不自动安装或断言 VC++ Redist 与完整插件闭包。已发布只读 alpha 与 dev 编辑能力不同，Win10／干净机器未完整验。大板已有离屏和 Windows 被动图，仍需在自然前景下核对网表导航、拖动回位和选中身份，区分真实 DPI 与进程倍率。
@@ -459,7 +459,7 @@
 
 ### EX-041 OVR 可达控制流、间接调用与模块职责
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（OVR 静态控制流）；分支：research/v57-overlays；会话／证据：Pi `01a28db5-affa-76dc-9967-e9d9ad7cba09`，`.local-analysis/priority-one/v57/`；仅只读静态阶段。
 - 类型：静态逻辑。依赖：无，可先独立研究。
 - 原文细节：[覆盖模块](research/legacy/legacy-overlays.md#explore-ex-041)；[静态复核](research/legacy/legacy-menu-static-validation.md#explore-ex-041)。
 - 已知：MZ／TPOV 描述符、入口与远调用候选已有只读映射；字节模式不是可达 CFG，间接调用和完整类型未恢复。
