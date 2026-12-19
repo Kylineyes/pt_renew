@@ -205,18 +205,48 @@ ninja --version
 | Qt | Qt 6.12.0 MSVC x64，产品链接 Core、Gui、Widgets、Concurrent；测试另用 Test | 目标机缺少 Qt SDK 时的完整部署包和插件集合 |
 | 编译器 | 当前开发环境由 `Enter-QtEnv.ps1` 导入 MSVC x64，现场工具集为 14.44.35207，Pi 静态核到 VS Build Tools 2022 17.14.46、`cl` 19.44.35230、Windows SDK 10.0.26100.0；Qt 配置摘要记录其构建编译器 19.44.35227.0 | `CMakeLists.txt` 要求 Qt **至少** 6.12，并未锁定 `EXACT`。`Enter-QtEnv.ps1` 选择最新可用 VS，未锁定工具集或 SDK。Scoop 清单只固定 Qt 归档，不固定整套工具链 |
 | QPA | `windows` 被动窗口和 `offscreen` 离屏入口均有证据。`offscreen` 只用于测试 | 自然前景、系统 DPI、IME 和原生文件框的干净机行为 |
-| 发布依赖 | [成品读回](#package-verification-v58)检查最小成员、已核实插件的条件依赖、EXE 与 DLL 的 x64 头和全包文件摘要 | 未绑定 EXE 实际构建提交，未核完整依赖闭包，不安装 VC++ 运行库 |
+| 发布依赖 | [构建回执](#release-receipt-v59)绑定指定候选的提交、配置和 EXE；[成品读回](#package-verification-v58)检查最小成员、已核实插件的条件依赖、EXE 与 DLL 的 x64 头和全包文件摘要 | 未核完整依赖闭包及实际加载路径，不安装 VC++ 运行库 |
 | 产品能力 | v0.11.0-alpha 仍是只读包。`dev` 源码包含受限编辑和另存，但能力门、文档和发布包版本不同 | 不能把公开 alpha 包的验证外推到 `dev`，也不能把开发机运行外推到干净 Windows |
 
 因此当前支持结论仅限于本机 Windows 11、Qt 6.12.0 MSVC x64 开发环境。Windows 10、干净 Windows、自然前景 DPI／IME、原生文件框和正式发行包仍需独立验收。本机 SDK 的完整性校验也不是对所有二进制行为的安全证明。
 
 公开 v0.11.0-alpha 的固定 ZIP 与未公开 v0.12.0-alpha C 候选均只代表各自的 Windows 11 本机有限验证，不能外推当前 dev。
 
+<a id="release-receipt-v59"></a>
+
+### 选定 Windows Release 构建与回执（v59）
+
+常规开发和测试仍用[构建预设](#build-presets)。发行脚本不再接收仅有版本头和 EXE 的目录，也不为旧 EXE 补开回执。在干净的目标提交上，从项目根目录的独立 PowerShell 运行，`$build` 必须尚不存在：
+
+~~~powershell
+$qt = "$HOME/scoop/apps/qt6-msvc/current"
+$build = "$PWD/build/release-candidate"
+& ./scripts/Enter-QtEnv.ps1 -QtPrefix $qt -BuildAction {
+    python -I -B scripts/package-release.py --build-only --build $build --qt $qt
+    if ($LASTEXITCODE) { throw '候选构建失败' }
+}
+~~~
+
+在候选选定时**独立保存**输出中的 `build_commit` 和 `receipt_sha256`。复核时将两者分别赋给 `$commit`、`$receipt`，不要从待验目录重新推导预期值。构建与打包仓库可处于不同提交，打包仓库须能解析构建提交的 Git tree。
+
+~~~powershell
+python -I -B scripts/package-release.py --verify-only --build $build --qt $qt `
+    --expected-commit $commit --receipt-sha256 $receipt
+~~~
+
+正式打包需在同一开发环境中保留这四个参数，把 `--verify-only` 换成 `--output <全新输出目录> --qt-sources <官方对应源码目录>`。只有经独立核定的发行源码和能力清单才适用，不将 dev 构建当作已验发行候选。`--verify-only` 不启动程序、部署或生成发行附件。
+
+- `--build-only` 检查构建前后 Git 工作树和 HEAD，全新 Ninja 目录只构建 `pt-renew` Release。CMake 写入产品和 Qt 版本、Qt 配置目录、编译器及版本，工具集和 SDK 版本取自该次开发环境。脚本检查配置及 PE 头，在 `release-build.json` 记录提交、tree、目标、相对文件名、字节数、EXE 与 Qt6Core 摘要。构建失败不签发回执。
+- 打包前核验指定回执摘要、提交与 tree、生成配置、版本头、EXE 和 Qt6Core。`packaging_commit` 与兼容字段 `source_commit` 表示打包树 HEAD；真实构建来源看 `build_commit`、`build_tree` 与 `build_receipt_sha256`。ZIP 必须带回执，读回时交叉核对发行元数据和部署字节。17 项打包回归覆盖脏树、旧目录、构建失败、同版本换 EXE、错误配置、回执缺失与成品不一致等。
+- 可信边界是本机受控构建和独立保存的候选记录。回执不是签名；前后 Git 检查不能证明构建期间完全没有瞬时修改或忽略文件影响。SDK 环境版本不等于逐个验证实际头文件、库和加载路径。未从 PE 版本资源反推应用版本。
+
+**本机诊断**：构建提交 `6dfd36ef1d3f40de41687df8a331cfecccd3234f`，tree `e4f975f53c268d4b9f0357f2f6d105bcb6bd2911`，Qt 6.12.0、MSVC 19.44.35230.0、工具集 14.44.35207、SDK 10.0.26100.0。EXE 721,920 字节，SHA-256 `4a8d54ca67bfe4d9e70151133b42b3e359eab21ee17a2335e9828412e06ed3af`，回执 SHA-256 `f48f9cb434f7b7f34c3c98b1bd834b465c6119b68005c155760e44e0009e8f66`。CLI 正例通过，传相同版本旧提交 `c61bac8b` 拒绝。用 `f0083ea3` 的脚本、真实 `windeployqt` 和诊断元数据读回 22 项，ZIP SHA-256 `e2ed593dbf2f166be09e24dba2997ae12aa1a7b15c0d10371d90c6012616e213`；临时包已清理，清单见 `.local-analysis/priority-one/v59/deployment-e2ed593dbf2f.json`。该构建不含并行的网表修复。未打正式许可及源码附件，未做[独立干净机验收](exploration-backlog.md#ex-040)。
+
 <a id="package-verification-v58"></a>
 
 ### Windows x64 成品读回（v58）
 
-`scripts/package-release.py` 在复制前取输入 EXE 摘要，复制后及部署完毕再核对。`packaging_commit` 与兼容字段 `source_commit` 记录打包树 HEAD；没有构建回执时 `build_commit` 为 `null`。这能发现复制或部署时换包，不能识别打包前就拿错的同版本 EXE。Qt 版本仍为发行配置，不是从 DLL 读取的版本。
+v58 在复制前取输入 EXE 摘要，复制后及部署完毕再核对。当时 `build_commit` 为 `null`，不能识别打包前就拿错的同版本 EXE；现行脚本另有[强制回执检查](#release-receipt-v59)。
 
 脚本生成 `FILES.sha256` 后先写 `.zip.unverified`，关闭后从头读回，核对唯一顶层目录下的成员集合、重复名、大小写冲突及每项 SHA-256。清单本身与生成时字节比对，不自列摘要；`release-info.json` 中的 EXE 摘要须与暂存快照一致。读回失败不改成 `.zip`，不产生 `SHA256SUMS.txt` 或 `package-result.json`。12 项 `tests/test_package_release.py` 合成回归覆盖成功与失败路径，包括错置插件、架构不符、摘要漂移及重复成员。
 
