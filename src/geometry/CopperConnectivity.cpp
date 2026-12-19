@@ -64,6 +64,12 @@ QPainterPath capsule(const QPointF& a,const QPointF& b,qreal radius,bool outer) 
     return hull(points);
 }
 QPainterPath rectangle(const QRectF& box) { QPainterPath path;path.addRect(box);return path; }
+bool continuousAnnulus(int minorDiameter,int drill) {
+    // 三类外形都包含同相位的内接正多边形。按边法向比较它和外接孔的边距，
+    // 防止扣孔后仅剩分离的端部或角部，却仍作为一个明确铜组入图。
+    const auto cosine=std::cos(std::acos(-1.0)/circleSides);
+    return (minorDiameter*cosine-drill)/2>numericalBand;
+}
 void removeHole(Element& item,const QPointF& center,qreal radius) {
     if (radius<=0) return;
     item.inside=item.inside.subtracted(capsule(center,center,radius,true));
@@ -189,6 +195,9 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         if (pad.width<=0 || pad.height<=0 || pad.drill<0 || pad.drill>=qMin(pad.width,pad.height)) { unknown(QStringLiteral("焊盘外形或孔径退化。"),primitive);continue; }
         if (pad.shape!=1 && pad.shape!=2) { unknown(QStringLiteral("铜层八角/圆角或其他焊盘轮廓尚未精确支持。"),primitive);continue; }
         if (pad.planeFlags>1) unknown(QStringLiteral("焊盘平面连接标志尚未解释，不能确认负片平面连通。"),primitive);
+        if (pad.drill>0 && !continuousAnnulus(qMin(pad.width,pad.height),pad.drill)) {
+            unknown(QStringLiteral("焊盘孔环过薄，64 边包络无法确认连续铜带。"),primitive);continue;
+        }
         Element item;item.layers=mask;item.pad=i;
         if (pad.shape==2) item.inside=item.outside=rectangle(QRectF(pad.center-QPointF(pad.width/2.0,pad.height/2.0),QSizeF(pad.width,pad.height)));
         else {
@@ -204,6 +213,9 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         const auto& via=board.vias[i];
         const PrimitiveId primitive{PrimitiveKind::Via,i};
         if (via.diameter<=0 || via.drill<=0 || via.drill>=via.diameter) { unknown(QStringLiteral("过孔尺寸退化或无孔，跨层关系未知。"),primitive);continue; }
+        if (!continuousAnnulus(via.diameter,via.drill)) {
+            unknown(QStringLiteral("过孔孔环过薄，64 边包络无法确认连续铜带。"),primitive);continue;
+        }
         Element item{capsule(via.center,via.center,via.diameter/2.0,false),capsule(via.center,via.center,via.diameter/2.0,true),{},allCopperLayers,-1};
         removeHole(item,via.center,via.drill/2.0);append(std::move(item),primitive);
     }
@@ -313,7 +325,7 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
     std::sort(result.crossNetContacts.begin(),result.crossNetContacts.end(),[](const CopperContact& a,const CopperContact& b) { return a.pads.first()<b.pads.first(); });
     result.limitations=unsupported.values();std::sort(result.limitations.begin(),result.limitations.end());
     result.limitations.prepend(QStringLiteral("按六个铜层及理想镀通孔筒建模；多层有孔焊盘和有效过孔假设为镀通，不验证实际镀层、盲埋孔或负片平面。"));
-    result.limitations.append(QStringLiteral("圆/长圆、钻孔及圆弧用 64 边内接/外接包络；圆弧按象限拆分并假设圆头端帽；仅明确正面积接触确认为连接，0.0001 mil 数值带只用于可能接触图。未做生产精度或完整 DRC 验收。"));
+    result.limitations.append(QStringLiteral("圆/长圆、钻孔及圆弧用 64 边内接/外接包络；圆弧按象限拆分并假设圆头端帽；仅明确正面积接触确认为连接。0.0001 mil 数值带用于可能接触图及孔环、圆弧的连续性保护。钻孔只从所属图元扣除，不模拟贯穿其他图元的钻削。未做生产精度或完整 DRC 验收。"));
     return result;
 }
 

@@ -92,6 +92,80 @@ private slots:
         const auto result=pt::analyzeCopper(b,netlist());
         QVERIFY(result.coverageComplete);QCOMPARE(result.nets[0].state,pt::CopperNetState::Separated);
     }
+    void thinAnnulusCannotBridgeDisconnectedInnerContours_data() {
+        QTest::addColumn<QString>("kind");
+        QTest::addColumn<int>("diameter");
+        QTest::addColumn<int>("drill");
+        QTest::addColumn<bool>("supported");
+        for (const auto* kind:{"round","rectangle","horizontal","vertical","via"}) {
+            const auto row=[&](int size,int hole,bool supported) {
+                const auto name=QByteArray(kind)+"-"+QByteArray::number(size)+"-"+QByteArray::number(hole);
+                QTest::newRow(name.constData()) << QString::fromLatin1(kind) << size << hole << supported;
+            };
+            row(830,829,true);
+            row(831,830,false);
+            row(2000,1999,false);
+            row(4981,4975,false);
+            row(4981,4974,true);
+        }
+    }
+    void thinAnnulusCannotBridgeDisconnectedInnerContours() {
+        QFETCH(QString,kind); QFETCH(int,diameter); QFETCH(int,drill); QFETCH(bool,supported);
+        auto b=board();
+        const bool via=kind=="via";
+        const bool vertical=kind=="vertical";
+        const bool elongated=vertical || kind=="horizontal" || kind=="rectangle";
+        const int major=elongated?2*diameter:diameter;
+        const qreal offset=elongated?diameter*0.75:diameter/2.0;
+        b.pads[0].center=vertical?QPointF(0,offset):QPointF(offset,0);
+        b.pads[1].center=-b.pads[0].center;
+        b.pads[1].layer=6;
+        if (via) b.vias.append({{0,0},diameter,drill,{31,-1}});
+        else b.pads.append({{0,0},vertical?diameter:major,vertical?major:diameter,
+                            kind=="rectangle"?2:1,drill,1,13,QStringLiteral("B"),{31,-1}});
+        const auto result=pt::analyzeCopper(b,netlist());
+        QVERIFY(!result.limitReached);
+        QCOMPARE(result.coverageComplete,supported);
+        QCOMPARE(result.copperElements,supported?3:2);
+        QCOMPARE(result.nets.first().state,supported?pt::CopperNetState::Connected:pt::CopperNetState::Indeterminate);
+        if (!supported) {
+            QCOMPARE(result.coverageIssueCount,1);
+            const auto& issue=result.coverageIssues.first();
+            QCOMPARE(issue.primitive.kind,via?pt::PrimitiveKind::Via:pt::PrimitiveKind::Pad);
+            QCOMPARE(issue.source.line,31);
+            QVERIFY(issue.reason.contains(QStringLiteral("孔环")));
+            auto split=netlist(); split.nets.first().nodes.removeLast();
+            split.nets.append({QStringLiteral("B"),{{QStringLiteral("U2-1"),2}},2,{}});
+            QVERIFY(pt::analyzeCopper(b,split).crossNetContacts.isEmpty());
+        }
+    }
+    void innerRimContactAcrossLayers_data() {
+        QTest::addColumn<int>("bridgeLayer");
+        QTest::addColumn<int>("probeX");
+        for (int layer:{0,2,5,9,10,13}) for (int x:{17,18,19}) {
+            const auto name=QStringLiteral("layer%1-probe%2").arg(layer).arg(x);
+            QTest::newRow(qPrintable(name)) << layer << x;
+        }
+    }
+    void innerRimContactAcrossLayers() {
+        QFETCH(int,bridgeLayer); QFETCH(int,probeX);
+        auto b=board(2,1);
+        for (auto& pad:b.pads) pad.width=pad.height=4;
+        b.pads[0].center={-25,0}; b.pads[1].center={qreal(probeX),0}; b.pads[1].layer=5;
+        if (!bridgeLayer) b.vias.append({{0,0},60,40});
+        else b.pads.append({{0,0},60,60,1,40,1,bridgeLayer,QStringLiteral("B"),{31,-1}});
+        const bool plane=bridgeLayer==9 || bridgeLayer==10;
+        const bool spans=bridgeLayer==0 || bridgeLayer==13;
+        // 探针最远点距孔心为 x+2，孔半径 20；相切不是明确接触。
+        const bool contact=spans && probeX>18;
+        const auto result=pt::analyzeCopper(b,netlist());
+        QCOMPARE(result.coverageComplete,!plane);
+        QCOMPARE(result.nets.first().state,plane || (spans && probeX==18)?pt::CopperNetState::Indeterminate:
+                 contact?pt::CopperNetState::Connected:pt::CopperNetState::Separated);
+        auto split=netlist(); split.nets.first().nodes.removeLast();
+        split.nets.append({QStringLiteral("B"),{{QStringLiteral("U2-1"),2}},2,{}});
+        QCOMPARE(pt::analyzeCopper(b,split).crossNetContacts.size(),contact?1:0);
+    }
     void tangentAndNearEnvelopeAreIndeterminate() {
         auto b=board(1,1);b.pads[1].center={40,0};
         QCOMPARE(pt::analyzeCopper(b,netlist()).nets[0].state,pt::CopperNetState::Indeterminate);
