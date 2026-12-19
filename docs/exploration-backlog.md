@@ -448,10 +448,10 @@
 
 ### EX-040 干净 Windows、平台版本与发行依赖矩阵
 
-- 状态：研究中；负责人：主会话与 Pi（成品核验）；分支：build/v58-package；会话／证据：Pi `01a28fcb-116e-7351-b7fa-d808130a938d`，`.local-analysis/priority-one/v58/pi/package/`；干净 Windows、系统 DPI、自然前景仍未验。
+- 状态：受阻；负责人：主会话与 Pi（成品核验）；分支：build/v58-package；会话／证据：Pi `01a28fcb-116e-7351-b7fa-d808130a938d`，`.local-analysis/priority-one/v58/`；缺正式候选及独立干净 Windows 验收。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)；[大板前景输入与 DPI](verification/product/editing-stability-windows.md#scale-results)。
-- 已知：Qt／运行库和移除 SDK PATH 的本机冒烟已有证据，矩阵见[平台依赖盘点](qt-development.md#platform-matrix-v56)。v56 核出环境脚本未锁 VS 工具集／SDK、CMake 未锁 Qt EXACT、打包脚本未核 EXE 来源／PE／依赖闭包；v57 确认版本头只校版本，`source_commit` 是打包树 HEAD，架构与 Qt 版本为常量，ZIP 未做依赖成员复核，详见[构建来源与部署边界](qt-development.md#package-provenance-v57)。公开只读 alpha 与 dev 能力不同；Win10、干净 Windows、真实 DPI／IME／原生框及自然前景大板仍未完整验。
+- 已知：[平台矩阵](qt-development.md#platform-matrix-v56)与[构建来源边界](qt-development.md#package-provenance-v57)区分本机冒烟和发行验收。v58 [成品读回](qt-development.md#package-verification-v58)已核输入 EXE 复制一致性、ZIP 全成员摘要、产品及 DLL 架构和六个插件的条件依赖；真实诊断包 21 项通过。打包树 HEAD 不等于构建提交，仍缺构建回执、完整依赖及加载路径验证。公开只读 alpha 与 dev 能力不同；Win10、干净 Windows、真实 DPI／IME／原生框及自然前景大板仍未完整验。
 - 要回答：锁定 Qt／MSVC 后哪些 Windows 版本、DPI／IME、原生文件框和运行库部署可支持；发布包实际包含哪些已验能力？
 - 完成条件：用可追溯包摘要和独立干净环境验证平台／依赖／入口矩阵，明确支持与不支持；更新环境及发布说明，功能与包版本不混同。
 
@@ -471,10 +471,10 @@
 
 ### EX-043 走线属性及其它图元编辑的身份与精确写出
 
-- 状态：研究中；负责人：主会话与 Pi（既有 FT 写出边界）；分支：test/v58-track；会话／证据：Pi `01a28fcb-1196-77d3-b630-c59aa26f65a5`，`.local-analysis/priority-one/v58/pi/track/`；只验证现有契约，不开放编辑。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：工程设计。依赖：[EX-008](#ex-008)、[EX-011](#ex-011)、[EX-013](#ex-013)。
 - 原文细节：[写出边界](reference/editing/pcb-save-as.md#explore-ex-043)。
-- 已知：自由 FT 可整线移动／删除，规范简单板还支持受限新增。修改宽、层、extra、其他图元或内嵌网络仍被拒绝。
+- 已知：自由 FT 可整线移动／删除，规范简单板还支持受限新增。[同形记录与组合回归](reference/editing/pcb-save-as.md#loaded-ft-contract)已核按原行身份区分、重开行号重建、缺省与显式零不互换。平移叠加属性或形状变化在普通和带新增段的写出路径均拒绝。其他图元或内嵌网络修改仍拒绝，未验证属性编辑与原软件往返。
 - 要回答：线宽／层修改、拖拽和焊盘／过孔／圆弧／填充／文字编辑如何维护精确字段、对象身份、历史、网络和失败保护？
 - 完成条件：按具体图元定义最小编辑与原字节补丁契约、未解释字段拒绝策略及目标软件往返；不要从近似渲染重建未改原记录。
 
