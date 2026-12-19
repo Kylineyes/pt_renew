@@ -205,12 +205,24 @@ ninja --version
 | Qt | Qt 6.12.0 MSVC x64，产品链接 Core、Gui、Widgets、Concurrent；测试另用 Test | 目标机缺少 Qt SDK 时的完整部署包和插件集合 |
 | 编译器 | 当前开发环境由 `Enter-QtEnv.ps1` 导入 MSVC x64，现场工具集为 14.44.35207，Pi 静态核到 VS Build Tools 2022 17.14.46、`cl` 19.44.35230、Windows SDK 10.0.26100.0；Qt 配置摘要记录其构建编译器 19.44.35227.0 | `CMakeLists.txt` 要求 Qt **至少** 6.12，并未锁定 `EXACT`。`Enter-QtEnv.ps1` 选择最新可用 VS，未锁定工具集或 SDK。Scoop 清单只固定 Qt 归档，不固定整套工具链 |
 | QPA | `windows` 被动窗口和 `offscreen` 离屏入口均有证据。`offscreen` 只用于测试 | 自然前景、系统 DPI、IME 和原生文件框的干净机行为 |
-| 发布依赖 | [构建回执](#release-receipt-v59)绑定指定候选的提交、配置和 EXE；[成品读回](#package-verification-v58)检查最小成员、已核实插件的条件依赖、EXE 与 DLL 的 x64 头和全包文件摘要 | 未核完整依赖闭包及实际加载路径，不安装 VC++ 运行库 |
+| 发布依赖 | [构建回执](#release-receipt-v59)绑定候选；[静态导入核验](#release-imports-v60)逐个检查部署映像；[成品读回](#package-verification-v58)检查成员、架构与摘要 | 不证明目标机提供全部外部依赖、动态加载或实际模块路径，不安装 VC++ 运行库 |
 | 产品能力 | v0.11.0-alpha 仍是只读包。`dev` 源码包含受限编辑和另存，但能力门、文档和发布包版本不同 | 不能把公开 alpha 包的验证外推到 `dev`，也不能把开发机运行外推到干净 Windows |
 
 因此当前支持结论仅限于本机 Windows 11、Qt 6.12.0 MSVC x64 开发环境。Windows 10、干净 Windows、自然前景 DPI／IME、原生文件框和正式发行包仍需独立验收。本机 SDK 的完整性校验也不是对所有二进制行为的安全证明。
 
 公开 v0.11.0-alpha 的固定 ZIP 与未公开 v0.12.0-alpha C 候选均只代表各自的 Windows 11 本机有限验证，不能外推当前 dev。
+
+<a id="release-imports-v60"></a>
+
+### Windows 部署映像的静态导入核验（v60）
+
+`scripts/package-release.py` 使用开发环境中 `VCToolsInstallDir/bin/Hostx64/x64/dumpbin.exe /dependents`，逐一读取暂存的 `pt-renew.exe`、根目录 DLL 和各子目录 DLL，不执行被检文件，不扫描 `vc_redist.x64.exe` 安装器。只接受已识别的 MSVC 英文输出，分开记录普通与延迟导入。工具失败、版本中途改变、输出结构不符或依赖段为空均停止打包，不把无法读取当成零依赖。
+
+- 包内导入名按大小写无关匹配，必须能在应用根目录找到；插件子目录的同名文件、开发机 PATH 或 Qt SDK 均不补缺。每个 DLL 自己的导入也要检查。Windows 组件清单、`api-ms-win-` 契约和已列明的 VC++ 运行库可列为外部前置条件；其他未随包提供的依赖一律拒绝。新增合法外部依赖需先核定分类。
+- `release-imports.json` 记录工具版本、受检相对路径、SHA-256、两类导入和外部前置条件。扫描前后核对映像摘要；报告本身计入 `FILES.sha256`。成品读回核对报告覆盖的全部映像与 ZIP 读回摘要，并重新计算外部依赖分类。发行测试共 23 项，含新插件间接缺库、错目录、扫描中换件、报告漏项及工具失败。
+- 这不验证目标系统是否解析 API Set 或提供 `icuuc.dll` 等组件，不检查导入符号版本、Qt 插件发现、运行时 `LoadLibrary`、安装器载荷或实际加载路径。仍须按同一正式包摘要在独立干净 Windows 下验证，见[探索 EX-040](exploration-backlog.md#ex-040)。
+
+**实测**：在合并提交 `5febec41f40fa6384578ca64b101a7689b8ca6ce` 从干净树独立构建，包含网表和圆弧修复。EXE 722,944 字节，SHA-256 `543b1005ecfb8cfdcac386f70ac614c2733a07db2ffb35083c5767d31041761e`，构建回执 SHA-256 `96b179aa2900973b4531cf304cdbb7bb7cb2c4fb2d04b0609dadac22491ae262`。真实 `windeployqt` 加诊断元数据、回执和导入报告共 23 项，ZIP SHA-256 `7f3d5d89119010bc5681971a116e5c2f89940d28b7f31bd7aa3a3aed5f71da75`。`dumpbin` 14.44.35230.0 对 17 个映像按文件去重后合计 237 条普通导入，第二次用同一工具按 DLL 行提取集合逐项一致。未见延迟导入，该分支仅做合成验证。外部依赖去重后为 53 个 Windows／API Set 名称和 5 个 VC++ 运行库名称。清单见 `.local-analysis/priority-one/v60/deployment-7f3d5d891190.json`；临时 ZIP 已清理，未打正式许可及源码附件，未启动发行包。
 
 <a id="release-receipt-v59"></a>
 
@@ -251,7 +263,7 @@ v58 在复制前取输入 EXE 摘要，复制后及部署完毕再核对。当�
 脚本生成 `FILES.sha256` 后先写 `.zip.unverified`，关闭后从头读回，核对唯一顶层目录下的成员集合、重复名、大小写冲突及每项 SHA-256。清单本身与生成时字节比对，不自列摘要；`release-info.json` 中的 EXE 摘要须与暂存快照一致。读回失败不改成 `.zip`，不产生 `SHA256SUMS.txt` 或 `package-result.json`。12 项 `tests/test_package_release.py` 合成回归覆盖成功与失败路径，包括错置插件、架构不符、摘要漂移及重复成员。
 
 - 必需非空：`pt-renew.exe`、`Qt6Core.dll`、`Qt6Gui.dll`、`Qt6Widgets.dll`、`platforms/qwindows.dll`、`qt.conf`、`vc_redist.x64.exe`、发行元数据和清单。产品 EXE 与每个 DLL 检查 MZ、PE 偏移和签名、AMD64、PE32+ 及映像类型。安装器外壳不套用 x64 门；存在不证明已安装。
-- 对与部署摘要一致的本机 Qt 6.12.0 插件运行 `dumpbin /dependents`：`qsvgicon`、`qsvg` 直接导入 `Qt6Svg.dll`，`qtuiotouchplugin`、`qnetworklistmanager`、`qcertonlybackend`、`qschannelbackend` 直接导入 `Qt6Network.dll`。脚本按已核实的六个插件路径检查相应库，不强制安装可选插件。换 SDK 或插件布局须重新核定。
+- 对与部署摘要一致的本机 Qt 6.12.0 插件运行 `dumpbin /dependents`：`qsvgicon`、`qsvg` 直接导入 `Qt6Svg.dll`，`qtuiotouchplugin`、`qnetworklistmanager`、`qcertonlybackend`、`qschannelbackend` 直接导入 `Qt6Network.dll`。v58 脚本按这六个插件路径检查相应库；现已改为[逐映像核对实际导入](#release-imports-v60)，仍不强制安装可选插件。
 
 **本机实测，仅诊断包**：干净工作树 `a25e6d94` 的 `pt-renew` Release，Qt 6.12.0、MSVC 19.44.35230.0、SDK 10.0.26100.0；EXE 721,920 字节，SHA-256 `e48b6d905be27231e4c5898910e4776d0cba1b87867a4ee2620c84bb4c0ed692`。`dumpbin /dependents` 与 `windeployqt` 均只列出 Core、Gui、Widgets 三个直接 Qt 依赖，没有 `Qt6Concurrent.dll`；还需 MSVCP140、VCRUNTIME140 与 VCRUNTIME140_1 等运行时。真实部署另收集 Network、Svg，跳过可选 OpenSSL 后端。最终诊断 ZIP 21 项（含 16 个 DLL），38,706,260 字节，SHA-256 `947404bb819292567973c2c37a8f87ac745482b1edd2e10c236c4c0f7fd9843b`；临时包已清理，成员摘要见 `.local-analysis/priority-one/v58/deployment-947404bb8192.json`。
 
