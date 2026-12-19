@@ -89,8 +89,8 @@ NetlistReadResult LegacyNetlistReader::parse(const QByteArray& original,const QS
 }
 
 EmbeddedNetResult LegacyNetlistReader::readEmbedded(const QByteArray& bytes,qsizetype offset,qsizetype line) {
-    EmbeddedNetResult result;
     try {
+        EmbeddedNetResult result;
         if (offset<0 || offset>=bytes.size() || line<0 || line>bytes.size()) throw NetError{QStringLiteral("NETDEF 起始位置无效。")};
         Cursor cursor(bytes,offset,line); result.net.sourceLine=line+1;
         result.net.name=identifier(cursor,cursor.next());
@@ -101,7 +101,11 @@ EmbeddedNetResult LegacyNetlistReader::readEmbedded(const QByteArray& bytes,qsiz
             if (cursor.offset-offset>maximumBytes) cursor.fail(QStringLiteral("NETDEF 单节超过 8 MiB。"));
             if (metadataBlock) {
                 if (tag==(metadataBlock==1?"]":"}")) {
-                    result.net.metadata+=bytes.mid(metadataStart,cursor.offset-metadataStart);metadataBlock=0;continue;
+                    const auto length=cursor.offset-metadataStart;
+                    result.net.metadataBlocks.append(NetMetadataBlock{metadataStart-offset,length,
+                        inNodes?result.net.nodes.size():-1});
+                    result.net.metadata+=bytes.mid(metadataStart,length);
+                    metadataBlock=0;continue;
                 }
                 if (delimiter(tag)) cursor.fail(QStringLiteral("NETDEF 元数据块嵌套或截断，当前不支持该变体。"));
                 continue;
@@ -118,8 +122,8 @@ EmbeddedNetResult LegacyNetlistReader::readEmbedded(const QByteArray& bytes,qsiz
         }
         if (!ended || metadataBlock) cursor.fail(QStringLiteral("NETDEF 节点列表或元数据未结束。"));
         result.nextOffset=cursor.offset; result.nextLine=cursor.number;
-    } catch (const NetError& error) { result.error=error.message; }
-    return result;
+        return result;
+    } catch (const NetError& error) { return {{},0,0,error.message}; }
 }
 
 NetlistReadResult LegacyNetlistReader::readFile(const QString& path) {

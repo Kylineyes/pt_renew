@@ -68,8 +68,8 @@ bool sameNetlist(const std::shared_ptr<const Netlist>& a, const std::shared_ptr<
     }
     for (qsizetype i = 0; i < a->nets.size(); ++i) {
         const auto& x = a->nets[i]; const auto& y = b->nets[i];
-        if (x.name != y.name || x.metadata != y.metadata || x.nodes.size() != y.nodes.size()
-            || (lines && x.sourceLine != y.sourceLine)) return false;
+        if (x.name != y.name || x.metadata != y.metadata || x.metadataBlocks != y.metadataBlocks
+            || x.nodes.size() != y.nodes.size() || (lines && x.sourceLine != y.sourceLine)) return false;
         for (qsizetype j = 0; j < x.nodes.size(); ++j)
             if (x.nodes[j].token != y.nodes[j].token || (lines && x.nodes[j].sourceLine != y.nodes[j].sourceLine)) return false;
     }
