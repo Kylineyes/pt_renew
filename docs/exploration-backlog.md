@@ -340,7 +340,7 @@
 
 ### EX-027 最大板图、索引、编辑历史与网表映射性能
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（含孔建模、报告切网）；分支：perf/v53-cost、test/v53-shape、test/v53-report；会话／证据：01a28d1f-ce08-76f0-8f4e-1cd0eb82a413、01a28d1f-ce14-71c3-9562-e2ba80a4b05c；`.local-analysis/priority-one/v53/`。
 - 类型：规模验证。依赖：无，可先独立研究。
 - 原文细节：[捕捉负载](reference/board/measurement-snap.md#explore-ex-027)；[映射负载](reference/board/netlist-compatibility.md#explore-ex-027)；[编辑历史](history/editing/basic-editing.md#explore-ex-027)；[交互性能](topics/interaction.md#explore-ex-027)；[空行索引](verification/product/engineering-review.md#blank-line-budget)。
 - 已知：[40 万端点同列／离群／网格](reference/board/measurement-snap.md#column-cost)已测建索引、查询及进程峰值工作集；同列二分优化不解决跨列密集和重叠最坏情形。[网表规模对照](verification/product/editing-stability-windows.md#net-scale)已测单网和 2 万网络各 20 万节点，UI 重映射仍在百毫秒级，Windows 前景交互待补。2026-12-10 静态审查发现另存对每个物理行存两个 qsizetype 区间，64 MiB 空行输入的区间内容可接近 1 GiB；后续已取得资源红灯并复用严格解析布局修复，同一8MiB样本峰值提交增量约193MiB→8MiB，修复64MiB样本字节相同；详见[父集成](verification/product/engineering-review.md#cpp-fix-integration)。[空行板自然加载](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)中解除加载到板图成功仍有显著间隔；[单次解析对照](verification/product/editing-stability-windows.md#load-policy-cost)已移除主线程二次解析，测至 199999 条规范 FT，并修复满板入口。[密集匹配与编辑](verification/product/editing-stability-windows.md#edit-remap)已测 199996 焊盘、纯走线大板的快照分离与移动／删除／历史，走线编辑可复用引脚映射。[画布分项](verification/product/editing-stability-windows.md#canvas-cost)已测命中分层、首次与后续捕捉、切网和缩放，固定视图可复用受限底图，首次捕捉承担排序。[深历史](verification/product/editing-stability-windows.md#history-budget)已测单线十万步、最大纯线板 128 步及重置内存；[铜分析](verification/product/editing-stability-windows.md#copper-budget)已测对象、比较上限与同组求交，密集含孔焊盘样本仍约 6.5 秒。待分解含孔建模、映射和大报告显示耗时，补含文字或分数倍率下的连续交互、长时平移与完整重绘。
