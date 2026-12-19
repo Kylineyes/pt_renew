@@ -25,7 +25,7 @@
 
 `src/application/BoardEditSession.*` 保存原始 `shared_ptr<const BoardDocument>` 与当前不可变工作文档。每条历史只有走线位置、修改前走线和可选修改后走线；不会把整板文档放进撤销栈。更新通过 Qt 容器写时复制创建当前文档：修改走线列表需要与走线数成正比的复制成本，其他列表继续共享。200000 条走线测试检查旧工作文档在后续操作后可释放，历史不会长期持有整板快照；这不等于已完成最大板图的现场交互性能验收。
 
-[探索 EX-027](../../exploration-backlog.md#ex-027)。
+后续已分开验证[深历史与重置内存](../../verification/product/editing-stability-windows.md#history-budget)和[大板编辑与映射](../../verification/product/editing-stability-windows.md#edit-remap)。
 
 每次实际编辑、撤销或重做均生成新文档身份并递增修订。应用层向画布、元件浏览器、网表浏览器分发同一份新文档；旧 `PrimitiveId` 不跨修订使用，会话接口拒绝旧修订身份。
 

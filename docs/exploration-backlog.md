@@ -46,7 +46,6 @@
 
 | 编号 | 探索问题 | 类型 |
 | --- | --- | --- |
-| [EX-027](#ex-027) | 最大板图、索引、编辑历史与网表映射性能 | 规模验证 |
 | [EX-029](#ex-029) | 正式新增默认策略、统一入口与真实交互验收 | 产品接入 |
 | [EX-030](#ex-030) | 载入、确认框与保存的剩余真实重入路径 | 验证缺口 |
 | [EX-032](#ex-032) | 系统会话结束时未保存文档与后台任务保护 | 平台验证 |
@@ -336,17 +335,6 @@
 - 要回答：各工具处理哪些文件与规则；层、极性、单位、孔表、字体和输出设备参数怎样映射为可制造结果？
 - 完成条件：先恢复工具／文件／参数关系和最小输出样例，定义独立查看与几何／孔位比对判据；没有证据不宣称生产可用。
 
-<a id="ex-027"></a>
-
-### EX-027 最大板图、索引、编辑历史与网表映射性能
-
-- 状态：研究中；负责人：主会话与 Pi（平移全绘、密集候选）；分支：perf/v54-pan、test/v54-pan、test/v54-band；会话／证据：01a28d40-5916-7335-9d04-e97073f01e74、01a28d40-5910-73fe-87ba-278f79254ab9；`.local-analysis/priority-one/v54/`。
-- 类型：规模验证。依赖：无，可先独立研究。
-- 原文细节：[捕捉负载](reference/board/measurement-snap.md#explore-ex-027)；[映射负载](reference/board/netlist-compatibility.md#explore-ex-027)；[编辑历史](history/editing/basic-editing.md#explore-ex-027)；[交互性能](topics/interaction.md#explore-ex-027)；[空行索引](verification/product/engineering-review.md#blank-line-budget)。
-- 已知：[40 万端点同列／离群／网格](reference/board/measurement-snap.md#column-cost)已测建索引、查询及进程峰值工作集；同列二分优化不解决跨列密集和重叠最坏情形。[网表规模对照](verification/product/editing-stability-windows.md#net-scale)已测单网和 2 万网络各 20 万节点，UI 重映射仍在百毫秒级，Windows 前景交互待补。2026-12-10 静态审查发现另存对每个物理行存两个 qsizetype 区间，64 MiB 空行输入的区间内容可接近 1 GiB；后续已取得资源红灯并复用严格解析布局修复，同一8MiB样本峰值提交增量约193MiB→8MiB，修复64MiB样本字节相同；详见[父集成](verification/product/engineering-review.md#cpp-fix-integration)。[空行板自然加载](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)中解除加载到板图成功仍有显著间隔；[单次解析对照](verification/product/editing-stability-windows.md#load-policy-cost)已移除主线程二次解析，测至 199999 条规范 FT，并修复满板入口。[密集匹配与编辑](verification/product/editing-stability-windows.md#edit-remap)已测 199996 焊盘、纯走线大板的快照分离与移动／删除／历史，走线编辑可复用引脚映射。[画布分项](verification/product/editing-stability-windows.md#canvas-cost)已测命中分层、首次与后续捕捉、切网和缩放，固定视图可复用受限底图，首次捕捉承担排序。[深历史](verification/product/editing-stability-windows.md#history-budget)已测单线十万步、最大纯线板 128 步及重置内存；[铜分析](verification/product/editing-stability-windows.md#copper-budget)已测对象、比较上限与同组求交。[密集含孔板和大报告](verification/product/editing-stability-windows.md#dense-copper)已分解建模、映射及界面耗时；按需扩展与局部更新降低此样本成本，未提高限额。待补含文字或分数倍率下的连续交互、长时平移与完整重绘，以及近边界密集候选的时间预算。
-- 要回答：密集同 X 候选、最大记录、Qt 写时复制、重建索引、NET 映射和铜比较上限下，耗时／峰值内存／界面延迟是多少？
-- 完成条件：固定输入和机器条件测量代表性／极端分布，分清算法预算与用户响应，按瓶颈给出是否优化及限额依据。
-
 <a id="ex-029"></a>
 
 ### EX-029 正式新增默认策略、统一入口与真实交互验收
@@ -463,8 +451,8 @@
 
 - 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：平台验证。依赖：无，可先独立研究。
-- 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)。
-- 已知：Qt／运行库和本机移除 SDK PATH 冒烟存在；已发布只读 alpha 与 dev 编辑能力不同，Win10／干净机器未完整验。
+- 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)；[大板前景输入与 DPI](verification/product/editing-stability-windows.md#scale-results)。
+- 已知：Qt／运行库和本机移除 SDK PATH 冒烟存在；已发布只读 alpha 与 dev 编辑能力不同，Win10／干净机器未完整验。大板已有离屏和 Windows 被动图，仍需在自然前景下核对网表导航、拖动回位和选中身份，区分真实 DPI 与进程倍率。
 - 要回答：锁定 Qt／MSVC 后哪些 Windows 版本、DPI／IME、原生文件框和运行库部署可支持；发布包实际包含哪些已验能力？
 - 完成条件：用可追溯包摘要和独立干净环境验证平台／依赖／入口矩阵，明确支持与不支持；更新环境及发布说明，功能与包版本不混同。
 
