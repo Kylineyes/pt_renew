@@ -195,4 +195,19 @@ ninja --version
 - Qt 6.12 官方 Windows 平台文档仍列出 Windows 10 1809 及以后版本，并注明这是最后一个支持 Windows 10 的 Qt 次版本系列。以后升级 Qt 必须重新核对平台支持矩阵，不能无条件跟随最新版。
 - `windeployqt` 收集到 VC++ 运行库安装器，不等于在目标机器上已安装运行库；正式安装包仍要处理运行库和许可文件。
 - 使用公开预编译包不代表已购买 Qt 商业许可证。项目应逐模块核对 LGPL/GPL/商业许可及第三方许可；正式分发前另行处理动态链接、许可告知、对应源码等义务。
-- 本机 SDK 的完整性校验不是对所有二进制行为的安全证明。
+<a id="platform-matrix-v56"></a>
+
+### v56 平台依赖盘点（未完成干净机验收）
+
+| 项目 | 当前可追溯事实 | 尚未证明 |
+| --- | --- | --- |
+| 系统 | 本机 `WIN-DEV-PVE`、Windows 11 Pro for Workstations、控制台 Session 2 | Windows 10 1809 及以后版本的实际运行矩阵 |
+| Qt | Qt 6.12.0 MSVC x64，产品链接 Core、Gui、Widgets、Concurrent；测试另用 Test | 目标机缺少 Qt SDK 时的完整部署包和插件集合 |
+| 编译器 | 当前开发环境由 `Enter-QtEnv.ps1` 导入 MSVC x64，现场工具集为 14.44.35207，Pi 静态核到 VS Build Tools 2022 17.14.46、`cl` 19.44.35230、Windows SDK 10.0.26100.0；Qt 配置摘要记录其构建编译器 19.44.35227.0 | `CMakeLists.txt` 要求 Qt **至少** 6.12，并未锁定 `EXACT`。`Enter-QtEnv.ps1` 选择最新可用 VS，未锁定工具集或 SDK。Scoop 清单只固定 Qt 归档，不固定整套工具链 |
+| QPA | `windows` 被动窗口和 `offscreen` 离屏入口均有证据。`offscreen` 只用于测试 | 自然前景、系统 DPI、IME 和原生文件框的干净机行为 |
+| 发布依赖 | 历史 `windeployqt --release --compiler-runtime` 冒烟收集过 DLL、平台插件和 VC++ 运行库安装器 | 当前 `dev` 提交 `52aab94` 的新部署目录、逐文件摘要和安装器实际安装结果 |
+| 产品能力 | v0.11.0-alpha 仍是只读包。`dev` 源码包含受限编辑和另存，但能力门、文档和发布包版本不同 | 不能把公开 alpha 包的验证外推到 `dev`，也不能把开发机运行外推到干净 Windows |
+
+因此当前支持结论仅限于本机 Windows 11、Qt 6.12.0 MSVC x64 开发环境。Windows 10、干净 Windows、自然前景 DPI／IME、原生文件框和正式发行包仍需独立验收。本机 SDK 的完整性校验也不是对所有二进制行为的安全证明。
+
+v56 的只读审查还核对了发行脚本边界。`scripts/package-release.py` 会调用 `windeployqt --compiler-runtime` 并生成 `qt.conf`、许可、SBOM、清单和 ZIP，但不会自动安装 VC++ 运行库，也不以脚本断言 ZIP 包含 `vc_redist.x64.exe`、`platforms/qwindows.dll` 或完整 DLL 闭包。脚本的 `source_commit` 取打包树 `HEAD`，没有绑定 EXE 的实际构建来源、PE 架构、Qt 或编译器版本。公开 v0.11.0-alpha 的固定 ZIP 与未公开 v0.12.0-alpha C 候选均只代表各自的 Windows 11 本机有限验证，不能外推当前 dev。

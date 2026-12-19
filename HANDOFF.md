@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v55 修复定位通知中换板旧选择；同名并发新文件发布每轮仅一方成功。EX-030 阶段结果入文档，外部送达与文件系统边界未结。H2 未启动。
+[进度](PROGRESS.md)：用户确认无人值守 GUI 已完成。v55 修复定位通知中换板旧选择；同名并发新文件发布每轮仅一方成功。v56 补平台依赖矩阵，EX-030／040 仍受阻，外部送达与干净 Windows 未验。H2 未启动。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v55（focus-final2、save-final、release、pi）、v54（baseline、after、longAfter、index.log、oldBand、newBand、releaseUI、windows、pi）、v53、v52、v51、v50、v49、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
+`.local-analysis/priority-one/`：v56（pi）、v55（focus-final2、save-final、release、pi）、v54（baseline、after、longAfter、index.log、oldBand、newBand、releaseUI、windows、pi）、v53、v52、v51、v50、v49、h2。`.local-analysis/v47-modal/` 为旧默认位冲突回放。
 
 <a id="history"></a>
 
