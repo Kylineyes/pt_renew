@@ -63,7 +63,6 @@
 | [EX-039](#ex-039) | 创建者见证、短命子进程与间歇失败的可证明范围 | 生命周期语义 |
 | [EX-040](#ex-040) | 干净 Windows、平台版本与发行依赖矩阵 | 平台验证 |
 | [EX-041](#ex-041) | OVR 可达控制流、间接调用与模块职责 | 静态逻辑 |
-| [EX-042](#ex-042) | 覆盖保存与扩展写入的身份、原件和冲突策略 | 工程设计 |
 | [EX-043](#ex-043) | 走线属性及其它图元编辑的身份与精确写出 | 工程设计 |
 
 编号不表示优先级。已有负责人时先核实占用；旧会话、旧批准和历史时间窗不能直接复用。
@@ -353,7 +352,7 @@
 - 状态：研究中；负责人：主会话与 Pi（图元定位）；分支：fix/v55-owner、test/v55-focus；会话／证据：01a28d69-97e6-7186-ad58-5d50a1d50cb9；`.local-analysis/priority-one/v55/`。前景仍属其他程序，缺正式外部送达及原请求回收。H2 不沿用旧资格。
 - 类型：验证缺口。依赖：无，可先独立研究。
 - 原文细节：[窗口验收](verification/product/parallel-save-hardening-live.md#explore-ex-030)；[另存保护](reference/editing/pcb-save-as.md#explore-ex-030)；[启动网表](verification/product/engineering-review.md#startup-net-request)；[载入提示](verification/product/engineering-review.md#loading-status-edits)。
-- 已知：[产品主窗](verification/product/parallel-save-hardening-live.md#ex030-target-windows)及[同批离线宿主](verification/product/parallel-save-hardening-live.md#ex030-target-host)已核部分重入保护。[正式 CLI 旧样本](verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只完成正常载入；[关板先后](verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)及[旧回调对照](verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)表明，B 的修订、空板、无网表和旧任务回收须分别取证。[离屏小板](verification/product/editing-stability-windows.md#startup-reclamation)见证原 watcher 完成与销毁；[大板在途交叠](verification/product/editing-stability-windows.md#startup-overlap)见证 B 提交时 A 未完成、B 先回收、A 迟到未启动 NET；[网表归属](reference/editing/mainwindow-load-lifecycle.md#net-owner-generation)已修复旧选框及后继板附带 NET 被旧任务挡住。[手动重选](reference/editing/mainwindow-load-lifecycle.md#net-manual-reopen)另核清空和换板后的按钮归属。[菜单与模态框提示](reference/editing/mainwindow-load-lifecycle.md#loading-menu-status)已保护加载和失败文字；[取消放置与动作刷新](reference/editing/mainwindow-load-lifecycle.md#placement-load-owner)已核同步换板、旧请求启动前退出及后继选线。离屏 F→C 后焦点可为空，动作验证不等于快捷键或正式外部送达。[Windows 诊断九帧](verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核受控关板到 B 和正常退出，不是默认布局。[自然加载计时](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[早晚送达、页签拖动](verification/product/editing-stability-windows.md#timing)排除用安装耗时或裁切页签补证。[属性窗上移](verification/product/editing-stability-windows.md#stacked)在 Windows 受控关板后保留三页签，展开文件菜单与网表项净距 286 px。[H2 转场](verification/product/parallel-save-hardening-live.md#ex030-p2-late)是同步对照，[异步宿主](verification/product/parallel-save-hardening-live.md#ex030-h2-late)和[独立资格](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)不代替正式外部验收。[修复版现场链](verification/product/parallel-save-hardening-live.md#h2-renew-readiness)已核冻结、操作者原资格及无窗交接，未签发。[Windows 原生框](reference/editing/pcb-save-as.md#native-save-result)已核取消及同步换板后接受新路径拒写。
+- 已知：[产品主窗](verification/product/parallel-save-hardening-live.md#ex030-target-windows)及[同批离线宿主](verification/product/parallel-save-hardening-live.md#ex030-target-host)已核部分重入保护。[正式 CLI 旧样本](verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只完成正常载入；[关板先后](verification/product/parallel-save-hardening-live.md#ex030-cli-close-order)及[旧回调对照](verification/product/parallel-save-hardening-live.md#ex030-cli-accessible)表明，B 的修订、空板、无网表和旧任务回收须分别取证。[离屏小板](verification/product/editing-stability-windows.md#startup-reclamation)见证原 watcher 完成与销毁；[大板在途交叠](verification/product/editing-stability-windows.md#startup-overlap)见证 B 提交时 A 未完成、B 先回收、A 迟到未启动 NET；[网表归属](reference/editing/mainwindow-load-lifecycle.md#net-owner-generation)已修复旧选框及后继板附带 NET 被旧任务挡住。[手动重选](reference/editing/mainwindow-load-lifecycle.md#net-manual-reopen)另核清空和换板后的按钮归属。[菜单与模态框提示](reference/editing/mainwindow-load-lifecycle.md#loading-menu-status)已保护加载和失败文字；[取消放置与动作刷新](reference/editing/mainwindow-load-lifecycle.md#placement-load-owner)已核同步换板、旧请求启动前退出及后继选线。离屏 F→C 后焦点可为空，动作验证不等于快捷键或正式外部送达。[Windows 诊断九帧](verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)已核受控关板到 B 和正常退出，不是默认布局。[自然加载计时](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[早晚送达、页签拖动](verification/product/editing-stability-windows.md#timing)排除用安装耗时或裁切页签补证。[属性窗上移](verification/product/editing-stability-windows.md#stacked)在 Windows 受控关板后保留三页签，展开文件菜单与网表项净距 286 px。[H2 转场](verification/product/parallel-save-hardening-live.md#ex030-p2-late)是同步对照，[异步宿主](verification/product/parallel-save-hardening-live.md#ex030-h2-late)和[独立资格](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)不代替正式外部验收。[修复版现场链](verification/product/parallel-save-hardening-live.md#h2-renew-readiness)已核冻结、操作者原资格及无窗交接，未签发。[Windows 原生框](reference/editing/pcb-save-as.md#native-save-result)已核取消及同步换板后接受新路径拒写。[图元定位同步换板](verification/async/async-result-boundaries.md#canvas-navigation-v55)另核清选、居中及结果通知三个槽，不能代替启动时外部输入送达。
 - 要回答：嵌套原生框／放弃确认期间同步替换、旧载入返回或修订变化时，当前实际窗口是否始终保留正确文档、历史、busy 和保存点？
 - 完成条件：原生同步换板限于已验路径，继续补[正式启动作废](verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)与[外部 H2](verification/product/parallel-save-hardening-live.md#ex030-h2-warm-qualification)真实时序，核对窗口、文档、历史、保存点及退出。不复跑已验路径，不混用候选。
 
@@ -467,16 +466,6 @@
 - 要回答：为具体功能所需的候选调用是否可达；常驻／覆盖块／GRAPH.DRV 的调用约定与模块状态如何衔接？工具导出缺锚点如何补齐？
 - 完成条件：围绕实际消费者补足指令、重定位、调用约定与可达证据，标明间接路径和未知；不以函数识别数或编译器线索声称恢复源码。
 
-<a id="ex-042"></a>
-
-### EX-042 覆盖保存与扩展写入的身份、原件和冲突策略
-
-- 状态：研究中；负责人：Pi（无损发布）；分支：test/v55-save；会话／证据：01a28d69-97e5-7508-999c-6e37aeef4a79；`.local-analysis/priority-one/v55/`。
-- 类型：工程设计。依赖：[EX-009](#ex-009)。
-- 原文细节：[原件保护](reference/editing/pcb-save-as.md#explore-ex-042)。
-- 已知：目前只另存全新文件，不重绑原输入或清历史；Ctrl+S 覆盖未开放。
-- 要回答：若扩展覆盖保存，应如何处理来源重绑、保存点、外部文件变化、失败恢复、备份和原子发布，并保持唯一原件保护？
-- 完成条件：先形成可评审的保存语义与失败／冲突模型及验证方案；研究结论可明确继续不支持，不能在缺策略时直接打开覆盖入口。
 
 <a id="ex-043"></a>
 

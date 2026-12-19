@@ -155,6 +155,49 @@ private slots:
         canvas.setDocument(nullptr); QVERIFY(!canvas.document());
     }
 
+    void navigationDropsStaleDocumentAfterSynchronousSelection_data() {
+        QTest::addColumn<bool>("component");
+        QTest::addColumn<int>("stage");
+        QTest::newRow("primitive-selection") << false << 0;
+        QTest::newRow("component-selection") << true << 0;
+        QTest::newRow("primitive-center") << false << 1;
+        QTest::newRow("component-center") << true << 1;
+        QTest::newRow("primitive-publish") << false << 2;
+        QTest::newRow("component-publish") << true << 2;
+    }
+
+    void navigationDropsStaleDocumentAfterSynchronousSelection() {
+        QFETCH(bool,component);
+        QFETCH(int,stage);
+        auto original=std::make_shared<pt::BoardDocument>();
+        original->tracks.append({{100,100},{200,200},10,1});
+        original->tracks.append({{300,300},{400,400},10,1});
+        original->components.append({QStringLiteral("U1"),{}, {},{100,100},0});
+        original->tracks.last().source.component=0;
+        original->tracks.append({{500,500},{600,600},10,1});
+        original->tracks.last().source.component=0;
+        auto replacement=std::make_shared<pt::BoardDocument>();
+        replacement->tracks.append({{-500,-500},{-400,-400},10,1});
+        replacement->components.append({QStringLiteral("U2"),{}, {},{-500,-500},0});
+        replacement->tracks.last().source.component=0;
+        pt::BoardCanvas canvas;
+        canvas.resize(700,500);
+        canvas.setDocument(original);
+        auto replace=[&]{canvas.setDocument(replacement);};
+        QMetaObject::Connection reentry;
+        if(stage==1)reentry=connect(&canvas,&pt::BoardCanvas::viewChanged,&canvas,replace,Qt::SingleShotConnection);
+        else if(stage==0)reentry=connect(&canvas,&pt::BoardCanvas::selectionChanged,&canvas,replace,Qt::SingleShotConnection);
+        else {int notifications=0;reentry=connect(&canvas,&pt::BoardCanvas::selectionChanged,&canvas,[&]{if(++notifications==2)replace();});}
+        const bool focused=component?canvas.focusComponent(0):canvas.focusPrimitive({pt::PrimitiveKind::Track,1});
+        QVERIFY(!focused);
+        QCOMPARE(canvas.document(),replacement.get());
+        QVERIFY(!canvas.selection() && !canvas.focusedComponent());
+        QVERIFY((canvas.boardToScreen(replacement->bounds().center()-QPointF(0,0))-QPointF(canvas.rect().center())).manhattanLength()<1);
+        QObject::disconnect(reentry);
+        QVERIFY(canvas.focusPrimitive({pt::PrimitiveKind::Track,0}));
+        QCOMPARE(canvas.selection()->index,0);
+    }
+
     void renderBlocksPreserveLayersDrillsAndOrder() {
         auto b=std::make_shared<pt::BoardDocument>();
         for (int i=0;i<5027;++i) {
