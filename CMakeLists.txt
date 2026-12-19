@@ -9,6 +9,16 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
+if(PT_RENEW_RELEASE_BUILD)
+    if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+        message(FATAL_ERROR "发行构建要求 64 位 MSVC Release。")
+    endif()
+    file(WRITE "${CMAKE_BINARY_DIR}/generated/release-config.txt"
+        "version=${PT_RENEW_VERSION}\nconfiguration=${CMAKE_BUILD_TYPE}\n"
+        "qt_version=${Qt6_VERSION}\nqt_dir=${Qt6_DIR}\n"
+        "compiler=${CMAKE_CXX_COMPILER_ID}\ncompiler_version=${CMAKE_CXX_COMPILER_VERSION}\n"
+        "toolset=$ENV{VCToolsVersion}\nwindows_sdk=$ENV{WindowsSDKVersion}\n")
+endif()
 include(CTest)
 
 add_library(pt_core STATIC

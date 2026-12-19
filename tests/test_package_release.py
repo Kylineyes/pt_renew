@@ -110,15 +110,76 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '重复'):
             release.verify_zip(self.archive, self.stage.name, expected)
 
-    def mock_package(self, deploy):
+    def candidate(self):
         build = self.root / 'build'
         header = build / 'generated/application/Version.h'
         header.parent.mkdir(parents=True)
-        header.write_text(f'"{release.VERSION}"', encoding='utf-8')
+        header.write_text(f'inline constexpr char ApplicationVersion[] = "{release.VERSION}";', encoding='utf-8')
         (build / 'pt-renew.exe').write_bytes(self.exe)
+        (self.root / 'bin').mkdir()
+        (self.root / 'bin/Qt6Core.dll').write_bytes(self.files['Qt6Core.dll'])
+        (build / 'generated/release-config.txt').write_text(
+            f'version={release.VERSION}\nconfiguration=Release\nqt_version={release.QT_VERSION}\n'
+            f'qt_dir={self.root / "lib/cmake/Qt6"}\ncompiler=MSVC\ncompiler_version=19.44.35230.0\n'
+            'toolset=14.44.35207\nwindows_sdk=10.0.26100.0\\\n', encoding='utf-8')
+        with patch.object(release, 'git', return_value='c' * 40):
+            facts = release.build_facts(build, self.root.resolve(), 'b' * 40)
+        receipt = build / release.RECEIPT
+        receipt.write_text(json.dumps(facts), encoding='utf-8')
+        return build, release.sha256(receipt)
+
+    def mock_package(self, deploy):
+        build, digest = self.candidate()
         with patch.object(release, 'QT_SOURCE_HASHES', {}), patch.object(release.subprocess, 'run', side_effect=deploy), \
-                patch.object(release.subprocess, 'check_output', return_value='a' * 40):
-            return release.package(build, self.root / 'out', self.root, self.root)
+                patch.object(release, 'clean_head', return_value='a' * 40), patch.object(release, 'git', return_value='c' * 40):
+            return release.package(build, self.root / 'out', self.root, self.root, 'b' * 40, digest)
+
+    def test_candidate_mismatch_stops_before_deployment(self):
+        build, digest = self.candidate()
+        receipt = build / release.RECEIPT
+        output = self.root / 'out'
+        with patch.object(release, 'QT_SOURCE_HASHES', {}), patch.object(release, 'clean_head', return_value='a' * 40), \
+                patch.object(release, 'git', return_value='c' * 40), patch.object(release.subprocess, 'run') as deploy:
+            def rejected(commit='b' * 40, expected=digest):
+                with self.assertRaises((ValueError, FileNotFoundError)):
+                    release.package(build, output, self.root, self.root, commit, expected)
+                deploy.assert_not_called()
+                self.assertFalse(output.exists())
+
+            rejected(commit='a' * 40)
+            rejected(expected='0' * 64)
+            exe = build / 'pt-renew.exe'
+            exe.write_bytes(self.exe[:-1] + b'X')
+            rejected()
+            exe.write_bytes(self.exe)
+            qt_core = self.root / 'bin/Qt6Core.dll'
+            qt_core.write_bytes(b'other')
+            rejected()
+            qt_core.write_bytes(self.files['Qt6Core.dll'])
+            data = json.loads(receipt.read_bytes())
+            for field, value in [('configuration', 'Debug'), ('architecture', 'windows-arm64'), ('build_tree', 'a' * 40),
+                                 ('qt_version', '6.11.0'), ('target', 'pt-writing-tests'), ('executable_bytes', 1)]:
+                with self.subTest(field=field):
+                    receipt.write_text(json.dumps({**data, field: value}), encoding='utf-8')
+                    rejected(expected=release.sha256(receipt))
+            receipt.unlink()
+            rejected()
+
+    def test_failed_or_reused_build_never_issues_receipt(self):
+        build = self.root / 'new'
+        with patch.object(release, 'clean_head', return_value='b' * 40), \
+                patch.object(release.subprocess, 'run', side_effect=[None, RuntimeError('构建失败')]) as run:
+            with self.assertRaisesRegex(RuntimeError, '构建失败'):
+                release.build_release(build, self.root)
+            with self.assertRaises(FileExistsError):
+                release.build_release(build, self.root)
+            self.assertEqual(run.call_count, 2)
+            self.assertFalse((build / release.RECEIPT).exists())
+
+    def test_dirty_tree_cannot_issue_receipt(self):
+        with patch.object(release, 'git', return_value=' M src/main.cpp'), self.assertRaisesRegex(ValueError, '干净'):
+            release.build_release(self.root / 'new', self.root)
+        self.assertFalse((self.root / 'new').exists())
 
     def test_success_receipt_matches_finished_archive(self):
         def deploy(command, **kwargs):
@@ -135,9 +196,13 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(result['zip_sha256'], release.sha256(result['zip']))
         self.assertEqual(result['executable_sha256'], self.digest)
         self.assertEqual(result['packaging_commit'], 'a' * 40)
-        self.assertIsNone(result['build_commit'])
+        self.assertEqual(result['build_commit'], 'b' * 40)
+        self.assertEqual(result['build_tree'], 'c' * 40)
         with zipfile.ZipFile(result['zip']) as archive:
             self.assertEqual(result['package_files'], len(archive.infolist()))
+            receipt = archive.read(Path(result['package']).name + '/' + release.RECEIPT)
+            self.assertEqual(hashlib.sha256(receipt).hexdigest(), result['build_receipt_sha256'])
+            self.assertEqual(json.loads(receipt)['executable_sha256'], self.digest)
 
     def test_failed_deployment_does_not_emit_success_receipts(self):
         with self.assertRaisesRegex(ValueError, '缺少必要文件'):

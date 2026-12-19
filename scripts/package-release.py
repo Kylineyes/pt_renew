@@ -126,22 +126,88 @@ def copy_licenses(archive, target):
     return count
 
 
-def package(build, output, qt, sources):
+RECEIPT = 'release-build.json'
+RELEASE_TARGET = 'pt-renew'
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT, text=True, encoding='utf-8').strip()
+
+
+def clean_head():
+    if git('status', '--porcelain', '--untracked-files=normal'):
+        raise ValueError('发行构建和打包要求干净的源码工作树')
+    return git('rev-parse', 'HEAD')
+
+
+def build_facts(build, qt, commit):
+    if not re.fullmatch('[0-9a-f]{40}', commit):
+        raise ValueError('必须指定完整构建提交号')
+    tree = git('rev-parse', '--verify', commit + '^{tree}')
+    config = (build / 'generated/release-config.txt').read_text(encoding='utf-8')
+    facts = dict(line.split('=', 1) for line in config.splitlines())
+    if (facts['version'] != VERSION or facts['configuration'] != 'Release' or facts['compiler'] != 'MSVC'
+            or facts['qt_version'] != QT_VERSION or Path(facts.pop('qt_dir')).resolve() != qt / 'lib/cmake/Qt6'):
+        raise ValueError('构建版本、配置、编译器或 Qt 与发行要求不一致')
+    facts['windows_sdk'] = facts['windows_sdk'].rstrip('\\/')
+    for key in ('compiler_version', 'toolset', 'windows_sdk'):
+        if not re.fullmatch(r'\d+(?:\.\d+){2,3}', facts[key]):
+            raise ValueError('缺少有效的工具链版本：' + key)
+    executable = build / (RELEASE_TARGET + '.exe')
+    size = executable.stat().st_size
+    with executable.open('rb') as source:
+        check_x64_image(source, size, executable.name)
+    return dict(facts, schema=1, build_commit=commit, build_tree=tree, target=RELEASE_TARGET,
+                architecture='windows-x64', executable=executable.name, executable_bytes=size,
+                executable_sha256=sha256(executable), qt_core_sha256=sha256(qt / 'bin/Qt6Core.dll'))
+
+
+def build_release(build, qt):
+    build, qt = build.resolve(), qt.resolve()
+    commit = clean_head()
+    build.mkdir(parents=True, exist_ok=False)
+    subprocess.run(['cmake', '-S', str(ROOT), '-B', str(build), '-G', 'Ninja',
+                    '-DPT_RENEW_RELEASE_BUILD=ON', '-DBUILD_TESTING=OFF', '-DCMAKE_BUILD_TYPE=Release',
+                    f'-DQt6_DIR={qt / "lib/cmake/Qt6"}'], check=True)
+    subprocess.run(['cmake', '--build', str(build), '--target', RELEASE_TARGET, '--parallel', '4'], check=True)
+    facts = build_facts(build, qt, commit)
+    if clean_head() != commit:
+        raise ValueError('构建期间源码提交发生变化，不生成回执')
+    pending = build / (RECEIPT + '.tmp')
+    with pending.open('x', encoding='utf-8', newline='\n') as out:
+        json.dump(facts, out, indent=2)
+    pending.rename(build / RECEIPT)
+    return dict(facts, receipt_sha256=sha256(build / RECEIPT))
+
+
+def verify_build(build, qt, expected_commit, receipt_sha256):
+    raw = (build / RECEIPT).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != receipt_sha256:
+        raise ValueError('构建回执与指定候选摘要不一致')
+    facts = build_facts(build, qt, expected_commit)
+    if json.loads(raw) != facts:
+        raise ValueError('构建回执与预期提交、工具链或 EXE 不一致')
+    header = (build / 'generated/application/Version.h').read_text(encoding='utf-8')
+    if f'ApplicationVersion[] = "{VERSION}";' not in header:
+        raise ValueError('构建版本头与发布版本不一致')
+    return facts
+
+
+def package(build, output, qt, sources, expected_commit, receipt_sha256):
     build, output, qt, sources = map(lambda p: Path(p).resolve(), (build, output, qt, sources))
     if output.exists():
         raise ValueError('发布输出必须是全新目录，不能覆盖既有候选')
+    packaging_commit = clean_head()
+    facts = verify_build(build, qt, expected_commit, receipt_sha256)
     for module, expected in QT_SOURCE_HASHES.items():
         archive = sources / f'{module}-everywhere-src-{QT_VERSION}.tar.xz'
         if sha256(archive) != expected:
             raise ValueError('Qt对应源码与官方SHA-256不符：' + module)
-    header = (build / 'generated/application/Version.h').read_text(encoding='utf-8')
-    if f'"{VERSION}"' not in header:
-        raise ValueError('构建版本与发布版本不一致')
     output.mkdir(parents=True)
     stage = output / f'pt-renew-v{VERSION}-windows-x64'
     stage.mkdir()
-    executable = stage / 'pt-renew.exe'
-    input_digest = sha256(build / executable.name)
+    executable = stage / facts['executable']
+    input_digest = facts['executable_sha256']
     shutil.copyfile(build / executable.name, executable)
     if sha256(executable) != input_digest:
         raise ValueError('复制 EXE 后摘要不一致')
@@ -192,9 +258,14 @@ windeployqt收集的vc_redist.x64.exe是Microsoft Visual C++运行库安装器�
 本包不包含原Protel/AUTOTRAX程序、安装盘、原库、用户板图或字体。examples/preview.pcb是本项目合成图形示例。
 '''
     (stage / 'THIRD_PARTY_NOTICES.md').write_text(notices, encoding='utf-8')
-    packaging_commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    shutil.copyfile(build / RECEIPT, stage / RECEIPT)
+    if sha256(stage / RECEIPT) != receipt_sha256:
+        raise ValueError('复制后构建回执摘要不一致')
+    if (stage / 'Qt6Core.dll').is_file() and sha256(stage / 'Qt6Core.dll') != facts['qt_core_sha256']:
+        raise ValueError('实际部署的 Qt6Core.dll 与构建回执不符')
     metadata = dict(version=VERSION, architecture='windows-x64', packaging_commit=packaging_commit,
-                    source_commit=packaging_commit, build_commit=None, qt_version=QT_VERSION,
+                    source_commit=packaging_commit, build_commit=facts['build_commit'], build_tree=facts['build_tree'],
+                    build_receipt_sha256=receipt_sha256, qt_version=QT_VERSION,
                     readonly=False, editing=True, saving=True, clean_windows_verified=False,
                     overwrite_saving=False, track_creation=False, original_autotrax_roundtrip_verified=False,
                     qt_source_sha256=QT_SOURCE_HASHES, executable_sha256=input_digest, license_files=counts)
@@ -218,8 +289,28 @@ windeployqt收集的vc_redist.x64.exe是Microsoft Visual C++运行库安装器�
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='生成独立Windows预发布包，不启动程序或发布到远端')
     parser.add_argument('--build', required=True, type=Path)
-    parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--qt', required=True, type=Path)
-    parser.add_argument('--qt-sources', required=True, type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--build-only', action='store_true', help='独立构建并生成回执，必须使用全新构建目录')
+    mode.add_argument('--verify-only', action='store_true', help='只核验指定候选，不生成发行包')
+    parser.add_argument('--expected-commit', help='预先选定的完整构建提交号')
+    parser.add_argument('--receipt-sha256', help='选定候选时独立记录的回执摘要')
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--qt-sources', type=Path)
     args = parser.parse_args()
-    print(json.dumps(package(args.build, args.output, args.qt, args.qt_sources), ensure_ascii=False, indent=2))
+    if (args.build_only or args.verify_only) and (args.output or args.qt_sources):
+        parser.error('独立构建或核验时不接受打包输出和 Qt 源码参数')
+    if args.build_only:
+        if args.expected_commit or args.receipt_sha256:
+            parser.error('构建时不能传入既有候选')
+        result = build_release(args.build, args.qt)
+    else:
+        if not args.expected_commit or not args.receipt_sha256:
+            parser.error('必须指定 --expected-commit 和 --receipt-sha256')
+        if args.verify_only:
+            result = verify_build(args.build.resolve(), args.qt.resolve(), args.expected_commit, args.receipt_sha256)
+        else:
+            if not args.output or not args.qt_sources:
+                parser.error('打包必须指定 --output 和 --qt-sources')
+            result = package(args.build, args.output, args.qt, args.qt_sources, args.expected_commit, args.receipt_sha256)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
