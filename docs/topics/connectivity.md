@@ -40,6 +40,8 @@
 
 编辑或换图使旧分析失效；后台结果依文档身份与代次核对后才可发布。[报告发布中的换板和重算](../verification/async/async-result-boundaries.md#copper-publication)也要检查覆盖列表和详情通知，不能仅核回调入口。已属同一明确组的候选仍计入[比较预算](../reference/board/copper-analysis.md#pair-budget)，但无需重复求交。[开发版离屏工作线程对照](../verification/async/async-result-boundaries.md#worker-overlap)和 [Windows 客户区对照](../verification/async/async-result-boundaries.md#worker-window)已核旧 NET 返回后仍保留 A 筛选，过期铜诊断未恢复。门内采图、进程内放行、事后读图不等同正式客户端先读图后放行。
 
+dev 的数值带只在需要判定可能接触时扩展，切网时只更新当前网络段。[密集含孔板实测](../verification/product/editing-stability-windows.md#dense-copper)中已触发对象限制，提速不等于支持范围扩大；两万网络仍全部无法确定。
+
 ## 第三层分析：已有证据说明什么
 
 PLACED.PCB + DEMO.NET 的 36 个声明元件、88 网络、370 节点已有唯一映射证据。既有铜模型报告 430 对象、5211 次比较、21 组跨网接触候选；88 网络均无法确定。候选用于人工核对，不能读成 21 个短路。
