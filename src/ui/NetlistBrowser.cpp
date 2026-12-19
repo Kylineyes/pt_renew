@@ -120,6 +120,7 @@ NetlistBrowser::NetlistBrowser(QWidget* parent):QDockWidget(QStringLiteral("网�
         if (index>=0) emit primitiveActivated({static_cast<PrimitiveKind>(item->data(Qt::UserRole+1).toInt()),index});
     });
     m_details=new QPlainTextEdit(split);m_details->setObjectName(QStringLiteral("netlistDetails"));m_details->setReadOnly(true);
+    m_details->setUndoRedoEnabled(false);
     split->setSizes({150,100,170,220});layout->addWidget(split,1);setWidget(content);
     connect(m_open,&QPushButton::clicked,this,&NetlistBrowser::chooseFile);
     connect(m_clear,&QPushButton::clicked,this,&NetlistBrowser::clearExternal);
@@ -228,6 +229,7 @@ void NetlistBrowser::runCopperAnalysis() {
     const auto network=m_active;
     const auto generation=++m_copperGeneration;
     m_analyzing=true;
+    m_networkStart=-1;
     m_copperReport=QStringLiteral("正在后台执行受限铜层几何分析……不是完整 DRC。\n");
     clearCoverage();
     m_copper->setEnabled(false);
@@ -244,6 +246,7 @@ void NetlistBrowser::runCopperAnalysis() {
         const auto report=watcher->result();watcher->deleteLater();m_analyzing=false;
         m_copper->setEnabled(m_board!=nullptr && m_active!=nullptr && !m_loadingGeneration);
         if (generation!=m_copperGeneration || board!=m_board || network!=m_active) return;
+        m_networkStart=-1;
         m_copperReport=QStringLiteral("原板图输入 SHA-256：%1\n当前工作文档修订：%2\n网表摘要：%3\n\n")
             .arg(board->sha256).arg(board->workingRevision).arg(network->sha256)+copperAnalysisText(report);
         m_coverageStatus->setText(QStringLiteral("未覆盖图元：%1 条诊断，列出 %2 条；双击或 Enter 定位，隐藏图层不会自动开启。")
@@ -268,13 +271,17 @@ void NetlistBrowser::runCopperAnalysis() {
         m_coverageBox->setVisible(!report.coverageIssues.isEmpty());
         if (generation!=m_copperGeneration) return;
         showCurrent();
-        if (generation==m_copperGeneration) emit copperAnalysisFinished();
+        if (generation!=m_copperGeneration) return;
+        // 文本通知内的嵌套事件循环可能已经收回计算任务，但报告尚待写入。
+        if (m_writingDetails) m_pendingCopperFinished=generation;
+        else emit copperAnalysisFinished();
     });
     watcher->setFuture(QtConcurrent::run([board,network] { return analyzeCopper(*board,*network); }));
 }
 
 void NetlistBrowser::rebuild(bool samePins) {
     const auto generation=++m_viewGeneration;
+    m_networkStart=-1;
     ++m_copperGeneration;m_copperReport.clear();m_restartCopper=false;
     const auto internal=m_board?m_board->embeddedNetlist:nullptr;
     if (!m_external) m_useExternal=false;
@@ -372,29 +379,57 @@ void NetlistBrowser::showCurrent() {
     const auto generation=++m_viewGeneration;
     emit padsHighlighted({});
     if (generation!=m_viewGeneration) return;
-    QString details=QStringLiteral("只读引脚归属映射；未计算铜线实际连通、短路或 DRC。\n"
-        "网络名、元件标号和引脚名精确区分大小写匹配；不拆分含多个连字符的标识，冲突/歧义节点不自动高亮。\n");
-    if (m_active) {
-        details+=QStringLiteral("\n来源摘要：%1\n声明元件：%2\n").arg(m_active->sha256).arg(m_active->components.size());
-        for (const auto& warning:m_active->warnings) details+=warning+QLatin1Char('\n');
-        for (const auto& issue:m_mapping.diagnostics) details+=issue+QLatin1Char('\n');
-    }
+    QString nodesText;
     auto* item=m_nets->currentItem();
     if (m_active && item && !item->isHidden()) {
         const auto index=item->data(Qt::UserRole).toLongLong();
         const auto& net=m_mapping.nets.at(index);
         const auto pads=net.uniquePads;
-        QString nodesText=QStringLiteral("网络：%1\n源行：%2\n\n").arg(net.name).arg(m_active->nets[index].sourceLine);
+        nodesText=QStringLiteral("网络：%1\n源行：%2\n\n").arg(net.name).arg(m_active->nets[index].sourceLine);
         if (!m_active->nets[index].metadata.isEmpty()) nodesText+=QStringLiteral("附加元数据 %1 字节已保留但未解释。\n").arg(m_active->nets[index].metadata.size());
         m_nodes->setNodes(net.nodes);
         nodesText+=QStringLiteral("激活唯一匹配节点可居中查看，隐藏图层不会自动开启；高亮只标识焊盘，不绘制代表实际布线的连线。\n\n");
         if (generation!=m_viewGeneration) return;
-        details.prepend(nodesText);emit padsHighlighted(pads);
+        emit padsHighlighted(pads);
     } else {
         m_nodes->setNodes({});
     }
-    if (generation!=m_viewGeneration) return;
-    if (!m_copperReport.isEmpty()) details=m_copperReport+QStringLiteral("\n\n网表映射信息：\n")+details;
-    m_details->setPlainText(details);
+    if (generation==m_viewGeneration) updateDetails(std::move(nodesText));
+}
+void NetlistBrowser::updateDetails(QString nodesText) {
+    // 文档通知可同步换板、清源或选网。一次写入返回后仅发布最后一次请求。
+    m_pendingDetails=std::move(nodesText);
+    if (m_writingDetails) return;
+    m_writingDetails=true;
+    while (m_pendingDetails) {
+        const auto current=std::move(*m_pendingDetails);
+        m_pendingDetails.reset();
+        if (m_networkStart<0) {
+            QString details;
+            if (!m_copperReport.isEmpty()) details=m_copperReport+QStringLiteral("\n\n网表映射信息：\n");
+            m_networkStart=details.size();
+            details+=current;
+            details+=QStringLiteral("只读引脚归属映射；未计算铜线实际连通、短路或 DRC。\n"
+                "网络名、元件标号和引脚名精确区分大小写匹配；不拆分含多个连字符的标识，冲突/歧义节点不自动高亮。\n");
+            if (m_active) {
+                details+=QStringLiteral("\n来源摘要：%1\n声明元件：%2\n").arg(m_active->sha256).arg(m_active->components.size());
+                for (const auto& warning:m_active->warnings) details+=warning+QLatin1Char('\n');
+                for (const auto& issue:m_mapping.diagnostics) details+=issue+QLatin1Char('\n');
+            }
+            m_details->setPlainText(details);
+        } else {
+            // 同一报告内只替换当前网络段，不重排全板报告和映射诊断。
+            QTextCursor cursor(m_details->document());
+            cursor.setPosition(m_networkStart);
+            cursor.setPosition(m_networkStart+m_networkLength,QTextCursor::KeepAnchor);
+            if (current.isEmpty()) cursor.removeSelectedText();
+            else cursor.insertText(current);
+            m_details->moveCursor(QTextCursor::Start);
+        }
+        m_networkLength=current.size();
+    }
+    m_writingDetails=false;
+    if (std::exchange(m_pendingCopperFinished,std::nullopt)==m_copperGeneration)
+        emit copperAnalysisFinished();
 }
 }

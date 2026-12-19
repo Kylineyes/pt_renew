@@ -13,6 +13,8 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QLineEdit>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QProcess>
 #include <QStandardPaths>
@@ -323,6 +325,107 @@ private slots:
         QCOMPARE(limited.pairChecks,limits.maximumPairChecks);
         QVERIFY(!limited.coverageComplete && limited.limitReached);
         QCOMPARE(limited.nets.first().state,pt::CopperNetState::Indeterminate);
+    }
+
+    void numericalBandIsAppliedOncePerElement() {
+        auto b=board();
+        b.pads[1].center={40.00015,0};
+        b.pads.append(b.pads.last());
+        b.pads.last().center={-40.00015,0};
+        b.pads.last().name=QStringLiteral("2");
+        auto n=netlist();
+        n.nets[0].nodes.append({QStringLiteral("U2-2"),3});
+        const auto result=pt::analyzeCopper(b,n);
+        QCOMPARE(result.pairChecks,2);
+        QCOMPARE(result.nets.first().definiteGroups,3);
+        QCOMPARE(result.nets.first().possibleGroups,1);
+        QCOMPARE(result.nets.first().state,pt::CopperNetState::Indeterminate);
+        b.pads[1].center={40.00025,0};
+        const auto gap=pt::analyzeCopper(b,n);
+        QCOMPARE(gap.pairChecks,1);
+        QCOMPARE(gap.nets.first().possibleGroups,2);
+        QCOMPARE(gap.nets.first().state,pt::CopperNetState::Separated);
+    }
+
+    void switchingNetworksPreservesReportBlocks() {
+        auto b=std::make_shared<pt::BoardDocument>(board());
+        auto n=std::make_shared<pt::Netlist>(netlist());
+        for (int i=1;i<=500;++i) n->nets.append({QStringLiteral("OTHER-%1").arg(i),{},i+3,{}});
+        b->embeddedNetlist=n;
+        pt::NetlistBrowser browser;
+        browser.setBoard(b);
+        auto* view=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        auto* list=browser.findChild<QListWidget*>(QStringLiteral("netlistNets"));
+        auto* search=browser.findChild<QLineEdit*>(QStringLiteral("netlistSearch"));
+        QVERIFY(view && list && search);
+        QSignalSpy finished(&browser,&pt::NetlistBrowser::copperAnalysisFinished);
+        browser.runCopperAnalysis();
+        QTRY_COMPARE(finished.size(),1);
+        const auto original=view->toPlainText();
+        const auto start=original.indexOf(QStringLiteral("网络：A\n源行：1\n"));
+        QVERIFY(start>20000);
+        const auto prefix=original.left(start);
+        const auto suffix=original.mid(original.indexOf(QStringLiteral("只读引脚归属映射")));
+        view->moveCursor(QTextCursor::End);
+        view->selectAll();
+        QSignalSpy changes(view->document(),&QTextDocument::contentsChange);
+        list->setCurrentRow(500);
+        QVERIFY(view->toPlainText().startsWith(prefix+QStringLiteral("网络：OTHER-500\n源行：503\n")));
+        QVERIFY(view->toPlainText().endsWith(suffix));
+        QCOMPARE(view->textCursor().position(),0);
+        QVERIFY(!view->textCursor().hasSelection());
+        QCOMPARE(view->verticalScrollBar()->value(),0);
+        search->setText(QStringLiteral("absent"));
+        QCOMPARE(view->toPlainText(),prefix+suffix);
+        search->clear();
+        QCOMPARE(view->toPlainText(),original);
+        QCOMPARE(finished.size(),1);
+        QVERIFY(!changes.isEmpty());
+        for (const auto& change:changes) {
+            QVERIFY(change[0].toInt()>=start);
+            QVERIFY(change[1].toInt()<256 && change[2].toInt()<256);
+        }
+        connect(view,&QPlainTextEdit::textChanged,&browser,[&]{browser.setBoard({});},Qt::SingleShotConnection);
+        list->setCurrentRow(1);
+        QVERIFY(!browser.netlist());
+        QVERIFY(!view->toPlainText().contains(QStringLiteral("OTHER")));
+        QVERIFY(!view->toPlainText().contains(QStringLiteral("当前工作文档修订")));
+    }
+
+    void nestedAnalysisFinishesOnlyAfterDetails_data() {
+        QTest::addColumn<bool>("clear");
+        QTest::newRow("keep") << false;
+        QTest::newRow("clear") << true;
+    }
+    void nestedAnalysisFinishesOnlyAfterDetails() {
+        QFETCH(bool,clear);
+        auto b=std::make_shared<pt::BoardDocument>(board());
+        auto n=std::make_shared<pt::Netlist>(netlist());
+        n->nets.append({QStringLiteral("B"),{},3,{}});
+        b->embeddedNetlist=n;
+        pt::NetlistBrowser browser;
+        browser.setBoard(b);
+        auto* view=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        auto* list=browser.findChild<QListWidget*>(QStringLiteral("netlistNets"));
+        QVERIFY(view && list);
+        QStringList published;
+        connect(&browser,&pt::NetlistBrowser::copperAnalysisFinished,&browser,[&]{published.append(view->toPlainText());});
+        bool drained=false;
+        connect(view,&QPlainTextEdit::textChanged,&browser,[&]{
+            browser.runCopperAnalysis();
+            drained=QTest::qWaitFor([&]{return browser.findChildren<QFutureWatcherBase*>().isEmpty();});
+            if (clear) browser.setBoard({});
+        },Qt::SingleShotConnection);
+        list->setCurrentRow(1);
+        QVERIFY(drained);
+        if (clear) {
+            QVERIFY(published.isEmpty());
+            QVERIFY(!view->toPlainText().contains(QStringLiteral("当前工作文档修订")));
+        } else {
+            QCOMPARE(published.size(),1);
+            QVERIFY(published.first().contains(QStringLiteral("当前工作文档修订")));
+            QCOMPARE(published.first(),view->toPlainText());
+        }
     }
 
     void analysisKeepsOriginalOwner_data() {
