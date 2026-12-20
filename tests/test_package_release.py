@@ -46,6 +46,7 @@ class PackageTests(unittest.TestCase):
         info = dict(build_commit='b' * 40, build_tree='c' * 40, version='0.14.0-alpha', architecture='windows-x64',
                     qt_version=release.QT_VERSION, executable_sha256=self.digest, track_creation=True,
                     track_creation_scope='simple-pcb-file-4-only', track_editing_scope='simple-ft-12mil-top-bottom-v1',
+                    readonly=False, editing=True, saving=True,
                     track_width_editing=False, network_routing=False, clean_windows_verified=False,
                     overwrite_saving=False, original_autotrax_roundtrip_verified=False)
         receipt_keys = ('build_commit', 'build_tree', 'version', 'architecture', 'qt_version', 'executable_sha256',
@@ -101,6 +102,7 @@ class PackageTests(unittest.TestCase):
 
     def test_rejects_missing_or_wrong_packaged_readme(self):
         cases = (None, '', '# PT Renew v0.13.0-alpha：旧版指南\n', '# PT Renew v0.14.0-dev：开发指南\n',
+                 '# PT Renew v0.14.0-alpha：指南\n<!-- 发行包说明结束 -->\n验收记录',
                  '# PT Renew v0.14.0-alpha: 半角冒号\n', '\n# PT Renew v0.14.0-alpha：标题不在首行\n')
         for index, guide in enumerate(cases):
             with self.subTest(guide=guide):
@@ -313,6 +315,7 @@ class PackageTests(unittest.TestCase):
             ('两者', 'track_editing_scope', 'simple-pcb-file-4-only'),
             ('两者', 'track_creation_scope', 'simple-ft-12mil-top-bottom-v1'),
             ('两者', 'version', '0.13.0-alpha'), ('两者', 'version', '0.14.0-dev'), ('回执', 'configuration', 'Debug'),
+            ('元数据', 'readonly', True), ('元数据', 'editing', 1), ('元数据', 'saving', False),
             ('元数据', 'overwrite_saving', True), ('元数据', 'clean_windows_verified', True),
             ('元数据', 'original_autotrax_roundtrip_verified', True),
             *(('元数据', field, value) for field in ('track_width_editing', 'network_routing')
@@ -346,8 +349,8 @@ class PackageTests(unittest.TestCase):
             ('release-config.txt', 'track_creation=ON', 'track_creation=OFF\ntrack_creation=ON', '重复键'),
             ('release-config.txt', '0.14.0-alpha', '0.13.0-alpha', '构建版本'),
             ('release-config.txt', '0.14.0-alpha', '0.14.0-dev', '构建版本'),
-            ('release-config.txt', scope, '', None),
-            ('release-config.txt', scope, 'track_editing_scope=simple-pcb-file-4-only', None),
+            ('release-config.txt', scope, '', 'track_editing_scope'),
+            ('release-config.txt', scope, 'track_editing_scope=simple-pcb-file-4-only', 'track_editing_scope'),
             ('application/Version.h', 'TRACK_CREATION 1', 'TRACK_CREATION 0', '受限新增走线'),
             ('application/Version.h', '#define PT_RENEW_TRACK_CREATION 1', '// 未生成宏', '受限新增走线'),
             ('application/Version.h', 'TRACK_CREATION 1', 'TRACK_CREATION 1\n#define PT_RENEW_TRACK_CREATION 0',
@@ -362,7 +365,7 @@ class PackageTests(unittest.TestCase):
             old = field if changed else field + '\n'
             path.write_text(original.replace(old, changed), encoding='utf-8')
             with self.subTest(name=name, changed=changed), patch.object(release, 'git', return_value='c' * 40), \
-                    (self.assertRaisesRegex(ValueError, error) if error else self.assertRaises(ValueError)):
+                    self.assertRaisesRegex(ValueError, error):
                 release.build_facts(build, self.root.resolve(), 'b' * 40)
             path.write_text(original, encoding='utf-8')
 
