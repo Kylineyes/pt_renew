@@ -1108,6 +1108,119 @@ private slots:
         QCOMPARE(original.sourceBytes, raw);
     }
 
+    void componentMoveTransactionPreservesOriginalLinesAndBytes() {
+        const QByteArray head = "PCB FILE 4\r\n", tail = "ENDPCB\r\n\x1a \t\r\n";
+        const QByteArray removed = "FT\r\n0 0 10 0 12 1 1\r\n";
+        const QByteArray free = " FT \n+0010 -000 0020 +0003 12 6 1\r\n", movedFree = " FT \n8 3 18 6 12 6 1\r\n";
+        const QByteArray first = " COMP \r\nU1\nDIP\n\n"
+            "\t+0005  +0008\t10 17 01 7 \r\n-0020 -0004 10 0 1 7\n+000 -000 +02 01 2\r\n"
+            "CT\n\t+000   0002\t0020 +0002 010 1\r\nCP\r\n-000 +0003 60 80 1 20 1 13\n1\r\n"
+            "CV\n0001 -000 40 20\r\nCA\n-0002 +009 50 5 10 7\r\n"
+            "CF\n+0012  +0020  -0008 0004 06\r\nCS\n0003 +001 60 17 10 7\nMark\nENDCOMP\r\n";
+        const QByteArray movedFirst = " COMP \r\nU1\nDIP\n\n"
+            "\t20  +0008\t10 17 01 7 \r\n-5 -0004 10 0 1 7\n15 -000 +02 01 2\r\n"
+            "CT\n\t15   0002\t35 +0002 010 1\r\nCP\r\n15 +0003 60 80 1 20 1 13\n1\r\n"
+            "CV\n16 -000 40 20\r\nCA\n13 +009 50 5 10 7\r\n"
+            "CF\n27  +0020  7 0004 06\r\nCS\n18 +001 60 17 10 7\nMark\nENDCOMP\r\n";
+        const QByteArray second = "COMP\nU1\nDIP\nB\n20 25 10 0 1 7\n30 35 10 0 1 7\n40 45 1 1 2\n"
+            "CT\n40 45 60 45 10 1\nENDCOMP\n";
+        const QByteArray movedSecond = "COMP\nU1\nDIP\nB\n16 31 10 0 1 7\n26 41 10 0 1 7\n36 51 1 1 2\n"
+            "CT\n36 51 56 51 10 1\nENDCOMP\n";
+        const auto raw = head + removed + free + first + second + tail;
+        const auto expected = head + movedFree + movedFirst + movedSecond + tail;
+        const auto source = pt::LegacyPcbReader::parse(raw);
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        const auto& original = *source.document;
+        constexpr qsizetype firstLine = 6, secondLine = 28;
+        QCOMPARE(original.components.size(), 2);
+        QCOMPARE(original.components[0].sourceLine, firstLine);
+        QCOMPARE(original.components[1].sourceLine, secondLine);
+        QCOMPARE(original.components[0].designator, original.components[1].designator);
+
+        using Writer = pt::LegacyPcbWriter;
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        const auto initial = session.revision();
+        const pt::PrimitiveId front{pt::PrimitiveKind::Track, 0};
+        QVERIFY(!session.moveComponent(1, initial, {1, 0}));
+        QVERIFY(session.moveComponent(firstLine, initial, {10, 7}));
+        QVERIFY(session.deleteTrack(front, session.revision()));
+        QVERIFY(session.moveComponent(secondLine, session.revision(), {-4, 6}));
+        QVERIFY(session.moveTrack(front, session.revision(), {-2, 3}));
+        const auto beforeLast = session.revision();
+        // 第一块第二次移动后，纵轴净归零，保留冻结输入的坐标拼写。
+        QVERIFY(session.moveComponent(firstLine, beforeLast, {5, -7}));
+        const auto finalRevision = session.revision();
+        QCOMPARE(finalRevision, initial + 5);
+        const auto current = session.document();
+        const auto output = Writer::prepareComponentEdits(session, finalRevision);
+        QVERIFY2(output.succeeded(), qPrintable(output.error));
+        QCOMPARE(output.bytes, expected);
+        QVERIFY(output.filePath.isEmpty());
+
+        const auto reopened = pt::LegacyPcbReader::parse(output.bytes);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        const auto& board = *reopened.document;
+        QCOMPARE(board.components.size(), 2);
+        for (qsizetype i = 0; i < 2; ++i) {
+            const auto& working = current->components[i];
+            QCOMPARE(working.sourceLine, original.components[i].sourceLine);
+            QCOMPARE(board.components[i].sourceLine, working.sourceLine - 2);
+            QCOMPARE(board.components[i].origin, working.origin);
+            QCOMPARE(board.components[i].commentLabel.position, working.commentLabel.position);
+            QCOMPARE(board.components[i].designatorLabel.position, working.designatorLabel.position);
+        }
+        QCOMPARE(current->tracks.size(), 3);
+        QCOMPARE(board.tracks.size(), 3);
+        for (qsizetype i = 0; i < 3; ++i) {
+            const auto& working = current->tracks[i];
+            QCOMPARE(working.identity, original.tracks[i + 1].identity);
+            QCOMPARE(working.source.line, original.tracks[i + 1].source.line);
+            QCOMPARE(board.tracks[i].source.line, working.source.line - 2);
+            QCOMPARE(board.tracks[i].identity, pt::TrackIdentity::loaded(working.source.line - 2));
+            QCOMPARE(board.tracks[i].source.component, working.source.component);
+            QCOMPARE(board.tracks[i].start, working.start);
+            QCOMPARE(board.tracks[i].end, working.end);
+        }
+        QCOMPARE(current->pads[0].center, board.pads[0].center);
+        QCOMPARE(current->vias[0].center, board.vias[0].center);
+        QCOMPARE(current->arcs[0].center, board.arcs[0].center);
+        QCOMPARE(current->fills[0].rectangle, board.fills[0].rectangle);
+        QCOMPARE(current->texts[0].position, board.texts[0].position);
+        QCOMPARE(current->texts[1].position, board.texts[1].position);
+
+        QVERIFY(!Writer::prepare(original, *current, session.trackEdits()).succeeded());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("元件事务禁止另存.pcb"));
+        QVERIFY(!Writer::saveAs(path, original, *current, session.trackEdits()).succeeded());
+        QVERIFY(!QFile::exists(path));
+
+        QVERIFY(session.undo());
+        QCOMPARE(session.document()->components[0].origin, QPointF(10, 7));
+        QCOMPARE(session.document()->components[1].origin, QPointF(36, 51));
+        for (int i = 0; i < 4; ++i) QVERIFY(session.undo());
+        QVERIFY(!session.canUndo());
+        QVERIFY(!session.dirty());
+        QCOMPARE(Writer::prepare(original, *session.document()).bytes, raw);
+        for (int i = 0; i < 5; ++i) QVERIFY(session.redo());
+        QVERIFY(!session.canRedo());
+        QCOMPARE(Writer::prepareComponentEdits(session, session.revision()).bytes, expected);
+        const auto redone = session.document();
+        const auto redoneRevision = session.revision();
+        QVERIFY(!Writer::prepareComponentEdits(session, finalRevision).succeeded());
+        QVERIFY(!session.moveComponent(secondLine, finalRevision, {1, 0}));
+        QCOMPARE(session.revision(), redoneRevision);
+        QCOMPARE(session.document(), redone);
+
+        QVERIFY(session.moveComponent(firstLine, session.revision(), {-15, 0}));
+        QVERIFY(session.moveComponent(secondLine, session.revision(), {4, -6}));
+        const auto zero = Writer::prepareComponentEdits(session, session.revision());
+        QVERIFY2(zero.succeeded(), qPrintable(zero.error));
+        QCOMPARE(zero.bytes, head + movedFree + first + second + tail);
+        QCOMPARE(original.sourceBytes, raw);
+    }
+
     void componentTranslationMatchesIndependentFields() {
         const auto fixtureBytes = [](int flags, QPoint offset) {
             const auto x = [&](int n) { return QByteArray::number(n + offset.x()); };
