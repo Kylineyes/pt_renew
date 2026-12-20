@@ -179,17 +179,19 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
         if (!samePoint(after->end - before.end, delta)) return fail(QStringLiteral("当前仅支持走线整体平移，不支持改变走线形状。"));
         const qreal coordinates[] = {after->start.x(), after->start.y(), after->end.x(), after->end.y()};
         for (auto value : coordinates) if (!coordinate(value)) return fail(QStringLiteral("走线坐标必须是 ±1000000 mil 内的整数。"));
-        // 仅替换数值行的前四个词；保留分隔符、换行及未解释的第七字段原字节。
+        // 以冻结输入为准；多次移动后回到原值的坐标也要保留符号和前导零。
+        const qreal originalCoordinates[] = {before.start.x(), before.start.y(), before.end.x(), before.end.y()};
         const auto tagEnd = raw.indexOf('\n', beginOffset);
         if (tagEnd < beginOffset || tagEnd + 1 >= endOffset)
             return fail(QStringLiteral("原走线数值记录不完整。"));
         qsizetype cursor = tagEnd + 1;
-        for (auto value : coordinates) {
+        for (int i = 0; i < 4; ++i) {
             while (cursor < endOffset && (raw[cursor] == ' ' || raw[cursor] == '\t' || raw[cursor] == '\r' || raw[cursor] == '\v' || raw[cursor] == '\f')) ++cursor;
             const auto begin = cursor;
             while (cursor < endOffset && raw[cursor] != ' ' && raw[cursor] != '\t' && raw[cursor] != '\r' && raw[cursor] != '\n' && raw[cursor] != '\v' && raw[cursor] != '\f') ++cursor;
             if (cursor == begin) return fail(QStringLiteral("原走线数值记录不完整。"));
-            replacements.append({begin, cursor, QByteArray::number(qint64(value))});
+            if (coordinates[i] != originalCoordinates[i])
+                replacements.append({begin, cursor, QByteArray::number(qint64(coordinates[i]))});
         }
     }
     QByteArray output;
