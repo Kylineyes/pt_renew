@@ -78,7 +78,8 @@ const QList<MenuSpec>& commandCatalog() {
             command("library.add", "添加封装(&A)"), command("library.merge", "合并封装库(&M)")}},
         {QStringLiteral("M"), QStringLiteral("移动(&M)"), {
             command("move.component", "移动元件(&C)"), command("move.pad", "移动焊盘(&P)"),
-            command("move.track", "移动所选自由走线(&T)", {}, true), command("move.break", "打断走线(&B)")}},
+            command("move.track", "移动所选自由走线(&T)", {}, true),
+            command("move.break", "打断所选自由走线（分成两段）(&B)", {"Ctrl+B"}, trackPlacementUserEntryAvailable())}},
         {QStringLiteral("N"), QStringLiteral("网络(&N)"), {
             command("netlist.load", "只读载入外部 NET(&G)", {"Ctrl+Shift+N"}, true),
             command("netlist.browse", "网络与引脚映射(&N)", {"Ctrl+Alt+N"}, true),

@@ -7,7 +7,7 @@ namespace pt {
 
 enum class TrackEndpoint { Start, End };
 
-// 历史只保存一条走线的前后值与位置，不持有整板快照。
+// 历史只保存目标走线的前后值、位置及分段追加序号，不持有整板快照。
 class BoardEditSession final {
 public:
     void reset(std::shared_ptr<const BoardDocument> original = {});
@@ -22,6 +22,9 @@ public:
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr);
     bool setTrackEndpoint(PrimitiveId id, quint64 revision, TrackEndpoint endpoint, QPointF point, QString* error = nullptr);
     bool setTrackLayer(PrimitiveId id, quint64 revision, int layer, QString* error = nullptr);
+    static std::optional<QPointF> suggestedSplitPoint(const Track& track);
+    static bool isSplitPoint(const Track& track, QPointF point);
+    bool splitTrack(PrimitiveId id, quint64 revision, QPointF point, QString* error = nullptr);
     TrackEdits trackEdits() const;
     bool deleteTrack(PrimitiveId id, quint64 revision);
     // 核心编辑不承诺可写出；正式入口另按原输入、编码和全板记录数限制新增。
@@ -29,7 +32,12 @@ public:
     bool undo();
     bool redo();
 private:
-    struct Operation { qsizetype index; std::optional<Track> before, after; };
+    struct Operation {
+        qsizetype index;
+        std::optional<Track> before, after;
+        // 分段的后段几何可由前后值还原；仅保留追加身份，重做不能重新分配。
+        quint64 splitSequence = 0;
+    };
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     bool apply(const Operation& operation, bool forward);
     bool record(Operation operation);

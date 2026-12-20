@@ -3,11 +3,16 @@
 #include <QSet>
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace pt {
 namespace {
 bool coordinate(qreal value) {
     return std::isfinite(value) && std::trunc(value) == value && std::abs(value) <= 1000000;
+}
+bool validEndpoints(const Track& track) {
+    return coordinate(track.start.x()) && coordinate(track.start.y())
+        && coordinate(track.end.x()) && coordinate(track.end.y());
 }
 bool sameTrack(const Track& a, const Track& b) {
     return a.identity == b.identity && a.start == b.start && a.end == b.end
@@ -105,6 +110,39 @@ bool BoardEditSession::setTrackEndpoint(PrimitiveId id, quint64 revision, TrackE
     return record({id.index, before, after});
 }
 
+std::optional<QPointF> BoardEditSession::suggestedSplitPoint(const Track& track) {
+    if (!validEndpoints(track)) return {};
+    const auto delta = track.end - track.start;
+    const int intervals = std::gcd(int(delta.x()), int(delta.y()));
+    if (intervals < 2) return {};
+    // 中点不在整数格上时取靠起点一侧的格点，不能分别对 X 和 Y 舍入。
+    return track.start + QPointF(int(delta.x()) / intervals, int(delta.y()) / intervals) * (intervals / 2);
+}
+
+bool BoardEditSession::isSplitPoint(const Track& track, QPointF point) {
+    if (!coordinate(point.x()) || !coordinate(point.y()) || !validEndpoints(track)) return false;
+    const auto a = point - track.start, b = track.end - point;
+    // 坐标差最大 2000000 mil；整数叉积判共线，点积严格为正排除端点及延长线。
+    return qint64(a.x()) * qint64(b.y()) == qint64(a.y()) * qint64(b.x())
+        && qint64(a.x()) * qint64(b.x()) + qint64(a.y()) * qint64(b.y()) > 0;
+}
+
+bool BoardEditSession::splitTrack(PrimitiveId id, quint64 revision, QPointF point, QString* error) {
+    if (!checkSimpleTrack(id, revision, error)) return false;
+    const auto fail = [error](const QString& why) { if (error) *error = why; return false; };
+    const auto& before = m_current->tracks[id.index];
+    if (!isSplitPoint(before, point)) return fail(QStringLiteral("分点必须是走线内部的整数坐标，不含两端。"));
+    const auto reason = TrackCreationPolicy::capacityRejection(*m_current);
+    if (!reason.isEmpty()) return fail(reason);
+    if (m_nextTrackSequence == 0) return fail(QStringLiteral("会话走线身份已耗尽，请重新载入板图。"));
+    auto after = before;
+    after.end = point;
+    if (!record({id.index, before, after, m_nextTrackSequence}))
+        return fail(QStringLiteral("走线历史状态不一致，未分段。"));
+    ++m_nextTrackSequence;
+    return true;
+}
+
 TrackEdits BoardEditSession::trackEdits() const {
     TrackEdits edits;
     if (m_simpleSource.value_or(false)) {
@@ -166,6 +204,21 @@ bool BoardEditSession::apply(const Operation& operation, bool forward) {
             })) return false;
     }
     auto next = std::make_shared<BoardDocument>(*m_current);
+    if (operation.splitSequence) {
+        if (!operation.before || !operation.after) return false;
+        const auto& original = *operation.before;
+        const Track tail{operation.after->end, original.end, original.width, original.layer, {}, {},
+                         TrackIdentity::created(operation.splitSequence)};
+        if (forward) {
+            // 所有 Created 都按序号递增，撤销之后重做也必须满足这一顺序。
+            const auto last = m_current->tracks.constLast().identity;
+            if (last.kind == TrackIdentity::Kind::Created && last.value >= operation.splitSequence) return false;
+            next->tracks.append(tail);
+        } else {
+            if (index >= m_current->tracks.size() - 1 || !sameTrack(m_current->tracks.constLast(), tail)) return false;
+            next->tracks.removeLast();
+        }
+    }
     if (expected && replacement) next->tracks[index] = *replacement;
     else if (expected) next->tracks.removeAt(index);
     else next->tracks.insert(index, *replacement);

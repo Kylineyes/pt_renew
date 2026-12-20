@@ -514,6 +514,28 @@ private slots:
         for (qsizetype i=0; i<original.size(); ++i) compareTrack(session.original()->tracks[i],original[i]);
     }
 
+    void splitPointMatchesEnumeratedLattice() {
+        for (int dx = -8; dx <= 8; ++dx) for (int dy = -8; dy <= 8; ++dy) {
+            pt::Track track;
+            track.start = {-13,9};
+            track.end = track.start + QPointF(dx,dy);
+            QList<QPointF> interior;
+            // 分母取非零主轴长度，逐格枚举另一轴也能整除的点。
+            const auto steps = qMax(qAbs(dx),qAbs(dy));
+            for (int i = 1; i < steps; ++i) {
+                if ((dx*i) % steps || (dy*i) % steps) continue;
+                interior.append(track.start + QPointF(dx*i / steps,dy*i / steps));
+            }
+            const auto suggestion = pt::BoardEditSession::suggestedSplitPoint(track);
+            QCOMPARE(suggestion.has_value(),!interior.isEmpty());
+            if (suggestion) QCOMPARE(*suggestion,interior[(interior.size()-1)/2]);
+            for (int x = -8; x <= 8; ++x) for (int y = -8; y <= 8; ++y) {
+                const auto point = track.start + QPointF(x,y);
+                QCOMPARE(pt::BoardEditSession::isSplitPoint(track,point),interior.contains(point));
+            }
+        }
+    }
+
     void trackSplitAcceptsLargeCoordinateDifferences() {
         const auto input=pt::LegacyPcbReader::parse(
             "PCB FILE 4\r\nFT\r\n1000000 -1000000 -1000000 999998 12 6 1\r\nENDPCB\r\n");
@@ -549,7 +571,7 @@ private slots:
         QTest::newRow("反向延长") << canonical << QPointF(25,0) << false;
         QTest::newRow("正向延长") << canonical << QPointF(475,600) << false;
         QTest::newRow("旧修订") << canonical << interior << true;
-        // 两个乘积约为 4×10¹²，但差恰为 -1；点仍在包围盒内。
+        // 分点在包围盒内，但与原线的整数叉积绝对值为 1。
         QTest::newRow("叉积绝对值为一") << withSecondRecord("-1000000 -1000000 999999 999998 12 6 1")
             << QPointF(999998,999997) << false;
         auto lf=canonical; lf.replace("\r\n","\n");

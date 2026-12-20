@@ -71,6 +71,7 @@ private:
     bool confirmDiscard();
     bool selectedTrackEditable() const;
     void moveTrackDialog();
+    void splitTrackDialog();
     bool selectedSimpleTrackEditable() const;
     void editTrackDialog(std::optional<TrackEndpoint> dragged = {}, QPointF point = {}, const QString& detail = {});
     QString trackPickDetail(QPointF point, QPointF raw, qsizetype index) const;
