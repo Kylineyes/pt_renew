@@ -1,12 +1,15 @@
 #include "io/LegacyPcbReader.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <algorithm>
+#include <array>
 #include <iostream>
 
 namespace {
-const QString notice = QStringLiteral("仅证明本项目严格解析成功，不代表原 AUTOTRAX 兼容；FT 字段和换行观测不是默认编码策略。");
+const QString notice = QStringLiteral("仅证明本项目严格解析成功，不代表原 AUTOTRAX 兼容；FT 字段和换行观测不是默认编码策略。孔位摘要仅核对输入记录，不是钻孔文件或生产校验。");
 const QString usage = QStringLiteral("用法：pt-pcb-check [--track-limit 0..1000] [--] <PCB 路径>；默认最多输出 100 条自由 FT 明细；--help 只显示说明，不读取文件。");
 
 int output(QJsonObject report, int code) {
@@ -48,6 +51,27 @@ bool observeTrack(const QByteArray& bytes, const pt::LegacyPcbRecordBoundary& re
         {"valuesLineEnding", ending(values)}, {"beginOffset", qint64(record.beginOffset)},
         {"endOffset", qint64(record.endOffset)}};
     return true;
+}
+QJsonObject holeSummary(const pt::BoardDocument& board) {
+    QList<std::array<int,3>> holes;
+    const auto collect=[&](const auto& items) {
+        for (const auto& item:items) if (item.drill>0)
+            holes.append(std::array<int,3>{int(item.center.x()),int(item.center.y()),item.drill});
+    };
+    collect(board.pads);
+    const auto pads=holes.size();
+    collect(board.vias);
+    // 相同中心、相同孔径也不能去重；不从原记录推断合孔、镀通或刀号。
+    std::sort(holes.begin(),holes.end());
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    qint64 centers=0;
+    for (qsizetype i=0;i<holes.size();++i) {
+        const auto& [x,y,d]=holes.at(i);
+        if (!i || x!=holes.at(i-1)[0] || y!=holes.at(i-1)[1]) ++centers;
+        hash.addData(QByteArray::number(x)+' '+QByteArray::number(y)+' '+QByteArray::number(d)+'\n');
+    }
+    return {{"padRecords",qint64(pads)}, {"viaRecords",qint64(holes.size()-pads)},
+        {"distinctCenters",centers}, {"xyDrillMilSha256",QString::fromLatin1(hash.result().toHex())}};
 }
 QString insertionKind(pt::LegacyPcbInsertionKind kind) {
     switch (kind) {
@@ -128,6 +152,7 @@ int main(int argc, char** argv) {
     return output({{"succeeded", true}, {"path", board.filePath}, {"sha256", board.sha256},
         {"byteSize", board.byteSize}, {"recordCounts", counts}, {"syntaxRecordCount", recordCount},
         {"primitiveCount", qint64(board.primitiveCount())}, {"freeTrackCount", qint64(freeTrackCount)},
+        {"holeSummary", holeSummary(board)},
         {"trackLimit", trackLimit}, {"freeTracksOmitted", qint64(freeTrackCount - tracks.size())}, {"freeTracks", tracks},
         {"layout", QJsonObject{{"sourceByteSize", qint64(layout.sourceByteSize)},
             {"textEndOffset", qint64(layout.textEndOffset)}, {"dosEofOffset", qint64(layout.dosEofOffset)},

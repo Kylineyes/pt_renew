@@ -89,4 +89,6 @@ Ctrl+Shift+S 或“文件 → 另存为新 PCB”选择尚不存在的目标。�
 & ./build/release/pt-copper-check.exe 'D:/板图/样例.PCB' 'D:/网表/样例.NET'
 ~~~
 
+dev 的 PCB 检查还提供[孔位输入摘要](reference/board/pcb-check.md#hole-summary)，可对照正孔径记录数、不同中心数和位置／孔径摘要。不是刀具分配表或钻孔文件。
+
 这些是不同范围的结构或几何检查，须同时检查退出码、JSON 状态和限制。PCB 检查成功不证明原 AUTOTRAX 接受文件；NET 和铜分析的退出码也不能直接表示 DRC 通过。字段与退出码从[PCB](reference/board/pcb-check.md)、[LIB](reference/board/library-analysis.md)、[NET](reference/board/netlist-compatibility.md)、[铜分析](reference/board/copper-analysis.md)各专题查阅。

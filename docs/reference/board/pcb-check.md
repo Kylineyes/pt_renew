@@ -32,6 +32,16 @@ pt-pcb-check.exe --help
 
 仅输出受限的自由 FT 几何；不导出完整原字节、文字内容、焊盘、库或其他私有几何。摘要计数包含全部已解析对象，明细上限只影响 `freeTracks` 数组。布局输出是语法事实；例如 `BeforeTrailingNetdefs` 不表示 writer 允许新增到 NETDEF 前，本命令不改变 writer 或能力门。
 
+<a id="hole-summary"></a>
+
+## 孔位输入摘要（dev）
+
+`holeSummary` 只在板图严格解析和布局核对成功后出现。按已解析的 `FP/CP` 和 `FV/CV` 分别计入孔径大于零的记录，含元件内部、单层、孔径等于短边或外径等可读但电气不一定可解释的对象。`padRecords`、`viaRecords` 是两类记录数，`distinctCenters` 是两类合计的不同坐标对数；都不是已确认钻次。不受 `--track-limit` 控制，不输出逐孔坐标、层、名称或刀号。
+
+`xyDrillMilSha256` 的独立复算法：按板上绝对整数 mil 组成 `(x,y,孔径)` 三元组，以**有符号数值**按 X、Y、孔径依次升序，保留所有重复。每行三项 ASCII 十进制，不带正号、前导零，两处各一个空格，末尾一个 LF；空集合用空字节串。对拼接字节算 SHA-256，输出小写十六进制。例：同心过孔、焊盘各一条，孔径都为 12，中心 `(-11,77)`，则输入为 `-11 77 12\n-11 77 12\n`，两类各 1、中心 1。摘要不含对象类型、归属、图层、原拼写和记录顺序，不替代整板 `sha256`；也不是匿名化承诺。
+
+v66 用 `[FP,FV,CP,CV]`、3 个 X、2 个 Y、4 个孔径及两种换行组合独立生成 192 板，额外放一个正孔径过孔。144 份与独立排序摘要、计数一致；48 份超径整板拒绝且无局部摘要。另核对[两份实板与输出工具输入](reverse-architecture.md#plot-inputs)。[QtTest](../../../tests/PcbCheckTests.cpp)包含记录重排、同心不同径、同心同径、无孔和超过千条记录。曾试拟逐孔明细的基线测试，旧版不支持该选项；为保留只读报告不导出私有几何的边界，最终不新增该选项。
+
 ## JSON 字段
 
 字段采用英文 camelCase；端点单位为整数 mil，偏移单位为字节，来源行从 `1` 开始。不存在的偏移保留 reader 的 `-1`，不伪造字节来源。
@@ -43,6 +53,7 @@ pt-pcb-check.exe --help
 | `recordCounts` | reader 的全部记录分类计数，包含元件内部记录和 ENDCOMP，不含 ENDPCB |
 | `syntaxRecordCount` | `recordCounts` 总和加 ENDPCB 一条；字段行及 COMP 隐式文字不另计记录 |
 | `primitiveCount` | 模型全部图元总数，含元件内图元和可见的元件隐式文字，不等同于语法记录数 |
+| `holeSummary` | [正孔径记录数、中心数及规范化摘要](#hole-summary)，不作钻孔判定 |
 | `freeTrackCount` | 全部顶层自由 FT 数量，排除元件 CT |
 | `trackLimit`、`freeTracksOmitted` | 本次明细上限与实际省略条数 |
 | `freeTracks` | 最多上限数量的自由 FT 明细，保持文件顺序 |
