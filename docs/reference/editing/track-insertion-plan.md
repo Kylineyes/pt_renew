@@ -57,6 +57,17 @@ if (!plan.succeeded()) {
 
 `baseLayout.originalSoftwareInsertionVerified` 保持读取器返回的 `false`，未核定说明完整保留。`anchorLineEnding` 和其他换行字段只作观测，不成为新增 FT 的缺省编码。预检器不估算未知新增编码的字节数，不编码、不拼接新增 FT，也不调用任何文件保存接口。未来采用显式编码策略后，仍需对完整输出执行大小检查、严格重解析、语义比较及原软件兼容验收，并沿用新文件发布保护。
 
+<a id="netdef-rebase-v62"></a>
+
+### 删线后布局变化不改变新增资格（v62）
+
+[回归](../../../tests/TrackInsertionPlanTests.cpp)使用规范 CRLF、12 mil、层 1、附加值 1 的 FT，顺序为 `FT、网络 A、FT、FT、网络 B、ENDPCB`。A 的元数据含完全相同的两行 FT，B 的元数据含另一网络的节点文本。将首条 FT 横移 1000 mil 使坐标变长，再分别保留中间的 2、1、0 条走线：
+
+- 无新增时，基础字节只改变指定坐标并去掉指定记录，两节网络逐字节不变。只要中间还有 FT，布局就没有插入候选；删尽后才变为 `BeforeTrailingNetdefs`，偏移是文件头加**移动后**的首条 FT 长度，指向网络 A，不是元数据里的 FT。
+- 加入符合产品几何条件的 Created 后，前两例因交错、最后一例因尾部排序未验证而拒绝。三例都不返回局部计划，[显式另存](../../../src/io/LegacyPcbWriter.cpp)不创建文件；产品保存策略和重新打开基础字节后的新增策略也都拒绝。旧的既有走线编辑能力没有扩展到新增。
+
+另有 6 个内存反例：只改工作副本，或同时替换原件和工作副本的内嵌网表，分别改路径、摘要、源字节之一。修复前，预检和普通 `prepare` 均未识别不一致；输出仍取自板图冻结字节，未发现借此写入篡改内容。现在原件重解析与工作副本检查都核对内嵌来源；合法移动／删除后的重读允许整板摘要、字节和行号更新，仍比对网络内容和[块相对位置](../board/netlist-compatibility.md#netdef-blocks-v61)。预检组 81 项通过，原始失败见 `.local-analysis/priority-one/v62/insertion-before.txt`。本组只验证本程序，不确认原软件排序或新增铜的网络归属。
+
 ## 实际验证与证据
 
 实际 Pi 会话为 `01a19892-370a-771e-a211-24198906e402`，环境与会话记录核对 provider/model 为 `deng/gpt-6.1-sol`、推理强度为 `high`，cwd 为本工作树，起始分支／HEAD 与上述基线一致。记录保存在被忽略的 `.local-analysis/track-insertion-plan/model-session.json` 和 `session-records.json`，后者包含真实 `model_change`、`thinking_level_change` 与 assistant 模型元数据。
