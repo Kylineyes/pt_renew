@@ -1,3 +1,4 @@
+#include "domain/BoardDocument.h"
 #include "geometry/BoardGeometry.h"
 #include "io/LegacyPcbReader.h"
 #include "ui/BoardCanvas.h"
@@ -220,6 +221,113 @@ private slots:
         QCOMPARE(*edge,QPointF(-1000000,1000000));
         QVERIFY(!projection->targetOrigin({-2,0}));
         QVERIFY(!projection->targetOrigin({0,2}));
+    }
+
+    void componentGeometryRotatesOnlySelectedInstance() {
+        pt::BoardDocument board;
+        board.workingRevision = 42;
+        board.sourceBytes = QByteArray("PCB FILE 4\n");
+        board.components.append({QStringLiteral("U1"), {}, {}, {100,200}, 2, 3,
+                                 {{102,205},false}, {{103,207},true}});
+        board.components.append({QStringLiteral("U1"), {}, {}, {300,400}, 1, 30,
+                                 {{302,405},false}, {{303,407},true}});
+        board.tracks.append({{0,0},{10,0},10,1});
+        board.tracks.append({{110,202},{120,206},12,7,42,{10,0,64},pt::TrackIdentity::loaded(10)});
+        board.tracks.append({{310,402},{320,406},12,7,{},{37,1,256}});
+        board.pads.append({{115,203},40,30,1,10,0,13,QStringLiteral("1"),{12,0}});
+        board.vias.append({{118,204},30,10,{15,0}});
+        board.arcs.append({{125,205},40,9,8,7,{17,0}});
+        board.fills.append({QRectF(130,206,10,20),1,{19,0}});
+        board.texts.append({{103,207},30,3,3,7,false,QStringLiteral("U1"),{8,0}});
+        board.texts.append({{160,209},30,0,3,7,true,QStringLiteral("标记"),{21,0}});
+        const auto original = board;
+
+        QVERIFY(pt::transformComponentGeometry(board,0,{7,-9},1));
+        QCOMPARE(board.components[0].origin,QPointF(107,191));
+        QCOMPARE(board.components[0].commentLabel.position,QPointF(102,193));
+        QVERIFY(!board.components[0].commentLabel.visible);
+        QCOMPARE(board.components[0].designatorLabel.position,QPointF(100,194));
+        QVERIFY(board.components[0].designatorLabel.visible);
+        QCOMPARE(board.tracks[1].start,QPointF(105,201)); QCOMPARE(board.tracks[1].end,QPointF(101,211));
+        QCOMPARE(board.pads[0].center,QPointF(104,206));
+        QCOMPARE(board.pads[0].width,30); QCOMPARE(board.pads[0].height,40);
+        QCOMPARE(board.vias[0].center,QPointF(103,209));
+        QCOMPARE(board.arcs[0].center,QPointF(102,216)); QCOMPARE(board.arcs[0].quadrants,3);
+        QCOMPARE(board.fills[0].rectangle,QRectF(81,221,20,10));
+        QCOMPARE(board.texts[0].position,QPointF(100,194)); QCOMPARE(board.texts[0].direction,0);
+        QCOMPARE(board.texts[1].position,QPointF(98,251)); QCOMPARE(board.texts[1].direction,3);
+        QVERIFY(!board.texts[0].mirrored && board.texts[1].mirrored);
+
+        QCOMPARE(board.primitiveCount(),original.primitiveCount());
+        QCOMPARE(board.components[0].sourceLine,qsizetype(3));
+        QCOMPARE(board.components[1].origin,QPointF(300,400));
+        QCOMPARE(board.components[1].designatorLabel.position,QPointF(303,407));
+        for (const int i : {0,2}) {
+            QCOMPARE(board.tracks[i].start,original.tracks[i].start);
+            QCOMPARE(board.tracks[i].end,original.tracks[i].end);
+        }
+        QCOMPARE(board.tracks[1].identity,pt::TrackIdentity::loaded(10));
+        QCOMPARE(board.tracks[1].source.component,qsizetype(0));
+        QCOMPARE(board.tracks[1].source.line,qsizetype(10));
+        QCOMPARE(board.tracks[1].source.byteOffset,qint64(64));
+        QCOMPARE(board.workingRevision,original.workingRevision);
+        QCOMPARE(board.sourceBytes,original.sourceBytes);
+
+        // 先撤销独立位移，再原地转三次，合计四次四分之一转。
+        QVERIFY(pt::transformComponentGeometry(board,0,{-7,9},0));
+        for (int i = 0; i < 3; ++i) QVERIFY(pt::transformComponentGeometry(board,0,{},1));
+        QCOMPARE(board.components[0].origin,original.components[0].origin);
+        QCOMPARE(board.components[0].commentLabel.position,original.components[0].commentLabel.position);
+        QCOMPARE(board.components[0].designatorLabel.position,original.components[0].designatorLabel.position);
+        QCOMPARE(board.tracks[1].start,original.tracks[1].start); QCOMPARE(board.tracks[1].end,original.tracks[1].end);
+        QCOMPARE(board.pads[0].center,original.pads[0].center);
+        QCOMPARE(board.pads[0].width,40); QCOMPARE(board.pads[0].height,30);
+        QCOMPARE(board.vias[0].center,original.vias[0].center);
+        QCOMPARE(board.arcs[0].center,original.arcs[0].center); QCOMPARE(board.arcs[0].quadrants,9);
+        QCOMPARE(board.fills[0].rectangle,original.fills[0].rectangle);
+        for (const int i : {0,1}) {
+            QCOMPARE(board.texts[i].position,original.texts[i].position);
+            QCOMPARE(board.texts[i].direction,original.texts[i].direction);
+        }
+        QVERIFY(pt::transformComponentGeometry(board,0,{},2));
+        QCOMPARE(board.tracks[1].start,QPointF(90,198));
+        QCOMPARE(board.pads[0].width,40); QCOMPARE(board.pads[0].height,30);
+        QCOMPARE(board.arcs[0].quadrants,6);
+        QVERIFY(pt::transformComponentGeometry(board,0,{},3));
+        QCOMPARE(board.tracks[1].start,QPointF(98,210));
+        QCOMPARE(board.arcs[0].quadrants,3);
+    }
+
+    void componentGeometryRejectsInvalidTargetsAtomically() {
+        pt::BoardDocument board;
+        board.components.append({{}, {}, {}, {100,200}, 0, 3, {{100,200},false}, {{103,207},true}});
+        board.tracks.append({{110,202},{120,206},10,1,{},{10,0}});
+        board.pads.append({{115,203},40,30,1,10,0,13,{},{12,0}});
+        board.texts.append({{100,-999701},30,0,3,7,false,QStringLiteral("标记"),{15,0}});
+        auto reject = [&](qsizetype index, QPoint delta, int k) {
+            const auto before = board;
+            QVERIFY(!pt::transformComponentGeometry(board,index,delta,k));
+            QCOMPARE(board.components[0].origin,before.components[0].origin);
+            QCOMPARE(board.components[0].commentLabel.position,before.components[0].commentLabel.position);
+            QCOMPARE(board.components[0].designatorLabel.position,before.components[0].designatorLabel.position);
+            QCOMPARE(board.tracks[0].start,before.tracks[0].start); QCOMPARE(board.tracks[0].end,before.tracks[0].end);
+            QCOMPARE(board.pads[0].center,before.pads[0].center);
+            QCOMPARE(board.pads[0].width,40); QCOMPARE(board.pads[0].height,30);
+            QCOMPARE(board.texts[0].position,before.texts[0].position); QCOMPARE(board.texts[0].direction,0);
+        };
+        // 先让最后一个成员越界，再让仅存于元件头的隐藏标签越界。
+        reject(0,{},1);
+        board.texts[0].position.setY(-999700);
+        board.components[0].commentLabel.position = {-999950,200};
+        reject(0,{0,-151},1);
+        reject(-1,{},1);
+        reject(board.components.size(),{},1);
+        reject(0,{},0);
+        reject(0,{-1,0},-1);
+        reject(0,{-1,0},4);
+        QVERIFY(pt::transformComponentGeometry(board,0,{0,-150},1));
+        QCOMPARE(board.texts[0].position.x(),qreal(1000000));
+        QCOMPARE(board.components[0].commentLabel.position.y(),qreal(-1000000));
     }
 
     void emptyAndKeywordTextAreNotControlRecords() {
