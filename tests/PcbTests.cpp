@@ -70,6 +70,50 @@ private slots:
         QCOMPARE(b.texts[0].position,QPointF(250,350));
     }
 
+    void componentProjectionLimitsHiddenAndEmptyLabelsWithoutExpandingBounds() {
+        const auto result = pt::LegacyPcbReader::parse(wrap(
+            "COMP\nU1\nDIP\n\n-999999 999999 60 0 10 7\n999999 -999999 60 0 10 7\n10 20 2 1 2\n"
+            "CF\n12 22 18 28 7\nENDCOMP\n\n"
+            "COMP\nU1\nDIP\nV\n40 1000000 60 0 10 7\n45 55 60 0 10 7\n30 40 1 2 2\nENDCOMP\n"));
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        const auto& board = *result.document;
+        QCOMPARE(board.components.size(),2);
+        const auto& first = board.components[0];
+        const auto& second = board.components[1];
+        QCOMPARE(first.sourceLine,qsizetype(2));
+        QCOMPARE(second.sourceLine,qsizetype(13));
+        QCOMPARE(first.designator,second.designator);
+        QVERIFY(first.comment.isEmpty());
+        QCOMPARE(first.commentLabel.position,QPointF(-999999,999999));
+        QCOMPARE(first.designatorLabel.position,QPointF(999999,-999999));
+        QVERIFY(first.commentLabel.visible && !first.designatorLabel.visible);
+        QCOMPARE(second.commentLabel.position,QPointF(40,1000000));
+        QCOMPARE(second.designatorLabel.position,QPointF(45,55));
+        QVERIFY(!second.commentLabel.visible && second.designatorLabel.visible);
+        QCOMPARE(board.texts.size(),1);
+        QCOMPARE(board.texts[0].value,QStringLiteral("U1"));
+        QCOMPARE(board.texts[0].position,QPointF(45,55));
+        QCOMPARE(board.texts[0].source.component,qsizetype(1));
+        QCOMPARE(pt::componentBounds(board,0),QRectF(12,22,6,6));
+        QCOMPARE(pt::componentBounds(board,1),pt::primitiveBounds(board,{pt::PrimitiveKind::Text,0}));
+
+        const auto a = pt::componentProjection(board,0), b = pt::componentProjection(board,1);
+        QVERIFY(a && b);
+        // 空备注和隐藏位号各自到达两条边界，再移一格即拒绝。
+        for (const auto delta : {QPoint(-1,1),QPoint(1,-1)}) {
+            const auto target = a->targetOrigin(delta);
+            QVERIFY(target.has_value());
+            QCOMPARE(*target,QPointF(10,20)+delta);
+        }
+        for (const auto delta : {QPoint(-2,0),QPoint(0,2),QPoint(2,0),QPoint(0,-2)})
+            QVERIFY(!a->targetOrigin(delta));
+        // 同名实例只受自身隐藏备注约束，不继承首个实例的限位。
+        const auto otherTarget = b->targetOrigin({2,0});
+        QVERIFY(otherTarget.has_value());
+        QCOMPARE(*otherTarget,QPointF(32,40));
+        QVERIFY(!b->targetOrigin({0,1}));
+    }
+
     void componentProjectionUsesInstanceMembersWithoutMovingBoard() {
         using Kind = pt::PrimitiveKind;
         pt::BoardDocument board;

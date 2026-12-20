@@ -38,7 +38,7 @@ if (result.succeeded()) {
 
 `layout.components` 与 `document->components` 按解析顺序一一对应。每个 `LegacyPcbComponentLayout::topLevelIndex` 指向唯一的顶层 COMP 完整区间。以下位置由同一严格读取器在实际消费行时记录，都是相对于完整 `sourceBytes` 的零起始字节偏移。没有增加标签扫描或第二套语法。
 
-- `designatorOffset`、`footprintOffset`、`commentOffset`、`commentStyleOffset`、`designatorStyleOffset`、`placementOffset`、`headerEndOffset` 相邻两点间的半开区间，依次是标号、封装名、备注、备注几何、标号几何、原点与两个显隐值及放置属性的整行，保留原换行。显隐值却是标号在前、备注在后。空标签或隐藏标签也占原行，不一定有显示对象。
+- `designatorOffset`、`footprintOffset`、`commentOffset`、`commentStyleOffset`、`designatorStyleOffset`、`placementOffset`、`headerEndOffset` 相邻两点间的半开区间，依次是标号、封装名、备注、备注几何、标号几何、原点与两个显隐值及放置属性的整行，保留原换行。显隐值却是标号在前、备注在后。空标签或隐藏标签也占原行，不一定有显示对象。开发版 `Component::sourceLine` 保存 COMP 标签的物理行号（从 1 起），`commentLabel` 和 `designatorLabel` 各保留 `position` 与原始显隐位 `visible`（1 真、2 假）。该位为真也可能是空文本；仅显式显示且非空才进入 `texts`。这两处原坐标参与[元件位移限位](library-analysis.md#component-preview)，不是从显示文字反推。
 - `members` 按文件顺序记录 CT、CP、CV、CA、CF、CS 的类型、原标签行号及完整半开区间，CP 和 CS 包含下一行名称或正文。成员间独立空白属于元件块，不并入成员；`endTagOffset` 到顶层区间终点是配对的 ENDCOMP 行。空元件也有独立头和结束行。成员、隐式标签和结束行都不挤入顶层记录序列。
 - 只对同一冻结输入有效。成员用父 COMP、类型和成员原行及区间核对，标签用父 COMP 和字段角色核对；不以同名、同形或列表下标跨修订寻址。位移和删除会使后续的偏移或行号变化，重开重建，不写入图元 `source.byteOffset`。解析失败时连已完结组件的索引也不发布。
 

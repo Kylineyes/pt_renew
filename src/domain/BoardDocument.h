@@ -41,10 +41,17 @@ struct BoardText {
     // 仅供全板适配和视口粗筛，不能用于字形命中或判断铜面积。
     QRectF previewEnvelope() const;
 };
+struct ComponentLabel {
+    QPointF position;
+    // 原记录显隐位与内容是否为空无关；隐藏或空标签不产生显示图元。
+    bool visible = false;
+};
 struct Component {
     QString designator, footprint, comment;
     QPointF origin;
     int placement = 0;
+    qsizetype sourceLine = 0;
+    ComponentLabel commentLabel, designatorLabel;
 };
 
 struct BoardDocument {

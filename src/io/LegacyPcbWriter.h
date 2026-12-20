@@ -18,6 +18,9 @@ public:
                                     const TrackEdits& edits = {});
     static BoardWriteResult saveAs(const QString& path, const BoardDocument& original, const BoardDocument& current,
                                    const TrackEdits& edits = {});
+    // 仅对冻结原件进行内存对照，不接收编辑会话，不提供元件发布入口。
+    static BoardWriteResult prepareComponentTranslation(const BoardDocument& original, qsizetype componentLine,
+                                                        QPoint delta);
     // 编码参数不设默认值；仅证明严格格式与工作副本一致，不代表原 AUTOTRAX 兼容。
     // 无新建段时沿用 prepare/saveAs，不消费编码参数；不改变编辑会话保存点。
     static BoardWriteResult prepareWithCreated(const BoardDocument& original, const BoardDocument& current,

@@ -45,9 +45,13 @@ bool same(const BoardText& a, const BoardText& b, bool lines) {
     return samePoint(a.position, b.position) && a.height == b.height && a.direction == b.direction && a.stroke == b.stroke
         && a.layer == b.layer && a.mirrored == b.mirrored && a.value == b.value && sameSource(a.source, b.source, lines);
 }
-bool same(const Component& a, const Component& b, bool) {
+bool same(const ComponentLabel& a, const ComponentLabel& b) {
+    return a.visible == b.visible && samePoint(a.position, b.position);
+}
+bool same(const Component& a, const Component& b, bool lines) {
     return a.designator == b.designator && a.footprint == b.footprint && a.comment == b.comment
-        && samePoint(a.origin, b.origin) && a.placement == b.placement;
+        && samePoint(a.origin, b.origin) && a.placement == b.placement && (!lines || a.sourceLine == b.sourceLine)
+        && same(a.commentLabel, b.commentLabel) && same(a.designatorLabel, b.designatorLabel);
 }
 template<class T> bool sameList(const QList<T>& a, const QList<T>& b, bool lines) {
     if (a.size() != b.size()) return false;
@@ -76,6 +80,22 @@ bool sameNetlist(const std::shared_ptr<const Netlist>& a, const std::shared_ptr<
             if (x.nodes[j].token != y.nodes[j].token || (lines && x.nodes[j].sourceLine != y.nodes[j].sourceLine)) return false;
     }
     return true;
+}
+bool matchesOriginal(const BoardDocument& original, const LegacyPcbLayoutReadResult& baseline) {
+    return baseline.succeeded() && sameList(baseline.document->tracks, original.tracks, true)
+        && sameOtherGeometry(*baseline.document, original, true)
+        && sameNetlist(baseline.document->embeddedNetlist, original.embeddedNetlist, true)
+        && baseline.document->recordCounts == original.recordCounts;
+}
+
+bool fieldSpace(char ch) {
+    return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\v' || ch == '\f';
+}
+QByteArrayView nextField(QByteArrayView raw, qsizetype& cursor, qsizetype end) {
+    while (cursor < end && fieldSpace(raw[cursor])) ++cursor;
+    const auto begin = cursor;
+    while (cursor < end && raw[cursor] != '\n' && !fieldSpace(raw[cursor])) ++cursor;
+    return raw.sliced(begin, cursor - begin);
 }
 struct Replacement { qsizetype begin, end; QByteArray bytes; };
 bool coordinate(qreal value) { return std::isfinite(value) && std::trunc(value) == value && std::abs(value) <= 1000000; }
@@ -140,9 +160,7 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
     if (raw.isEmpty() || raw.size() != original.byteSize || digest != original.sha256)
         return fail(QStringLiteral("缺少完整原始板图字节或原始摘要不符，不能写出。"));
     const auto baseline = LegacyPcbReader::parseWithLayout(raw, original.filePath);
-    if (!baseline.succeeded() || !sameList(baseline.document->tracks, original.tracks, true)
-        || !sameOtherGeometry(*baseline.document, original, true) || !sameNetlist(baseline.document->embeddedNetlist, original.embeddedNetlist, true)
-        || baseline.document->recordCounts != original.recordCounts)
+    if (!matchesOriginal(original, baseline))
         return fail(QStringLiteral("原始文档与冻结字节不一致，不能写出。"));
     if (current.sourceBytes != raw || current.sha256 != original.sha256 || current.byteSize != original.byteSize
         || current.filePath != original.filePath || current.recordCounts != original.recordCounts
@@ -211,10 +229,9 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
             return fail(QStringLiteral("原走线数值记录不完整。"));
         qsizetype cursor = tagEnd + 1;
         for (int i = 0; i < (layerChanged ? 6 : 4); ++i) {
-            while (cursor < endOffset && (raw[cursor] == ' ' || raw[cursor] == '\t' || raw[cursor] == '\r' || raw[cursor] == '\v' || raw[cursor] == '\f')) ++cursor;
-            const auto begin = cursor;
-            while (cursor < endOffset && raw[cursor] != ' ' && raw[cursor] != '\t' && raw[cursor] != '\r' && raw[cursor] != '\n' && raw[cursor] != '\v' && raw[cursor] != '\f') ++cursor;
-            if (cursor == begin) return fail(QStringLiteral("原走线数值记录不完整。"));
+            const auto field = nextField(raw, cursor, endOffset);
+            if (field.isEmpty()) return fail(QStringLiteral("原走线数值记录不完整。"));
+            const auto begin = cursor - field.size();
             if (i < 4 && coordinates[i] != originalCoordinates[i])
                 replacements.append({begin, cursor, QByteArray::number(qint64(coordinates[i]))});
             if (i == 5) replacements.append({begin, cursor, QByteArray::number(after->layer)});
@@ -240,6 +257,91 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
         if (expectedCounts[QStringLiteral("FT")] == 0) expectedCounts.remove(QStringLiteral("FT"));
     }
     return verifyOutput(output, current, expectedTracks, expectedCounts, baseline.layout, raw);
+}
+
+BoardWriteResult LegacyPcbWriter::prepareComponentTranslation(const BoardDocument& original,
+                                                              qsizetype componentLine, QPoint delta) {
+    const auto fail = [](const QString& error) { return BoardWriteResult{{}, {}, {}, error}; };
+    if (original.workingRevision || !original.sourceContext.isEmpty() || original.embeddedNetlist
+        || componentLine <= 0 || delta.isNull())
+        return fail(QStringLiteral("元件位移对照只接受无内嵌网络的原板、有效来源行和非零位移。"));
+    const auto& raw = original.sourceBytes;
+    const auto baseline = LegacyPcbReader::parseWithLayout(raw, original.filePath);
+    if (!matchesOriginal(original, baseline) || baseline.document->sha256 != original.sha256
+        || raw.size() != original.byteSize || baseline.layout.netdefCount)
+        return fail(QStringLiteral("元件原板与冻结字节不一致或含 NETDEF。"));
+    const auto& layout = baseline.layout;
+    qsizetype index = 0;
+    while (index < original.components.size() && original.components[index].sourceLine != componentLine) ++index;
+    if (index >= layout.components.size()) return fail(QStringLiteral("未找到对应来源行的元件。"));
+    const auto& fields = layout.components[index];
+    const auto& block = layout.topLevelRecords[fields.topLevelIndex];
+    if (block.tag != "COMP" || block.line != componentLine) return fail(QStringLiteral("元件来源行与记录不符。"));
+
+    // 从冻结区间顺序拷贝，不从规范化矩形、显示文字或图元顺序反推原词。
+    QByteArray output;
+    output.reserve(raw.size());
+    qsizetype copied = 0;
+    auto translate = [&](qsizetype cursor, qsizetype end, int count) {
+        if (cursor < copied || cursor < block.beginOffset || end > fields.endTagOffset) return false;
+        for (int i = 0; i < count; ++i) {
+            const auto field = nextField(raw, cursor, end);
+            if (field.isEmpty()) return false;
+            const int shift = i % 2 ? delta.y() : delta.x();
+            if (!shift) continue;
+            bool ok;
+            const auto value = qint64(field.toInt(&ok)) + shift;
+            if (!ok || value < -1000000 || value > 1000000) return false;
+            const auto length = cursor - field.size() - copied;
+            const auto word = QByteArray::number(value);
+            if (length < 0 || output.size() + length + word.size() > maximumBytes) return false;
+            output.append(raw.constData() + copied, length).append(word);
+            copied = cursor;
+        }
+        return true;
+    };
+    if (!translate(fields.commentStyleOffset, fields.designatorStyleOffset, 2)
+        || !translate(fields.designatorStyleOffset, fields.placementOffset, 2)
+        || !translate(fields.placementOffset, fields.headerEndOffset, 2))
+        return fail(QStringLiteral("元件标签或原点的位移超出范围，或记录不完整。"));
+    for (const auto& member : fields.members) {
+        const auto tagEnd = raw.indexOf('\n', member.beginOffset);
+        const bool pair = member.tag == "CT" || member.tag == "CF";
+        if (!pair && member.tag != "CP" && member.tag != "CV" && member.tag != "CA" && member.tag != "CS")
+            return fail(QStringLiteral("不支持此元件成员的位移。"));
+        if (tagEnd < member.beginOffset || !translate(tagEnd + 1, member.endOffset, pair ? 4 : 2))
+            return fail(QStringLiteral("元件第 %1 行的坐标超出范围或记录不完整。").arg(member.line));
+    }
+    if (output.size() + raw.size() - copied > maximumBytes) return fail(QStringLiteral("元件位移后超过 64 MiB。"));
+    output.append(raw.constData() + copied, raw.size() - copied);
+
+    // 独立从原模型按归属推导结果，逐项检查重读后的来源行、几何和未改属性。
+    const auto reopened = LegacyPcbReader::parse(output, original.filePath);
+    if (!reopened.succeeded()) return fail(reopened.error);
+    const auto& board = *reopened.document;
+    auto components = original.components;
+    components[index].origin += delta;
+    components[index].commentLabel.position += delta;
+    components[index].designatorLabel.position += delta;
+    auto matches = [&](const auto& before, const auto& after, auto move) {
+        if (before.size() != after.size()) return false;
+        for (qsizetype i = 0; i < before.size(); ++i) {
+            auto expected = before[i];
+            if (expected.source.component == index) move(expected);
+            if (!same(expected, after[i], true)) return false;
+        }
+        return true;
+    };
+    auto center = [&](auto& item) { item.center += delta; };
+    if (board.recordCounts != original.recordCounts || board.embeddedNetlist
+        || !sameList(components, board.components, true)
+        || !matches(original.tracks, board.tracks, [&](Track& t) { t.start += delta; t.end += delta; })
+        || !matches(original.pads, board.pads, center) || !matches(original.vias, board.vias, center)
+        || !matches(original.arcs, board.arcs, center)
+        || !matches(original.fills, board.fills, [&](Fill& f) { f.rectangle.translate(delta); })
+        || !matches(original.texts, board.texts, [&](BoardText& t) { t.position += delta; }))
+        return fail(QStringLiteral("元件位移后重读与独立推导不符。"));
+    return {output, {}, board.sha256, {}};
 }
 
 BoardWriteResult LegacyPcbWriter::prepareWithCreated(const BoardDocument& original, const BoardDocument& current,

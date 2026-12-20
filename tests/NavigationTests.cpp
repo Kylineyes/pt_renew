@@ -300,7 +300,8 @@ private slots:
         const auto path = directory.filePath(QStringLiteral("board.pcb"));
         auto bytes = fileBytes();
         // 使用非零原点，避免把位移误当成目标原点也能通过。
-        bytes.replace("0 0 2 2 2\n", "10 20 2 2 2\n");
+        bytes.replace("0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n",
+                      "999985 7 10 0 1 7\n-1 -999950 10 0 1 7\n10 20 2 2 2\n");
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly));
         QCOMPARE(file.write(bytes), qint64(bytes.size()));
@@ -369,12 +370,23 @@ private slots:
             enter(dy, "-50");
             QVERIFY(target->text().contains(expected));
             QVERIFY(view->grab().toImage() != originalView);
-            enter(dx, "1000000");
+            auto* anchors = dialog->findChild<QLabel*>(QStringLiteral("componentAnchors"));
+            auto* limits = dialog->findChild<QLabel*>(QStringLiteral("componentLimits"));
+            QVERIFY(anchors && limits);
+            QVERIFY(anchors->text().contains(QStringLiteral("标号 (-1, -999950) 隐藏")));
+            QVERIFY(anchors->text().contains(QStringLiteral("备注 (999985, 7) 隐藏")));
+            QVERIFY(limits->text().contains(QStringLiteral("X [-999999, 15]，Y [-50, 999980]")));
+            enter(dx, "16");
             QVERIFY(target->text().contains(QStringLiteral("超出")));
             QVERIFY(!target->text().contains(expected));
             QCOMPARE(view->grab().toImage(), originalView);
             enter(dx, "15");
+            enter(dy, "-51");
+            QVERIFY(target->text().contains(QStringLiteral("超出")));
+            QCOMPARE(view->grab().toImage(), originalView);
+            enter(dy, "-50");
             QVERIFY(target->text().contains(expected));
+            dx->setFocus();
             dx->selectAll();
             QTest::keyClick(dx, Qt::Key_Backspace);
             QVERIFY(dx->text().isEmpty());
