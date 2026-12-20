@@ -1,5 +1,6 @@
 #include "geometry/CopperConnectivity.h"
 #include "application/BoardEditSession.h"
+#include "application/ComponentMovePreflight.h"
 #include "io/LegacyPcbWriter.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyNetlistReader.h"
@@ -256,6 +257,67 @@ private slots:
         QVERIFY(session.redo());
         verify(pt::CopperNetState::Separated);
         QCOMPARE(original.document->pads[0].center, QPointF());
+    }
+    void componentMovePreflight_data() {
+        QTest::addColumn<QByteArray>("pcb");
+        QTest::addColumn<QByteArray>("net");
+        QTest::addColumn<bool>("ready");
+        auto base = pcbBytes();
+        base.replace("FT\n0 0 200 0 10 1\n", "");
+        const auto network = netBytes();
+        const auto with = [&base](const char* before, const char* after) {
+            auto bytes = base;
+            return bytes.replace(before, after);
+        };
+        const auto add = [&network](const char* name, const QByteArray& pcb, bool ready = false) {
+            QTest::newRow(name) << pcb << network << ready;
+        };
+        add("separated-same-net", base, true);
+        add("rectangular-pad", with("200 0 40 40 2", "200 0 50 30 2"), true);
+        // U2 移至 (200,100) 后盘顶边为 y=120；宽 10 的线分别留 1 mil 间隙或恰好贴边。
+        add("clear-track", with("ENDPCB", "FT\n160 126 240 126 10 1\nENDPCB"), true);
+        add("track-at-source", with("ENDPCB", "FT\n160 0 240 0 10 1\nENDPCB"));
+        add("track-at-target", with("ENDPCB", "FT\n160 100 240 100 10 1\nENDPCB"));
+        add("track-tangent-at-target", with("ENDPCB", "FT\n160 125 240 125 10 1\nENDPCB"));
+        const auto overlappingPads = with("200 0 ", "0 -130 ");
+        add("same-net-pad-overlap", overlappingPads);
+        add("pad-edge-touch", with("200 0 ", "0 -140 "));
+        QTest::newRow("cross-net-pad-overlap") << overlappingPads
+            << QByteArray("(\nA\nU1-1\n)\n(\nB\nU2-1\n)\n") << false;
+        QTest::newRow("undeclared-pad") << base << QByteArray("(\nA\nU1-1\n)\n") << false;
+        add("embedded-net", with("ENDPCB", "NETDEF\nA\n(\nU1-1\nU2-1\n)\nENDPCB"));
+        add("hidden-label-direction", with("200 0 10 0 1 7\n200 0 2 2 2\n",
+                                            "200 0 10 1 1 7\n200 0 2 2 2\n"));
+        add("other-component-placement", with("\n0 0 2 2 2\n", "\n0 0 2 2 1\n"));
+        add("round-pad", with("200 0 40 40 2", "200 0 40 40 1"));
+        add("drilled-pad", with("200 0 40 40 2 0", "200 0 40 40 2 10"));
+        add("pad-plane-flag", with("200 0 40 40 2 0 1 1", "200 0 40 40 2 0 2 1"));
+        add("pad-layer", with("200 0 40 40 2 0 1 1", "200 0 40 40 2 0 1 6"));
+        add("non-pad-member", with("\n1\nENDCOMP\nENDPCB", "\n1\nCT\n300 0 400 0 10 1\nENDCOMP\nENDPCB"));
+        add("extended-track", with("ENDPCB", "FT\n160 200 240 200 10 1 0\nENDPCB"));
+    }
+    void componentMovePreflight() {
+        QFETCH(QByteArray, pcb);
+        QFETCH(QByteArray, net);
+        QFETCH(bool, ready);
+        const auto parsed = pt::LegacyPcbReader::parse(pcb);
+        QVERIFY2(parsed.succeeded(), qPrintable(parsed.error));
+        const auto external = pt::LegacyNetlistReader::parse(net);
+        QVERIFY2(external.succeeded(), qPrintable(external.error));
+        pt::BoardEditSession session;
+        session.reset(parsed.document);
+        const auto document = session.document();
+        const auto revision = session.revision();
+        const auto line = parsed.document->components[1].sourceLine;
+        const auto p = pt::ComponentMovePreflight::check(session.original(), document, external.netlist, line, QPoint(0, 100));
+        if (ready) {
+            QVERIFY2(p.ready(), qPrintable(p.error()));
+        } else {
+            QVERIFY(!p.ready());
+            QVERIFY(!p.error().isEmpty());
+        }
+        QCOMPARE(session.revision(), revision);
+        QVERIFY(session.document() == document);
     }
     void separatedPadsDoNotBecomeConnectedFromMappingAlone() {
         const auto result=pt::analyzeCopper(board(),netlist());
