@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：无人值守 GUI 完成。v60 修复大半径圆弧端帽丢失，发行核验静态导入。含 v59 网表修复的诊断包 23 项，Qt 五组 378 项、打包 23 项通过。未发行，H2 未启动，桌面无输入。
+[进度](PROGRESS.md)：无人值守 GUI 完成。v61 网表失败隔离、元数据保真、孔环保护；离屏 CTest 26 组、打包 23 项和 CLI 联验通过。021/022 待真实网表及层孔对照。未发行，H2 未启动，无桌面输入。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v60、v59、v58、v57、v56、v55、h2。旧 v47 modal 回放见 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：v61、v60、v56、h2。旧 v47 modal 回放见 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 
