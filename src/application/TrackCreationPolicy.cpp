@@ -2,6 +2,7 @@
 #include "io/LegacyPcbReader.h"
 #include <QByteArrayView>
 #include <charconv>
+#include <cmath>
 #include <iterator>
 
 namespace pt::TrackCreationPolicy {
@@ -14,6 +15,21 @@ LegacyFreeTrackCodec::Options encoding() {
 }
 
 namespace {
+// 整数坐标差不超过两百万。只比较叉积符号，不能将两个叉积相乘。
+int side(QPointF a, QPointF b, QPointF p) {
+    const auto u = b - a, v = p - a;
+    const auto cross = qint64(u.x()) * qint64(v.y()) - qint64(u.y()) * qint64(v.x());
+    return (cross > 0) - (cross < 0);
+}
+
+bool intersect(QPointF a, QPointF b, QPointF c, QPointF d) {
+    const auto overlap = [](qreal a, qreal b, qreal c, qreal d) {
+        return qMax(qMin(a,b), qMin(c,d)) <= qMin(qMax(a,b), qMax(c,d));
+    };
+    return overlap(a.x(), b.x(), c.x(), d.x()) && overlap(a.y(), b.y(), c.y(), d.y())
+        && side(a,b,c) * side(a,b,d) <= 0 && side(c,d,a) * side(c,d,b) <= 0;
+}
+
 // 严格读取器已验证坐标为 ±1000000 内的整数。逐字节核对 Loaded 记录，不能套用新建段的非零长度约束。
 bool canonicalTrack(const Track& track, QByteArrayView record) {
     if (track.width != widthMil || !acceptsLayer(track.layer) || track.extra != 1) return false;
@@ -76,13 +92,36 @@ CheckedBoard newBoard() {
     return {{parsed.document, parsed.error}, parsedRejection(parsed)};
 }
 
+QString polylinePointRejection(const QList<QPointF>& prefix, QPointF point) {
+    if (prefix.size() > maximumPolylineSegments)
+        return QStringLiteral("每条折线最多 %1 段。请提交或退回一点。").arg(maximumPolylineSegments);
+    for (const auto value : {point.x(), point.y()})
+        if (!std::isfinite(value) || std::trunc(value) != value || std::abs(value) > 1000000)
+            return QStringLiteral("折线点须为 ±1000000 mil 内的整数。");
+    if (prefix.isEmpty()) return {};
+    const auto start = prefix.last();
+    const auto delta = point - start;
+    if (delta.isNull()) return QStringLiteral("不能重复取同一点。");
+    if (delta.x() && delta.y() && qAbs(delta.x()) != qAbs(delta.y()))
+        return QStringLiteral("下一段须为水平、垂直或 45°，未自动调整落点。");
+    if (prefix.size() >= 2) {
+        const auto previous = prefix[prefix.size() - 2];
+        if (side(previous, start, point) == 0 && QPointF::dotProduct(start - previous, delta) < 0)
+            return QStringLiteral("不能沿上一段折返。请先退回一点。");
+    }
+    for (qsizetype i = 1; i + 1 < prefix.size(); ++i)
+        if (intersect(prefix[i-1], prefix[i], start, point))
+            return QStringLiteral("新段不能与本折线第 %1 段相交或接触。").arg(i);
+    return {};
+}
+
 QString capacityRejection(const BoardDocument& current, qsizetype additional) {
     const auto remaining = LegacyPcbReader::maximumRecords - 1 - current.tracks.size();
     if (remaining <= 0)
         return QStringLiteral("板图已达到 %1 条记录上限（含 ENDPCB），无法再新增走线。")
             .arg(LegacyPcbReader::maximumRecords);
     if (additional > remaining)
-        return QStringLiteral("只能再新增 %1 条走线，无法整组复制 %2 条。").arg(remaining).arg(additional);
+        return QStringLiteral("只能再新增 %1 条走线，无法一次新增 %2 条。").arg(remaining).arg(additional);
     return {};
 }
 

@@ -1,4 +1,5 @@
 #include "application/TrackPlacementSession.h"
+#include "application/TrackCreationPolicy.h"
 #include <cmath>
 
 namespace pt {
@@ -34,8 +35,10 @@ bool TrackPlacementSession::validParameters(
 
 bool TrackPlacementSession::begin(std::shared_ptr<const BoardDocument> document,
                                    quint64 revision, int width, int layer,
-                                   bool targetLayerVisible, QString* error) {
+                                   bool targetLayerVisible, QString* error, bool polyline) {
     if (error) error->clear();
+    if (polyline && width != TrackCreationPolicy::widthMil)
+        return fail(error, QStringLiteral("折线宽度固定为 12 mil。"));
     // 所有检查在写入成员前完成，非法 begin 不会打断已有活动放置。
     if (!validParameters(document, revision, width, layer, targetLayerVisible, error))
         return false;
@@ -45,11 +48,50 @@ bool TrackPlacementSession::begin(std::shared_ptr<const BoardDocument> document,
     m_revision = revision;
     m_width = width;
     m_layer = layer;
+    m_polyline = polyline;
     m_state = TrackPlacementState::WaitingForStart;
     return true;
 }
 
+bool TrackPlacementSession::polylineFull() const {
+    return m_polyline && (m_vertices.size() > TrackCreationPolicy::maximumPolylineSegments
+        || !TrackCreationPolicy::capacityRejection(*m_document, m_vertices.size()).isEmpty());
+}
+
+QString TrackPlacementSession::vertexRejection(QPointF point) const {
+    const auto reason = TrackCreationPolicy::polylinePointRejection(m_vertices, point);
+    if (!reason.isEmpty()) return reason;
+    // 已定 N 个点，再取一点后恰好是 N 段。
+    return TrackCreationPolicy::capacityRejection(*m_document, m_vertices.size());
+}
+
+bool TrackPlacementSession::appendVertex(QPointF point, QString* error) {
+    if (error) error->clear();
+    if (!m_polyline) return fail(error, QStringLiteral("当前未启用折线模式。"));
+    m_end.reset();
+    const auto reason = vertexRejection(point);
+    if (!reason.isEmpty()) return fail(error, reason);
+    m_vertices.append(point);
+    m_start = point;
+    m_state = TrackPlacementState::WaitingForEnd;
+    return true;
+}
+
+void TrackPlacementSession::removeVertex() {
+    if (m_vertices.isEmpty()) return;
+    m_end.reset();
+    m_vertices.removeLast();
+    if (m_vertices.isEmpty()) {
+        m_start.reset();
+        m_state = TrackPlacementState::WaitingForStart;
+    } else m_start = m_vertices.constLast();
+}
+
 bool TrackPlacementSession::setStart(QPointF start, QString* error) {
+    if (m_polyline) {
+        if (!m_vertices.isEmpty()) return fail(error, QStringLiteral("折线已有起点，请先退回。"));
+        return appendVertex(start, error);
+    }
     if (error) error->clear();
     if (m_state == TrackPlacementState::Idle)
         return fail(error, QStringLiteral("当前没有活动的走线放置。"));
@@ -66,8 +108,13 @@ bool TrackPlacementSession::previewEnd(QPointF end, QString* error) {
     if (error) error->clear();
     if (m_state != TrackPlacementState::WaitingForEnd || !m_start)
         return fail(error, QStringLiteral("当前正在等待有效的走线起点。"));
-    if (!point(end))
+    if (m_polyline) {
+        m_end.reset();
+        const auto reason = vertexRejection(end);
+        if (!reason.isEmpty()) return fail(error, reason);
+    } else if (!point(end)) {
         return fail(error, QStringLiteral("走线端点须为 ±1000000 mil 内的整数。"));
+    }
     if (end == *m_start)
         return fail(error, QStringLiteral("走线起点和终点不能相同。"));
 
@@ -94,6 +141,8 @@ std::optional<TrackPlacementRequest> TrackPlacementSession::prepareRequest(
     // 这里显式核对三项上下文，不能把旧预览交给换入的文档或新修订。
     if (!checkContext(currentDocument, currentRevision, targetLayerVisible))
         return fail(error, QStringLiteral("放置上下文已失效，预览已取消。")), std::nullopt;
+    if (m_polyline)
+        return fail(error, QStringLiteral("折线不能按单段确认。")), std::nullopt;
     if (m_state == TrackPlacementState::Idle)
         return fail(error, QStringLiteral("当前没有活动的走线放置。")), std::nullopt;
     if (m_state != TrackPlacementState::WaitingForEnd || !m_start || !m_end)
@@ -117,6 +166,8 @@ std::optional<TrackPlacementRequest> TrackPlacementSession::confirm(
 }
 
 void TrackPlacementSession::clear() {
+    m_polyline = false;
+    m_vertices.clear();
     m_state = TrackPlacementState::Idle;
     m_document.reset();
     m_revision = 0;

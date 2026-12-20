@@ -1,6 +1,8 @@
 # PT Renew
 
-**开发版 0.14.0-dev**：选中规范简单板的自由走线，按 Ctrl+E 或画布 E→T，可修改单个端点或在顶层和底层之间换层。也可按住 Shift 拖动端点，松开后核对坐标再确认。按 Ctrl+B 可以把一条线[分成两段](docs/usage.md#split-track)，不留缺口。用 Ctrl+D [框选多条走线](docs/usage.md#block-move)，Ctrl+Shift+B 整组移动，Ctrl+Shift+C 复制，Ctrl+Delete 确认删除。未选的相邻走线不会跟随，不自动补过孔。见[操作指南](docs/usage.md#track-endpoint)。
+**开发版 0.14.0-dev**：在规范简单板上按 F3，勾选[连续折线](docs/usage.md#polyline)，可依次画出水平、垂直或 45° 的自由走线。画布 Backspace 退一点，提交后 Ctrl+Z 一次撤销整条。不检查网络或避障。
+
+选中规范简单板的自由走线，按 Ctrl+E 或画布 E→T，可修改单个端点或在顶层和底层之间换层。也可按住 Shift 拖动端点，松开后核对坐标再确认。按 Ctrl+B 可以把一条线[分成两段](docs/usage.md#split-track)，不留缺口。用 Ctrl+D [框选多条走线](docs/usage.md#block-move)，Ctrl+Shift+B 整组移动，Ctrl+Shift+C 复制，Ctrl+Delete 确认删除。未选的相邻走线不会跟随，不自动补过孔。见[操作指南](docs/usage.md#track-endpoint)。
 
 **main 已合并 [v0.13.0-alpha 基础绘制](docs/releases/v0.13.0-alpha.md#merged)**：Ctrl+N 新建空白板图，画布按 F3，输入可见层 1 或 6，勾选网格吸附，点选两端并确认，Ctrl+Shift+S 另存新文件。仅支持规范简单板的 12 mil 单段自由走线。
 

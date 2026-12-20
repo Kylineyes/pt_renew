@@ -3,9 +3,13 @@
 
 namespace pt {
 
-bool TrackPlacementController::begin(int width, int layer, bool targetLayerVisible, QString* error) {
+bool TrackPlacementController::begin(int width, int layer, bool targetLayerVisible, QString* error, bool polyline) {
     return m_placement.begin(m_edits.document(), m_edits.revision(), width, layer,
-                             targetLayerVisible, error);
+                             targetLayerVisible, error, polyline);
+}
+
+bool TrackPlacementController::appendVertex(QPointF point, bool targetLayerVisible, QString* error) {
+    return requireContext(targetLayerVisible, error) && m_placement.appendVertex(point, error);
 }
 
 bool TrackPlacementController::checkContext(bool targetLayerVisible) {
@@ -28,6 +32,12 @@ bool TrackPlacementController::previewEnd(QPointF end, bool targetLayerVisible, 
 }
 
 bool TrackPlacementController::commit(bool targetLayerVisible, QString* error) {
+    if (m_placement.isPolyline()) {
+        if (!requireContext(targetLayerVisible, error)
+            || !m_edits.addPolyline(m_placement.vertices(), m_placement.layer(), m_placement.revision(), error)) return false;
+        cancel();
+        return true;
+    }
     const auto request = m_placement.prepareRequest(m_edits.document(), m_edits.revision(),
                                                     targetLayerVisible, error);
     if (!request) return false;

@@ -8,6 +8,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -84,6 +85,8 @@ private slots:
         });
         window.findChild<QAction*>(QStringLiteral("app.about"))->trigger();
         QVERIFY(about.contains(QStringLiteral("本版不能新增走线")));
+        QVERIFY(!window.trackPlacement().isPolyline());
+        QVERIFY(!window.findChild<QPushButton*>(QStringLiteral("trackPolylineBack"))->isVisible());
         QVERIFY(window.beginTrackPlacement(12, 6));
         QVERIFY(window.pickTrackPlacementPoint({100, 200}));
         QVERIFY(window.pickTrackPlacementPoint({200, 200}));

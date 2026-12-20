@@ -230,6 +230,33 @@ bool BoardEditSession::addTrack(QPointF start, QPointF end, int width, int layer
     return true;
 }
 
+bool BoardEditSession::addPolyline(const QList<QPointF>& points, int layer, quint64 revision, QString* error) {
+    if (error) error->clear();
+    const auto fail = [error](const QString& reason) { if (error) *error = reason; return false; };
+    if (!m_current || !m_identitiesValid || revision != m_revision || !TrackCreationPolicy::acceptsLayer(layer))
+        return fail(QStringLiteral("折线的板图、修订或目标层已失效。"));
+    const auto count = points.size() - 1;
+    if (count < 1 || count > TrackCreationPolicy::maximumPolylineSegments)
+        return fail(QStringLiteral("折线须有 1 至 %1 段。").arg(TrackCreationPolicy::maximumPolylineSegments));
+    if (!m_simpleSource) m_simpleSource = TrackCreationPolicy::sourceRejection(*m_original).isEmpty();
+    if (!*m_simpleSource) return fail(QStringLiteral("仅支持在规范简单板上绘制自由折线。"));
+    const auto capacity = TrackCreationPolicy::capacityRejection(*m_current, count);
+    if (!capacity.isEmpty()) return fail(capacity);
+    if (!m_nextTrackSequence || quint64(count - 1) > std::numeric_limits<quint64>::max() - m_nextTrackSequence)
+        return fail(QStringLiteral("会话剩余走线身份不足，请重新载入板图。"));
+    QList<QPointF> checked;
+    checked.reserve(points.size());
+    for (const auto& point : points) {
+        const auto reason = TrackCreationPolicy::polylinePointRejection(checked, point);
+        if (!reason.isEmpty()) return fail(reason);
+        checked.append(point);
+    }
+    if (!record(PolylineAddition{std::move(checked), layer, m_current->tracks.size(), m_nextTrackSequence}))
+        return fail(QStringLiteral("走线历史状态不一致，整条折线未提交。"));
+    m_nextTrackSequence += quint64(count);
+    return true;
+}
+
 bool BoardEditSession::record(HistoryEntry operation) {
     // 先验证并应用，再截断重做分支；失败不能丢失历史或保存点。
     if (!apply(operation, true)) return false;
@@ -290,11 +317,32 @@ bool BoardEditSession::BlockEdit::replay(const QList<Track>& current, QList<Trac
     return true;
 }
 
+bool BoardEditSession::PolylineAddition::replay(const QList<Track>& current, QList<Track>& next, bool forward) const {
+    const auto count = points.size() - 1;
+    if (current.size() != (forward ? originalCount : originalCount + count)) return false;
+    if (originalCount) {
+        const auto last = current[originalCount - 1].identity;
+        if (last.kind == TrackIdentity::Kind::Created && last.value >= firstSequence) return false;
+    }
+    if (forward) next.reserve(originalCount + count);
+    for (qsizetype i = 0; i < count; ++i) {
+        const Track segment{points[i], points[i+1], TrackCreationPolicy::widthMil, layer, {}, {},
+                            TrackIdentity::created(firstSequence + quint64(i))};
+        if (forward) next.append(segment);
+        else if (!sameTrack(current[originalCount + i], segment)) return false;
+    }
+    if (!forward) next.resize(originalCount);
+    return true;
+}
+
 bool BoardEditSession::apply(const HistoryEntry& entry, bool forward) {
     if (!m_current) return false;
-    if (const auto* block = std::get_if<BlockEdit>(&entry)) {
+    if (!std::holds_alternative<Operation>(entry)) {
         auto next = std::make_shared<BoardDocument>(*m_current);
-        if (!block->replay(m_current->tracks, next->tracks, forward)) return false;
+        const auto* block = std::get_if<BlockEdit>(&entry);
+        const bool ok = block ? block->replay(m_current->tracks, next->tracks, forward)
+                              : std::get<PolylineAddition>(entry).replay(m_current->tracks, next->tracks, forward);
+        if (!ok) return false;
         next->workingRevision = ++m_revision;
         m_current = std::move(next);
         return true;

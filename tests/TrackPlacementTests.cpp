@@ -24,6 +24,33 @@ pt::TrackPlacementSession started(const std::shared_ptr<const pt::BoardDocument>
 class TrackPlacementTests final : public QObject {
     Q_OBJECT
 private slots:
+    void polylineDraftKeepsOnlyConfirmedVertices() {
+        const auto document = board(7);
+        pt::TrackPlacementSession session;
+        QString error;
+        QVERIFY(session.begin(document, 7, 12, 6, true, &error, true));
+        QVERIFY(session.setStart({-10,0}));
+        QVERIFY(session.appendVertex({10,0}, &error));
+        QVERIFY(session.previewEnd({15,5}));
+        QVERIFY(!session.confirm(document,7,true,&error));
+        QVERIFY(!session.begin(document, 7, 14, 1, true, &error, true));
+        QVERIFY(session.isPolyline());
+        QCOMPARE(session.previewEndPoint(), std::optional<QPointF>({15,5}));
+        QVERIFY(!session.previewEnd({15,6}));
+        QVERIFY(!session.previewEndPoint());
+        QVERIFY(!session.setStart({100,0}));
+        QCOMPARE(session.vertices(), QList<QPointF>({{-10,0},{10,0}}));
+        session.removeVertex();
+        QCOMPARE(session.startPoint(), std::optional<QPointF>({-10,0}));
+        session.removeVertex();
+        QVERIFY(!session.startPoint());
+        QCOMPARE(session.state(), pt::TrackPlacementState::WaitingForStart);
+        QVERIFY(session.appendVertex({0,0}, &error));
+        QVERIFY(!session.checkContext(board(7), 7, true));
+        QVERIFY(!session.isPolyline() && session.vertices().isEmpty());
+        QCOMPARE(session.state(), pt::TrackPlacementState::Idle);
+    }
+
     void lifecycleReturnsOneIdentityFreeRequest() {
         const auto document = board(7);
         pt::TrackPlacementSession placement;

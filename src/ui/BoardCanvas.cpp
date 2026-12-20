@@ -293,7 +293,9 @@ void BoardCanvas::setTrackEndpointSnapEnabled(bool enabled) {
 }
 
 void BoardCanvas::setTrackPlacementPreview(bool active, int width, int layer,
-                                            std::optional<QPointF> start, std::optional<QPointF> end) {
+                                            std::optional<QPointF> start, std::optional<QPointF> end,
+                                            const QList<QPointF>& vertices) {
+    m_trackVertices = vertices;
     if (m_trackGridSnap && active != m_trackPlacementMode) m_background = {};
     if (!active || layer != m_trackLayer || start != m_trackStart) clearTrackHover();
     m_trackPlacementMode = active;
@@ -374,6 +376,7 @@ void BoardCanvas::clearSnapPreview() {
 void BoardCanvas::leaveEvent(QEvent* event) {
     clearSnapPreview();
     clearTrackHover();
+    if (!m_trackVertices.isEmpty() && m_trackEnd) emit trackHoverEnded();
     QWidget::leaveEvent(event);
 }
 
@@ -533,6 +536,16 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             pen.setCosmetic(true);
             painter.setPen(pen);
             painter.drawLine(m_drag->fixed, m_drag->preview);
+        }
+        if (m_trackPlacementMode && m_trackVertices.size() >= 2 && m_visibleLayers.contains(m_trackLayer)) {
+            QPen pen(layerColor(m_trackLayer));
+            pen.setWidthF(m_trackWidth); pen.setCapStyle(Qt::RoundCap); pen.setJoinStyle(Qt::RoundJoin);
+            painter.setPen(pen);
+            painter.drawPolyline(m_trackVertices.constData(), int(m_trackVertices.size()));
+            QPen center(QColor(255,218,90), 1, Qt::DashLine);
+            center.setCosmetic(true);
+            painter.setPen(center);
+            painter.drawPolyline(m_trackVertices.constData(), int(m_trackVertices.size()));
         }
         if (m_trackPlacementMode && m_trackStart && m_trackEnd && m_visibleLayers.contains(m_trackLayer)) {
             QPen pen(layerColor(m_trackLayer)); pen.setWidthF(m_trackWidth); pen.setCapStyle(Qt::RoundCap);
