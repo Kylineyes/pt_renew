@@ -1,12 +1,15 @@
 #include "io/LegacyPcbReader.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <algorithm>
+#include <array>
 #include <iostream>
 
 namespace {
-const QString notice = QStringLiteral("仅证明本项目严格解析成功，不代表原 AUTOTRAX 兼容；FT 字段和换行观测不是默认编码策略。");
+const QString notice = QStringLiteral("仅证明本项目严格解析成功，不代表原 AUTOTRAX 兼容；FT 字段和换行观测不是默认编码策略。孔位摘要仅核对输入记录，不是钻孔文件或生产校验。");
 const QString usage = QStringLiteral("用法：pt-pcb-check [--track-limit 0..1000] [--] <PCB 路径>；默认最多输出 100 条自由 FT 明细；--help 只显示说明，不读取文件。");
 
 int output(QJsonObject report, int code) {
@@ -48,6 +51,76 @@ bool observeTrack(const QByteArray& bytes, const pt::LegacyPcbRecordBoundary& re
         {"valuesLineEnding", ending(values)}, {"beginOffset", qint64(record.beginOffset)},
         {"endOffset", qint64(record.endOffset)}};
     return true;
+}
+QJsonObject componentSummary(const pt::LegacyPcbLayout& layout, QByteArrayView bytes) {
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    qint64 members=0;
+    for (const auto& component:layout.components) {
+        const auto& block=layout.topLevelRecords.at(component.topLevelIndex);
+        const auto size=block.endOffset-block.beginOffset;
+        // 按长度分帧，不依赖前方自由线引起的行号或偏移变化。
+        hash.addData(QByteArray::number(size)+':');
+        hash.addData(bytes.sliced(block.beginOffset,size));
+        members+=component.members.size();
+    }
+    return {{"count",qint64(layout.components.size())},{"memberRecords",members},
+            {"rawSha256",QString::fromLatin1(hash.result().toHex())}};
+}
+QJsonObject freeTextSummary(const pt::LegacyPcbLayout& layout, const pt::BoardDocument& board) {
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    qint64 count=0,over32=0,over80=0,high=0,empty=0,shortened=0,outside=0;
+    QJsonObject directions;
+    for (const auto& text:board.texts) {
+        if (text.source.component>=0) continue;
+        const auto key=QString::number(text.direction+(text.mirrored ? 16 : 0));
+        directions.insert(key,directions.value(key).toInt()+1);
+    }
+    for (const auto& record:layout.topLevelRecords) {
+        if (record.tag!="FS") continue;
+        const auto raw=QByteArrayView(board.sourceBytes).sliced(record.beginOffset,record.endOffset-record.beginOffset);
+        hash.addData(QByteArray::number(raw.size())+':');
+        hash.addData(raw);
+        // 严格读取器已消费三行；仅去掉正文行终止，不能把制表符当成尾空格。
+        auto body=raw.sliced(raw.indexOf('\n')+1);
+        body=body.sliced(body.indexOf('\n')+1);
+        if (body.endsWith('\n')) body.chop(1);
+        if (body.endsWith('\r')) body.chop(1);
+        ++count;
+        if (body.size()>32) ++over32;
+        if (body.size()>80) ++over80;
+        if (std::any_of(body.begin(),body.end(),[](unsigned char ch){return ch>=128;})) ++high;
+        // 只模拟 Pascal 短串对象创建，不推断整程序导入或改变实际正文。
+        if (body.size()>255) { ++outside; continue; }
+        auto local=body.first(std::min<qsizetype>(body.size(),80));
+        while (local.endsWith(' ')) local.chop(1);
+        if (local.isEmpty()) ++empty;
+        else if (local.size()>32 || local.size()!=body.size()) ++shortened;
+    }
+    return {{"count",count},{"over32",over32},{"over80",over80},{"highByteRecords",high},
+            {"directionCounts",directions},{"rawSha256",QString::fromLatin1(hash.result().toHex())},
+            {"copyModel",QJsonObject{{"noObject",empty},{"shortened",shortened},{"outsideDomain",outside},
+                                     {"unchanged",count-empty-shortened-outside}}}};
+}
+QJsonObject holeSummary(const pt::BoardDocument& board) {
+    QList<std::array<int,3>> holes;
+    const auto collect=[&](const auto& items) {
+        for (const auto& item:items) if (item.drill>0)
+            holes.append(std::array<int,3>{int(item.center.x()),int(item.center.y()),item.drill});
+    };
+    collect(board.pads);
+    const auto pads=holes.size();
+    collect(board.vias);
+    // 相同中心、相同孔径也不能去重；不从原记录推断合孔、镀通或刀号。
+    std::sort(holes.begin(),holes.end());
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    qint64 centers=0;
+    for (qsizetype i=0;i<holes.size();++i) {
+        const auto& [x,y,d]=holes.at(i);
+        if (!i || x!=holes.at(i-1)[0] || y!=holes.at(i-1)[1]) ++centers;
+        hash.addData(QByteArray::number(x)+' '+QByteArray::number(y)+' '+QByteArray::number(d)+'\n');
+    }
+    return {{"padRecords",qint64(pads)}, {"viaRecords",qint64(holes.size()-pads)},
+        {"distinctCenters",centers}, {"xyDrillMilSha256",QString::fromLatin1(hash.result().toHex())}};
 }
 QString insertionKind(pt::LegacyPcbInsertionKind kind) {
     switch (kind) {
@@ -128,12 +201,15 @@ int main(int argc, char** argv) {
     return output({{"succeeded", true}, {"path", board.filePath}, {"sha256", board.sha256},
         {"byteSize", board.byteSize}, {"recordCounts", counts}, {"syntaxRecordCount", recordCount},
         {"primitiveCount", qint64(board.primitiveCount())}, {"freeTrackCount", qint64(freeTrackCount)},
+        {"holeSummary", holeSummary(board)},
         {"trackLimit", trackLimit}, {"freeTracksOmitted", qint64(freeTrackCount - tracks.size())}, {"freeTracks", tracks},
         {"layout", QJsonObject{{"sourceByteSize", qint64(layout.sourceByteSize)},
             {"textEndOffset", qint64(layout.textEndOffset)}, {"dosEofOffset", qint64(layout.dosEofOffset)},
             {"endPcbOffset", qint64(layout.endPcbOffset)}, {"trailingNetdefsOffset", qint64(layout.trailingNetdefsOffset)},
             {"netdefCount", qint64(layout.netdefCount)}, {"geometryAfterNetdef", layout.geometryAfterNetdef},
             {"topLevelRecordCount", qint64(layout.topLevelRecords.size())},
+            {"componentSummary", componentSummary(layout, board.sourceBytes)},
+            {"freeTextSummary", freeTextSummary(layout, board)},
             {"originalSoftwareInsertionVerified", false},
             {"unverifiedReasons", QJsonArray::fromStringList(layout.unverifiedReasons)},
             {"newlines", QJsonObject{{"lfCount", qint64(newlines.lfCount)}, {"crlfCount", qint64(newlines.crlfCount)},

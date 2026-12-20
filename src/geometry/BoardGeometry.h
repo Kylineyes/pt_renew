@@ -4,6 +4,7 @@
 #include <QFont>
 #include <QPainterPath>
 #include <QSet>
+#include <QTransform>
 #include <array>
 
 namespace pt {
@@ -11,9 +12,13 @@ namespace pt {
 inline constexpr std::array<int,13> boardLayerDrawOrder{11,12,9,10,5,4,3,2,6,1,13,8,7};
 
 // 与显示端共享的轮廓，均为板坐标（mil，Y 向上）。
+void setPadOutline(QPainterPath& path, const Pad& pad);
 QPainterPath padOutline(const Pad& pad);
 QPainterPath arcCenterline(const Arc& arc);
 QFont boardTextFont();
+bool boardTextFontAvailable();
+QTransform boardTextTransform(const BoardText& text);
+QRectF boardTextLocalBounds(const QString& value);
 QPainterPath primitiveOutline(const BoardDocument& board, PrimitiveId id);
 QRectF primitiveBounds(const BoardDocument& board, PrimitiveId id);
 int primitiveLayer(const BoardDocument& board, PrimitiveId id);
@@ -28,9 +33,9 @@ public:
     void setDocument(std::shared_ptr<const BoardDocument> document);
     QList<PrimitiveId> hitTest(const QPointF& position, qreal toleranceMil, const QSet<int>& visible) const;
 private:
-    struct Item { PrimitiveId id; QRectF bounds; int layer; };
+    struct Item { PrimitiveId id; QRectF bounds; };
     std::shared_ptr<const BoardDocument> m_document;
-    QList<Item> m_items;
+    std::array<QList<Item>, 14> m_layers;
 };
 
 }

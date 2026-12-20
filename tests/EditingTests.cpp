@@ -182,6 +182,50 @@ private slots:
         session.reset(board); QVERIFY(!session.canUndo()); QVERIFY(!session.canRedo());
     }
 
+    void deepHistoryBranchDoesNotRecoverDiscardedSavePoint() {
+        const auto original=pt::LegacyPcbReader::parse(boardBytes()).document;
+        QVERIFY(original);
+        pt::BoardEditSession session;
+        session.reset(original);
+        const pt::PrimitiveId track{pt::PrimitiveKind::Track,0};
+        const auto base=session.revision();
+        constexpr int depth=4096;
+        for (int i=1;i<=depth;++i) {
+            std::weak_ptr<const pt::BoardDocument> previous=session.document();
+            QVERIFY(session.moveTrack(track,session.revision(),{1,0}));
+            QVERIFY(previous.expired());
+            if (i==depth/2) session.markSaved();
+            QCOMPARE(session.dirty(),i!=depth/2);
+        }
+        for (int i=depth-1;i>=0;--i) {
+            QVERIFY(session.undo());
+            QCOMPARE(session.dirty(),i!=depth/2);
+        }
+        QVERIFY(!session.canUndo());
+        for (int i=1;i<=depth;++i) {
+            QVERIFY(session.redo());
+            QCOMPARE(session.dirty(),i!=depth/2);
+        }
+        QCOMPARE(session.revision(),base+3*depth);
+        session.markSaved();
+        const auto saved=session.document();
+        QVERIFY(session.undo());
+        const auto before=session.document();
+        QVERIFY(!session.moveTrack(track,saved->workingRevision,{1,0}));
+        QCOMPARE(session.document(),before);
+        QVERIFY(session.dirty() && session.canRedo());
+        QVERIFY(session.moveTrack(track,session.revision(),{1,0}));
+        QCOMPARE(session.document()->tracks.first().start,saved->tracks.first().start);
+        QCOMPARE(session.document()->tracks.first().identity,saved->tracks.first().identity);
+        QVERIFY(session.dirty() && !session.canRedo());
+        const auto revision=session.revision();
+        session.reset();
+        QVERIFY(!session.document() && !session.canUndo() && !session.canRedo() && !session.dirty());
+        session.reset(original);
+        QVERIFY(!session.moveTrack(track,revision,{1,0}));
+        QCOMPARE(session.document()->tracks.first().start,QPointF(100,100));
+    }
+
     void onlyVisibleSelectedFreeTracksAreEditable() {
         QTemporaryDir dir; const auto path=dir.filePath(QStringLiteral("board.pcb")); QVERIFY(writeInput(path,boardBytes()));
         pt::MainWindow window; auto* canvas=window.findChild<pt::BoardCanvas*>();
@@ -376,12 +420,14 @@ private slots:
         QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0})); QVERIFY(window.deleteSelectedTrack());
         const auto edited=window.editSession().document(); answerDiscard(false);
         QTRY_COMPARE(loaded.size(),1); QVERIFY(!loaded.at(0).at(0).toBool());
+        QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("已取消替换板图")));
         QCOMPARE(window.editSession().document(),edited); QVERIFY(window.editSession().canUndo());
         window.requestOpenFile(other); answerDiscard(false); action(window,"file.close")->trigger();
         QTRY_VERIFY(action(window,"file.open")->isEnabled());
         QCOMPARE(loaded.size(),1); QCOMPARE(window.editSession().document(),edited); QVERIFY(window.editSession().canUndo());
         window.requestOpenFile(other); answerDiscard(true); action(window,"file.close")->trigger();
         QTRY_VERIFY(action(window,"file.open")->isEnabled());
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
         QCOMPARE(loaded.size(),1); QVERIFY(!canvas->document()); QVERIFY(!window.editSession().canUndo());
     }
 
@@ -409,6 +455,52 @@ private slots:
         QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("已载入")));
         action(window,"view.redraw")->trigger();
         QCOMPARE(window.statusBar()->currentMessage(),QStringLiteral("命令：view.redraw"));
+    }
+
+    void startupNetlistFollowsItsBoardRequest_data() {
+        QTest::addColumn<QString>("outcome");
+        for (const auto* row : {"success", "read-failure", "abandoned", "same-path", "busy"})
+            QTest::newRow(row) << QString::fromLatin1(row);
+    }
+    void startupNetlistFollowsItsBoardRequest() {
+        QFETCH(QString, outcome);
+        QTemporaryDir dir;
+        const auto input = dir.filePath(QStringLiteral("A.PCB"));
+        const auto other = dir.filePath(QStringLiteral("B.PCB"));
+        const auto netlist = dir.filePath(QStringLiteral("A.NET"));
+        QVERIFY(writeInput(input, boardBytes()));
+        QVERIFY(writeInput(other, "PCB FILE 4\nENDPCB\n"));
+        QVERIFY(writeInput(netlist, netBytes()));
+        ReadQueue queue; const auto gate = queue.block(); QVERIFY(gate->entered.tryAcquire(1, 5000));
+        pt::MainWindow window;
+        auto* browser = window.findChild<pt::NetlistBrowser*>(); QVERIFY(browser);
+        QSignalSpy boards(&window, &pt::MainWindow::boardLoadFinished);
+        QSignalSpy networks(browser, &pt::NetlistBrowser::netlistLoaded);
+        if (outcome == "busy") window.requestOpenFile(other);
+        window.requestOpenFileWithNetlist(outcome == "read-failure" ? dir.filePath(QStringLiteral("MISSING.PCB")) : input, netlist);
+        QVERIFY(!browser->netlist());
+        if (outcome == "abandoned" || outcome == "same-path") {
+            action(window, "file.close")->trigger();
+            QVERIFY(action(window, "file.open")->isEnabled());
+            window.requestOpenFile(outcome == "same-path" ? input : other);
+        }
+        gate->release.release();
+        QTRY_COMPARE(boards.size(), 1);
+        QCOMPARE(boards.front().front().toBool(), outcome != "read-failure");
+        if (outcome == "success") {
+            QTRY_COMPARE(networks.size(), 1); QVERIFY(networks.front().front().toBool());
+            QVERIFY(browser->netlist()); QCOMPARE(browser->netlist()->filePath, netlist);
+            QCOMPARE(window.editSession().original()->filePath, input);
+        }
+        if (outcome == "success" || outcome == "read-failure") {
+            window.requestOpenFile(other); QTRY_COMPARE(boards.size(), 2);
+            QVERIFY(boards.back().front().toBool());
+        }
+        // 等待线程池和所有原 watcher，避免把尚未送达的 NET 误认成没有请求。
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(networks.size(), outcome == "success" ? 1 : 0);
+        QVERIFY(!browser->netlist());
+        QCOMPARE(window.editSession().original()->filePath, outcome == "same-path" ? input : other);
     }
 
     void synchronousInspectionSupersedesPendingRead_data() {
@@ -546,11 +638,16 @@ private slots:
         QSignalSpy finished(watcher, &QObject::destroyed);
         answerDiscard(false);
         if (systemClose) QVERIFY(!window.close()); else action(window, "file.close")->trigger();
+        QVERIFY(!window.statusBar()->currentMessage().contains(QStringLiteral("正在后台读取")));
+        auto* accessible = QAccessible::queryAccessibleInterface(window.statusBar());
+        QVERIFY(accessible); QCOMPARE(accessible->text(QAccessible::Name), window.statusBar()->currentMessage());
         QCOMPARE(window.editSession().document(), edited); QVERIFY(window.editSession().dirty());
         QVERIFY(action(window, "file.open")->isEnabled());
         QVERIFY(window.saveAsFile(dir.filePath(QStringLiteral("SAVED.PCB"))));
+        const auto statusAfterSave = window.statusBar()->currentMessage();
         gate->release.release(); QTRY_COMPARE(finished.size(), 1);
         QCOMPARE(loaded.size(), 0); QCOMPARE(window.editSession().document(), edited);
+        QCOMPARE(window.statusBar()->currentMessage(), statusAfterSave);
     }
 
     void editsAndHistoryRemainConsistentDuringBlockedRead() {
@@ -561,17 +658,41 @@ private slots:
         auto* canvas = window.findChild<pt::BoardCanvas*>();
         QSignalSpy loaded(&window, &pt::MainWindow::boardLoadFinished);
         window.requestOpenFile(dir.filePath(QStringLiteral("MISSING.PCB")));
+        const auto loading = window.statusBar()->currentMessage();
+        QVERIFY(loading.contains(QStringLiteral("正在后台读取")));
+        auto* accessible = QAccessible::queryAccessibleInterface(window.statusBar());
+        QVERIFY(accessible); QCOMPARE(accessible->role(), QAccessible::StatusBar);
+        const auto preservesLoading = [&] {
+            return window.statusBar()->currentMessage() == loading && accessible->text(QAccessible::Name) == loading;
+        };
+        auto* component = window.findChild<QPushButton*>(QStringLiteral("componentGo"));
+        QVERIFY(component && component->isEnabled());
+        component->click();
+        QVERIFY(canvas->focusedComponent());
+        QVERIFY2(preservesLoading(), "定位元件覆盖了加载提示");
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        QVERIFY(browser);
+        emit browser->primitiveActivated({pt::PrimitiveKind::Track,1});
+        QVERIFY(canvas->selection() && canvas->selection()->index == 1);
+        QVERIFY2(preservesLoading(), "定位未覆盖图元覆盖了加载提示");
         QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0}));
         QVERIFY(action(window, "move.track")->isEnabled()); QVERIFY(window.moveSelectedTrack({10,20}));
+        QVERIFY2(preservesLoading(), "移线覆盖了加载提示");
         QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,1}));
-        QVERIFY(action(window, "delete.track")->isEnabled()); QVERIFY(window.deleteSelectedTrack());
+        QVERIFY(action(window, "delete.track")->isEnabled()); action(window, "delete.track")->trigger();
+        QCOMPARE(window.editSession().document()->tracks.size(), 2); // 自由走线一条与元件内部走线一条。
+        QVERIFY2(preservesLoading(), "删线覆盖了加载提示");
         QVERIFY(action(window, "edit.undo")->isEnabled()); action(window, "edit.undo")->trigger();
+        QVERIFY2(preservesLoading(), "撤销覆盖了加载提示");
         QVERIFY(window.editSession().canRedo()); QVERIFY(action(window, "edit.redo")->isEnabled());
-        action(window, "edit.redo")->trigger(); action(window, "edit.undo")->trigger();
+        action(window, "edit.redo")->trigger(); QVERIFY2(preservesLoading(), "重做覆盖了加载提示");
+        action(window, "edit.undo")->trigger();
         const auto edited = window.editSession().document(); const auto revision = window.editSession().revision();
         QVERIFY(!action(window, "file.save_as")->isEnabled());
         QVERIFY(!window.saveAsFile(dir.filePath(QStringLiteral("PENDING.PCB"))));
         gate->release.release(); QTRY_COMPARE(loaded.size(), 1); QVERIFY(!loaded.front().front().toBool());
+        QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("读取失败")));
+        QCOMPARE(accessible->text(QAccessible::Name), window.statusBar()->currentMessage());
         QCOMPARE(window.editSession().document(), edited); QCOMPARE(window.editSession().revision(), revision);
         QVERIFY(window.editSession().dirty()); QVERIFY(window.editSession().canRedo());
         QVERIFY(action(window, "file.save_as")->isEnabled());
@@ -591,11 +712,18 @@ private slots:
         QVERIFY(details->toPlainText().contains(QStringLiteral("支持模型内已连接")));
         QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0})); QVERIFY(window.deleteSelectedTrack());
         QVERIFY(!details->toPlainText().contains(QStringLiteral("支持模型内已连接")));
-        browser->runCopperAnalysis(); QTRY_COMPARE(finished.size(),2);
+        auto* status=browser->findChild<QLabel*>(QStringLiteral("netlistStatus"));
+        QVERIFY(status && status->text().contains(QStringLiteral("请重新分析")));
+        browser->runCopperAnalysis();
+        QVERIFY(!status->text().contains(QStringLiteral("请重新分析")));
+        QTRY_COMPARE(finished.size(),2);
+        QVERIFY(!status->text().contains(QStringLiteral("旧铜层结论")));
         QVERIFY(details->toPlainText().contains(QStringLiteral("支持模型内仍分离")));
         action(window,"edit.undo")->trigger();
+        QVERIFY(status->text().contains(QStringLiteral("请重新分析")));
         QVERIFY(!details->toPlainText().contains(QStringLiteral("支持模型内仍分离")));
         browser->runCopperAnalysis(); QTRY_COMPARE(finished.size(),3);
+        QVERIFY(!status->text().contains(QStringLiteral("旧铜层结论")));
         QVERIFY(details->toPlainText().contains(QStringLiteral("支持模型内已连接")));
     }
 

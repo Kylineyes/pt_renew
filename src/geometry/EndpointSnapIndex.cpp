@@ -44,8 +44,10 @@ void EndpointSnapIndex::setDocument(const BoardDocument* document) {
             add(corner, {PrimitiveKind::Fill, i}, fill.layer);
         }
     }
-    std::stable_sort(m_candidates.begin(), m_candidates.end(), [](const Candidate& a, const Candidate& b) {
-        return a.point.position.x() < b.point.position.x();
+    std::sort(m_candidates.begin(), m_candidates.end(), [](const Candidate& a, const Candidate& b) {
+        const auto& p = a.point.position;
+        const auto& q = b.point.position;
+        return p.x() == q.x() ? p.y() < q.y() : p.x() < q.x();
     });
 }
 
@@ -53,13 +55,24 @@ std::optional<SnapPoint> EndpointSnapIndex::nearest(const QPointF& position, qre
                                                     const QSet<int>& visibleLayers) const {
     if (!std::isfinite(position.x()) || !std::isfinite(position.y()) ||
         !std::isfinite(tolerance) || tolerance < 0 || visibleLayers.isEmpty()) return {};
-    const auto first = std::lower_bound(m_candidates.begin(), m_candidates.end(), position.x() - tolerance,
+    auto first = std::lower_bound(m_candidates.begin(), m_candidates.end(), position.x() - tolerance,
         [](const Candidate& candidate, qreal x) { return candidate.point.position.x() < x; });
+    auto last = std::upper_bound(first, m_candidates.end(), position.x() + tolerance,
+        [](qreal x, const Candidate& candidate) { return x < candidate.point.position.x(); });
+    // 只有 X 区间内的候选属于同一列时，Y 才在整个区间内有序。
+    if (first != last && first->point.position.x() == (last - 1)->point.position.x()) {
+        first = std::partition_point(first, last, [&](const Candidate& candidate) {
+            return candidate.point.position.y() - position.y() < -tolerance;
+        });
+        last = std::partition_point(first, last, [&](const Candidate& candidate) {
+            return candidate.point.position.y() - position.y() <= tolerance;
+        });
+    }
     const Candidate* best = nullptr;
     qreal distance = tolerance;
-    for (auto it = first; it != m_candidates.end() && it->point.position.x() <= position.x() + tolerance; ++it) {
-        if (!visibleLayers.contains(it->layer)) continue;
+    for (auto it = first; it != last; ++it) {
         const auto delta = it->point.position - position;
+        if (std::abs(delta.y()) > distance || !visibleLayers.contains(it->layer)) continue;
         const qreal current = std::hypot(delta.x(), delta.y());
         if (current <= distance && (!best || current < distance || it->order < best->order)) {
             distance = current;

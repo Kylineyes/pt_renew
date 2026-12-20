@@ -1,4 +1,5 @@
 #include "application/CommandCatalog.h"
+#include "application/Version.h"
 
 #include <initializer_list>
 
@@ -18,7 +19,7 @@ CommandSpec command(const char* id, const char* text,
 }
 
 bool trackPlacementUserEntryAvailable() {
-    return false;
+    return PT_RENEW_TRACK_CREATION != 0;
 }
 
 const QList<MenuSpec>& commandCatalog() {
@@ -85,7 +86,9 @@ const QList<MenuSpec>& commandCatalog() {
         {QStringLiteral("P"), QStringLiteral("放置(&P)"), {
             command("place.arc", "放置圆弧(&A)"), command("place.component", "放置元件(&C)"),
             command("place.fill", "放置填充(&F)"), command("place.pad", "放置焊盘(&P)", {"F1"}),
-            command("place.string", "放置文字(&S)"), command("place.track", "放置走线(&T)", {"F3"}, trackPlacementUserEntryAvailable()),
+            command("place.string", "放置文字(&S)"),
+            command("place.track", trackPlacementUserEntryAvailable() ? "放置自由走线（12 mil，受限）(&T)" : "放置自由走线(&T)",
+                    {"F3"}, trackPlacementUserEntryAvailable()),
             command("place.via", "放置过孔(&V)")}},
         {QStringLiteral("R"), QStringLiteral("重复(&R)"), {
             command("edit.repeat", "重复上一操作(&R)")}},

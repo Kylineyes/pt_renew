@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 project(PtRenew VERSION 0.12.0 LANGUAGES CXX)
 set(PT_RENEW_VERSION "${PROJECT_VERSION}-alpha")
+option(PT_RENEW_TRACK_CREATION "开放受限的自由走线新增入口" OFF)
+if(PT_RENEW_RELEASE_BUILD)
+    # 0.12 发行范围固定，不沿用开发构建缓存中的开放状态。
+    set(PT_RENEW_TRACK_CREATION OFF)
+endif()
 configure_file(src/application/Version.h.in generated/application/Version.h @ONLY)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -9,6 +14,16 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
+if(PT_RENEW_RELEASE_BUILD)
+    if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+        message(FATAL_ERROR "发行构建要求 64 位 MSVC Release。")
+    endif()
+    file(WRITE "${CMAKE_BINARY_DIR}/generated/release-config.txt"
+        "version=${PT_RENEW_VERSION}\nconfiguration=${CMAKE_BUILD_TYPE}\n"
+        "qt_version=${Qt6_VERSION}\nqt_dir=${Qt6_DIR}\ntrack_creation=${PT_RENEW_TRACK_CREATION}\n"
+        "compiler=${CMAKE_CXX_COMPILER_ID}\ncompiler_version=${CMAKE_CXX_COMPILER_VERSION}\n"
+        "toolset=$ENV{VCToolsVersion}\nwindows_sdk=$ENV{WindowsSDKVersion}\n")
+endif()
 include(CTest)
 
 add_library(pt_core STATIC
@@ -18,6 +33,8 @@ add_library(pt_core STATIC
     src/application/TrackPlacementSession.cpp
     src/application/TrackPlacementController.h
     src/application/TrackPlacementController.cpp
+    src/application/TrackCreationPolicy.h
+    src/application/TrackCreationPolicy.cpp
     src/application/CommandCatalog.cpp
     src/application/CommandCatalog.h
     src/application/ComponentTableModel.h
@@ -116,8 +133,12 @@ if(BUILD_TESTING)
             COMMAND "${Python3_EXECUTABLE}" -m unittest discover
                 -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p test_legacy_text.py)
         set_tests_properties(pt-legacy-text-tests PROPERTIES TIMEOUT 30)
+        add_test(NAME pt-package-tests
+            COMMAND "${Python3_EXECUTABLE}" -I -B -m unittest discover
+                -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p test_package_release.py)
+        set_tests_properties(pt-package-tests PROPERTIES TIMEOUT 60)
     else()
-        message(STATUS "未找到 Python 3：跳过覆盖模块及文字研究工具测试，Qt 应用构建不受影响。")
+        message(STATUS "未找到 Python 3：跳过覆盖模块、文字及打包测试，Qt 应用构建不受影响。")
     endif()
     find_package(Qt6 6.12 REQUIRED COMPONENTS Test)
     qt_add_executable(pt-pcb-check-tests tests/PcbCheckTests.cpp)
@@ -154,7 +175,7 @@ if(BUILD_TESTING)
         add_test(NAME pt-${test_name}-tests COMMAND pt-${test_name}-tests -o -,txt -o ${test_name}-test-results.txt,txt)
         set_tests_properties(pt-${test_name}-tests PROPERTIES TIMEOUT 30)
     endforeach()
-    foreach(test_name IN ITEMS track-created-writing track-placement-ui track-created-workflow mainwindow-created-save)
+    foreach(test_name IN ITEMS track-created-writing track-placement-ui track-created-workflow mainwindow-created-save mainwindow-reentry product-track-creation)
         if(test_name STREQUAL "track-created-writing")
             set(test_source tests/TrackCreatedWritingTests.cpp)
             set(test_library pt_core)
@@ -163,6 +184,16 @@ if(BUILD_TESTING)
             set(test_library pt_ui)
         elseif(test_name STREQUAL "mainwindow-created-save")
             set(test_source tests/MainWindowCreatedSaveTests.cpp)
+            set(test_library pt_ui)
+        elseif(test_name STREQUAL "mainwindow-reentry")
+            set(test_source tests/MainWindowReentryTests.cpp)
+            set(test_library pt_ui)
+        elseif(test_name STREQUAL "product-track-creation")
+            if(PT_RENEW_TRACK_CREATION)
+                set(test_source tests/ProductTrackCreationTests.cpp)
+            else()
+                set(test_source tests/ReleaseEditingTests.cpp)
+            endif()
             set(test_library pt_ui)
         else()
             set(test_source tests/TrackCreatedWorkflowTests.cpp)

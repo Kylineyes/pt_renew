@@ -7,7 +7,7 @@
 
 namespace pt {
 namespace {
-constexpr qsizetype recordSize=16, directorySlots=200, firstDataRecord=401;
+constexpr auto recordSize=LegacyLibraryReader::recordSize;
 constexpr qsizetype maximumBytes=8*1024*1024, maximumTotalPrimitives=200000, maximumEntryPrimitives=20000;
 struct LibraryError { QString message; };
 [[noreturn]] void fail(const QString& message) { throw LibraryError{message}; }
@@ -35,7 +35,7 @@ QString shortString(const QByteArray& record,qsizetype maximum,bool& nonAscii) {
     return value;
 }
 
-std::shared_ptr<const BoardDocument> decode(const FootprintLibrary& library,LibraryEntry& entry) {
+std::shared_ptr<const BoardDocument> decode(const FootprintLibrary& library,LibraryEntry& entry,qsizetype& attemptedRecord) {
     if (entry.primitiveCount>maximumEntryPrimitives) fail(QStringLiteral("单个封装超过 20000 图元的限制。"));
     const auto& bytes=library.sourceBytes;
     auto board=std::make_shared<BoardDocument>();
@@ -44,6 +44,7 @@ std::shared_ptr<const BoardDocument> decode(const FootprintLibrary& library,Libr
     quint32 current=entry.firstRecord;
     bool nonAscii=false,hasVia=false,approximatePad=false;
     auto next=[&]() {
+        attemptedRecord=current;
         if (current>=entry.limitRecord) fail(QStringLiteral("封装越过文件边界或下一个目录条目的起始记录。"));
         const auto record=bytes.mid(qsizetype(current)*recordSize,recordSize);
         if (record.size()!=recordSize) fail(QStringLiteral("图元记录被截断。"));
@@ -134,7 +135,11 @@ LibraryReadResult LegacyLibraryReader::parse(const QByteArray& bytes,const QStri
             const auto count=word(row,18),start=word(row,20);
             if (start==65535) {
                 ++library->unallocatedSlots;
-                if (count!=65535 && byte(row,2)>0) ++library->retainedNameSlots;
+                if (count!=65535) {
+                    const auto length=byte(row,2);
+                    if (length>15) ++library->invalidUnallocatedNameLengths;
+                    else if (length>0) ++library->retainedNameSlots;
+                }
                 continue;
             }
             const auto name=shortString(row,15,nonAscii);
@@ -143,7 +148,8 @@ LibraryReadResult LegacyLibraryReader::parse(const QByteArray& bytes,const QStri
                 fail(QStringLiteral("目录槽 %1 的数据指针超出库数据区。").arg(slot+1));
             total+=count;
             if (total>maximumTotalPrimitives) fail(QStringLiteral("目录累计声明超过 200000 个图元。"));
-            LibraryEntry entry; entry.name=name; entry.slot=slot; entry.primitiveCount=count; entry.firstRecord=start;
+            LibraryEntry entry; entry.name=name; entry.nameBytes=row.mid(3,byte(row,2));
+            entry.slot=slot; entry.primitiveCount=count; entry.firstRecord=start;
             if (!zero(row,0,2) || !zero(row,22,10)) entry.error=QStringLiteral("目录存在未知标志字段，禁止该条目预览。");
             library->entries.append(entry);
         }
@@ -155,9 +161,17 @@ LibraryReadResult LegacyLibraryReader::parse(const QByteArray& bytes,const QStri
             entry.limitRecord=i+1<order.size()?library->entries[order[i+1]].firstRecord:quint32(bytes.size()/recordSize);
             if (i+1<order.size() && entry.firstRecord==entry.limitRecord) fail(QStringLiteral("目录包含重复数据指针，尚不支持别名或重叠条目。"));
             if (!entry.error.isEmpty()) continue;
-            try { entry.preview=decode(*library,entry); }
+            qsizetype attemptedRecord=-1;
+            try { entry.preview=decode(*library,entry,attemptedRecord); }
             catch (const LibraryError& error) {
-                entry.error=QStringLiteral("封装 %1（起始记录 %2）：%3").arg(entry.name).arg(entry.firstRecord).arg(error.message);
+                QString location;
+                if (attemptedRecord>=0) {
+                    // 上界可能是相邻封装的合法首记录，不能把它报成损坏的图元。
+                    location=QStringLiteral("%1 %2（字节偏移 0x%3）：").arg(
+                        attemptedRecord>=entry.limitRecord ? QStringLiteral("读取上界") : QStringLiteral("出错记录"),
+                        QString::number(attemptedRecord),QString::number(attemptedRecord*recordSize,16));
+                }
+                entry.error=QStringLiteral("封装 %1（起始记录 %2）：%3%4").arg(entry.name,QString::number(entry.firstRecord),location,error.message);
             }
         }
         if (nonAscii) library->warnings.append(QStringLiteral("目录名称包含非 ASCII 字节，旧代码页未确认。"));

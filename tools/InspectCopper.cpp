@@ -5,7 +5,34 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonDocument>
+#include <QMap>
 #include <iostream>
+#include <tuple>
+
+namespace {
+QJsonArray padStacks(const pt::BoardDocument& board,const pt::CopperAnalysis& analysis) {
+    // 过孔记录没有层号或平面标志；内部哨兵 0 不属于 PCB 合法层号。
+    using Key=std::tuple<int,int,bool>;
+    struct Counts { qint64 input=0,modeled=0; };
+    QMap<Key,Counts> counts;
+    const auto padKey=[](const pt::Pad& pad) { return Key{pad.layer,pad.planeFlags,pad.drill>0}; };
+    const auto viaKey=[](const pt::Via& via) { return Key{0,0,via.drill>0}; };
+    for (const auto& pad:board.pads) ++counts[padKey(pad)].input;
+    for (const auto& via:board.vias) ++counts[viaKey(via)].input;
+    for (const auto& id:analysis.modeledPadsAndVias) {
+        const auto key=id.kind==pt::PrimitiveKind::Pad ? padKey(board.pads.at(id.index)) : viaKey(board.vias.at(id.index));
+        ++counts[key].modeled;
+    }
+    QJsonArray rows;
+    for (auto it=counts.cbegin();it!=counts.cend();++it) {
+        const auto& [layer,flags,drilled]=it.key();
+        rows.append(QJsonObject{{"kind",layer ? "pad" : "via"},{"layer",layer ? QJsonValue(layer) : QJsonValue(QJsonValue::Null)},
+            {"plane_flags",layer ? QJsonValue(flags) : QJsonValue(QJsonValue::Null)},{"drilled",drilled},
+            {"input_count",it->input},{"modeled_count",it->modeled}});
+    }
+    return rows;
+}
+}
 
 int main(int argc,char** argv) {
     QCoreApplication application(argc,argv);const auto args=application.arguments();
@@ -21,20 +48,25 @@ int main(int argc,char** argv) {
     if (!network || network->nets.isEmpty()) { std::cout<<QJsonDocument(QJsonObject{{"error",QStringLiteral("没有可用网络，请指定 NET 或提供含 NETDEF 的板图。")}}).toJson().constData();return 1; }
     const auto result=pt::analyzeCopper(*board.document,*network);QJsonArray nets;
     int connected=0,separated=0,unknown=0;
-    for (const auto& net:result.nets) {
+    for (qsizetype i=0;i<result.nets.size();++i) {
+        const auto& net=result.nets[i];
         QString state;
         if (net.state==pt::CopperNetState::Connected) { ++connected;state=QStringLiteral("connected_in_model"); }
         else if (net.state==pt::CopperNetState::Separated) { ++separated;state=QStringLiteral("separated_in_model"); }
         else { ++unknown;state=QStringLiteral("indeterminate"); }
-        nets.append(QJsonObject{{"name",net.name},{"state",state},{"pads",qint64(net.padCount)},
+        nets.append(QJsonObject{{"name",net.name},{"source_line",qint64(network->nets[i].sourceLine)},
+            {"state",state},{"pads",qint64(net.padCount)},
             {"definite_groups",qint64(net.definiteGroups)},{"possible_groups",qint64(net.possibleGroups)},{"reason",net.reason}});
     }
-    QJsonArray contacts;
-    for (const auto& contact:result.crossNetContacts) {
-        QJsonArray indices,identities;for (const auto pad:contact.pads) indices.append(qint64(pad+1));
-        for (const auto& identity:contact.identities) identities.append(identity);
-        contacts.append(QJsonObject{{"nets",QJsonArray::fromStringList(contact.nets)},{"pad_numbers_1_based",indices},{"pad_identities",identities}});
-    }
+    const auto contacts=[](const QList<pt::CopperContact>& groups) {
+        QJsonArray rows;
+        for (const auto& contact:groups) {
+            QJsonArray indices;for (const auto pad:contact.pads) indices.append(qint64(pad+1));
+            rows.append(QJsonObject{{"nets",QJsonArray::fromStringList(contact.nets)},{"pad_numbers_1_based",indices},
+                {"pad_identities",QJsonArray::fromStringList(contact.identities)},{"pad_nets",QJsonArray::fromStringList(contact.padNets)}});
+        }
+        return rows;
+    };
     QJsonArray coverageIssues;
     for (const auto& issue:result.coverageIssues) {
         QString kind;
@@ -55,14 +87,16 @@ int main(int argc,char** argv) {
     const QJsonObject output{{"board_sha256",board.document->sha256},{"netlist_sha256",network->sha256},
         {"coverage_complete",result.coverageComplete},{"limit_reached",result.limitReached},{"connected",connected},
         {"separated",separated},{"indeterminate",unknown},{"cross_net_contact_groups",qint64(result.crossNetContacts.size())},
-        {"modeled_copper_elements",qint64(result.copperElements)},
-        {"pair_checks",qint64(result.pairChecks)},{"nets",nets},{"cross_net_contacts",contacts},
+        {"modeled_copper_elements",qint64(result.copperElements)},{"pad_stacks",padStacks(*board.document,result)},
+        {"pair_checks",qint64(result.pairChecks)},{"nets",nets},{"cross_net_contacts",contacts(result.crossNetContacts)},
+        {"uncertain_cross_net_groups",qint64(result.uncertainCrossNetContacts.size())},
+        {"uncertain_cross_net_contacts",contacts(result.uncertainCrossNetContacts)},
         {"coverage_issue_count",qint64(result.coverageIssueCount)},
         {"coverage_issues_omitted",qint64(result.coverageIssueCount-result.coverageIssues.size())},
         {"coverage_issues",coverageIssues},
         {"limitations",QJsonArray::fromStringList(result.limitations)},
         {"notice",QStringLiteral("理想镀通孔及受限几何模型，不是完整 DRC；退出码 0 也不代表制造验收通过。")}};
     std::cout<<QJsonDocument(output).toJson().constData();
-    if (!result.coverageComplete || unknown>0) return 3;
+    if (!result.coverageComplete || unknown>0 || !result.uncertainCrossNetContacts.isEmpty()) return 3;
     return separated>0 || !result.crossNetContacts.isEmpty()?2:0;
 }

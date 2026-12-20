@@ -18,7 +18,9 @@ bool sameTrack(const Track& a, const Track& b) {
 
 void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_original = std::move(original);
-    m_history.clear(); m_position = 0; m_savedPosition = 0; ++m_revision;
+    // 深历史的容量不跨板保留；clear 只销毁操作，不释放存储。
+    std::vector<Operation>().swap(m_history);
+    m_position = 0; m_savedPosition = 0; ++m_revision;
     m_nextTrackSequence = 1;
     m_identitiesValid = m_original != nullptr;
     QSet<quint64> loadedLines;

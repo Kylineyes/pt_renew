@@ -6,12 +6,15 @@
 #include "ui/BoardCanvas.h"
 #include <QAction>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QMenu>
 #include <QListWidget>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QLineEdit>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QProcess>
 #include <QStandardPaths>
@@ -38,6 +41,16 @@ QByteArray pcbBytes() {
            "COMP\nU2\nDIP\nV\n200 0 10 0 1 7\n200 0 10 0 1 7\n200 0 2 2 2\nCP\n200 0 40 40 2 0 1 1\n1\nENDCOMP\nFT\n0 0 200 0 10 1\nENDPCB\n";
 }
 QByteArray netBytes() { return "(\nA\nU1-1\nU2-1\n)\n"; }
+QByteArray crossNetBoard(int dx,int dy,int secondLayer=1) {
+    QByteArray data="PCB FILE 4\n";
+    const auto addPad=[&](int id,int x,int y,int layer) {
+        data+="COMP\nU"+QByteArray::number(id)+"\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCP\n";
+        data+=QByteArray::number(x)+' '+QByteArray::number(y)+" 2000 2000 1 0 1 "+QByteArray::number(layer)+"\n1\nENDCOMP\n";
+    };
+    addPad(1,-100,0,1); addPad(2,dx,dy,secondLayer);
+    addPad(3,0,0,1); addPad(4,dx+100,dy,secondLayer);
+    return data+"NETDEF\nZ\n(\nU1-1\nU3-1\n)\nNETDEF\nA\n(\nU2-1\nU4-1\n)\nENDPCB\n";
+}
 }
 class CopperTests final:public QObject {
     Q_OBJECT
@@ -59,6 +72,36 @@ private slots:
         QCOMPARE(pt::analyzeCopper(b,netlist()).nets[0].state,pt::CopperNetState::Connected);
         b=board();b.tracks.append({{15,0},{185,0},20,1});
         QCOMPARE(pt::analyzeCopper(b,netlist()).nets[0].state,pt::CopperNetState::Connected);
+    }
+    void twoBendsDoNotEstablishRoutingClearance_data() {
+        QTest::addColumn<int>("layer"); QTest::addColumn<int>("separation");
+        QTest::addColumn<bool>("assigned");
+        for (int layer:{1,6}) for (int separation:{11,12,13}) for (bool assigned:{false,true})
+            QTest::newRow(qPrintable(QStringLiteral("layer-%1-spacing-%2-assigned-%3").arg(layer).arg(separation).arg(assigned)))
+                << layer << separation << assigned;
+    }
+    void twoBendsDoNotEstablishRoutingClearance() {
+        QFETCH(int,layer); QFETCH(int,separation); QFETCH(bool,assigned);
+        auto b=board(layer);
+        b.pads[1].center={100,100};
+        b.tracks.append({{0,0},{100,0},12,layer});
+        b.tracks.append({{100,0},{100,100},12,layer});
+        b.components.append({QStringLiteral("U3"),{},{},{},0});
+        b.components.append({QStringLiteral("U4"),{},{},{},0});
+        b.pads.append({{30,-70},20,20,2,0,1,layer,QStringLiteral("1"),{0,2}});
+        b.pads.append({{70,-70},20,20,2,0,1,layer,QStringLiteral("1"),{0,3}});
+        const qreal y=-separation;
+        b.tracks.append({{30,-70},{30,y},12,layer});
+        b.tracks.append({{30,y},{70,y},12,layer});
+        b.tracks.append({{70,y},{70,-70},12,layer});
+        auto n=netlist();
+        if (assigned) n.nets.append({QStringLiteral("B"),{{QStringLiteral("U3-1"),3},{QStringLiteral("U4-1"),4}},2,{}});
+        const auto result=pt::analyzeCopper(b,n);
+        QVERIFY(result.coverageComplete); QCOMPARE(result.copperElements,9);
+        QCOMPARE(result.nets.size(),assigned?2:1);
+        for (const auto& net:result.nets) QCOMPARE(net.state,pt::CopperNetState::Connected);
+        QCOMPARE(result.crossNetContacts.size(),assigned && separation==11 ? 1 : 0);
+        QCOMPARE(result.uncertainCrossNetContacts.size(),assigned && separation==12 ? 1 : 0);
     }
     void differentLayersDoNotJoinAtCrossings() {
         auto b=board();b.pads[1].layer=6;
@@ -88,6 +131,80 @@ private slots:
         b.pads[1].center={0,0};b.pads[1].width=10;b.pads[1].height=10;b.pads[1].shape=1;
         const auto result=pt::analyzeCopper(b,netlist());
         QVERIFY(result.coverageComplete);QCOMPARE(result.nets[0].state,pt::CopperNetState::Separated);
+    }
+    void thinAnnulusCannotBridgeDisconnectedInnerContours_data() {
+        QTest::addColumn<QString>("kind");
+        QTest::addColumn<int>("diameter");
+        QTest::addColumn<int>("drill");
+        QTest::addColumn<bool>("supported");
+        for (const auto* kind:{"round","rectangle","horizontal","vertical","via"}) {
+            const auto row=[&](int size,int hole,bool supported) {
+                const auto name=QByteArray(kind)+"-"+QByteArray::number(size)+"-"+QByteArray::number(hole);
+                QTest::newRow(name.constData()) << QString::fromLatin1(kind) << size << hole << supported;
+            };
+            row(830,829,true);
+            row(831,830,false);
+            row(2000,1999,false);
+            row(4981,4975,false);
+            row(4981,4974,true);
+        }
+    }
+    void thinAnnulusCannotBridgeDisconnectedInnerContours() {
+        QFETCH(QString,kind); QFETCH(int,diameter); QFETCH(int,drill); QFETCH(bool,supported);
+        auto b=board();
+        const bool via=kind=="via";
+        const bool vertical=kind=="vertical";
+        const bool elongated=vertical || kind=="horizontal" || kind=="rectangle";
+        const int major=elongated?2*diameter:diameter;
+        const qreal offset=elongated?diameter*0.75:diameter/2.0;
+        b.pads[0].center=vertical?QPointF(0,offset):QPointF(offset,0);
+        b.pads[1].center=-b.pads[0].center;
+        b.pads[1].layer=6;
+        if (via) b.vias.append({{0,0},diameter,drill,{31,-1}});
+        else b.pads.append({{0,0},vertical?diameter:major,vertical?major:diameter,
+                            kind=="rectangle"?2:1,drill,1,13,QStringLiteral("B"),{31,-1}});
+        const auto result=pt::analyzeCopper(b,netlist());
+        QVERIFY(!result.limitReached);
+        QCOMPARE(result.coverageComplete,supported);
+        QCOMPARE(result.copperElements,supported?3:2);
+        QCOMPARE(result.nets.first().state,supported?pt::CopperNetState::Connected:pt::CopperNetState::Indeterminate);
+        if (!supported) {
+            QCOMPARE(result.coverageIssueCount,1);
+            const auto& issue=result.coverageIssues.first();
+            QCOMPARE(issue.primitive.kind,via?pt::PrimitiveKind::Via:pt::PrimitiveKind::Pad);
+            QCOMPARE(issue.source.line,31);
+            QVERIFY(issue.reason.contains(QStringLiteral("孔环")));
+            auto split=netlist(); split.nets.first().nodes.removeLast();
+            split.nets.append({QStringLiteral("B"),{{QStringLiteral("U2-1"),2}},2,{}});
+            QVERIFY(pt::analyzeCopper(b,split).crossNetContacts.isEmpty());
+        }
+    }
+    void innerRimContactAcrossLayers_data() {
+        QTest::addColumn<int>("bridgeLayer");
+        QTest::addColumn<int>("probeX");
+        for (int layer:{0,2,5,9,10,13}) for (int x:{17,18,19}) {
+            const auto name=QStringLiteral("layer%1-probe%2").arg(layer).arg(x);
+            QTest::newRow(qPrintable(name)) << layer << x;
+        }
+    }
+    void innerRimContactAcrossLayers() {
+        QFETCH(int,bridgeLayer); QFETCH(int,probeX);
+        auto b=board(2,1);
+        for (auto& pad:b.pads) pad.width=pad.height=4;
+        b.pads[0].center={-25,0}; b.pads[1].center={qreal(probeX),0}; b.pads[1].layer=5;
+        if (!bridgeLayer) b.vias.append({{0,0},60,40});
+        else b.pads.append({{0,0},60,60,1,40,1,bridgeLayer,QStringLiteral("B"),{31,-1}});
+        const bool plane=bridgeLayer==9 || bridgeLayer==10;
+        const bool spans=bridgeLayer==0 || bridgeLayer==13;
+        // 探针最远点距孔心为 x+2，孔半径 20；相切不是明确接触。
+        const bool contact=spans && probeX>18;
+        const auto result=pt::analyzeCopper(b,netlist());
+        QCOMPARE(result.coverageComplete,!plane);
+        QCOMPARE(result.nets.first().state,plane || (spans && probeX==18)?pt::CopperNetState::Indeterminate:
+                 contact?pt::CopperNetState::Connected:pt::CopperNetState::Separated);
+        auto split=netlist(); split.nets.first().nodes.removeLast();
+        split.nets.append({QStringLiteral("B"),{{QStringLiteral("U2-1"),2}},2,{}});
+        QCOMPARE(pt::analyzeCopper(b,split).crossNetContacts.size(),contact?1:0);
     }
     void tangentAndNearEnvelopeAreIndeterminate() {
         auto b=board(1,1);b.pads[1].center={40,0};
@@ -125,6 +242,105 @@ private slots:
         QVERIFY(result.coverageComplete);
         const auto expected=(reachable&(1<<targetQuadrant))?pt::CopperNetState::Connected:pt::CopperNetState::Separated;
         QCOMPARE(result.nets[0].state,expected);
+    }
+    void arcObliqueContact_data() {
+        QTest::addColumn<int>("quadrant");
+        QTest::addColumn<QPointF>("probe");
+        for (int quadrant=0;quadrant<4;++quadrant) {
+            for (int dx : {-1,0,1}) {
+                // 相切时焊盘中心距弧心 155 或 125，或距端点 15；用 3:4:5 三角形避免取整。
+                const QPointF probes[]{{93.0+dx,124},{75.0+dx,100},{149.0+dx,-12},{-9.0+dx,152}};
+                for (int i=0;i<4;++i) {
+                    const auto name=QStringLiteral("q%1-probe%2-dx%3").arg(quadrant).arg(i).arg(dx);
+                    QTest::newRow(qPrintable(name)) << quadrant << probes[i];
+                }
+            }
+        }
+    }
+    void arcObliqueContact() {
+        QFETCH(int,quadrant); QFETCH(QPointF,probe);
+        const auto place=[quadrant](QPointF point) {
+            for (int i=0;i<quadrant;++i) point={-point.y(),point.x()};
+            return QPointF(123456,-234567)+point;
+        };
+        const QPointF start(140,0),end(0,140);
+        const auto distance=probe.x()>=0 && probe.y()>=0
+            ? std::abs(std::hypot(probe.x(),probe.y())-140)
+            : qMin(std::hypot(probe.x()-140,probe.y()),std::hypot(probe.x(),probe.y()-140));
+        const auto gap=distance-15;
+        const bool tangent=std::abs(gap)<1e-9;
+        QVERIFY(tangent || std::abs(gap)>0.5);
+        auto b=board(1,1);
+        for (auto& pad:b.pads) pad.width=pad.height=10;
+        b.pads[0].center=place(probe.y()<0?end:start);
+        b.pads[1].center=place(probe);
+        b.arcs.append({place({}),140,1<<quadrant,20,1});
+        const auto result=pt::analyzeCopper(b,netlist());
+        QVERIFY(result.coverageComplete);
+        const auto& net=result.nets.first();
+        QCOMPARE(net.state,tangent?pt::CopperNetState::Indeterminate:
+                 gap<0?pt::CopperNetState::Connected:pt::CopperNetState::Separated);
+        QCOMPARE(net.definiteGroups,!tangent && gap<0?1:2);
+        QCOMPARE(net.possibleGroups,!tangent && gap>0?2:1);
+    }
+    void arcEnvelopePhase_data() {
+        QTest::addColumn<QPointF>("probe");
+        QTest::addColumn<bool>("overlap");
+        QTest::addColumn<bool>("uncertain");
+        QTest::newRow("outer-vertex-overlap") << QPointF(2128,2128) << true << false;
+        QTest::newRow("outer-chord-overlap") << QPointF(2018,2232) << true << true;
+        QTest::newRow("outer-vertex-gap") << QPointF(2129,2129) << false << true;
+        QTest::newRow("outer-chord-gap") << QPointF(2022,2231) << false << false;
+        QTest::newRow("inner-vertex-overlap") << QPointF(2115,2115) << true << true;
+        QTest::newRow("inner-chord-overlap") << QPointF(2009,2216) << true << false;
+        QTest::newRow("inner-vertex-gap") << QPointF(2114,2114) << false << false;
+        QTest::newRow("inner-chord-gap") << QPointF(2007,2215) << false << true;
+    }
+    void arcEnvelopePhase() {
+        QFETCH(QPointF,probe); QFETCH(bool,overlap); QFETCH(bool,uncertain);
+        const auto gap=std::abs(std::hypot(probe.x(),probe.y())-3000)-10;
+        QCOMPARE(gap<0,overlap);
+        QVERIFY(std::abs(gap)>0.3 && std::abs(gap)<1.2);
+        auto b=board(1,1);
+        for (auto& pad:b.pads) pad.width=pad.height=10;
+        b.pads[0].center={3000,0}; b.pads[1].center=probe;
+        b.arcs.append({{0,0},3000,1,10,1});
+        const auto result=pt::analyzeCopper(b,netlist());
+        QVERIFY(result.coverageComplete);
+        const auto& net=result.nets.first();
+        QCOMPARE(net.state,uncertain?pt::CopperNetState::Indeterminate:
+                 overlap?pt::CopperNetState::Connected:pt::CopperNetState::Separated);
+        QCOMPARE(net.definiteGroups,overlap && !uncertain?1:2);
+        QCOMPARE(net.possibleGroups,overlap || uncertain?1:2);
+    }
+    void arcContinuityNearNumericalBand_data() {
+        QTest::addColumn<int>("radius");
+        QTest::addColumn<int>("quadrant");
+        for (int radius : {18000,18667,18668,18669}) for (int quadrant=0;quadrant<4;++quadrant) {
+            const auto name=QStringLiteral("r%1-q%2").arg(radius).arg(quadrant);
+            QTest::newRow(qPrintable(name)) << radius << quadrant;
+        }
+    }
+    void arcContinuityNearNumericalBand() {
+        QFETCH(int,radius); QFETCH(int,quadrant);
+        auto b=board(1,1);
+        const qreal r=radius;
+        const QPointF endpoints[]{{r,0},{0,r},{-r,0},{0,-r}};
+        b.pads[0].center=endpoints[quadrant]; b.pads[1].center=endpoints[(quadrant+1)%4];
+        b.arcs.append({{0,0},radius,1<<quadrant,45,1,{17,-1}});
+        const auto result=pt::analyzeCopper(b,netlist());
+        const bool accepted=radius<=18667;
+        QVERIFY(!result.limitReached);
+        QCOMPARE(result.coverageComplete,accepted);
+        QCOMPARE(result.copperElements,accepted?3:2);
+        QCOMPARE(result.coverageIssueCount,accepted?0:1);
+        QCOMPARE(result.nets.first().state,accepted?pt::CopperNetState::Connected:pt::CopperNetState::Indeterminate);
+        if (!accepted) {
+            const auto& issue=result.coverageIssues.first();
+            QCOMPARE(issue.primitive.kind,pt::PrimitiveKind::Arc);
+            QCOMPARE(issue.source.line,17);
+            QVERIFY(issue.reason.contains(QStringLiteral("连续")));
+        }
     }
     void arcEndpointsAndLayerIsolation() {
         auto b=board();b.pads[0].center={100,-8};b.pads[1].center={-8,100};
@@ -280,6 +496,327 @@ private slots:
         const auto result=pt::analyzeCopper(b,netlist(),limits);QVERIFY(result.limitReached);QVERIFY(!result.coverageComplete);
         QCOMPARE(result.nets[0].state,pt::CopperNetState::Indeterminate);
     }
+    void pairBudgetCountsOnlyAdmittedCandidates_data() {
+        QTest::addColumn<int>("count");
+        QTest::addColumn<int>("budget");
+        QTest::newRow("negative") << 2 << -1;
+        QTest::newRow("zero") << 2 << 0;
+        QTest::newRow("exact") << 3 << 3;
+        QTest::newRow("last-refused") << 3 << 2;
+        QTest::newRow("default-within") << 707 << 250000;
+        QTest::newRow("default-limit") << 708 << 250000;
+    }
+    void pairBudgetCountsOnlyAdmittedCandidates() {
+        QFETCH(int,count); QFETCH(int,budget);
+        auto b=board();
+        for (int i=0;i<count;++i) b.fills.append({QRectF(500,i*30,10,10),1});
+        pt::CopperAnalysisLimits limits;
+        limits.maximumPairChecks=budget;
+        const auto result=pt::analyzeCopper(b,netlist(),limits);
+        const int pairs=count*(count-1)/2;
+        const int admitted=qMin(pairs,qMax(0,budget));
+        QCOMPARE(result.pairChecks,admitted);
+        QCOMPARE(result.limitReached,admitted<pairs);
+        QCOMPARE(result.coverageComplete,admitted==pairs);
+        QCOMPARE(result.nets.first().state,admitted<pairs ? pt::CopperNetState::Indeterminate : pt::CopperNetState::Separated);
+        QVERIFY(pt::copperAnalysisText(result).contains(QStringLiteral("候选比较：%1\n").arg(admitted)));
+    }
+
+    void overlappingCopperStillConsumesCandidateBudget() {
+        auto b=board();
+        for (int i=0;i<100;++i) b.fills.append({QRectF(-25,-5,250,10),1});
+        pt::CopperAnalysisLimits limits;
+        limits.maximumPairChecks=100*99/2+200;
+        const auto complete=pt::analyzeCopper(b,netlist(),limits);
+        QCOMPARE(complete.pairChecks,limits.maximumPairChecks);
+        QVERIFY(complete.coverageComplete && !complete.limitReached);
+        QCOMPARE(complete.nets.first().state,pt::CopperNetState::Connected);
+        QCOMPARE(complete.nets.first().definiteGroups,1);
+        QCOMPARE(complete.nets.first().possibleGroups,1);
+        --limits.maximumPairChecks;
+        const auto limited=pt::analyzeCopper(b,netlist(),limits);
+        QCOMPARE(limited.pairChecks,limits.maximumPairChecks);
+        QVERIFY(!limited.coverageComplete && limited.limitReached);
+        QCOMPARE(limited.nets.first().state,pt::CopperNetState::Indeterminate);
+    }
+
+    void possibleGroupCanStillGainDefiniteContacts() {
+        auto b=board();
+        b.pads[0].center={1,40};
+        b.pads[1].center={2,40};
+        // 左端最小的填充先与两个焊盘相切，两个焊盘彼此仍须检出正面积重叠。
+        b.fills.append({QRectF(-20,-20,40,40),1});
+        auto n=netlist();
+        const auto result=pt::analyzeCopper(b,n);
+        QCOMPARE(result.pairChecks,3);
+        QCOMPARE(result.nets.first().state,pt::CopperNetState::Connected);
+        n.nets[0].nodes.removeLast();
+        n.nets.append({QStringLiteral("B"),{{QStringLiteral("U2-1"),2}},2,{}});
+        const auto split=pt::analyzeCopper(b,n);
+        QCOMPARE(split.crossNetContacts.size(),1);
+        QCOMPARE(split.crossNetContacts.first().pads,QList<qsizetype>({0,1}));
+    }
+
+    void tangentStacksKeepSeparateDefiniteGroups() {
+        auto b=board(1,1,16);
+        b.pads[1].center={0,40};
+        for (int i=0;i<78;++i) {
+            auto pad=b.pads.at(i%2);
+            pad.name=QString::number(i+2);
+            b.pads.append(pad);
+        }
+        pt::CopperAnalysisLimits limits;
+        limits.maximumPairChecks=3160;
+        const auto result=pt::analyzeCopper(b,netlist(),limits);
+        QVERIFY(result.coverageComplete && !result.limitReached);
+        QCOMPARE(result.pairChecks,3160);
+        QCOMPARE(result.nets.first().definiteGroups,2);
+        QCOMPARE(result.nets.first().possibleGroups,1);
+        QCOMPARE(result.nets.first().state,pt::CopperNetState::Indeterminate);
+        --limits.maximumPairChecks;
+        const auto limited=pt::analyzeCopper(b,netlist(),limits);
+        QVERIFY(!limited.coverageComplete && limited.limitReached);
+        QCOMPARE(limited.pairChecks,3159);
+        QCOMPARE(limited.nets.first().state,pt::CopperNetState::Indeterminate);
+    }
+
+    void numericalBandIsAppliedOncePerElement() {
+        auto b=board();
+        b.pads[1].center={40.00015,0};
+        b.pads.append(b.pads.last());
+        b.pads.last().center={-40.00015,0};
+        b.pads.last().name=QStringLiteral("2");
+        auto n=netlist();
+        n.nets[0].nodes.append({QStringLiteral("U2-2"),3});
+        const auto result=pt::analyzeCopper(b,n);
+        QCOMPARE(result.pairChecks,2);
+        QCOMPARE(result.nets.first().definiteGroups,3);
+        QCOMPARE(result.nets.first().possibleGroups,1);
+        QCOMPARE(result.nets.first().state,pt::CopperNetState::Indeterminate);
+        b.pads[1].center={40.00025,0};
+        const auto gap=pt::analyzeCopper(b,n);
+        QCOMPARE(gap.pairChecks,1);
+        QCOMPARE(gap.nets.first().possibleGroups,2);
+        QCOMPARE(gap.nets.first().state,pt::CopperNetState::Separated);
+    }
+
+    void switchingNetworksPreservesReportBlocks() {
+        auto b=std::make_shared<pt::BoardDocument>(board());
+        auto n=std::make_shared<pt::Netlist>(netlist());
+        for (int i=1;i<=500;++i) n->nets.append({QStringLiteral("OTHER-%1").arg(i),{},i+3,{}});
+        b->embeddedNetlist=n;
+        pt::NetlistBrowser browser;
+        browser.setBoard(b);
+        auto* view=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        auto* list=browser.findChild<QListWidget*>(QStringLiteral("netlistNets"));
+        auto* search=browser.findChild<QLineEdit*>(QStringLiteral("netlistSearch"));
+        QVERIFY(view && list && search);
+        QSignalSpy finished(&browser,&pt::NetlistBrowser::copperAnalysisFinished);
+        browser.runCopperAnalysis();
+        QTRY_COMPARE(finished.size(),1);
+        const auto original=view->toPlainText();
+        const auto start=original.indexOf(QStringLiteral("网络：A\n源行：1\n"));
+        QVERIFY(start>20000);
+        const auto prefix=original.left(start);
+        const auto suffix=original.mid(original.indexOf(QStringLiteral("只读引脚归属映射")));
+        view->moveCursor(QTextCursor::End);
+        view->selectAll();
+        QSignalSpy changes(view->document(),&QTextDocument::contentsChange);
+        list->setCurrentRow(500);
+        QVERIFY(view->toPlainText().startsWith(prefix+QStringLiteral("网络：OTHER-500\n源行：503\n")));
+        QVERIFY(view->toPlainText().endsWith(suffix));
+        QCOMPARE(view->textCursor().position(),0);
+        QVERIFY(!view->textCursor().hasSelection());
+        QCOMPARE(view->verticalScrollBar()->value(),0);
+        search->setText(QStringLiteral("absent"));
+        QCOMPARE(view->toPlainText(),prefix+suffix);
+        search->clear();
+        QCOMPARE(view->toPlainText(),original);
+        QCOMPARE(finished.size(),1);
+        QVERIFY(!changes.isEmpty());
+        for (const auto& change:changes) {
+            QVERIFY(change[0].toInt()>=start);
+            QVERIFY(change[1].toInt()<256 && change[2].toInt()<256);
+        }
+        connect(view,&QPlainTextEdit::textChanged,&browser,[&]{browser.setBoard({});},Qt::SingleShotConnection);
+        list->setCurrentRow(1);
+        QVERIFY(!browser.netlist());
+        QVERIFY(!view->toPlainText().contains(QStringLiteral("OTHER")));
+        QVERIFY(!view->toPlainText().contains(QStringLiteral("当前工作文档修订")));
+    }
+
+    void nestedAnalysisFinishesOnlyAfterDetails_data() {
+        QTest::addColumn<bool>("clear");
+        QTest::newRow("keep") << false;
+        QTest::newRow("clear") << true;
+    }
+    void nestedAnalysisFinishesOnlyAfterDetails() {
+        QFETCH(bool,clear);
+        auto b=std::make_shared<pt::BoardDocument>(board());
+        auto n=std::make_shared<pt::Netlist>(netlist());
+        n->nets.append({QStringLiteral("B"),{},3,{}});
+        b->embeddedNetlist=n;
+        pt::NetlistBrowser browser;
+        browser.setBoard(b);
+        auto* view=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        auto* list=browser.findChild<QListWidget*>(QStringLiteral("netlistNets"));
+        QVERIFY(view && list);
+        QStringList published;
+        connect(&browser,&pt::NetlistBrowser::copperAnalysisFinished,&browser,[&]{published.append(view->toPlainText());});
+        bool drained=false;
+        connect(view,&QPlainTextEdit::textChanged,&browser,[&]{
+            browser.runCopperAnalysis();
+            drained=QTest::qWaitFor([&]{return browser.findChildren<QFutureWatcherBase*>().isEmpty();});
+            if (clear) browser.setBoard({});
+        },Qt::SingleShotConnection);
+        list->setCurrentRow(1);
+        QVERIFY(drained);
+        if (clear) {
+            QVERIFY(published.isEmpty());
+            QVERIFY(!view->toPlainText().contains(QStringLiteral("当前工作文档修订")));
+        } else {
+            QCOMPARE(published.size(),1);
+            QVERIFY(published.first().contains(QStringLiteral("当前工作文档修订")));
+            QCOMPARE(published.first(),view->toPlainText());
+        }
+    }
+
+    void analysisKeepsOriginalOwner_data() {
+        QTest::addColumn<QString>("stage");
+        for (auto stage : {"start", "close", "finish", "details", "insert", "before-insert"})
+            QTest::newRow(stage) << QString::fromLatin1(stage);
+    }
+    void analysisKeepsOriginalOwner() {
+        QFETCH(QString,stage);
+        auto first=std::make_shared<pt::BoardDocument>(board());
+        first->workingRevision=10;
+        first->embeddedNetlist=std::make_shared<pt::Netlist>(netlist());
+        first->texts.append({{0,0},10,0,1,1,false,QStringLiteral("OLD")});
+        auto next=std::make_shared<pt::BoardDocument>(board());
+        next->workingRevision=11;
+        next->embeddedNetlist=std::make_shared<pt::Netlist>(netlist());
+        pt::NetlistBrowser browser;
+        browser.setBoard(first);
+        auto* button=browser.findChild<QPushButton*>(QStringLiteral("copperAnalyze"));
+        auto* details=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        auto* issues=browser.findChild<QListWidget*>(QStringLiteral("copperCoverageIssues"));
+        auto* box=browser.findChild<QWidget*>(QStringLiteral("copperCoverageBox"));
+        QVERIFY(button && details && issues && box);
+        QSignalSpy finished(&browser,&pt::NetlistBrowser::copperAnalysisFinished);
+        bool switched=false;
+        const bool starting=stage=="start" || stage=="close";
+        auto replace=[&] {
+            if (switched) return;
+            switched=true;
+            if (stage=="close") browser.setBoard({});
+            else browser.setBoard(next);
+            if (!starting) browser.runCopperAnalysis();
+        };
+        if (!starting) browser.runCopperAnalysis();
+        if (stage=="details") connect(details,&QPlainTextEdit::textChanged,&browser,replace,Qt::SingleShotConnection);
+        else if (stage=="before-insert") connect(issues->model(),&QAbstractItemModel::rowsAboutToBeInserted,&browser,replace,Qt::SingleShotConnection);
+        else if (stage=="insert") connect(issues->model(),&QAbstractItemModel::rowsInserted,&browser,replace,Qt::SingleShotConnection);
+        else connect(&browser,&pt::NetlistBrowser::padsHighlighted,&browser,replace,Qt::SingleShotConnection);
+        if (starting) {
+            browser.runCopperAnalysis();
+            QVERIFY(switched);
+            QVERIFY(!browser.copperAnalysisRunning());
+            QVERIFY(browser.findChildren<QFutureWatcherBase*>().isEmpty());
+            if (stage=="close") {
+                QVERIFY(!button->isEnabled());
+                QVERIFY(!browser.netlist());
+                browser.setBoard(next);
+            }
+            QVERIFY(button->isEnabled());
+            QVERIFY(!details->toPlainText().contains(QStringLiteral("正在后台执行")));
+            browser.runCopperAnalysis();
+        }
+        QTRY_VERIFY(switched);
+        QTRY_VERIFY(browser.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(finished.size(),1);
+        QVERIFY(!browser.copperAnalysisRunning() && button->isEnabled());
+        QCOMPARE(browser.netlist(),next->embeddedNetlist.get());
+        QCOMPARE(issues->count(),0);
+        QVERIFY(box->isHidden());
+        QVERIFY(details->toPlainText().contains(QStringLiteral("当前工作文档修订：11")));
+        QVERIFY(!details->toPlainText().contains(QStringLiteral("OLD")));
+    }
+
+    void pendingAnalysisDoesNotMoveToAnotherBoard() {
+        auto first=std::make_shared<pt::BoardDocument>(board());
+        first->embeddedNetlist=std::make_shared<pt::Netlist>(netlist());
+        for (int i=0;i<3;++i) first->texts.append({{0,0},10,0,1,1,false,QStringLiteral("OLD")});
+        auto next=std::make_shared<pt::BoardDocument>(board());
+        next->embeddedNetlist=first->embeddedNetlist;
+        auto last=std::make_shared<pt::BoardDocument>(*next);
+        last->workingRevision=92;
+        pt::NetlistBrowser browser;
+        browser.setBoard(first);
+        auto* issues=browser.findChild<QListWidget*>(QStringLiteral("copperCoverageIssues"));
+        auto* button=browser.findChild<QPushButton*>(QStringLiteral("copperAnalyze"));
+        auto* details=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        QVERIFY(issues && button && details);
+        bool switched=false;
+        QSignalSpy finished(&browser,&pt::NetlistBrowser::copperAnalysisFinished);
+        connect(issues->model(),&QAbstractItemModel::rowsAboutToBeInserted,&browser,[&](const QModelIndex&,int row,int) {
+            if (row!=1 || switched) return;
+            switched=true;
+            browser.setBoard(next);
+            browser.runCopperAnalysis();
+            browser.setBoard(last);
+        });
+        browser.runCopperAnalysis();
+        QTRY_VERIFY(switched);
+        QTRY_VERIFY(browser.findChildren<QFutureWatcherBase*>().isEmpty());
+        QVERIFY(!browser.copperAnalysisRunning() && button->isEnabled());
+        QCOMPARE(finished.size(),0);
+        QCOMPARE(issues->count(),0);
+        QVERIFY(!details->toPlainText().contains(QStringLiteral("当前工作文档修订")));
+        browser.runCopperAnalysis();
+        QTRY_COMPARE(finished.size(),1);
+        QVERIFY(details->toPlainText().contains(QStringLiteral("当前工作文档修订：92")));
+    }
+
+    void literalNetNameDoesNotReplaceCopperCounts() {
+        auto n=netlist(); n.nets.first().name=QStringLiteral("A%1%2");
+        const auto text=pt::copperAnalysisText(pt::analyzeCopper(board(),n));
+        QVERIFY(text.contains(QStringLiteral("A%1%2：")));
+        QVERIFY(text.contains(QStringLiteral("有效焊盘 2；明确铜组 2 / 可能铜组 2")));
+        auto b=std::make_shared<pt::BoardDocument>(board());
+        n.filePath=QStringLiteral("board%1.pcb"); n.embedded=true;
+        b->embeddedNetlist=std::make_shared<pt::Netlist>(n);
+        pt::NetlistBrowser browser; browser.setBoard(b);
+        auto* details=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        auto* status=browser.findChild<QLabel*>(QStringLiteral("netlistStatus"));
+        QVERIFY(details && status);
+        QVERIFY(details->toPlainText().contains(QStringLiteral("网络：A%1%2\n源行：1")));
+        QVERIFY(status->text().contains(QStringLiteral("board%1.pcb\n网络匹配 1 / 1")));
+    }
+    void textScopeAndLiteralDiagnostics_data() {
+        QTest::addColumn<int>("layer"); QTest::addColumn<QString>("value"); QTest::addColumn<bool>("unknown");
+        for (int layer=1;layer<=13;++layer) {
+            const auto name=QByteArray::number(layer);
+            QTest::newRow(name.constData()) << layer << QStringLiteral("F%1 %2 %3") << (layer<=6 || layer==9 || layer==10 || layer==13);
+        }
+        QTest::newRow("empty") << 1 << QString() << false;
+        QTest::newRow("spaces") << 1 << QStringLiteral("  ") << true;
+        QTest::newRow("unknown-byte") << 1 << QString(1,QChar::ReplacementCharacter) << true;
+    }
+    void textScopeAndLiteralDiagnostics() {
+        QFETCH(int,layer); QFETCH(QString,value); QFETCH(bool,unknown);
+        auto b=board(); b.texts.append({{0,0},100,1,5,layer,true,value,{31,0}});
+        const auto result=pt::analyzeCopper(b,netlist());
+        QCOMPARE(result.coverageComplete,!unknown); QCOMPARE(result.copperElements,2);
+        QCOMPARE(result.nets[0].state,unknown?pt::CopperNetState::Indeterminate:pt::CopperNetState::Separated);
+        QCOMPARE(result.coverageIssues.size(),unknown?1:0);
+        if (unknown) {
+            const auto& issue=result.coverageIssues.first();
+            QCOMPARE(issue.source.line,31); QCOMPARE(issue.source.component,0);
+            const auto report=pt::copperCoverageIssueText(issue);
+            QVERIFY2(report.contains(QStringLiteral("「")+value+QStringLiteral("」")),qPrintable(report));
+            QVERIFY(report.contains(QStringLiteral("层 %1；源行 31").arg(layer)));
+        }
+    }
     void coverageIssuesKeepPrimitiveAndSourceIdentity() {
         auto b=board();
         b.tracks.append({{0,0},{200,0},10,1,0,{21,0}});
@@ -387,6 +924,175 @@ private slots:
         browser->runCopperAnalysis();browser->setBoard(nullptr);QTRY_VERIFY(!browser->copperAnalysisRunning());
         QCOMPARE(finished.size(),3);QVERIFY(!text->toPlainText().contains(QStringLiteral("支持模型内已连接")));
         QVERIFY(pcb.open(QIODevice::ReadOnly));QCOMPARE(pcb.readAll(),input);
+    }
+    void longPadsBridgeWithoutNetAssignment_data() {
+        QTest::addColumn<int>("height"); QTest::addColumn<int>("middle"); QTest::addColumn<bool>("text");
+        for (int height:{99,100,101,120}) for (int middle:{0,1,2}) for (bool text:{false,true})
+            QTest::newRow(qPrintable(QStringLiteral("h%1-mid%2-text%3").arg(height).arg(middle).arg(text))) << height << middle << text;
+    }
+    void longPadsBridgeWithoutNetAssignment() {
+        QFETCH(int,height); QFETCH(int,middle); QFETCH(bool,text);
+        QByteArray pcb="PCB FILE 4\nCOMP\nU1\nTEST\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n";
+        for (int pin:{1,2,3}) {
+            if (pin==2 && middle==0) continue;
+            pcb+="CP\n0 "+QByteArray::number((pin-2)*100)+" 62 "+QByteArray::number(height)+" 1 30 1 13\n"+QByteArray::number(pin)+'\n';
+        }
+        pcb+="ENDCOMP\n";
+        if (text) pcb+="FS\n900 900 10 0 1 1\nX\n";
+        const QByteArray shared=middle==2 ? "U1-2\n" : "";
+        pcb+="NETDEF\nA\n(\nU1-1\n"+shared+")\nNETDEF\nB\n(\nU1-3\n"+shared+")\nENDPCB\n";
+        const auto parsed=pt::LegacyPcbReader::parse(pcb); QVERIFY2(parsed.succeeded(),qPrintable(parsed.error));
+        const auto analysis=pt::analyzeCopper(*parsed.document,*parsed.document->embeddedNetlist);
+        QCOMPARE(analysis.coverageComplete,!text); QVERIFY(!analysis.limitReached);
+        QCOMPARE(analysis.copperElements,middle ? 3 : 2);
+        for (const auto& net:analysis.nets) {
+            QCOMPARE(net.padCount,1); QCOMPARE(net.state,pt::CopperNetState::Indeterminate);
+        }
+        // 两端中心相距 200，明确或可能的跨网路径都只能经过中间盘。
+        QCOMPARE(analysis.crossNetContacts.size(),middle && height>100 ? 1 : 0);
+        QCOMPARE(analysis.uncertainCrossNetContacts.size(),middle && height==100 ? 1 : 0);
+        if (middle && height>=100) {
+            const auto& group=height==100 ? analysis.uncertainCrossNetContacts.first() : analysis.crossNetContacts.first();
+            QCOMPARE(group.pads,QList<qsizetype>({0,2})); QCOMPARE(group.padNets,QStringList({"A","B"}));
+            QCOMPARE(group.identities,QStringList({"U1-1","U1-3"}));
+        }
+    }
+    void mixedCrossNetGroupsKeepIndependentEvidence() {
+        const auto parsed=pt::LegacyPcbReader::parse(crossNetBoard(1997,98));
+        QVERIFY(parsed.document && parsed.document->embeddedNetlist);
+        const auto& b=*parsed.document;
+        auto n=*b.embeddedNetlist;
+        // 两个明确组各含一对跨网焊盘，组间仅存在可能路径。
+        n.nets[0].nodes.swapItemsAt(0,1);
+        std::swap(n.nets[0].nodes[0],n.nets[1].nodes[0]);
+        const auto mixed=pt::analyzeCopper(b,n);
+        QCOMPARE(mixed.crossNetContacts.size(),2);
+        QCOMPARE(mixed.crossNetContacts[0].pads,QList<qsizetype>({0,2}));
+        QCOMPARE(mixed.crossNetContacts[1].pads,QList<qsizetype>({1,3}));
+        QCOMPARE(mixed.uncertainCrossNetContacts.size(),1);
+        QCOMPARE(mixed.uncertainCrossNetContacts.first().padNets,QStringList({"Z","Z","A","A"}));
+        n.nets[0].nodes.append(n.nets[0].nodes.first());
+        const auto repeated=pt::analyzeCopper(b,n);
+        QCOMPARE(repeated.uncertainCrossNetContacts.first().pads,QList<qsizetype>({0,1,2,3}));
+        n.nets[1].nodes.append(n.nets[0].nodes.first());
+        const auto conflict=pt::analyzeCopper(b,n);
+        QCOMPARE(conflict.crossNetContacts.size(),1);
+        QCOMPARE(conflict.uncertainCrossNetContacts.size(),1);
+        QCOMPARE(conflict.uncertainCrossNetContacts.first().pads,QList<qsizetype>({0,2,3}));
+        n.nets[1].name=n.nets[0].name;
+        const auto ambiguous=pt::analyzeCopper(b,n);
+        QVERIFY(ambiguous.crossNetContacts.isEmpty()); QVERIFY(ambiguous.uncertainCrossNetContacts.isEmpty());
+        QCOMPARE(ambiguous.nets.first().state,pt::CopperNetState::Indeterminate);
+    }
+    void uncertainCrossNetReportInWindow() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("oblique.pcb")));
+        const auto input=crossNetBoard(1997,98);
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(input),input.size()); file.close();
+        pt::MainWindow window; window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(file.fileName()));
+        auto* browser=window.findChild<pt::NetlistBrowser*>(); QVERIFY(browser);
+        auto* button=browser->findChild<QPushButton*>(QStringLiteral("copperAnalyze")); QVERIFY(button && button->isEnabled());
+        auto* details=browser->findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails")); QVERIFY(details);
+        QSignalSpy done(browser,&pt::NetlistBrowser::copperAnalysisFinished);
+        QTest::mouseClick(button,Qt::LeftButton); QTRY_COMPARE(done.size(),1);
+        const auto text=details->toPlainText();
+        QVERIFY(text.contains(QStringLiteral("明确跨网接触候选 0 组，跨网接触无法确定 1 组")));
+        QVERIFY(text.contains(QStringLiteral("A、Z；焊盘 [网络]：U1-1 [Z], U2-1 [A], U3-1 [Z], U4-1 [A]")));
+        browser->setBoard(nullptr);
+        QVERIFY(!details->toPlainText().contains(QStringLiteral("跨网接触无法确定")));
+    }
+    void padStackStopsAtElementLimit() {
+        const auto parsed=pt::LegacyPcbReader::parse("PCB FILE 4\nFP\n0 0 60 60 1 20 2 9\nX\n"
+            "FP\n0 0 60 60 1 20 2 13\nY\nFV\n80 0 60 20\nFV\n160 0 60 20\nENDPCB\n");
+        QVERIFY(parsed.succeeded());
+        pt::CopperAnalysisLimits limits; limits.maximumElements=2;
+        const auto result=pt::analyzeCopper(*parsed.document,pt::Netlist{},limits);
+        QVERIFY(result.limitReached); QVERIFY(!result.coverageComplete);
+        QCOMPARE(result.modeledPadsAndVias.size(),2);
+        QVERIFY((result.modeledPadsAndVias[0]==pt::PrimitiveId{pt::PrimitiveKind::Pad,1}));
+        QVERIFY((result.modeledPadsAndVias[1]==pt::PrimitiveId{pt::PrimitiveKind::Via,0}));
+    }
+    void padStackCli_data() {
+        QTest::addColumn<int>("layer"); QTest::addColumn<int>("flags"); QTest::addColumn<int>("drill");
+        QTest::addColumn<int>("modeled"); QTest::addColumn<int>("code");
+        QTest::newRow("single") << 1 << 0 << 20 << 1 << 2;
+        QTest::newRow("other-signal") << 6 << 1 << 20 << 1 << 2;
+        QTest::newRow("bridge") << 13 << 1 << 20 << 1 << 0;
+        QTest::newRow("flagged-bridge") << 13 << 2 << 20 << 1 << 3;
+        QTest::newRow("flagged-single") << 1 << 255 << 20 << 1 << 3;
+        QTest::newRow("plane-nine") << 9 << 2 << 20 << 0 << 3;
+        QTest::newRow("plane-ten") << 10 << 255 << 20 << 0 << 3;
+        QTest::newRow("overlay") << 7 << 2 << 20 << 0 << 2;
+        QTest::newRow("no-hole") << 13 << 2 << 0 << 0 << 3;
+        QTest::newRow("no-ring") << 13 << 2 << 60 << 0 << 3;
+        QTest::newRow("via") << 0 << 0 << 20 << 1 << 0;
+        QTest::newRow("solid-via") << 0 << 0 << 0 << 0 << 3;
+        QTest::newRow("via-no-ring") << 0 << 0 << 60 << 0 << 3;
+    }
+    void padStackCli() {
+        QFETCH(int,layer); QFETCH(int,flags); QFETCH(int,drill); QFETCH(int,modeled); QFETCH(int,code);
+        const QByteArray bridge=layer ? "FP\n0 0 60 60 1 "+QByteArray::number(drill)+" "+QByteArray::number(flags)+" "+QByteArray::number(layer)+"\nX\n"
+                                      : "FV\n0 0 60 "+QByteArray::number(drill)+"\n";
+        const QByteArray bytes="PCB FILE 4\nCOMP\nU1\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
+            "CP\n-20 0 6 6 1 0 1 1\n1\nCP\n20 0 6 6 1 0 1 6\n2\nENDCOMP\n"+bridge+"NETDEF\nA\n(\nU1-1\nU1-2\n)\nENDPCB\n";
+        QTemporaryDir dir; QVERIFY(dir.isValid()); QFile file(dir.filePath("stack.pcb"));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        const auto exe=QStandardPaths::findExecutable("pt-copper-check",{QCoreApplication::applicationDirPath()});
+        QVERIFY(!exe.isEmpty()); QProcess process; process.start(exe,{file.fileName()});
+        QVERIFY(process.waitForFinished(15000)); QCOMPARE(process.exitCode(),code);
+        const auto report=QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        QCOMPARE(report["modeled_copper_elements"].toInt(),2+modeled);
+        const auto nets=report["nets"].toArray(); QCOMPARE(nets.size(),1);
+        const int groups=modeled && (!layer || layer==13) ? 1 : 2;
+        QCOMPARE(nets.first().toObject()["definite_groups"].toInt(),groups);
+        QCOMPARE(nets.first().toObject()["possible_groups"].toInt(),groups);
+        const auto stacks=report["pad_stacks"].toArray(); QCOMPARE(stacks.size(),3);
+        const QJsonObject expected{{"layer",layer ? QJsonValue(layer) : QJsonValue(QJsonValue::Null)},
+            {"plane_flags",layer ? QJsonValue(flags) : QJsonValue(QJsonValue::Null)},
+            {"kind",layer ? "pad" : "via"},{"drilled",drill>0},{"input_count",1},{"modeled_count",modeled}};
+        QVERIFY(stacks.contains(expected));
+    }
+
+    void crossNetEnvelopeCli_data() {
+        QTest::addColumn<int>("dx"); QTest::addColumn<int>("dy"); QTest::addColumn<int>("layer");
+        QTest::addColumn<int>("code"); QTest::addColumn<int>("definite"); QTest::addColumn<int>("uncertain");
+        QTest::newRow("overlap") << 1977 << 98 << 1 << 2 << 1 << 0;
+        QTest::newRow("oblique") << 1997 << 98 << 1 << 3 << 0 << 1;
+        QTest::newRow("tangent") << 2000 << 0 << 1 << 3 << 0 << 1;
+        QTest::newRow("envelope-gap") << 2001 << 0 << 1 << 3 << 0 << 1;
+        QTest::newRow("clear") << 2005 << 98 << 1 << 0 << 0 << 0;
+        QTest::newRow("other-layer") << 1977 << 98 << 6 << 0 << 0 << 0;
+    }
+    void crossNetEnvelopeCli() {
+        QFETCH(int,dx); QFETCH(int,dy); QFETCH(int,layer);
+        QFETCH(int,code); QFETCH(int,definite); QFETCH(int,uncertain);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("contact.pcb")));
+        const auto bytes=crossNetBoard(dx,dy,layer);
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        const auto executable=QStandardPaths::findExecutable(QStringLiteral("pt-copper-check"),{QCoreApplication::applicationDirPath()});
+        QVERIFY(!executable.isEmpty());
+        QProcess process; process.start(executable,{file.fileName()}); QVERIFY(process.waitForFinished(15000));
+        QCOMPARE(process.exitCode(),code);
+        const auto report=QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        QCOMPARE(report["connected"].toInt(),2); QCOMPARE(report["indeterminate"].toInt(-1),0);
+        const auto nets=report["nets"].toArray(); QCOMPARE(nets.size(),2);
+        QCOMPARE(nets[0].toObject()["source_line"].toInt(),47);
+        QCOMPARE(nets[1].toObject()["source_line"].toInt(),53);
+        QVERIFY(report["coverage_complete"].toBool());
+        QCOMPARE(report["cross_net_contact_groups"].toInt(-1),definite);
+        QCOMPARE(report["uncertain_cross_net_groups"].toInt(-1),uncertain);
+        QCOMPARE(report["cross_net_contacts"].toArray().size(),definite);
+        QCOMPARE(report["uncertain_cross_net_contacts"].toArray().size(),uncertain);
+        if (definite || uncertain) {
+            const auto group=report[definite?"cross_net_contacts":"uncertain_cross_net_contacts"].toArray().first().toObject();
+            QCOMPARE(group["nets"].toArray(),QJsonArray({"A","Z"}));
+            QCOMPARE(group["pad_numbers_1_based"].toArray(),QJsonArray({1,2,3,4}));
+            QCOMPARE(group["pad_identities"].toArray(),QJsonArray({"U1-1","U2-1","U3-1","U4-1"}));
+            QCOMPARE(group["pad_nets"].toArray(),QJsonArray({"Z","A","Z","A"}));
+        }
+        QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),bytes);
     }
     void cliReportsModelStateAndInvalidInputs() {
         QTemporaryDir dir;QFile pcb(dir.filePath(QStringLiteral("board.pcb")));QVERIFY(pcb.open(QIODevice::WriteOnly));pcb.write(pcbBytes());pcb.close();

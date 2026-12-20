@@ -1,5 +1,6 @@
 #include "io/LegacyNetlistReader.h"
 #include "io/LegacyPcbReader.h"
+#include "io/LegacyPcbWriter.h"
 #include "io/LegacyPcbInspector.h"
 #include "application/NetlistMapping.h"
 #include "ui/MainWindow.h"
@@ -12,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -19,8 +21,12 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThreadPool>
+#include <QRunnable>
 #include <QtTest/QTest>
 
 namespace {
@@ -55,6 +61,90 @@ private slots:
         QTest::newRow("empty")<<QByteArray();
     }
     void invalidExternal() { QFETCH(QByteArray,input);const auto result=pt::LegacyNetlistReader::parse(input);QVERIFY(!result.succeeded());QVERIFY(!result.netlist); }
+    void displayCollisionsDoNotResolveAsciiPinsOrChangeSavedBytes() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFile boardFile(dir.filePath(QStringLiteral("测试板.pcb")));
+        auto bytes = pcb("FT\n0 0 10 10 12 1\n");
+        bytes.replace("\n1\nCP", "\n\x82\nCP");
+        bytes.replace("\n2\nENDCOMP", "\n\x83\nENDCOMP");
+        bytes.replace("Value", QByteArray::fromHex("c3a9"));
+        QVERIFY(boardFile.open(QIODevice::WriteOnly));
+        QCOMPARE(boardFile.write(bytes), bytes.size()); boardFile.close();
+        const auto loaded = pt::LegacyPcbReader::readFile(boardFile.fileName());
+        QVERIFY2(loaded.succeeded(), qPrintable(loaded.error));
+        const auto& board = *loaded.document;
+        QCOMPARE(board.sourceBytes, bytes);
+        QCOMPARE(board.pads.size(), 2);
+        const QString replacement(1, QChar::ReplacementCharacter);
+        QCOMPARE(board.pads[0].name, replacement);
+        QCOMPARE(board.pads[1].name, replacement);
+        QCOMPARE(board.components.first().comment, replacement.repeated(2));
+        QVERIFY(board.warnings.join('\n').contains(QStringLiteral("代码页")));
+
+        QFile netFile(dir.filePath(QStringLiteral("网络.net")));
+        const QByteArray ascii = "(\nGND\nU1-?\nU1-1\n)\n";
+        QVERIFY(netFile.open(QIODevice::WriteOnly));
+        QCOMPARE(netFile.write(ascii), ascii.size()); netFile.close();
+        const auto network = pt::LegacyNetlistReader::readFile(netFile.fileName());
+        QVERIFY2(network.succeeded(), qPrintable(network.error));
+        const auto mapped = pt::mapNetlist(*network.netlist, &board);
+        QCOMPARE(mapped.missing, 2); QCOMPARE(mapped.resolved, 0);
+        QVERIFY(mapped.nets.first().uniquePads.isEmpty());
+
+        auto moved = board;
+        moved.tracks.first().start += QPointF(2, 3);
+        moved.tracks.first().end += QPointF(2, 3);
+        const auto path = dir.filePath(QStringLiteral("移动后.pcb"));
+        const auto saved = pt::LegacyPcbWriter::saveAs(path, board, moved);
+        QVERIFY2(saved.succeeded(), qPrintable(saved.error));
+        const auto reopened = pt::LegacyPcbReader::readFile(path);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        auto expected = bytes;
+        expected.replace("FT\n0 0 10 10", "FT\n2 3 12 13");
+        QCOMPARE(reopened.document->sourceBytes, expected);
+        QVERIFY(boardFile.open(QIODevice::ReadOnly)); QCOMPARE(boardFile.readAll(), bytes);
+    }
+    void replacementCharacterIsNeverAnElectricalKey_data() {
+        QTest::addColumn<bool>("inDesignator");
+        QTest::newRow("pad") << false;
+        QTest::newRow("component") << true;
+    }
+    void replacementCharacterIsNeverAnElectricalKey() {
+        QFETCH(bool, inDesignator);
+        auto bytes = pcb();
+        if (inDesignator) bytes.replace("\nU1\n", "\nU\x82\n");
+        else bytes.replace("\n1\nCP", "\n\x82\nCP");
+        const auto board = pt::LegacyPcbReader::parse(bytes);
+        QVERIFY2(board.succeeded(), qPrintable(board.error));
+        const auto key = board.document->components.first().designator + QLatin1Char('-')
+            + board.document->pads.first().name;
+        QVERIFY(key.contains(QChar::ReplacementCharacter));
+        pt::Netlist network;
+        pt::Net signal;
+        signal.name = QStringLiteral("GND");
+        signal.nodes.append(pt::NetNode{key, 1});
+        network.nets.append(signal);
+        const auto mapped = pt::mapNetlist(network, board.document.get());
+        QCOMPARE(mapped.resolved, 0);
+        QCOMPARE(mapped.missing, 1);
+        QVERIFY(mapped.nets.first().nodes.first().pads.isEmpty());
+        QVERIFY(mapped.nets.first().uniquePads.isEmpty());
+    }
+    void nonAsciiNetFieldsFailWithoutPartialResults_data() {
+        QTest::addColumn<QByteArray>("external");
+        QTest::addColumn<QByteArray>("embedded");
+        QTest::newRow("name") << QByteArray("(\nG\x82\nU1-1\n)\n") << QByteArray("NETDEF\nG\x82\n(\nU1-1\n)\n");
+        QTest::newRow("utf8-node") << QByteArray("(\nN\nU1-\xc3\xa9\n)\n") << QByteArray("NETDEF\nN\n(\nU1-\xc3\xa9\n)\n");
+        QTest::newRow("comment-metadata") << QByteArray("[\nU1\nDIP\n\x83\n]\n") << QByteArray("NETDEF\nN\n[\n\x83\n]\n(\nU1-1\n)\n");
+        QTest::newRow("extra-node-metadata") << QByteArray("[\nU1\nDIP\nV\n\x82\n]\n") << QByteArray("NETDEF\nN\n(\nU1-1\n{\n\x82\n}\n)\n");
+    }
+    void nonAsciiNetFieldsFailWithoutPartialResults() {
+        QFETCH(QByteArray, external); QFETCH(QByteArray, embedded);
+        const auto network = pt::LegacyNetlistReader::parse(net() + external);
+        QVERIFY(!network.netlist); QVERIFY(network.error.contains(QStringLiteral("ASCII")));
+        const auto board = pt::LegacyPcbReader::parse(pcb(embedded));
+        QVERIFY(!board.document); QVERIFY(board.error.contains(QStringLiteral("ASCII")));
+    }
     void embeddedKeepsMetadataAndContinuesGeometry() {
         const QByteArray block="NETDEF\nGND\n[\noriginal metadata\n]\n(\nU1-1\n{\nraw node table\n}\nU1-2\n)\nFT\n0 0 100 0 12 1\n";
         const auto result=pt::LegacyPcbReader::parse(pcb(block));QVERIFY2(result.succeeded(),qPrintable(result.error));
@@ -63,6 +153,84 @@ private slots:
         QCOMPARE(network.nets[0].sourceLine,17); QCOMPARE(network.nets[0].nodes[0].sourceLine,22);
         QVERIFY(network.nets[0].metadata.contains("original metadata"));QVERIFY(network.nets[0].metadata.contains("raw node table"));
         QCOMPARE(pt::mapNetlist(network,result.document.get()).resolved,2);
+    }
+    void failedEmbeddedSectionReturnsNoPartialNet_data() {
+        QTest::addColumn<QByteArray>("tail");
+        QTest::newRow("missing-close") << QByteArray();
+        QTest::newRow("nested-node-list") << QByteArray("(\n)\n");
+        QTest::newRow("unclosed-block") << QByteArray("{\nraw\n");
+        QTest::newRow("wrong-block-end") << QByteArray("{\nraw\n]\n)\n");
+        QTest::newRow("premature-netdef") << QByteArray("[\nNETDEF\n]\n)\n");
+        QTest::newRow("premature-endpcb") << QByteArray("[\nENDPCB\n]\n)\n");
+        QTest::newRow("spaced-node") << QByteArray("U1-A B\n)\n");
+    }
+    void failedEmbeddedSectionReturnsNoPartialNet() {
+        QFETCH(QByteArray,tail);
+        const QByteArray block="NETDEF\nA\n[\nX\n]\n(\nU1-1\n"+tail;
+        const auto result=pt::LegacyNetlistReader::readEmbedded(block,7,1);
+        QVERIFY(!result.error.isEmpty());
+        QCOMPARE(result.nextOffset,0); QCOMPARE(result.nextLine,0);
+        const auto board=pt::LegacyPcbReader::parseWithLayout(pcb(block));
+        QVERIFY(!board.document); QVERIFY(board.layout.topLevelRecords.isEmpty());
+        QVERIFY(!board.layout.insertion.isValid());
+        QVERIFY(result.net.name.isEmpty()); QVERIFY(result.net.nodes.isEmpty());
+        QVERIFY(result.net.metadata.isEmpty()); QVERIFY(result.net.metadataBlocks.isEmpty());
+        QCOMPARE(result.net.sourceLine,0);
+    }
+    void sameMetadataAndNodeLinesStillDistinguishListPosition() {
+        const auto before=pt::LegacyNetlistReader::readEmbedded("N\n[\nX\n]\n(\nU1-1\n)\n",0,0);
+        const auto inside=pt::LegacyNetlistReader::readEmbedded("N\n(\n[\nX\n]\nU1-1\n)\n",0,0);
+        QVERIFY(before.error.isEmpty()); QVERIFY(inside.error.isEmpty());
+        QCOMPARE(before.net.metadata,inside.net.metadata);
+        QCOMPARE(before.net.nodes.first().sourceLine,inside.net.nodes.first().sourceLine);
+        QCOMPARE(before.net.metadataBlocks.size(),1); QCOMPARE(inside.net.metadataBlocks.size(),1);
+        QCOMPARE(before.net.metadataBlocks.first().precedingNodes,-1);
+        QCOMPARE(inside.net.metadataBlocks.first().precedingNodes,0);
+        QCOMPARE(before.net.metadataBlocks.first().sectionOffset,2);
+        QCOMPARE(inside.net.metadataBlocks.first().sectionOffset,4);
+    }
+    void metadataRangesSurviveEarlierTrackDeletion() {
+        const QByteArray first="FT\r\n0 0 10 10 1 1\r\n";
+        const QByteArray last="FT\n10 0 20 10 1 1\n";
+        const QByteArray network="\t[ \r\nFT\r\n0 0 12 12 1 1\ntext ENDPCB\r\n ]\r\n";
+        const QByteArray between="{\nU9-9\n}\n";
+        const QByteArray tail="[\r\n]\r\n";
+        const QByteArray body="N\r\n"+network+"(\nU1-1\n"+between+"U1-2\r\n"+tail+")\r\n";
+        const auto bytes=pcb(first+"NETDEF\n"+body+last);
+        const auto loaded=pt::LegacyPcbReader::parseWithLayout(bytes);
+        QVERIFY2(loaded.succeeded(),qPrintable(loaded.error));
+        const auto& board=*loaded.document;
+        QVERIFY(board.embeddedNetlist); QCOMPARE(board.tracks.size(),2);
+        const auto& net=board.embeddedNetlist->nets.first();
+        QCOMPARE(net.metadata,network+between+tail);
+        QCOMPARE(net.metadataBlocks.size(),3);
+        const QByteArray blocks[]={network,between,tail};
+        const int positions[]={-1,1,2};
+        for (int i=0;i<3;++i) {
+            const auto& block=net.metadataBlocks[i];
+            QCOMPARE(block.precedingNodes,positions[i]);
+            QCOMPARE(bytes.mid(bytes.indexOf(body)+block.sectionOffset,block.byteCount),blocks[i]);
+        }
+        QCOMPARE(net.nodes.size(),2);
+        QCOMPARE(pt::mapNetlist(*board.embeddedNetlist,&board).resolved,2);
+        const auto following=bytes.indexOf(last);
+        QCOMPARE(loaded.layout.topLevelRecords[2].endOffset,following);
+        QCOMPARE(loaded.layout.topLevelRecords[3].beginOffset,following);
+        QCOMPARE(board.tracks.last().source.line,bytes.left(following).count('\n')+1);
+        auto current=board;
+        current.tracks.removeFirst();
+        const auto output=pt::LegacyPcbWriter::prepare(board,current);
+        QVERIFY2(output.succeeded(),qPrintable(output.error));
+        QCOMPARE(output.bytes,pcb("NETDEF\n"+body+last));
+        const auto reopened=pt::LegacyPcbReader::parse(output.bytes);
+        QVERIFY(reopened.succeeded());
+        const auto& reloaded=reopened.document->embeddedNetlist->nets.first();
+        QCOMPARE(reloaded.sourceLine,net.sourceLine-2);
+        QVERIFY(reloaded.metadataBlocks==net.metadataBlocks);
+        auto forged=std::make_shared<pt::Netlist>(*current.embeddedNetlist);
+        forged->nets.first().metadataBlocks[1].precedingNodes=0;
+        current.embeddedNetlist=forged;
+        QVERIFY(!pt::LegacyPcbWriter::prepare(board,current).succeeded());
     }
     void badEmbeddedNeverReturnsPartialBoard_data() {
         QTest::addColumn<QByteArray>("block");
@@ -120,8 +288,8 @@ private slots:
         pt::MainWindow window;window.show();window.activateWindow();QVERIFY(QTest::qWaitForWindowExposed(&window));QVERIFY(QTest::qWaitForWindowActive(&window));QVERIFY(window.inspectFile(boardFile.fileName()));
         auto* browser=window.findChild<pt::NetlistBrowser*>();auto* canvas=window.findChild<pt::BoardCanvas*>();
         QVERIFY(browser->loadFile(netFile.fileName()));QCOMPARE(canvas->netPads().size(),2);
-        auto* nodes=browser->findChild<QListWidget*>(QStringLiteral("netlistNodes"));QCOMPARE(nodes->count(),2);
-        browser->show();browser->raise();nodes->setCurrentRow(1);nodes->setFocus();QTest::keyClick(nodes,Qt::Key_Return);
+        auto* nodes=browser->findChild<QListView*>(QStringLiteral("netlistNodes"));QCOMPARE(nodes->model()->rowCount(),2);
+        browser->show();browser->raise();nodes->setCurrentIndex(nodes->model()->index(1,0));nodes->setFocus();QTest::keyClick(nodes,Qt::Key_Return);
         QVERIFY(canvas->selection());QCOMPARE(canvas->selection()->index,1);
         QVERIFY((canvas->boardToScreen({100,0})-QPointF(canvas->rect().center())).manhattanLength()<1e-6);
         auto* search=browser->findChild<QLineEdit*>(QStringLiteral("netlistSearch"));search->setText(QStringLiteral("[") );QVERIFY(canvas->netPads().isEmpty());search->clear();QCOMPARE(canvas->netPads().size(),2);
@@ -159,6 +327,131 @@ private slots:
         QVERIFY(!browser.netlist());
     }
 
+    void discardedReadDoesNotResetCurrentNetwork_data() {
+        QTest::addColumn<bool>("replaceBoard");
+        QTest::newRow("换板") << true;
+        QTest::newRow("移除外部网表") << false;
+    }
+    void discardedReadDoesNotResetCurrentNetwork() {
+        QFETCH(bool, replaceBoard);
+        const auto current = pt::LegacyPcbReader::parse(pcb("NETDEF\nFIRST\n(\nU1-1\n)\nNETDEF\nSECOND\n(\nU1-2\n)\n"));
+        QVERIFY2(current.succeeded(), qPrintable(current.error));
+        const auto initial = pt::LegacyPcbReader::parse(pcb());
+        QVERIFY(initial.succeeded());
+        QTemporaryDir dir;
+        QFile file(dir.filePath(QStringLiteral("old.net")));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(net()), net().size()); file.close();
+        pt::NetlistBrowser browser;
+        browser.setBoard(replaceBoard ? initial.document : current.document);
+        QVERIFY(browser.loadFile(file.fileName()));
+        auto* pool = QThreadPool::globalInstance();
+        QVERIFY(pool->waitForDone(5000));
+        const auto threads = pool->maxThreadCount();
+        pool->setMaxThreadCount(1);
+        QSemaphore entered, release;
+        const auto restore = qScopeGuard([&] { release.release(); pool->waitForDone(); pool->setMaxThreadCount(threads); });
+        pool->start(QRunnable::create([&] { entered.release(); release.acquire(); }));
+        QVERIFY(entered.tryAcquire(1, 5000));
+        QSignalSpy loaded(&browser, &pt::NetlistBrowser::netlistLoaded);
+        browser.requestFile(file.fileName());
+        auto* watcher = browser.findChild<QFutureWatcherBase*>(); QVERIFY(watcher);
+        QSignalSpy destroyed(watcher, &QObject::destroyed);
+        auto* open = browser.findChild<QPushButton*>(QStringLiteral("netlistOpen"));
+        auto* clear = browser.findChild<QPushButton*>(QStringLiteral("netlistClear"));
+        auto* copper = browser.findChild<QPushButton*>(QStringLiteral("copperAnalyze"));
+        QVERIFY(!open->isEnabled()); QVERIFY(clear->isEnabled()); QVERIFY(!copper->isEnabled());
+        if (replaceBoard) browser.setBoard(current.document); else browser.clearExternal();
+        auto* search = browser.findChild<QLineEdit*>(QStringLiteral("netlistSearch"));
+        auto* networks = browser.findChild<QListWidget*>(QStringLiteral("netlistNets"));
+        auto* nodes = browser.findChild<QListView*>(QStringLiteral("netlistNodes"));
+        auto* details = browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        auto* status = browser.findChild<QLabel*>(QStringLiteral("netlistStatus"));
+        QSignalSpy highlighted(&browser, &pt::NetlistBrowser::padsHighlighted);
+        search->setText(QStringLiteral("SECOND"));
+        QCOMPARE(networks->currentRow(), 1); QCOMPARE(nodes->model()->rowCount(), 1);
+        nodes->setCurrentIndex(nodes->model()->index(0,0));
+        QVERIFY(!highlighted.isEmpty()); QCOMPARE(highlighted.last().first().value<QList<qsizetype>>(), QList<qsizetype>{1});
+        highlighted.clear();
+        const auto currentDetails = details->toPlainText();
+        const auto currentStatus = status->text();
+        release.release(); QTRY_COMPARE(destroyed.size(), 1);
+        QCOMPARE(loaded.size(), 0); QCOMPARE(browser.netlist(), current.document->embeddedNetlist.get());
+        QCOMPARE(search->text(), QStringLiteral("SECOND")); QCOMPARE(networks->currentRow(), 1);
+        QCOMPARE(nodes->currentIndex().row(), 0); QCOMPARE(highlighted.size(), 0);
+        QCOMPARE(details->toPlainText(), currentDetails); QCOMPARE(status->text(), currentStatus);
+        QVERIFY(open->isEnabled()); QVERIFY(!clear->isEnabled()); QVERIFY(copper->isEnabled());
+    }
+
+    void netStatusKeepsCanvas_data() {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("length");
+        for (int width : {1440,1100}) {
+            for (int length : {1,96}) {
+                QTest::addRow("%d-%d",width,length) << width << length;
+            }
+        }
+    }
+    void netStatusKeepsCanvas() {
+        QFETCH(int,width);
+        QFETCH(int,length);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto write=[](const QString& path,const QByteArray& bytes) {
+            QFile file(path);
+            return file.open(QIODevice::NewOnly|QIODevice::WriteOnly) && file.write(bytes)==bytes.size();
+        };
+        const auto board=dir.filePath(QStringLiteral("one.pcb"));
+        const auto valid=dir.filePath(QString(length,QLatin1Char('A'))+QStringLiteral(".net"));
+        const auto bad=dir.filePath(QStringLiteral("bad.net"));
+        QVERIFY(write(board,pcb("FT\n0 0 100 0 10 1 42\n")));
+        QVERIFY(write(valid,net()));
+        QVERIFY(write(bad,"(\nBROKEN\nU1-1\n"));
+        pt::MainWindow window;
+        QVERIFY(window.inspectFile(board));
+        auto* browser=window.findChild<pt::NetlistBrowser*>();
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QVERIFY(browser && canvas);
+        auto* status=browser->findChild<QLabel*>(QStringLiteral("netlistStatus"));
+        QVERIFY(status);
+        window.resize(width,width==1440?850:760);
+        window.show();browser->raise();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTest::qWait(40);
+        const auto initial=canvas->geometry();
+        const auto dock=browser->geometry();
+        const auto point=[&] {return canvas->mapTo(&window,canvas->boardToScreen({50,0}).toPoint());};
+        const auto hit=point();
+        const auto verify=[&](const char* stage) {
+            QTest::qWait(40);
+            QVERIFY2(browser->geometry()==dock,stage);
+            QVERIFY2(canvas->geometry()==initial,stage);
+            QVERIFY2(point()==hit,stage);
+            QVERIFY2(status->isVisible() && status->height()>=status->heightForWidth(status->width()),stage);
+        };
+        verify("初始");
+        QVERIFY(browser->loadFile(valid));
+        verify("成功");
+        QSignalSpy loaded(browser,&pt::NetlistBrowser::netlistLoaded);
+        browser->requestFile(bad);
+        QTRY_COMPARE(loaded.size(),1);
+        QVERIFY(!loaded.first().first().toBool());
+        QVERIFY(status->text().contains(valid) && status->text().contains(QStringLiteral("载入失败")));
+        verify("失败");
+        if (length>1) {
+            // 长文件名没有词间断点；仅限制横向伸展会造成实际内容被裁掉。
+            const auto bounds=status->fontMetrics().boundingRect(QRect(0,0,status->width(),0),
+                                                                 Qt::TextWrapAnywhere,status->text());
+            QVERIFY(status->height()>=bounds.height());
+        }
+        QTest::mouseClick(window.windowHandle(),Qt::LeftButton,Qt::NoModifier,hit);
+        QVERIFY(canvas->selection() && canvas->selection()->kind==pt::PrimitiveKind::Track && canvas->selection()->index==0);
+        QVERIFY(browser->loadFile(valid));
+        verify("恢复");
+        browser->clearExternal();
+        verify("清空");
+        QVERIFY(status->text().startsWith(QStringLiteral("尚无网表。")));
+    }
+
     void failedReplacementPreservesSourceSelectionAndCopper_data() {
         QTest::addColumn<bool>("asynchronous");QTest::addColumn<bool>("useInternal");
         QTest::newRow("sync-external") << false << false;
@@ -183,18 +476,18 @@ private slots:
         auto* source=browser.findChild<QComboBox*>(QStringLiteral("netlistSource"));
         auto* search=browser.findChild<QLineEdit*>(QStringLiteral("netlistSearch"));
         auto* nets=browser.findChild<QListWidget*>(QStringLiteral("netlistNets"));
-        auto* nodes=browser.findChild<QListWidget*>(QStringLiteral("netlistNodes"));
+        auto* nodes=browser.findChild<QListView*>(QStringLiteral("netlistNodes"));
         auto* details=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
         auto* status=browser.findChild<QLabel*>(QStringLiteral("netlistStatus"));
         source->setCurrentIndex(source->findData(useInternal?0:1));
         search->setText(useInternal?QStringLiteral("INTERNAL"):QStringLiteral("GND"));
-        nodes->setCurrentRow(1);
+        nodes->setCurrentIndex(nodes->model()->index(1,0));
         QSignalSpy analyzed(&browser,&pt::NetlistBrowser::copperAnalysisFinished);
         browser.runCopperAnalysis();QTRY_COMPARE(analyzed.size(),1);
         const auto* previous=browser.netlist();const auto text=details->toPlainText();
         const auto query=search->text();const auto sourceIndex=source->currentIndex();
-        const auto netRow=nets->currentRow();const auto nodeRow=nodes->currentRow();
-        const auto nodeText=nodes->item(0)->text();
+        const auto netRow=nets->currentRow();const auto nodeRow=nodes->currentIndex().row();
+        const auto nodeText=nodes->model()->index(0,0).data().toString();
         QSignalSpy loaded(&browser,&pt::NetlistBrowser::netlistLoaded);
         QSignalSpy highlights(&browser,&pt::NetlistBrowser::padsHighlighted);
         const auto load=[&](const QString& path) {
@@ -206,8 +499,8 @@ private slots:
             load(path);QVERIFY(!loaded.last()[0].toBool());
             QCOMPARE(browser.netlist(),previous);QCOMPARE(source->count(),2);
             QCOMPARE(source->currentIndex(),sourceIndex);QCOMPARE(search->text(),query);
-            QCOMPARE(nets->currentRow(),netRow);QCOMPARE(nodes->currentRow(),nodeRow);
-            QCOMPARE(nodes->count(),2);QCOMPARE(nodes->item(0)->text(),nodeText);
+            QCOMPARE(nets->currentRow(),netRow);QCOMPARE(nodes->currentIndex().row(),nodeRow);
+            QCOMPARE(nodes->model()->rowCount(),2);QCOMPARE(nodes->model()->index(0,0).data().toString(),nodeText);
             QCOMPARE(browser.mapping().resolved,2);QCOMPARE(details->toPlainText(),text);
             QCOMPARE(highlights.size(),0);
             QVERIFY(status->text().contains(QStringLiteral("载入失败")));
@@ -223,7 +516,7 @@ private slots:
         load(replacement);QVERIFY(loaded.last()[0].toBool());
         QVERIFY(!browser.netlist()->embedded);QCOMPARE(browser.netlist()->filePath,replacement);
         QCOMPARE(browser.netlist()->nets[0].name,QStringLiteral("REPLACEMENT"));
-        QVERIFY(search->text().isEmpty());QCOMPARE(nodes->count(),1);
+        QVERIFY(search->text().isEmpty());QCOMPARE(nodes->model()->rowCount(),1);
         QVERIFY(!details->toPlainText().contains(QStringLiteral("当前工作文档修订")));
         browser.clearExternal();QVERIFY(browser.netlist()->embedded);QCOMPARE(source->count(),1);
         QVERIFY(!status->text().contains(QStringLiteral("已保留")));
@@ -264,6 +557,48 @@ private slots:
         QCOMPARE(pt::mapNetlist(*negativePin.netlist,board.get()).resolved,1);
     }
 
+    void footprintSummary_data() {
+        QTest::addColumn<QByteArray>("declarations"); QTest::addColumn<QByteArray>("nets");
+        QTest::addColumn<int>("code"); QTest::addColumn<int>("same"); QTest::addColumn<int>("different");
+        QTest::addColumn<int>("unknown"); QTest::addColumn<int>("absent");
+        const QByteArray decl="[\nU1\nDIP\nOther\n]\n", changed="[\nU1\nDIP \nValue\n]\n";
+        const QByteArray two="(\nA\nU1-1\nU1-2\n)\n";
+        QTest::addColumn<int>("conflicts"); QTest::addColumn<QByteArray>("input");
+        QTest::newRow("comment-only") << decl << two << 0 << 2 << 0 << 0 << 0 << 0 << pcb();
+        QTest::newRow("space") << changed << two << 0 << 0 << 2 << 0 << 0 << 0 << pcb();
+        QTest::newRow("no-declaration") << QByteArray() << two << 0 << 0 << 0 << 0 << 2 << 0 << pcb();
+        QTest::newRow("empty-name") << QByteArray("[\nU1\n\nV\n]\n") << two << 0 << 0 << 0 << 2 << 0 << 0 << pcb();
+        QTest::newRow("high-byte") << decl << two << 0 << 0 << 0 << 2 << 0 << 0 << pcb().replace("DIP","D\x82");
+        QTest::newRow("duplicate-declaration") << decl+decl << two << 2 << 0 << 0 << 0 << 0 << 0 << pcb();
+        QTest::newRow("conflict") << changed << two+"(\nB\nU1-1\n)\n" << 2 << 0 << 1 << 0 << 0 << 2 << pcb();
+        QTest::newRow("duplicate-node") << decl << QByteArray("(\nA\nU1-1\nU1-1\n)\n") << 0 << 1 << 0 << 0 << 0 << 0 << pcb();
+        QTest::newRow("missing-node") << QByteArray() << QByteArray("(\nA\nU1-3\n)\n") << 2 << 0 << 0 << 0 << 0 << 0 << pcb();
+    }
+    void footprintSummary() {
+        QFETCH(QByteArray,declarations); QFETCH(QByteArray,nets); QFETCH(int,code);
+        QFETCH(int,same); QFETCH(int,different); QFETCH(int,unknown); QFETCH(int,absent);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFETCH(QByteArray,input); QFETCH(int,conflicts);
+        QFile board(dir.filePath("a.pcb")), file(dir.filePath("a.net"));
+        QVERIFY(board.open(QIODevice::WriteOnly)); QCOMPARE(board.write(input),input.size()); board.close();
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(declarations+nets),declarations.size()+nets.size()); file.close();
+        const auto exe=QStandardPaths::findExecutable("pt-netlist-check",{QCoreApplication::applicationDirPath()});
+        QVERIFY(!exe.isEmpty()); QProcess process;
+        process.start(exe,{file.fileName(),board.fileName()}); QVERIFY(process.waitForFinished(10000)); QCOMPARE(process.exitCode(),code);
+        const auto report=QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        const auto summary=report["assigned_pad_footprints"].toObject();
+        QCOMPARE(summary["same_name"].toInt(-1),same); QCOMPARE(summary["different_name"].toInt(-1),different);
+        QCOMPARE(summary["unknown_name"].toInt(-1),unknown); QCOMPARE(summary["undeclared"].toInt(-1),absent);
+        QCOMPARE(summary["nets_with_different_name"].toInt(-1),different ? 1 : 0);
+        const auto parsed=pt::LegacyPcbReader::parse(input); QVERIFY(parsed.succeeded());
+        QCOMPARE(report["board_sha256"].toString(),parsed.document->sha256);
+        process.start(exe,{file.fileName()}); QVERIFY(process.waitForFinished(10000));
+        QCOMPARE(process.exitCode(),conflicts ? 2 : 0);
+        const auto standalone=QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        QCOMPARE(standalone["conflicting"].toInt(-1),conflicts);
+        QVERIFY(standalone["assigned_pad_footprints"].isNull()); QVERIFY(standalone["board_sha256"].isNull());
+    }
+
     void diagnosticToolExitCodesAndReadOnlyInputs() {
         QTemporaryDir dir;
         QFile boardFile(dir.filePath(QStringLiteral("board.pcb")));QVERIFY(boardFile.open(QIODevice::WriteOnly));boardFile.write(pcb());boardFile.close();
@@ -276,6 +611,201 @@ private slots:
         process.start(executable,{netFile.fileName(),boardFile.fileName()});QVERIFY(process.waitForFinished(10000));QCOMPARE(process.exitCode(),2);
         QVERIFY(netFile.open(QIODevice::WriteOnly));netFile.write("invalid");netFile.close();
         process.start(executable,{netFile.fileName(),boardFile.fileName()});QVERIFY(process.waitForFinished(10000));QCOMPARE(process.exitCode(),1);
+    }
+
+    void trackEditReusesOnlyUnchangedPinInputs() {
+        const auto board=pt::LegacyPcbReader::parse(pcb("FT\n0 0 100 0 10 1\n"));
+        QVERIFY(board.succeeded());
+        QTemporaryDir dir;
+        QFile file(dir.filePath("A.NET"));
+        QVERIFY(file.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        QCOMPARE(file.write(net()),net().size());
+        file.close();
+        pt::BoardEditSession edits;
+        edits.reset(board.document);
+        pt::NetlistBrowser browser;
+        browser.setBoard(edits.document());
+        QVERIFY(browser.loadFile(file.fileName()));
+        const auto previous=browser.mapping().nets;
+        const auto* source=browser.netlist();
+        auto* nodes=browser.findChild<QListView*>("netlistNodes");
+        auto* search=browser.findChild<QLineEdit*>("netlistSearch");
+        QVERIFY(nodes && search);
+        const auto firstPad=[&] { return nodes->model()->index(0,0).data(Qt::UserRole).toLongLong(); };
+        QCOMPARE(firstPad(),0);
+        search->setText("missing");
+        QVERIFY(edits.moveTrack({pt::PrimitiveKind::Track,0},edits.revision(),{10,0}));
+        browser.setBoard(edits.document(),true);
+        QVERIFY(browser.mapping().nets.constData()==previous.constData());
+        QVERIFY(search->text().isEmpty());
+        QCOMPARE(firstPad(),0);
+        QVERIFY(edits.undo());
+        browser.setBoard(edits.document(),true);
+        QVERIFY(browser.mapping().nets.constData()==previous.constData());
+        auto swapped=std::make_shared<pt::BoardDocument>(*edits.document());
+        swapped->pads.swapItemsAt(0,1);
+        browser.setBoard(swapped,true);
+        QCOMPARE(browser.netlist(),source);
+        QCOMPARE(firstPad(),1);
+        auto changed=std::make_shared<pt::BoardDocument>(*swapped);
+        changed->components[0].footprint="OTHER";
+        browser.setBoard(changed,true);
+        QVERIFY(browser.mapping().diagnostics.join('\n').contains(QStringLiteral("封装差异")));
+        auto renamed=std::make_shared<pt::BoardDocument>(*changed);
+        renamed->components[0].designator="U2";
+        browser.setBoard(renamed,true);
+        QCOMPARE(firstPad(),-1);
+        QCOMPARE(browser.mapping().missing,2);
+        browser.setBoard({},true);
+        QCOMPARE(browser.mapping().missing,0);
+        QCOMPARE(browser.mapping().resolved,0);
+        browser.setBoard(edits.document(),true);
+        QCOMPARE(browser.mapping().resolved,2);
+        QCOMPARE(firstPad(),0);
+    }
+
+    void nodeResetCannotRestoreReplacedBoard_data() {
+        QTest::addColumn<bool>("beforeReset");
+        QTest::newRow("before-reset") << true;
+        QTest::newRow("after-reset") << false;
+    }
+    void nodeResetCannotRestoreReplacedBoard() {
+        QFETCH(bool,beforeReset);
+        const auto board=pt::LegacyPcbReader::parse(pcb("NETDEF\nA\n(\nU1-1\n)\nNETDEF\nB\n(\nU1-2\n)\n"));
+        QVERIFY(board.succeeded());
+        pt::NetlistBrowser browser;
+        browser.setBoard(board.document);
+        auto* nodes=browser.findChild<QListView*>("netlistNodes");
+        auto* nets=browser.findChild<QListWidget*>("netlistNets");
+        auto* details=browser.findChild<QPlainTextEdit*>("netlistDetails");
+        QVERIFY(nodes && nets && details);
+        QSignalSpy highlights(&browser,&pt::NetlistBrowser::padsHighlighted);
+        const auto reset=beforeReset ? &QAbstractItemModel::modelAboutToBeReset : &QAbstractItemModel::modelReset;
+        connect(nodes->model(),reset,&browser,[&]{
+            browser.setBoard({});
+        },Qt::SingleShotConnection);
+        nets->setCurrentRow(1);
+        QVERIFY(!browser.netlist());
+        QVERIFY(browser.mapping().nets.isEmpty());
+        QCOMPARE(nodes->model()->rowCount(),0);
+        QCOMPARE(nets->count(),0);
+        QVERIFY(!details->toPlainText().contains(QStringLiteral("网络：")));
+        QVERIFY(!highlights.isEmpty() && highlights.last().first().value<QList<qsizetype>>().isEmpty());
+    }
+
+    void changedEmbeddedSourceInvalidatesSharedPins() {
+        const auto board=pt::LegacyPcbReader::parse(pcb("NETDEF\nFIRST\n(\nU1-1\n)\n"));
+        const auto other=pt::LegacyPcbReader::parse(pcb("NETDEF\nSECOND\n(\nU1-2\n)\n"));
+        QVERIFY(board.succeeded() && other.succeeded());
+        pt::NetlistBrowser browser;
+        browser.setBoard(board.document);
+        auto next=std::make_shared<pt::BoardDocument>(*board.document);
+        next->embeddedNetlist=other.document->embeddedNetlist;
+        browser.setBoard(next,true);
+        QCOMPARE(browser.mapping().nets.first().name,QStringLiteral("SECOND"));
+        QCOMPARE(browser.mapping().nets.first().uniquePads,QList<qsizetype>{1});
+    }
+
+    void filterPreservesSourceOrderAndNodeIdentity() {
+        const auto board=pt::LegacyPcbReader::parse(pcb(
+            "NETDEF\nZA[\n(\nU1-1\n)\nNETDEF\na[\n(\nU1-2\n)\nNETDEF\nOTHER\n(\nX-1\n)\n"));
+        QVERIFY(board.succeeded());
+        pt::NetlistBrowser browser;
+        browser.setBoard(board.document);
+        auto* search=browser.findChild<QLineEdit*>("netlistSearch");
+        auto* nets=browser.findChild<QListWidget*>("netlistNets");
+        auto* nodes=browser.findChild<QListView*>("netlistNodes");
+        auto* status=browser.findChild<QLabel*>("netlistStatus");
+        auto* details=browser.findChild<QPlainTextEdit*>("netlistDetails");
+        QVERIFY(search && nets && nodes && status && details);
+        QSignalSpy pads(&browser,&pt::NetlistBrowser::padsHighlighted);
+        nets->setCurrentRow(1);
+        const QPersistentModelIndex second=nodes->model()->index(0,0);
+        nodes->setCurrentIndex(second);
+        QCOMPARE(second.data(Qt::UserRole).toLongLong(),1);
+        QCOMPARE(second.data(Qt::ToolTipRole).toString(),QStringLiteral("源行 24：U1-2 — 唯一匹配焊盘。"));
+        pads.clear();
+        search->setText("A[");
+        QCOMPARE(nets->currentRow(),1);
+        QCOMPARE(nodes->currentIndex(),QModelIndex(second));
+        QVERIFY(second.isValid() && pads.isEmpty());
+        QVERIFY(status->text().contains(QStringLiteral("网络匹配 2 / 3；唯一映射 2，缺失 1")));
+        search->setText("za[");
+        QVERIFY(!second.isValid());
+        QCOMPARE(nets->currentRow(),0);
+        QCOMPARE(nodes->model()->index(0,0).data(Qt::UserRole).toLongLong(),0);
+        QVERIFY(!pads.isEmpty());
+        QCOMPARE(pads.last().first().value<QList<qsizetype>>(),QList<qsizetype>{0});
+        search->setText(QStringLiteral("显式节点"));
+        QCOMPARE(nets->currentRow(),-1);
+        QCOMPARE(nodes->model()->rowCount(),0);
+        QVERIFY(!details->toPlainText().contains(QStringLiteral("网络：ZA[")));
+        QVERIFY(pads.last().first().value<QList<qsizetype>>().isEmpty());
+        search->setText("A[");
+        QCOMPARE(nets->currentRow(),0);
+        browser.setBoard({});
+        QCOMPARE(nodes->model()->rowCount(),0);
+        QVERIFY(search->text().isEmpty());
+        QVERIFY(status->text().startsWith(QStringLiteral("尚无网表")));
+    }
+
+    void nodeRolesExcludeConflictsAndAmbiguity() {
+        const auto board=pt::LegacyPcbReader::parse(pcb(
+            "NETDEF\nA\n(\nU1-1\nU1-1\nU1-2\nU1-2\n)\nNETDEF\nB\n(\nU1-1\n)\nNETDEF\nC\n(\nU1-1\nU1-1\n)\n"));
+        QVERIFY(board.succeeded());
+        pt::NetlistBrowser browser;
+        browser.setBoard(board.document);
+        QCOMPARE(browser.mapping().conflicting,5);
+        QCOMPARE(browser.mapping().duplicates,3);
+        auto* nodes=browser.findChild<QListView*>("netlistNodes");
+        QVERIFY(nodes);
+        auto* model=nodes->model();
+        QCOMPARE(model->rowCount(),4);
+        QSignalSpy activated(&browser,&pt::NetlistBrowser::padActivated);
+        for (int i=0;i<4;++i) {
+            const auto index=model->index(i,0);
+            QCOMPARE(index.data(Qt::UserRole).toLongLong(),i<2 ? -1 : 1);
+            emit nodes->activated(index);
+            QCOMPARE(activated.size(),qMax(0,i-1));
+        }
+        const auto duplicate=pt::LegacyPcbReader::parse(pcb(
+            "NETDEF\nD\n(\nU1-1\n)\nNETDEF\nD\n(\nU1-2\n)\n"));
+        QVERIFY(duplicate.succeeded());
+        browser.setBoard(duplicate.document);
+        QCOMPARE(model->rowCount(),1);
+        QCOMPARE(model->index(0,0).data(Qt::UserRole).toLongLong(),-1);
+        emit nodes->activated(model->index(0,0));
+        QCOMPARE(activated.size(),2);
+    }
+
+    void maximumSingleNetworkAndReaderBounds() {
+        const QByteArray input="(\nLARGE\n"+QByteArray("U1-1\n").repeated(199999)+"U1-2\n)\n";
+        const auto board=pt::LegacyPcbReader::parse(pcb());
+        QVERIFY(board.succeeded());
+        QTemporaryDir dir;
+        QFile file(dir.filePath("large.net"));
+        QVERIFY(file.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        QCOMPARE(file.write(input),input.size());
+        file.close();
+        pt::NetlistBrowser browser;
+        browser.setBoard(board.document);
+        QVERIFY(browser.loadFile(file.fileName()));
+        auto* nodes=browser.findChild<QListView*>("netlistNodes");
+        QVERIFY(nodes);
+        auto* model=nodes->model();
+        QCOMPARE(model->rowCount(),200000);
+        const auto last=model->index(199999,0);
+        QCOMPARE(last.data(Qt::UserRole).toLongLong(),1);
+        QVERIFY(last.data().toString().startsWith("U1-2"));
+        QVERIFY(last.data(Qt::ToolTipRole).toString().contains("200002"));
+        QCOMPARE(browser.mapping().duplicates,199998);
+        QCOMPARE(browser.mapping().conflicting,0);
+        browser.clearExternal();
+        QCOMPARE(model->rowCount(),0);
+        QVERIFY(!pt::LegacyNetlistReader::parse(input.chopped(2)+"U1-3\n)\n").succeeded());
+        const QByteArray one="(\nN\nU1-1\n)\n";
+        QVERIFY(pt::LegacyNetlistReader::parse(one.repeated(20000)).succeeded());
+        QVERIFY(!pt::LegacyNetlistReader::parse(one.repeated(20001)).succeeded());
     }
 
     void resourceLimitsAndEofPlacement() {

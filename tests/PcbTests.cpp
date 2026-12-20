@@ -5,6 +5,7 @@
 #include <QAction>
 #include <QDockWidget>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QImage>
 #include <QListWidget>
 #include <QPainter>
@@ -154,6 +155,138 @@ private slots:
         canvas.setDocument(nullptr); QVERIFY(!canvas.document());
     }
 
+    void navigationDropsStaleDocumentAfterSynchronousSelection_data() {
+        QTest::addColumn<bool>("component");
+        QTest::addColumn<int>("stage");
+        QTest::newRow("primitive-selection") << false << 0;
+        QTest::newRow("component-selection") << true << 0;
+        QTest::newRow("primitive-center") << false << 1;
+        QTest::newRow("component-center") << true << 1;
+        QTest::newRow("primitive-publish") << false << 2;
+        QTest::newRow("component-publish") << true << 2;
+    }
+
+    void navigationDropsStaleDocumentAfterSynchronousSelection() {
+        QFETCH(bool,component);
+        QFETCH(int,stage);
+        auto original=std::make_shared<pt::BoardDocument>();
+        original->tracks.append({{100,100},{200,200},10,1});
+        original->tracks.append({{300,300},{400,400},10,1});
+        original->components.append({QStringLiteral("U1"),{}, {},{100,100},0});
+        original->tracks.last().source.component=0;
+        original->tracks.append({{500,500},{600,600},10,1});
+        original->tracks.last().source.component=0;
+        auto replacement=std::make_shared<pt::BoardDocument>();
+        replacement->tracks.append({{-500,-500},{-400,-400},10,1});
+        replacement->components.append({QStringLiteral("U2"),{}, {},{-500,-500},0});
+        replacement->tracks.last().source.component=0;
+        pt::BoardCanvas canvas;
+        canvas.resize(700,500);
+        canvas.setDocument(original);
+        auto replace=[&]{canvas.setDocument(replacement);};
+        QMetaObject::Connection reentry;
+        if(stage==1)reentry=connect(&canvas,&pt::BoardCanvas::viewChanged,&canvas,replace,Qt::SingleShotConnection);
+        else if(stage==0)reentry=connect(&canvas,&pt::BoardCanvas::selectionChanged,&canvas,replace,Qt::SingleShotConnection);
+        else {int notifications=0;reentry=connect(&canvas,&pt::BoardCanvas::selectionChanged,&canvas,[&]{if(++notifications==2)replace();});}
+        const bool focused=component?canvas.focusComponent(0):canvas.focusPrimitive({pt::PrimitiveKind::Track,1});
+        QVERIFY(!focused);
+        QCOMPARE(canvas.document(),replacement.get());
+        QVERIFY(!canvas.selection() && !canvas.focusedComponent());
+        QVERIFY((canvas.boardToScreen(replacement->bounds().center()-QPointF(0,0))-QPointF(canvas.rect().center())).manhattanLength()<1);
+        QObject::disconnect(reentry);
+        QVERIFY(canvas.focusPrimitive({pt::PrimitiveKind::Track,0}));
+        QCOMPARE(canvas.selection()->index,0);
+    }
+
+    void renderBlocksPreserveLayersDrillsAndOrder() {
+        auto b=std::make_shared<pt::BoardDocument>();
+        for (int i=0;i<5027;++i) {
+            const QPointF center((i%96)*23-950,(i/96)*25-625);
+            b->pads.append({center,17+i%5,19,1+i%4,9,0,i%3?13:6});
+            b->tracks.append({center,center+QPointF(30,25),3+i%4,i%2?1:6});
+        }
+        b->texts.append({{20,10},30,1,3,7,true,QStringLiteral("R54")});
+        b->fills.append({QRectF(-100,-90,240,160),6});
+        b->vias.append({{5,7},30,16});
+        b->arcs.append({{-20,0},90,7,7,1});
+        // 末块只有远端图元，最后一条线穿过视口；孔也可能大于外形。
+        for (int i=5027;i<5055;++i) b->pads.append({{2000,2000},12,12,1,4,0,1});
+        b->pads.append({{160,0},10,10,1,140,0,1});
+        b->tracks.append({{-2000,1},{2000,1},3,1});
+        pt::BoardRenderIndex index;
+        auto compare=[&](const QSet<int>& layers,qreal ratio,QPointF offset) {
+            auto paint=[&](bool indexed) {
+                QImage image(320,240,QImage::Format_ARGB32_Premultiplied);
+                image.setDevicePixelRatio(ratio);
+                image.fill(QColor(26,30,35));
+                QPainter painter(&image);
+                painter.setWindow(0,0,320/ratio,240/ratio);
+                painter.setViewport(painter.window());
+                painter.translate(offset);
+                painter.scale(1.25,-1.25);
+                if (indexed) index.draw(painter,layers);
+                else pt::drawBoard(painter,*b,layers);
+                painter.end();
+                return image;
+            };
+            QCOMPARE(paint(true),paint(false));
+        };
+        index.setDocument(b);
+        compare({1,6,7,13},1,{160.25,120.75});
+        compare({6,7},1.25,{50.5,80.25});
+        compare({1,13},2,{-420.25,505.5});
+        auto next=std::make_shared<pt::BoardDocument>(*b);
+        next->tracks[0]={{-120,-12},{40,-60},11,13};
+        next->pads[0].center={25,45};
+        b=next;
+        index.setDocument(b);
+        compare({6,13},1.25,{120.25,105.5});
+        index.setDocument({});
+        b=std::make_shared<pt::BoardDocument>();
+        compare({1,6,7,13},1,{160,120});
+    }
+
+    void largeCanvasMatchesDirectPainting() {
+        auto board=std::make_shared<pt::BoardDocument>();
+        for (int i=0;i<5000;++i)
+            board->pads.append({{qreal((i%100)*40),qreal((i/100)*40)},32,28,1+i%4,12,0,13});
+        board->tracks.append({{0,1000},{3960,1000},24,1});
+        board->vias.append({{2000,1000},40,10});
+        board->fills.append({QRectF(0,0,120,120),6});
+        auto directBoard=std::make_shared<pt::BoardDocument>(*board);
+        // 层 6 全程隐藏；改用不绘制的文字走直绘路径，保持图元数和板框不变。
+        directBoard->fills.clear();
+        directBoard->texts.append({{100,100},10,0,1,6,false,QStringLiteral("X")});
+        QCOMPARE(directBoard->bounds(),board->bounds());
+        pt::BoardCanvas cached, direct;
+        auto both=[&](auto apply) {
+            apply(cached); apply(direct);
+            const auto expected=direct.grab().toImage();
+            QVERIFY(!expected.isNull());
+            QCOMPARE(cached.grab().toImage(),expected);
+        };
+        cached.setDocument(board);
+        direct.setDocument(directBoard);
+        both([](auto& c){ c.resize(777,581); c.setLayerVisible(6,false); });
+        both([](auto& c){ c.setNetPads({50,2540,3542}); });
+        both([](auto& c){ c.setNetPads({}); c.setGridVisible(false); });
+        both([](auto& c){ c.zoomIn(); });
+        both([](auto& c){ c.centerOn({1133.25,858.75}); });
+        both([](auto& c){ c.setLayerVisible(13,false); });
+        both([](auto& c){ c.setLayerVisible(13,true); c.resize(853,601); });
+        both([](auto& c){ c.resetView(); });
+        auto edit=[](const auto& original) {
+            auto next=std::make_shared<pt::BoardDocument>(*original);
+            next->tracks[0].start.setY(1700);
+            return next;
+        };
+        cached.setDocument(edit(board),true);
+        direct.setDocument(edit(directBoard),true);
+        both([](auto& c){ c.setTrackPlacementPreview(true,12,1,QPointF(100,100),QPointF(3500,1600)); });
+        both([](auto& c){ c.setTrackPlacementPreview(false); });
+        both([](auto& c){ c.setDocument({}); });
+    }
+
     void layerCheckboxFollowsMouseAndPanelCanBeRestored() {
         pt::MainWindow window; window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -187,9 +320,18 @@ private slots:
         QTRY_COMPARE(finished.size(),1);
         QVERIFY(finished.at(0).at(0).toBool());
         auto* canvas=window.findChild<pt::BoardCanvas*>(); QVERIFY(canvas->document());
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
         window.requestOpenFile(path);
+        auto* pending = window.findChild<QFutureWatcherBase*>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(pending);
+        QSignalSpy delivered(pending, &QFutureWatcherBase::finished);
+        QSignalSpy destroyed(pending, &QObject::destroyed);
         window.findChild<QAction*>(QStringLiteral("file.close"))->trigger();
-        QTRY_VERIFY(window.findChild<QAction*>(QStringLiteral("file.open"))->isEnabled());
+        QVERIFY(window.findChild<QAction*>(QStringLiteral("file.open"))->isEnabled());
+        QVERIFY(!canvas->document());
+        // 打开动作恢复并不表示原后台读取已结束，临时输入须保留到原 watcher 回收。
+        QTRY_COMPARE(destroyed.size(), 1);
+        QCOMPARE(delivered.size(), 1);
         QVERIFY(!canvas->document());
         QCOMPARE(finished.size(),1);
     }
