@@ -32,6 +32,8 @@ struct ComponentProjection {
     QPointF origin, minimum, maximum;
     QPointF minimumDelta() const { return QPointF(-1000000, -1000000) - minimum; }
     QPointF maximumDelta() const { return QPointF(1000000, 1000000) - maximum; }
+    QTransform rotation(int quarterTurns) const;
+    ComponentProjection rotated(int quarterTurns) const;
     std::optional<QPointF> targetOrigin(QPoint delta) const;
 };
 std::optional<ComponentProjection> componentProjection(const BoardDocument& board, qsizetype index);

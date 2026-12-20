@@ -294,6 +294,25 @@ QString primitiveDescription(const BoardDocument& board, PrimitiveId id) {
     return text+QStringLiteral("\n全部属性仅供查看，不可编辑；未建立网络连通性或生产校验。");
 }
 
+QTransform ComponentProjection::rotation(int quarterTurns) const {
+    QTransform transform;
+    transform.translate(origin.x(), origin.y());
+    transform.rotate(90.0 * quarterTurns);
+    transform.translate(-origin.x(), -origin.y());
+    return transform;
+}
+
+ComponentProjection ComponentProjection::rotated(int quarterTurns) const {
+    const auto transform = rotation(quarterTurns);
+    ComponentProjection result = *this;
+    result.bounds = transform.mapRect(bounds);
+    // 四分之一转只交换坐标轴及符号；对角两点仍然给出全部坐标极值。
+    const auto span = QRectF(transform.map(minimum), transform.map(maximum)).normalized();
+    result.minimum = span.topLeft();
+    result.maximum = span.bottomRight();
+    return result;
+}
+
 std::optional<QPointF> ComponentProjection::targetOrigin(QPoint delta) const {
     const auto low = minimumDelta(), high = maximumDelta();
     if (delta.x() < low.x() || delta.y() < low.y() || delta.x() > high.x() || delta.y() > high.y()) return {};

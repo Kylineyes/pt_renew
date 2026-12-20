@@ -223,6 +223,42 @@ private slots:
         QVERIFY(!projection->targetOrigin({0,2}));
     }
 
+    void quarterTurnsAgreeWithProjectedBoundsAndTextAxes() {
+        pt::BoardDocument board;
+        board.components.append({{}, {}, {}, {100,200}, 77, 2, {{-999950,200},false}, {{100,-999700},false}});
+        board.arcs.append({{107,209},25,1,4,1,{9,0}});
+        board.texts.append({{111,185},30,0,2,7,false,QStringLiteral("A"),{11,0}});
+        int checks = 0;
+        for (int mask = 1; mask <= 15; ++mask) for (int code = 0; code < 8; ++code) {
+            board.arcs[0].quadrants = mask;
+            board.texts[0].direction = code % 4;
+            board.texts[0].mirrored = code >= 4;
+            const auto projection = pt::componentProjection(board, 0);
+            QVERIFY(projection);
+            for (int k = 0; k < 4; ++k) {
+                const auto rotated = projection->rotated(k);
+                const auto delta = rotated.minimumDelta().toPoint();
+                auto candidate = board;
+                QVERIFY(pt::transformComponentGeometry(candidate, 0, delta, k));
+                const auto target = pt::componentProjection(candidate, 0);
+                QVERIFY(target);
+                QCOMPARE(target->minimum, QPointF(-1000000,-1000000));
+                QCOMPARE(target->maximum, rotated.maximum + delta);
+                QCOMPARE(target->bounds, rotated.bounds.translated(delta));
+                QCOMPARE(candidate.components[0].placement, 77);
+                for (int q = 0; q < 4; ++q)
+                    QCOMPARE((candidate.arcs[0].quadrants >> ((q+k)%4)) & 1, (mask >> q) & 1);
+                for (const auto point : {QPointF(), QPointF(20,0), QPointF(0,30)}) {
+                    const auto before = pt::boardTextTransform(board.texts[0]).map(point);
+                    const auto after = pt::boardTextTransform(candidate.texts[0]).map(point);
+                    QCOMPARE(after, projection->rotation(k).map(before) + delta);
+                }
+                ++checks;
+            }
+        }
+        QCOMPARE(checks, 480);
+    }
+
     void componentGeometryRotatesOnlySelectedInstance() {
         pt::BoardDocument board;
         board.workingRevision = 42;

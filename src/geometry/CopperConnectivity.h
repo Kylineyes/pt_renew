@@ -58,7 +58,8 @@ struct ComponentCopperImpact {
 
 // 只比较所选网表已声明的无序焊盘对；任一侧不确定时不计作明确变化。
 ComponentCopperImpact compareComponentCopper(const BoardDocument& board, qsizetype index, QPoint delta,
-                                             const Netlist& netlist, const CopperAnalysisLimits& limits = {});
+                                             const Netlist& netlist, const CopperAnalysisLimits& limits = {},
+                                             int quarterTurns = 0);
 QString copperCoverageIssueText(const CopperCoverageIssue& issue);
 QString copperAnalysisText(const CopperAnalysis& analysis);
 

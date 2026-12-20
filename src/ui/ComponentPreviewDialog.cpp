@@ -2,6 +2,7 @@
 #include "application/ComponentMovePreflight.h"
 #include "geometry/BoardGeometry.h"
 #include "ui/BoardRenderer.h"
+#include <QComboBox>
 #include <QFutureWatcher>
 #include <QSemaphore>
 #include <QtConcurrent/QtConcurrentRun>
@@ -23,17 +24,28 @@ public:
         m_background.setDocument(m_document);
     }
 
-    QString preview(const QString& x, const QString& y) {
+    QString preview(const QString& x, const QString& y, int turns, QLabel* limits) {
         bool xOk, yOk;
         const QPoint delta(x.toInt(&xOk), y.toInt(&yOk));
-        m_target = xOk && yOk ? m_projection.targetOrigin(delta) : std::nullopt;
+        const auto rotated = m_projection.rotated(turns);
+        if (limits) {
+            const auto low = rotated.minimumDelta(), high = rotated.maximumDelta();
+            limits->setText(QStringLiteral("当前角度位移范围（含隐藏和空标签）：X [%1, %2]，Y [%3, %4] mil")
+                .arg(int(low.x())).arg(int(high.x())).arg(int(low.y())).arg(int(high.y())));
+        }
+        m_target = xOk && yOk ? rotated.targetOrigin(delta) : std::nullopt;
+        m_turns = m_target ? turns : 0;
         update();
         if (!xOk || !yOk) return QStringLiteral("请输入 X 和 Y 的整数位移。");
         if (!m_target) return QStringLiteral("坐标超出 ±1000000 mil（含标签、原点及成员），未显示目标。");
-        return QStringLiteral("目标原点：(%1, %2) mil").arg(int(m_target->x())).arg(int(m_target->y()));
+        return QStringLiteral("目标原点：(%1, %2) mil · 绕元件原点逆时针 %3°")
+            .arg(int(m_target->x())).arg(int(m_target->y())).arg(90 * turns);
     }
 
-    QPoint delta() const { return m_target ? (*m_target - m_projection.origin).toPoint() : QPoint(); }
+    std::optional<QPoint> delta() const {
+        if (!m_target) return {};
+        return (*m_target - m_projection.origin).toPoint();
+    }
 
 private:
     void paintEvent(QPaintEvent*) override {
@@ -42,7 +54,8 @@ private:
         const auto origin = m_projection.origin;
         const auto offset = m_target.value_or(origin) - origin;
         const auto box = m_projection.bounds.united(QRectF(origin - QPointF(1, 1), QSizeF(2, 2)));
-        const auto area = box.united(box.translated(offset));
+        const auto rotation = m_projection.rotation(m_turns);
+        const auto area = box.united(rotation.mapRect(box).translated(offset));
         const auto scale = qMin((width() - 60) / area.width(), (height() - 60) / area.height());
         painter.translate(width() / 2.0, height() / 2.0);
         painter.scale(scale, -scale);
@@ -61,11 +74,14 @@ private:
             painter.drawLine(origin - dy, origin + dy);
         };
         outline(QColor(114, 217, 255), Qt::DashLine);
-        if (m_target && !offset.isNull()) {
+        if (m_target && (m_turns || !offset.isNull())) {
             painter.translate(offset);
+            painter.setWorldTransform(rotation, true);
             outline(QColor(255, 219, 89), Qt::SolidLine);
         }
     }
+
+    int m_turns = 0;
 
     std::shared_ptr<const BoardDocument> m_document;
     ComponentProjection m_projection;
@@ -101,7 +117,7 @@ public:
         m_policy->setTextFormat(Qt::PlainText);
         layout->addWidget(m_policy);
         if (!network) {
-            m_policy->setText(QStringLiteral("移动预检需要外部 NET，当前仅可查看位移。"));
+            m_policy->setText(QStringLiteral("当前仅可预览位移与旋转。平移预检需要外部 NET。"));
             m_check->setEnabled(false);
             m_result->setText(QStringLiteral("无活动网表。请先载入 NET 或使用板内 NETDEF。"));
             return;
@@ -110,7 +126,7 @@ public:
         m_check->setToolTip(QStringLiteral("%1 · 工作修订 %2\n网表 SHA-256：%3")
             .arg(m_source).arg(board->workingRevision).arg(network->sha256));
         connect(m_check, &QPushButton::clicked, this, [this, original, board, index, network] {
-            if (m_pending || m_delta.isNull()) return;
+            if (m_pending || !canCompare()) return;
             m_policy->clear();
             // 关闭对话框不会中断正在求交的任务，入队前限流，避免反复打开积压板图快照。
             static QSemaphore slot(1);
@@ -119,46 +135,55 @@ public:
                 m_result->setText(m_source + QStringLiteral("：上一项比较仍在结束，请稍后重试。"));
                 return;
             }
-            const auto delta = m_delta;
+            const auto delta = *m_delta;
             m_pending = true;
             m_stale = false;
             m_result->setToolTip({});
             m_result->setText(m_source + QStringLiteral("：正在比较原位与目标……"));
             m_check->setEnabled(false);
-            const auto line = board->components.at(index).sourceLine;
-            m_watcher.setFuture(QtConcurrent::run([original, board, line, network, delta, permit = QSemaphoreReleaser(slot)]() mutable {
+            m_watcher.setFuture(QtConcurrent::run([original, board, index, network, delta, turns = m_turns,
+                                                   permit = QSemaphoreReleaser(slot)]() mutable {
                 auto release = std::move(permit);
+                if (turns) return Report{compareComponentCopper(*board, index, delta, *network, {}, turns), {}};
+                const auto line = board->components.at(index).sourceLine;
                 const auto plan = ComponentMovePreflight::check(original, board, network, line, delta);
                 return Report{plan.impact(), plan.error()};
             }));
         });
         connect(&m_watcher, &QFutureWatcher<Report>::finished, this, [this] {
             m_pending = false;
-            if (m_stale) setDelta(m_delta);
+            if (m_stale) setPose(m_delta, m_turns);
             else {
                 const auto report = m_watcher.result();
                 showImpact(report.impact);
-                m_policy->setText(report.restriction.isEmpty()
+                if (m_turns) m_policy->setText(rotationNotice());
+                else m_policy->setText(report.restriction.isEmpty()
                     ? QStringLiteral("符合受限移动模型。仅供预检，不能提交或保存元件位移。")
                     : report.restriction == report.impact.error ? QStringLiteral("移动预检未通过，原因见上。")
                     : QStringLiteral("移动预检未通过：") + report.restriction);
-                m_check->setEnabled(!m_delta.isNull());
+                m_check->setEnabled(true);
             }
         });
     }
 
-    void setDelta(QPoint delta) {
+    void setPose(std::optional<QPoint> delta, int turns) {
         if (m_source.isEmpty()) return;
         m_delta = delta;
+        m_turns = turns;
         m_stale = true;
-        m_policy->setText(QStringLiteral("点击“比较铜连接”也会检查移动条件（只读）。"));
+        m_policy->setText(turns ? rotationNotice() : QStringLiteral("点击“比较铜连接”也会检查平移条件（只读）。"));
         m_result->setToolTip({});
-        m_result->setText(m_source + (delta.isNull() ? QStringLiteral("：请输入有效的非零位移。")
-            : m_pending ? QStringLiteral("：位移已变，等待上次计算结束。") : QStringLiteral("：尚未比较当前位移。")));
-        m_check->setEnabled(!delta.isNull() && !m_pending);
+        m_result->setText(m_source + (!delta ? QStringLiteral("：目标无效，请检查整数位移和坐标范围。")
+            : !canCompare() ? QStringLiteral("：请输入非零位移或选择转角。")
+            : m_pending ? QStringLiteral("：输入已变，等待上次计算结束。") : QStringLiteral("：尚未比较当前目标。")));
+        m_check->setEnabled(canCompare() && !m_pending);
     }
 
 private:
+    bool canCompare() const { return m_delta && (m_turns || !m_delta->isNull()); }
+    static QString rotationNotice() {
+        return QStringLiteral("旋转仅供预览和铜连接比较，不适用平移预检，不能提交或保存。");
+    }
     void showImpact(const ComponentCopperImpact& impact) {
         if (!impact.error.isEmpty()) {
             m_result->setText(m_source + QStringLiteral("：无法比较。") + impact.error);
@@ -179,7 +204,8 @@ private:
     QLabel* m_result;
     QLabel* m_policy;
     QString m_source;
-    QPoint m_delta;
+    std::optional<QPoint> m_delta;
+    int m_turns = 0;
     bool m_pending = false, m_stale = false;
 };
 }
@@ -189,7 +215,7 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
                                                qsizetype index, std::shared_ptr<const Netlist> network,
                                                QWidget* parent) : QDialog(parent) {
     setObjectName(QStringLiteral("componentPreviewDialog"));
-    setWindowTitle(QStringLiteral("预览元件位移（只读）"));
+    setWindowTitle(QStringLiteral("预览元件位移与旋转（只读）"));
     resize(680, 540);
     auto projection = componentProjection(*document, index);
     if (!projection) return;
@@ -203,6 +229,7 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     layout->addWidget(name);
     layout->addWidget(new QLabel(QStringLiteral("原点：(%1, %2) mil  ·  %3 个模型图元  ·  X 向右，Y 向上")
         .arg(int(component.origin.x())).arg(int(component.origin.y())).arg(projection->members.size()), this));
+    QLabel* limits = nullptr;
     if (component.sourceLine > 0) {
         auto label = [](const ComponentLabel& anchor, const QString& text) {
             const auto state = anchor.visible ? QStringLiteral("显示") : QStringLiteral("隐藏");
@@ -215,9 +242,7 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
         anchors->setObjectName(QStringLiteral("componentAnchors"));
         anchors->setWordWrap(true);
         layout->addWidget(anchors);
-        const auto low = projection->minimumDelta(), high = projection->maximumDelta();
-        auto* limits = new QLabel(QStringLiteral("位移范围（含隐藏和空标签）：X [%1, %2]，Y [%3, %4] mil")
-            .arg(int(low.x())).arg(int(high.x())).arg(int(low.y())).arg(int(high.y())), this);
+        limits = new QLabel(this);
         limits->setObjectName(QStringLiteral("componentLimits"));
         limits->setWordWrap(true);
         layout->addWidget(limits);
@@ -235,6 +260,13 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     };
     auto* dx = field(QStringLiteral("X 位移 (mil)"), QStringLiteral("componentDx"));
     auto* dy = field(QStringLiteral("Y 位移 (mil)"), QStringLiteral("componentDy"));
+    auto* turns = new QComboBox(this);
+    turns->setObjectName(QStringLiteral("componentRotation"));
+    turns->addItems({QStringLiteral("0°"), QStringLiteral("90°"), QStringLiteral("180°"), QStringLiteral("270°")});
+    auto* rotationLabel = new QLabel(QStringLiteral("逆时针转角"), this);
+    rotationLabel->setBuddy(turns);
+    row->addWidget(rotationLabel);
+    row->addWidget(turns);
     auto* target = new QLabel(this);
     target->setObjectName(QStringLiteral("componentTarget"));
     layout->addWidget(target);
@@ -251,9 +283,10 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
     auto refresh = [=] {
-        target->setText(view->preview(dx->text(), dy->text()));
-        copper->setDelta(view->delta());
+        target->setText(view->preview(dx->text(), dy->text(), turns->currentIndex(), limits));
+        copper->setPose(view->delta(), turns->currentIndex());
     };
+    connect(turns, &QComboBox::currentIndexChanged, this, refresh);
     connect(dx, &QLineEdit::textChanged, this, refresh);
     connect(dy, &QLineEdit::textChanged, this, refresh);
     refresh();

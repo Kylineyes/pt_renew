@@ -78,7 +78,10 @@ struct BoardDocument {
 };
 
 // 只变换候选几何；不分配修订、不改原始字节，也不表示该板可写出。
-bool translateComponentGeometry(BoardDocument& candidate, qsizetype index, QPoint delta);
+bool transformComponentGeometry(BoardDocument& candidate, qsizetype index, QPoint delta, int quarterTurns);
+inline bool translateComponentGeometry(BoardDocument& candidate, qsizetype index, QPoint delta) {
+    return transformComponentGeometry(candidate, index, delta, 0);
+}
 
 // 普通快照不能自行声明载入 FT 的形状或图层变化。
 class TrackEdits {
