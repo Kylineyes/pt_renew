@@ -746,6 +746,44 @@ private slots:
         QCOMPARE(session.document()->pads.at(1).center, QPointF(200, 100));
     }
 
+    void componentRotationPreflightChecksFrozenPatchAfterTrackDeletion() {
+        const QByteArray track = "FT\n-50 0 50 0 10 1\n";
+        auto bytes = componentPreflightBoardBytes(false);
+        bytes.replace("PCB FILE 4\n", "PCB FILE 4\n" + track);
+        const QByteArray pad = "0 9 40 20 2 0 1 1";
+        bytes.replace("0 0 40 40 2 0 1 1\n1\nENDCOMP\nCOMP", pad.leftJustified(65536, ' ') + "\n1\nENDCOMP\nCOMP");
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        const auto net = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        QVERIFY(input.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto plan = [&](int turns) {
+            return pt::ComponentMovePreflight::check(session.original(), session.document(), net.netlist, 4, {}, turns);
+        };
+        QVERIFY(plan(3).error().startsWith(QStringLiteral("原位：")));
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        session.markSaved();
+        const auto before = session.document();
+        // 原地 90° 使 X 从 0 变成 -9，多一字节；270° 则变成 9，仍恰好满行。
+        const auto tooLong = plan(1);
+        QVERIFY(tooLong.impact().error.isEmpty() && tooLong.error().contains(QStringLiteral("单行")));
+        QVERIFY(!tooLong.apply(session, net.netlist));
+        QCOMPARE(session.document(), before);
+        QVERIFY(!session.dirty());
+        const auto valid = plan(3);
+        QVERIFY2(valid.ready(), qPrintable(valid.error()));
+        QVERIFY(valid.apply(session, net.netlist));
+        auto expected = bytes;
+        expected.replace(track, "");
+        expected.replace("0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2", "0 0 10 3 1 7\n0 0 10 3 1 7\n0 0 2 2 2");
+        expected.replace(pad, "9 0 20 40 2 0 1 1");
+        const auto output = pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision());
+        QVERIFY2(output.succeeded(), qPrintable(output.error));
+        QCOMPARE(output.bytes, expected);
+        QVERIFY(!pt::LegacyPcbWriter::prepare(*session.original(), *session.document()).succeeded());
+        QVERIFY(session.undo() && !session.dirty() && session.canRedo());
+    }
+
     void mixedHistoryFailureDoesNotPublishOrConsumeSequence() {
         auto bytes = componentHistoryBytes();
         const QByteArray values = "100 100 200 200 12 1";

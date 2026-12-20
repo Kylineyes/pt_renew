@@ -133,7 +133,7 @@ public:
         m_policy->setTextFormat(Qt::PlainText);
         layout->addWidget(m_policy);
         if (!network) {
-            m_policy->setText(QStringLiteral("当前仅可预览位移与旋转。平移预检需要外部 NET。"));
+            m_policy->setText(QStringLiteral("当前仅可预览位移与旋转。受限预检需要外部 NET。"));
             m_check->setEnabled(false);
             m_result->setText(QStringLiteral("无活动网表。请先载入 NET 或使用板内 NETDEF。"));
             return;
@@ -160,9 +160,8 @@ public:
             m_watcher.setFuture(QtConcurrent::run([original, board, index, network, delta, turns = m_turns,
                                                    permit = QSemaphoreReleaser(slot)]() mutable {
                 auto release = std::move(permit);
-                if (turns) return Report{compareComponentCopper(*board, index, delta, *network, {}, turns), {}};
                 const auto line = board->components.at(index).sourceLine;
-                const auto plan = ComponentMovePreflight::check(original, board, network, line, delta);
+                const auto plan = ComponentMovePreflight::check(original, board, network, line, delta, turns);
                 return Report{plan.impact(), plan.error()};
             }));
         });
@@ -172,11 +171,14 @@ public:
             else {
                 const auto report = m_watcher.result();
                 showImpact(report.impact);
-                if (m_turns) m_policy->setText(rotationNotice());
-                else m_policy->setText(report.restriction.isEmpty()
-                    ? QStringLiteral("符合受限移动模型。仅供预检，不能提交或保存元件位移。")
-                    : report.restriction == report.impact.error ? QStringLiteral("移动预检未通过，原因见上。")
-                    : QStringLiteral("移动预检未通过：") + report.restriction);
+                const auto action = m_turns ? QStringLiteral("旋转") : QStringLiteral("移动");
+                if (report.restriction.isEmpty()) {
+                    m_policy->setText(QStringLiteral("符合受限%1模型。仅供预检，不能提交或保存元件变换。").arg(action));
+                } else {
+                    m_policy->setText(action + (report.restriction == report.impact.error
+                        ? QStringLiteral("预检未通过，原因见上。")
+                        : QStringLiteral("预检未通过。") + report.restriction));
+                }
                 m_check->setEnabled(true);
             }
         });
@@ -187,7 +189,9 @@ public:
         m_delta = delta;
         m_turns = turns;
         m_stale = true;
-        m_policy->setText(turns ? rotationNotice() : QStringLiteral("点击“比较铜连接”也会检查平移条件（只读）。"));
+        if (!canCompare()) m_policy->setText(QStringLiteral("当前仅可预览，目标有效且发生变换后可进行只读预检。"));
+        else m_policy->setText(turns ? QStringLiteral("点击“比较铜连接”也会检查旋转及位移条件（只读）。")
+                                     : QStringLiteral("点击“比较铜连接”也会检查平移条件（只读）。"));
         m_result->setToolTip({});
         m_result->setText(m_source + (!delta ? QStringLiteral("：目标无效，请检查整数位移和坐标范围。")
             : !canCompare() ? QStringLiteral("：请输入非零位移或选择转角。")
@@ -197,9 +201,6 @@ public:
 
 private:
     bool canCompare() const { return m_delta && (m_turns || !m_delta->isNull()); }
-    static QString rotationNotice() {
-        return QStringLiteral("旋转仅供预览和铜连接比较，不适用平移预检，不能提交或保存。");
-    }
     void showImpact(const ComponentCopperImpact& impact) {
         if (!impact.error.isEmpty()) {
             m_result->setText(m_source + QStringLiteral("：无法比较。") + impact.error);
@@ -297,7 +298,7 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     auto* copper = new CopperCheck(std::move(original), std::move(document), index, std::move(network), this);
     layout->addWidget(copper);
     auto* note = new QLabel(QStringLiteral("蓝虚线为原位，黄色为目标，十字为原点。显示所有图层，文字用近似框。自由走线不跟随。\n"
-        "仅读取当前网表，比较受限模型内的连接变化。零变化不表示安全；不查间距，不做 DRC，不修改板图。"), this);
+        "铜连接零变化不代表安全。预检只看原位和目标，不查移动路径或制造间距，不做 DRC，不修改板图。"), this);
     note->setWordWrap(true);
     layout->addWidget(note);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);

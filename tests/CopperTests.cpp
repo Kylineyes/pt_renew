@@ -461,14 +461,24 @@ private slots:
         QCOMPARE(session.revision(), revision);
         QVERIFY(session.document() == document);
     }
+    void componentMovePreflightUsesClosedHalfMilBounds_data() {
+        QTest::addColumn<int>("turns");
+        QTest::newRow("translation") << 0;
+        QTest::newRow("90") << 1;
+        QTest::newRow("180") << 2;
+        QTest::newRow("270") << 3;
+    }
     void componentMovePreflightUsesClosedHalfMilBounds() {
+        QFETCH(int, turns);
         const auto net = pt::LegacyNetlistReader::parse(netBytes());
         QVERIFY(net.succeeded());
         int checks = 0;
-        for (int padSize : {39, 40, 41}) for (int width : {9, 10, 11}) {
+        for (int size : {39, 40, 41}) for (int width : {9, 10, 11}) {
+            const int w = turns ? size + 20 : size;
+            const int h = turns ? size - 20 : size;
             for (bool vertical : {false, true}) for (int side : {-1, 1}) {
                 auto bytes = pcbBytes();
-                bytes.replace("200 0 40 40 2", "200 0 " + QByteArray::number(padSize) + ' ' + QByteArray::number(padSize) + " 2");
+                bytes.replace("200 0 40 40 2", "200 0 " + QByteArray::number(w) + ' ' + QByteArray::number(h) + " 2");
                 const int center = (vertical ? 200 : 0) + 100 * side;
                 const auto value = QByteArray::number(center);
                 const auto axis = vertical ? value + " 50 " + value + " -50 " : "250 " + value + " 150 " + value + ' ';
@@ -477,15 +487,18 @@ private slots:
                 QVERIFY2(input.succeeded(), qPrintable(input.error));
                 pt::BoardEditSession session;
                 session.reset(input.document);
-                for (int distance = 22; distance <= 28; ++distance) {
+                const int span = (turns % 2) ? (vertical ? h : w) : (vertical ? w : h);
+                const int middle = turns ? (span + width) / 2 : 25;
+                for (int distance = middle - 3; distance <= middle + 3; ++distance) {
                     const auto shift = side * (100 - distance);
                     const auto delta = vertical ? QPoint(shift, 0) : QPoint(0, shift);
                     const auto result = pt::ComponentMovePreflight::check(session.original(), session.document(),
-                        net.netlist, input.document->components[1].sourceLine, delta);
+                        net.netlist, input.document->components[1].sourceLine, delta, turns);
                     QVERIFY(result.impact().error.isEmpty());
                     QCOMPARE(result.impact().uncertainPairs, 0);
                     QCOMPARE(result.impact().gainedSameNet, 0);
-                    QCOMPARE(result.ready(), 2 * distance > padSize + width);
+                    QCOMPARE(result.ready(), 2 * distance > span + width);
+                    if (!result.ready()) QVERIFY(result.error().startsWith(QStringLiteral("目标：")));
                     ++checks;
                 }
             }

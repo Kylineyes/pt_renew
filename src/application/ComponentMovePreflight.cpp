@@ -91,20 +91,22 @@ QString checkIsolation(const BoardDocument& board, qsizetype index) {
 ComponentMovePreflight ComponentMovePreflight::check(const std::shared_ptr<const BoardDocument>& original,
                                                       const std::shared_ptr<const BoardDocument>& current,
                                                       const std::shared_ptr<const Netlist>& network,
-                                                      qsizetype componentLine, QPoint delta) {
+                                                      qsizetype componentLine, QPoint delta, int quarterTurns) {
     ComponentMovePreflight result;
     const auto fail = [&](const QString& reason) {
         result.m_error = reason;
         if (!result.m_impact.declaredPads && result.m_impact.error.isEmpty()) result.m_impact.error = reason;
         return result;
     };
-    if (!current || componentLine <= 0 || delta.isNull() || !network)
-        return fail(QStringLiteral("缺少板图、有效元件行、非零位移或活动网表。"));
+    if (!current || componentLine <= 0 || !network)
+        return fail(QStringLiteral("缺少板图、有效元件行或活动网表。"));
+    if (quarterTurns < 0 || quarterTurns > 3 || (!quarterTurns && delta.isNull()))
+        return fail(QStringLiteral("转角无效，或位移与转角同时为零。"));
     qsizetype index = 0;
     while (index < current->components.size() && current->components[index].sourceLine != componentLine) ++index;
     if (index == current->components.size()) return fail(QStringLiteral("找不到该原始元件行。"));
     // 即使不在预检范围，仍保留原有的只读铜比较，不把两种结果互相替代。
-    result.m_impact = compareComponentCopper(*current, index, delta, *network);
+    result.m_impact = compareComponentCopper(*current, index, delta, *network, {}, quarterTurns);
     const auto& impact = result.m_impact;
     if (current->embeddedNetlist || network->embedded) return fail(QStringLiteral("含板内 NETDEF，仅支持比较。"));
     if (!impact.error.isEmpty()) return fail(impact.error);
@@ -116,14 +118,20 @@ ComponentMovePreflight ComponentMovePreflight::check(const std::shared_ptr<const
         return fail(QStringLiteral("原位已存在跨网连接：%1 对，即使数量不变也不接受。").arg(impact.existingCrossNet));
     if (impact.uncertainPairs) return fail(QStringLiteral("原位或目标有无法确定的焊盘对。"));
     if (impact.addedCrossNet || impact.removedCrossNet || impact.lostSameNet || impact.gainedSameNet)
-        return fail(QStringLiteral("移动会改变声明焊盘之间的连接。"));
+        return fail(QStringLiteral("变换会改变声明焊盘之间的连接。"));
     if (const auto base = LegacyPcbWriter::prepare(*original, *current); !base.succeeded()) return fail(base.error);
     if (const auto reason = checkFields(*original); !reason.isEmpty()) return fail(reason);
     if (const auto reason = checkIsolation(*current, index); !reason.isEmpty()) return fail(QStringLiteral("原位：") + reason);
     BoardDocument target = *current;
-    if (!translateComponentGeometry(target, index, delta)) return fail(QStringLiteral("位移后坐标无效。"));
+    if (!transformComponentGeometry(target, index, delta, quarterTurns)) return fail(QStringLiteral("变换后坐标无效。"));
     if (const auto reason = checkIsolation(target, index); !reason.isEmpty()) return fail(QStringLiteral("目标：") + reason);
-    const auto output = LegacyPcbWriter::prepareComponentState(*original, target);
+    // 普通 prepare 已排除当前元件的净变化，只有目标实例相对原板转动。
+    QList<int> turns;
+    if (quarterTurns) {
+        turns.fill(0, target.components.size());
+        turns[index] = quarterTurns;
+    }
+    const auto output = LegacyPcbWriter::prepareComponentState(*original, target, turns);
     if (!output.succeeded()) return fail(output.error);
     result.m_original = original;
     result.m_current = current;
@@ -133,6 +141,7 @@ ComponentMovePreflight ComponentMovePreflight::check(const std::shared_ptr<const
     result.m_revision = current->workingRevision;
     result.m_line = componentLine;
     result.m_delta = delta;
+    result.m_quarterTurns = quarterTurns;
     return result;
 }
 
@@ -145,11 +154,12 @@ bool ComponentMovePreflight::apply(BoardEditSession& session, const std::shared_
         if (error) *error = ready() ? QStringLiteral("预检的板图、网表或修订已失效。") : m_error;
         return false;
     }
-    const auto fresh = check(session.original(), session.document(), network, m_line, m_delta);
+    const auto fresh = check(session.original(), session.document(), network, m_line, m_delta, m_quarterTurns);
     if (!fresh.ready()) {
         if (error) *error = fresh.error();
         return false;
     }
+    if (m_quarterTurns) return session.rotateComponent(m_line, m_revision, m_delta, m_quarterTurns, error);
     return session.moveComponent(m_line, m_revision, m_delta, error);
 }
 }
