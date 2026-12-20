@@ -46,6 +46,13 @@ QByteArray pcbBytes() {
            "COMP\nU2\nDIP\nV\n200 0 10 0 1 7\n200 0 10 0 1 7\n200 0 2 2 2\nCP\n200 0 40 40 2 0 1 1\n1\nENDCOMP\nFT\n0 0 200 0 10 1\nENDPCB\n";
 }
 QByteArray netBytes() { return "(\nA\nU1-1\nU2-1\n)\n"; }
+QByteArray rotationPreflightPcb(int fixedY = 109) {
+    QByteArray bytes = "PCB FILE 4\nCOMP\nU1\nDIP\nV\n200 @Y@ 10 0 1 7\n200 @Y@ 10 0 1 7\n200 @Y@ 2 2 2\n"
+                       "CP\n200 @Y@ 20 20 2 0 1 1\n1\nENDCOMP\n"
+                       "COMP\nU2\nDIP\nV\n200 0 10 0 1 7\n200 0 10 0 1 7\n200 0 2 2 2\n"
+                       "CP\n260 0 80 20 2 0 1 1\n1\nENDCOMP\nENDPCB\n";
+    return bytes.replace("@Y@", QByteArray::number(fixedY));
+}
 QByteArray crossNetBoard(int dx,int dy,int secondLayer=1) {
     QByteArray data="PCB FILE 4\n";
     const auto addPad=[&](int id,int x,int y,int layer) {
@@ -454,14 +461,24 @@ private slots:
         QCOMPARE(session.revision(), revision);
         QVERIFY(session.document() == document);
     }
+    void componentMovePreflightUsesClosedHalfMilBounds_data() {
+        QTest::addColumn<int>("turns");
+        QTest::newRow("translation") << 0;
+        QTest::newRow("90") << 1;
+        QTest::newRow("180") << 2;
+        QTest::newRow("270") << 3;
+    }
     void componentMovePreflightUsesClosedHalfMilBounds() {
+        QFETCH(int, turns);
         const auto net = pt::LegacyNetlistReader::parse(netBytes());
         QVERIFY(net.succeeded());
         int checks = 0;
-        for (int padSize : {39, 40, 41}) for (int width : {9, 10, 11}) {
+        for (int size : {39, 40, 41}) for (int width : {9, 10, 11}) {
+            const int w = turns ? size + 20 : size;
+            const int h = turns ? size - 20 : size;
             for (bool vertical : {false, true}) for (int side : {-1, 1}) {
                 auto bytes = pcbBytes();
-                bytes.replace("200 0 40 40 2", "200 0 " + QByteArray::number(padSize) + ' ' + QByteArray::number(padSize) + " 2");
+                bytes.replace("200 0 40 40 2", "200 0 " + QByteArray::number(w) + ' ' + QByteArray::number(h) + " 2");
                 const int center = (vertical ? 200 : 0) + 100 * side;
                 const auto value = QByteArray::number(center);
                 const auto axis = vertical ? value + " 50 " + value + " -50 " : "250 " + value + " 150 " + value + ' ';
@@ -470,15 +487,18 @@ private slots:
                 QVERIFY2(input.succeeded(), qPrintable(input.error));
                 pt::BoardEditSession session;
                 session.reset(input.document);
-                for (int distance = 22; distance <= 28; ++distance) {
+                const int span = (turns % 2) ? (vertical ? h : w) : (vertical ? w : h);
+                const int middle = turns ? (span + width) / 2 : 25;
+                for (int distance = middle - 3; distance <= middle + 3; ++distance) {
                     const auto shift = side * (100 - distance);
                     const auto delta = vertical ? QPoint(shift, 0) : QPoint(0, shift);
                     const auto result = pt::ComponentMovePreflight::check(session.original(), session.document(),
-                        net.netlist, input.document->components[1].sourceLine, delta);
+                        net.netlist, input.document->components[1].sourceLine, delta, turns);
                     QVERIFY(result.impact().error.isEmpty());
                     QCOMPARE(result.impact().uncertainPairs, 0);
                     QCOMPARE(result.impact().gainedSameNet, 0);
-                    QCOMPARE(result.ready(), 2 * distance > padSize + width);
+                    QCOMPARE(result.ready(), 2 * distance > span + width);
+                    if (!result.ready()) QVERIFY(result.error().startsWith(QStringLiteral("目标：")));
                     ++checks;
                 }
             }
@@ -504,6 +524,101 @@ private slots:
             QCOMPARE(plan.impact().existingCrossNet, network == split.netlist ? 1 : 0);
             QVERIFY(plan.error().contains(network == split.netlist ? QStringLiteral("存在跨网连接") : QStringLiteral("覆盖")));
         }
+    }
+    void componentRotationPreflightPadContact_data() {
+        QTest::addColumn<int>("fixedY");
+        QTest::addColumn<int>("turns");
+        QTest::addColumn<QPoint>("delta");
+        QTest::addColumn<QPointF>("target");
+        QTest::addColumn<int>("gained");
+        QTest::addColumn<int>("uncertain");
+        // U2 盘相对原点偏右 60 mil；旋转后盘外框与 U1 分别重叠、相切或相隔 1 mil。
+        QTest::newRow("overlap") << 109 << 1 << QPoint() << QPointF(200, 60) << 1 << 0;
+        QTest::newRow("tangent-after-translation") << 109 << 3 << QPoint(0, 119) << QPointF(200, 59) << 0 << 1;
+        QTest::newRow("clear-after-translation") << 109 << 2 << QPoint(60, 88) << QPointF(200, 88) << 0 << 0;
+        QTest::newRow("clear-without-translation") << 111 << 1 << QPoint() << QPointF(200, 60) << 0 << 0;
+    }
+    void componentRotationPreflightPadContact() {
+        QFETCH(int, fixedY); QFETCH(int, turns); QFETCH(QPoint, delta); QFETCH(QPointF, target);
+        QFETCH(int, gained); QFETCH(int, uncertain);
+        const auto input = pt::LegacyPcbReader::parse(rotationPreflightPcb(fixedY));
+        const auto net = pt::LegacyNetlistReader::parse(netBytes());
+        QVERIFY2(input.succeeded(), qPrintable(input.error));
+        QVERIFY2(net.succeeded(), qPrintable(net.error));
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto before = session.document();
+        const auto revision = session.revision();
+        const auto line = before->components[1].sourceLine;
+        const auto plan = pt::ComponentMovePreflight::check(session.original(), before, net.netlist, line, delta, turns);
+        const auto& impact = plan.impact();
+        QVERIFY2(impact.error.isEmpty(), qPrintable(impact.error));
+        QCOMPARE(impact.declaredPads, 2);
+        QCOMPARE(impact.gainedSameNet, gained);
+        QCOMPARE(impact.lostSameNet, 0);
+        QCOMPARE(impact.uncertainPairs, uncertain);
+        QCOMPARE(session.revision(), revision);
+        QVERIFY(session.document() == before);
+        QString error;
+        if (gained || uncertain) {
+            QVERIFY(!plan.ready());
+            QVERIFY(!plan.apply(session, net.netlist, &error));
+            QVERIFY(!error.isEmpty());
+            QCOMPARE(session.revision(), revision);
+            QVERIFY(session.document() == before);
+        } else {
+            QVERIFY2(plan.ready(), qPrintable(plan.error()));
+            QVERIFY2(plan.apply(session, net.netlist, &error), qPrintable(error));
+            QCOMPARE(session.revision(), revision + 1);
+            const auto& pad = session.document()->pads[1];
+            QCOMPARE(pad.center, target);
+            QCOMPARE(pad.width, turns % 2 ? 20 : 80);
+            QCOMPARE(pad.height, turns % 2 ? 80 : 20);
+            QCOMPARE(session.document()->components[1].origin, QPointF(200, 0) + QPointF(delta));
+            const auto next = pt::ComponentMovePreflight::check(session.original(), session.document(),
+                                                               net.netlist, line, QPoint(0, 500), 1);
+            QVERIFY(!next.ready());
+        }
+    }
+    void componentRotationPreflightRejectsUnsafeBoard_data() {
+        QTest::addColumn<QByteArray>("pcb");
+        QTest::addColumn<QByteArray>("network");
+        QTest::addColumn<int>("existingCrossNet");
+        QTest::addColumn<QString>("reason");
+        auto extraPad = rotationPreflightPcb();
+        extraPad.replace("ENDPCB", "COMP\nU3\nDIP\nV\n200 119 10 0 1 7\n200 119 10 0 1 7\n200 119 2 2 2\n"
+                                    "CP\n200 119 20 20 2 0 1 1\n1\nENDCOMP\nENDPCB");
+        QTest::newRow("unchanged-cross-net") << extraPad << (netBytes() + "(\nB\nU3-1\n)\n")
+            << 1 << QStringLiteral("跨网");
+        QTest::newRow("uncovered-pad") << extraPad << netBytes() << 0 << QStringLiteral("覆盖");
+        auto trackAtSource = rotationPreflightPcb();
+        trackAtSource.replace("ENDPCB", "FT\n250 0 270 0 10 1\nENDPCB");
+        QTest::newRow("source-not-isolated") << trackAtSource << netBytes() << 0 << QStringLiteral("原位");
+        auto noncanonicalLabel = rotationPreflightPcb();
+        noncanonicalLabel.replace("200 0 10 0 1 7\n200 0 2", "200 0 10 00 1 7\n200 0 2");
+        QTest::newRow("noncanonical-label") << noncanonicalLabel << netBytes() << 0 << QStringLiteral("标签");
+    }
+    void componentRotationPreflightRejectsUnsafeBoard() {
+        QFETCH(QByteArray, pcb); QFETCH(QByteArray, network);
+        QFETCH(int, existingCrossNet); QFETCH(QString, reason);
+        const auto input = pt::LegacyPcbReader::parse(pcb);
+        const auto net = pt::LegacyNetlistReader::parse(network);
+        QVERIFY2(input.succeeded(), qPrintable(input.error));
+        QVERIFY2(net.succeeded(), qPrintable(net.error));
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto plan = pt::ComponentMovePreflight::check(session.original(), session.document(), net.netlist,
+            input.document->components[1].sourceLine, QPoint(60, 88), 2);
+        QVERIFY(!plan.ready());
+        QVERIFY2(plan.error().contains(reason), qPrintable(plan.error()));
+        const auto& impact = plan.impact();
+        QVERIFY2(impact.error.isEmpty(), qPrintable(impact.error));
+        QCOMPARE(impact.existingCrossNet, existingCrossNet);
+        QCOMPARE(impact.addedCrossNet, 0);
+        QCOMPARE(impact.removedCrossNet, 0);
+        QCOMPARE(impact.lostSameNet, 0);
+        QCOMPARE(impact.gainedSameNet, 0);
+        QCOMPARE(impact.uncertainPairs, 0);
     }
     void separatedPadsDoNotBecomeConnectedFromMappingAlone() {
         const auto result=pt::analyzeCopper(board(),netlist());

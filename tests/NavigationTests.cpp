@@ -4,6 +4,9 @@
 #include "geometry/BoardGeometry.h"
 #include "ui/BoardCanvas.h"
 #include "ui/ComponentBrowser.h"
+#include "ui/ComponentPreviewDialog.h"
+#include "io/LegacyPcbReader.h"
+#include "io/LegacyNetlistReader.h"
 #include "ui/MainWindow.h"
 #include "ui/NetlistBrowser.h"
 #include <QAccessible>
@@ -587,15 +590,17 @@ private slots:
                 QVERIFY(result->text().contains(QStringLiteral("尚未比较")) && result->toolTip().isEmpty());
                 check->click();
                 QTRY_VERIFY(result->text().contains(QStringLiteral("同网断开 0")));
-                QVERIFY(policy->text().contains(QStringLiteral("不适用平移预检")));
+                QVERIFY(policy->text().contains(QStringLiteral("旋转预检未通过")));
+                QVERIFY(policy->text().contains(embedded ? QStringLiteral("NETDEF") : QStringLiteral("原位：")));
                 dx->clear();
                 QVERIFY(!check->isEnabled() && result->text().contains(QStringLiteral("目标无效")));
-                QVERIFY(policy->text().contains(QStringLiteral("不适用平移预检")));
+                QVERIFY(!policy->text().contains(QStringLiteral("未通过")) && policy->text().contains(QStringLiteral("只读")));
                 dx->setText(QStringLiteral("0"));
                 dy->setText(QStringLiteral("-100"));
                 check->click();
                 QTRY_VERIFY(result->text().contains(summary));
-                QVERIFY(policy->text().contains(QStringLiteral("不适用平移预检")));
+                QVERIFY(policy->text().contains(QStringLiteral("旋转预检未通过")));
+                QVERIFY(policy->text().contains(embedded ? QStringLiteral("NETDEF") : QStringLiteral("改变")));
                 angle->setCurrentIndex(0);
                 QVERIFY(!policy->text().contains(QStringLiteral("旋转")) && result->toolTip().isEmpty());
                 if (embedded) source->setCurrentIndex(source->findData(1));
@@ -619,6 +624,37 @@ private slots:
         QCOMPARE(canvas->document(), snapshot.get());
         QCOMPARE(session.revision(), revision);
         QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
+    }
+    void rotationPreflightClearsPositiveReportOnPoseChange() {
+        const auto pcb = pt::LegacyPcbReader::parse(
+            "PCB FILE 4\nCOMP\nU1\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCP\n0 0 60 20 2 0 1 1\n1\nENDCOMP\n"
+            "COMP\nU2\nDIP\nV\n200 0 10 0 1 7\n200 0 10 0 1 7\n200 0 2 2 2\nCP\n200 0 20 20 2 0 1 1\n1\nENDCOMP\n"
+            "FT\n-50 35 50 35 10 1\nENDPCB\n");
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        pt::ComponentPreviewDialog dialog(session.original(), session.document(), 0, net.netlist, nullptr);
+        auto* angle = dialog.findChild<QComboBox*>(QStringLiteral("componentRotation"));
+        auto* check = dialog.findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+        auto* policy = dialog.findChild<QLabel*>(QStringLiteral("componentMoveConditions"));
+        auto* result = dialog.findChild<QLabel*>(QStringLiteral("componentCopperResult"));
+        QVERIFY(angle && check && policy && result);
+        angle->setCurrentIndex(2);
+        check->click();
+        QTRY_VERIFY(policy->text().contains(QStringLiteral("符合受限旋转模型")));
+        QVERIFY(policy->text().contains(QStringLiteral("不能提交或保存")));
+        const auto counts = result->text();
+        check->click();
+        angle->setCurrentIndex(1);
+        angle->setCurrentIndex(2);
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY(result->text().contains(QStringLiteral("尚未比较")) && !policy->text().contains(QStringLiteral("符合")));
+        angle->setCurrentIndex(1);
+        check->click();
+        QTRY_VERIFY(policy->text().contains(QStringLiteral("目标：")));
+        QCOMPARE(result->text(), counts);
+        QVERIFY(!session.dirty() && !session.canUndo());
     }
     void emptyBoardAndTextFocus() {
         pt::MainWindow window; expose(window);
