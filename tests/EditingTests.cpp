@@ -444,6 +444,47 @@ private slots:
         QCOMPARE(session.document()->tracks.at(0).start, QPointF(510, 500));
     }
 
+    void componentMovePreflightRejectsAlteredSourcesAndOversizeResult() {
+        const auto input = pt::LegacyPcbReader::parse(componentPreflightBoardBytes(false));
+        const auto nodes = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        const auto other = pt::LegacyNetlistReader::parse("(\nB\nU1-1\nU2-1\n)\n");
+        QVERIFY(input.succeeded() && nodes.succeeded() && other.succeeded());
+        auto network = std::make_shared<pt::Netlist>(*nodes.netlist);
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto before = session.document();
+        const auto check = [&] {
+            return pt::ComponentMovePreflight::check(session.original(), session.document(), network, 2, {0, 100});
+        };
+        const auto plan = check();
+        QVERIFY2(plan.ready(), qPrintable(plan.error()));
+        QString error;
+        network->nets[0].nodes[0].sourceLine++;
+        QVERIFY(!check().ready());
+        QVERIFY(!plan.apply(session, network, &error) && !error.isEmpty());
+        *network = *other.netlist;
+        QVERIFY(check().ready());
+        QVERIFY(!plan.apply(session, network, &error));
+        QCOMPARE(session.document(), before);
+        QVERIFY(!session.dirty() && !session.canUndo());
+        auto forged = std::make_shared<pt::BoardDocument>(*input.document);
+        forged->components[0].commentLabel.position.setX(1e-13);
+        session.reset(forged);
+        QVERIFY(!check().ready());
+        auto bytes = componentPreflightBoardBytes(false);
+        const QByteArray values = "0 0 40 40 2 0 1 1";
+        const auto offset = bytes.indexOf("CP\n") + 3;
+        bytes.replace(offset, values.size(), values.leftJustified(65536, ' '));
+        const auto longInput = pt::LegacyPcbReader::parse(bytes);
+        QVERIFY(longInput.succeeded());
+        session.reset(longInput.document);
+        const auto tooLong = check();
+        QVERIFY(tooLong.impact().error.isEmpty() && !tooLong.ready());
+        QVERIFY(tooLong.error().contains(QStringLiteral("单行")));
+        QVERIFY(!tooLong.apply(session, network, &error));
+        QVERIFY(!session.dirty() && !session.canUndo());
+    }
+
     void mixedHistoryFailureDoesNotPublishOrConsumeSequence() {
         auto bytes = componentHistoryBytes();
         const QByteArray values = "100 100 200 200 12 1";

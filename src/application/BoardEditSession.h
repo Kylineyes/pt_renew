@@ -11,6 +11,12 @@ enum class TrackEndpoint { Start, End };
 // 历史不持有整板快照；块操作按原位置保存目标，复制重做沿用首次分配的序号。
 class BoardEditSession final {
 public:
+    // 预检按当前快照认定唯一会话；不能复制出另一条共享同一快照的可写历史。
+    BoardEditSession() = default;
+    BoardEditSession(const BoardEditSession&) = delete;
+    BoardEditSession& operator=(const BoardEditSession&) = delete;
+    BoardEditSession(BoardEditSession&&) = default;
+    BoardEditSession& operator=(BoardEditSession&&) = default;
     void reset(std::shared_ptr<const BoardDocument> original = {});
     const std::shared_ptr<const BoardDocument>& original() const { return m_original; }
     const std::shared_ptr<const BoardDocument>& document() const { return m_current; }

@@ -52,6 +52,7 @@ struct ComponentCopperImpact {
     qsizetype lostSameNet = 0, gainedSameNet = 0;
     qsizetype addedCrossNet = 0, removedCrossNet = 0;
     qsizetype uncertainPairs = 0;
+    qsizetype existingCrossNet = 0;
     QString example;
 };
 

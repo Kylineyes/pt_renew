@@ -33,6 +33,7 @@ public:
         const LegacyFreeTrackCodec::Options& options, const TrackEdits& edits = {});
 private:
     friend class BoardEditSession;
+    friend class ComponentMovePreflight;
     static BoardWriteResult prepareComponentState(const BoardDocument& original, const BoardDocument& current);
 };
 

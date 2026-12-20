@@ -319,6 +319,57 @@ private slots:
         QCOMPARE(session.revision(), revision);
         QVERIFY(session.document() == document);
     }
+    void componentMovePreflightUsesClosedHalfMilBounds() {
+        const auto net = pt::LegacyNetlistReader::parse(netBytes());
+        QVERIFY(net.succeeded());
+        int checks = 0;
+        for (int padSize : {39, 40, 41}) for (int width : {9, 10, 11}) {
+            for (bool vertical : {false, true}) for (int side : {-1, 1}) {
+                auto bytes = pcbBytes();
+                bytes.replace("200 0 40 40 2", "200 0 " + QByteArray::number(padSize) + ' ' + QByteArray::number(padSize) + " 2");
+                const int center = (vertical ? 200 : 0) + 100 * side;
+                const auto value = QByteArray::number(center);
+                const auto axis = vertical ? value + " 50 " + value + " -50 " : "250 " + value + " 150 " + value + ' ';
+                bytes.replace("0 0 200 0 10 1", axis + QByteArray::number(width) + " 1");
+                const auto input = pt::LegacyPcbReader::parse(bytes);
+                QVERIFY2(input.succeeded(), qPrintable(input.error));
+                pt::BoardEditSession session;
+                session.reset(input.document);
+                for (int distance = 22; distance <= 28; ++distance) {
+                    const auto shift = side * (100 - distance);
+                    const auto delta = vertical ? QPoint(shift, 0) : QPoint(0, shift);
+                    const auto result = pt::ComponentMovePreflight::check(session.original(), session.document(),
+                        net.netlist, input.document->components[1].sourceLine, delta);
+                    QVERIFY(result.impact().error.isEmpty());
+                    QCOMPARE(result.impact().uncertainPairs, 0);
+                    QCOMPARE(result.impact().gainedSameNet, 0);
+                    QCOMPARE(result.ready(), 2 * distance > padSize + width);
+                    ++checks;
+                }
+            }
+        }
+        QCOMPARE(checks, 252);
+    }
+    void componentMovePreflightDetectsUnchangedCrossNet() {
+        auto bytes = pcbBytes();
+        bytes.replace("FT\n0 0 200 0 10 1\n", "COMP\nU3\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
+                      "CP\n10 0 40 40 2 0 1 1\n1\nENDCOMP\n");
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        const auto split = pt::LegacyNetlistReader::parse(netBytes() + "(\nB\nU3-1\n)\n");
+        const auto partial = pt::LegacyNetlistReader::parse(netBytes());
+        QVERIFY(input.succeeded() && split.succeeded() && partial.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto line = input.document->components[1].sourceLine;
+        for (auto network : {partial.netlist, split.netlist}) {
+            const auto plan = pt::ComponentMovePreflight::check(session.original(), session.document(), network, line, {0, 100});
+            QVERIFY(!plan.ready() && plan.impact().error.isEmpty());
+            QCOMPARE(plan.impact().addedCrossNet, 0);
+            QCOMPARE(plan.impact().removedCrossNet, 0);
+            QCOMPARE(plan.impact().existingCrossNet, network == split.netlist ? 1 : 0);
+            QVERIFY(plan.error().contains(network == split.netlist ? QStringLiteral("存在跨网连接") : QStringLiteral("覆盖")));
+        }
+    }
     void separatedPadsDoNotBecomeConnectedFromMappingAlone() {
         const auto result=pt::analyzeCopper(board(),netlist());
         QVERIFY(result.coverageComplete);QCOMPARE(result.nets[0].state,pt::CopperNetState::Separated);

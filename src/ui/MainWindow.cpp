@@ -664,7 +664,7 @@ void MainWindow::executeCommand(const QString& id) {
             || QApplication::activeModalWidget() || !component || !before.document || !isCurrent(before)
             || m_canvas->document() != before.document.get() || m_canvas->focusedComponent() != component
             || network != m_netlistBrowser->activeFor(before.document.get())) return;
-        ComponentPreviewDialog dialog(before.document, *component, network, this);
+        ComponentPreviewDialog dialog(before.original, before.document, *component, network, this);
         connect(m_netlistBrowser, &NetlistBrowser::activeNetlistChanged, &dialog, &QDialog::reject);
         connect(m_canvas, &BoardCanvas::selectionChanged, &dialog, &QDialog::reject);
         connect(m_actions.value(id), &QAction::enabledChanged, &dialog, [&dialog](bool enabled) {

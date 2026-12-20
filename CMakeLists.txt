@@ -74,6 +74,8 @@ target_include_directories(pt_core PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/gener
 target_link_libraries(pt_core PUBLIC Qt6::Core)
 
 add_library(pt_geometry STATIC
+    src/application/ComponentMovePreflight.h
+    src/application/ComponentMovePreflight.cpp
     src/geometry/BoardGeometry.h
     src/geometry/BoardGeometry.cpp
     src/geometry/EndpointSnapIndex.h
