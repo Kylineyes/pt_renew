@@ -151,10 +151,10 @@
 
 ### EX-010 含 NETDEF 时新增图元的合法布局与网络关系
 
-- 状态：研究中；负责人：主会话与 Pi（删线后布局与新增预检）；分支：test/v62-insertion；会话／证据：Pi `01a2929d-46be-765d-b83c-73165d2e5cb0`，`.local-analysis/priority-one/v62/pi/insertion/`；仅合成输入。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：格式语义。依赖：[原生单线结论](verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)、[EX-021](#ex-021)。
 - 原文细节：[插入预检](reference/editing/track-insertion-plan.md#explore-ex-010)；[语法布局](reference/board/pcb-layout-analysis.md#explore-ex-010)。
-- 已知：解析器能识别尾部及交错 NETDEF；有新增时两种布局都拒绝，候选偏移不是原软件兼容证明。
+- 已知：[删线后基础布局](reference/editing/track-insertion-plan.md#netdef-rebase-v62)可从交错变成尾部，但两种布局都拒绝新增。已核冻结来源与原字节，候选偏移不证明原软件排序或网络归属。
 - 要回答：尾部 NETDEF 前插入 FT 是否被原软件接受？交错布局、记录顺序、节点／附加元数据和新增几何的网络归属有哪些约束？
 - 完成条件：分别核定尾部和交错输入，保留网络原字节及语义，给出可支持布局或有证据的拒绝边界；不能用无 NETDEF 单线样例解锁。
 
@@ -305,10 +305,10 @@
 
 ### EX-024 跨网候选的地面真值与完整 DRC 规则
 
-- 状态：研究中；负责人：主会话与 Pi（跨网候选与归属冲突）；分支：test/v62-contacts；会话／证据：Pi `01a2929d-4703-7051-a01c-c081cc45a3d2`，`.local-analysis/priority-one/v62/pi/contacts/`；仅合成输入。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：电气验证。依赖：[EX-008](#ex-008)、[EX-016](#ex-016)、[EX-021](#ex-021)、[EX-022](#ex-022)、[EX-023](#ex-023)。
 - 原文细节：[跨网候选](reference/board/copper-analysis.md#explore-ex-024)；[检查范围](topics/connectivity.md#explore-ex-024)。
-- 已知：真实样例的 21 组跨网接触只是候选，88 网络保持无法确定；完整 DRC 尚未实现。
+- 已知：[分开统计明确与不确定跨网组](reference/board/copper-analysis.md#cross-net-envelope-v62)，仅可能跨网时也不退出 0。单网连接不能证明跨网隔离。历史实板 21 组候选、88 网络未知仍缺独立真值，未实现完整 DRC。
 - 要回答：候选到底是短路、合法连接还是模型／映射差异？完整 DRC 需要哪些电气、间距、层、孔和制造规则及参考结果？
 - 完成条件：人工／原软件对照建立候选解释和最小规则集、参考用例与未知传播；将完整性、资源限制和 DRC 通过分开，不能凭 CLI 0 放行。
 
