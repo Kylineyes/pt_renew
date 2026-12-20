@@ -1,6 +1,9 @@
 #include "application/BoardEditSession.h"
+#include "application/ComponentMovePreflight.h"
 #include "application/TrackCreationPolicy.h"
+#include "io/LegacyNetlistReader.h"
 #include "io/LegacyPcbReader.h"
+#include "io/LegacyPcbWriter.h"
 #include "ui/BoardCanvas.h"
 #include "ui/MainWindow.h"
 #include "ui/NetlistBrowser.h"
@@ -50,6 +53,15 @@ QByteArray componentHistoryBytes() {
         "CT\n35 46 54 61 12 1 42\nCP\n37 48 20 30 2 10 255 13\nP1\n"
         "CV\n44 49 30 10\nCA\n49 52 40 3 8 7\nCF\n60 66 43 50 6\n"
         "CS\n95 42 16 18 2 7\nBody\nENDCOMP\nENDPCB\n";
+}
+constexpr auto componentPreflightNetBytes = "(\nA\nU1-1\nU2-1\n)\n";
+QByteArray componentPreflightBoardBytes(bool withTracks) {
+    QByteArray bytes = "PCB FILE 4\nCOMP\nU1\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
+                       "CP\n0 0 40 40 2 0 1 1\n1\nENDCOMP\n"
+                       "COMP\nU2\nDIP\nV\n200 0 10 0 1 7\n200 0 10 0 1 7\n200 0 2 2 2\n"
+                       "CP\n200 0 40 40 2 0 1 1\n1\nENDCOMP\n";
+    if (withTracks) bytes += "FT\n500 500 600 500 10 1\nFT\n700 700 800 700 10 1\n";
+    return bytes + "ENDPCB\n";
 }
 void rejectComponentMove(pt::BoardEditSession& session, qsizetype line, quint64 revision, QPointF delta) {
     const auto before = session.document();
@@ -297,6 +309,139 @@ private slots:
         session.reset(longLine.document);
         // 坐标仍合法，但多一位数字会使冻结布局超过读取单行上限。
         rejectComponentMove(session, line, session.revision(), {5, 0});
+    }
+
+    void componentMovePreflightCommitsOneHistoryEntry_data() {
+        QTest::addColumn<bool>("withTrackEdits");
+        QTest::newRow("pads-only") << false;
+        QTest::newRow("moved-and-deleted-tracks") << true;
+    }
+
+    void componentMovePreflightCommitsOneHistoryEntry() {
+        QFETCH(bool, withTrackEdits);
+        const auto input = pt::LegacyPcbReader::parse(componentPreflightBoardBytes(withTrackEdits));
+        const auto nets = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        QVERIFY2(input.succeeded(), qPrintable(input.error));
+        QVERIFY2(nets.succeeded(), qPrintable(nets.error));
+        const auto network = nets.netlist;
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto line = session.original()->components.at(1).sourceLine;
+        const auto check = [&] {
+            return pt::ComponentMovePreflight::check(session.original(), session.document(), network, line, QPoint(0, 100));
+        };
+        if (withTrackEdits) {
+            QVERIFY(session.moveTrack({pt::PrimitiveKind::Track, 0}, session.revision(), {10, -10}));
+            const auto moved = session.document();
+            auto p = check();
+            QVERIFY2(p.ready(), qPrintable(p.error()));
+            QCOMPARE(session.document(), moved);
+            QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 1}, session.revision()));
+        }
+        session.markSaved();
+        const auto before = session.document();
+        const auto revision = session.revision();
+        const auto ordinary = pt::LegacyPcbWriter::prepare(*session.original(), *before);
+        QVERIFY2(ordinary.succeeded(), qPrintable(ordinary.error));
+        auto p = check();
+        QVERIFY2(p.ready(), qPrintable(p.error()));
+        QCOMPARE(session.document(), before);
+        QCOMPARE(session.revision(), revision);
+        QVERIFY(!session.dirty() && session.canUndo() == withTrackEdits && !session.canRedo());
+
+        QString error;
+        QVERIFY2(p.apply(session, network, &error), qPrintable(error));
+        const auto applied = session.document();
+        QCOMPARE(session.revision(), revision + 1);
+        QCOMPARE(applied->components.at(1).origin, QPointF(200, 100));
+        QCOMPARE(applied->pads.at(1).center, QPointF(200, 100));
+        QCOMPARE(applied->pads.at(0).center, before->pads.at(0).center);
+        QCOMPARE(before->pads.at(1).center, QPointF(200, 0));
+        QCOMPARE(applied->tracks.size(), withTrackEdits ? 1 : 0);
+        if (withTrackEdits) compareTrack(applied->tracks.constFirst(), before->tracks.constFirst());
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto target = dir.filePath(QStringLiteral("moved.pcb"));
+        const auto saved = pt::LegacyPcbWriter::saveAs(target, *session.original(), *applied, session.trackEdits());
+        QVERIFY(!saved.succeeded() && !saved.error.isEmpty() && !QFile::exists(target));
+        error.clear();
+        QVERIFY(!p.apply(session, network, &error));
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(session.document(), applied);
+        QCOMPARE(session.revision(), revision + 1);
+        QVERIFY(session.dirty() && session.canUndo() && !session.canRedo());
+
+        QVERIFY(session.undo());
+        QCOMPARE(session.document()->pads.at(1).center, QPointF(200, 0));
+        QCOMPARE(session.document()->tracks.size(), before->tracks.size());
+        if (withTrackEdits) compareTrack(session.document()->tracks.constFirst(), before->tracks.constFirst());
+        QVERIFY(!session.dirty() && session.canUndo() == withTrackEdits && session.canRedo());
+        QVERIFY(session.redo());
+        QCOMPARE(session.document()->pads.at(1).center, QPointF(200, 100));
+        QVERIFY(session.dirty() && !session.canRedo());
+    }
+
+    void componentMovePreflightRejectsStaleInputsWithoutChangingHistory() {
+        const auto input = pt::LegacyPcbReader::parse(componentPreflightBoardBytes(true));
+        const auto nets = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        const auto reloaded = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        QVERIFY2(input.succeeded(), qPrintable(input.error));
+        QVERIFY2(nets.succeeded(), qPrintable(nets.error));
+        QVERIFY2(reloaded.succeeded(), qPrintable(reloaded.error));
+        const auto network = nets.netlist;
+        QVERIFY(network != reloaded.netlist);
+        QCOMPARE(network->sourceBytes, reloaded.netlist->sourceBytes);
+        pt::BoardEditSession session, other;
+        session.reset(input.document);
+        other.reset(input.document);
+        const auto line = session.original()->components.at(1).sourceLine;
+        const auto check = [&](QPoint delta) {
+            return pt::ComponentMovePreflight::check(session.original(), session.document(), network, line, delta);
+        };
+        const auto reject = [](auto& plan, pt::BoardEditSession& target, const auto& activeNetwork) {
+            const auto before = target.document();
+            const auto revision = target.revision();
+            const bool dirty = target.dirty(), undo = target.canUndo(), redo = target.canRedo();
+            QString error;
+            QVERIFY(!plan.apply(target, activeNetwork, &error));
+            QVERIFY(!error.isEmpty());
+            QCOMPARE(target.document(), before);
+            QCOMPARE(target.revision(), revision);
+            QCOMPARE(target.dirty(), dirty);
+            QCOMPARE(target.canUndo(), undo);
+            QCOMPARE(target.canRedo(), redo);
+        };
+        const pt::PrimitiveId track{pt::PrimitiveKind::Track, 0};
+        QVERIFY(session.moveTrack(track, session.revision(), {10, 0}));
+        auto stale = check({0, 100});
+        QVERIFY2(stale.ready(), qPrintable(stale.error()));
+        session.markSaved();
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        reject(stale, session, network);
+        const auto before = session.document();
+        // 即使同网，移动后的焊盘边界相接也必须拒绝。
+        auto touching = check({-160, 0});
+        QVERIFY(!touching.ready() && !touching.error().isEmpty());
+        auto forReload = check({0, 100});
+        QVERIFY2(forReload.ready(), qPrintable(forReload.error()));
+        QCOMPARE(session.document(), before);
+        QCOMPARE(session.revision(), before->workingRevision);
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        reject(forReload, session, reloaded.netlist);
+
+        QVERIFY(other.moveTrack(track, other.revision(), {20, 0}));
+        QVERIFY(other.moveTrack(track, other.revision(), {20, 0}));
+        QCOMPARE(other.original(), session.original());
+        QCOMPARE(other.revision(), session.revision());
+        QVERIFY(other.document()->tracks.at(0).start != before->tracks.at(0).start);
+        auto forSession = check({0, 100});
+        QVERIFY2(forSession.ready(), qPrintable(forSession.error()));
+        reject(forSession, other, network);
+        QVERIFY(session.redo());
+        QVERIFY(!session.dirty() && !session.canRedo());
+        QCOMPARE(session.document()->tracks.at(0).start, QPointF(510, 500));
     }
 
     void mixedHistoryFailureDoesNotPublishOrConsumeSequence() {
