@@ -918,6 +918,116 @@ private slots:
         QCOMPARE(session.document()->tracks.constLast().identity,pt::TrackIdentity::created(saved.identity.value+1));
     }
 
+    void polylineAppendsWithAtomicHistory_data() {
+        QTest::addColumn<QList<QPointF>>("points");
+        QTest::addColumn<int>("layer");
+        // 允许同向共线接续，也允许接触、穿过同层旧线。
+        QTest::newRow("同向共线与同层旧线")
+            << QList<QPointF>{{100,100},{110,100},{120,100},{140,120},{140,160}} << 1;
+        // 首尾两段包围盒重叠，但平行且不相触。
+        QTest::newRow("极限内的平行斜段")
+            << QList<QPointF>{{-1000000,-1000000},{1000000,1000000},{1000000,999999},{-999999,-1000000}} << 6;
+        QTest::newRow("单段") << QList<QPointF>{{0,0},{0,1}} << 1;
+    }
+    void polylineAppendsWithAtomicHistory() {
+        QFETCH(QList<QPointF>,points);
+        QFETCH(int,layer);
+        const auto input=pt::LegacyPcbReader::parse(endpointBoardBytes()); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        const auto original=session.document()->tracks;
+        const auto compareWorking=[&](const QList<pt::Track>& expected) {
+            QCOMPARE(session.document()->workingRevision,session.revision());
+            const auto& actual=session.document()->tracks;
+            QCOMPARE(actual.size(),expected.size());
+            for (qsizetype i=0; i<expected.size(); ++i) compareTrack(actual[i],expected[i]);
+        };
+        const auto withPolyline=[&](quint64 sequence) {
+            auto expected=original;
+            for (qsizetype i=1; i<points.size(); ++i)
+                expected.append(pt::Track{points[i-1],points[i],12,layer,{}, {},pt::TrackIdentity::created(sequence++)});
+            return expected;
+        };
+
+        const auto revision=session.revision();
+        QVERIFY(session.addPolyline(points,layer,revision));
+        QCOMPARE(session.revision(),revision+1);
+        QVERIFY(session.dirty() && session.canUndo() && !session.canRedo());
+        const auto first=withPolyline(1);
+        compareWorking(first);
+        session.markSaved();
+        QVERIFY(!session.dirty());
+        QVERIFY(session.undo());
+        QCOMPARE(session.revision(),revision+2);
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        compareWorking(original);
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(),revision+3);
+        QVERIFY(!session.dirty() && session.canUndo() && !session.canRedo());
+        compareWorking(first);
+
+        // 用相同几何覆写重做分支，也不能恢复旧保存点或复用旧序号。
+        QVERIFY(session.undo());
+        QVERIFY(session.addPolyline(points,layer,session.revision()));
+        QCOMPARE(session.revision(),revision+5);
+        QVERIFY(session.dirty() && session.canUndo() && !session.canRedo());
+        compareWorking(withPolyline(first.constLast().identity.value+1));
+    }
+
+    void rejectedPolylinePreservesRedoAndSequence_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QList<QPointF>>("points");
+        QTest::addColumn<int>("layer");
+        QTest::addColumn<bool>("stale");
+        const auto canonical=endpointBoardBytes();
+        const QList<QPointF> valid{{0,0},{4,0},{4,4}};
+        const auto reject=[&](const char* name, const QList<QPointF>& points, int layer=1, bool stale=false) {
+            QTest::newRow(name) << canonical << points << layer << stale;
+        };
+        reject("非法层",valid,2);
+        reject("旧修订",valid,6,true);
+        reject("单点",{{0,0}});
+        reject("末段零长",{{0,0},{4,0},{4,0}});
+        reject("末段方向非法",{{0,0},{4,0},{6,1}});
+        reject("小数端点",{{0,0},{4,0},{5.5,0}});
+        reject("共线折返",{{0,0},{4,0},{2,0}});
+        reject("半整数交叉",{{0,0},{3,3},{0,3},{3,0}});
+        reject("非相邻端点触及段内",{{0,0},{6,0},{6,4},{2,4},{2,0}});
+        reject("回到起点",{{0,0},{6,0},{6,4},{0,4},{0,0}});
+        reject("大跨度交叉",{{-1000000,-1000000},{999999,999999},{-1000000,999999},{999999,-1000000}});
+        reject("末端越界",{{999998,-1000000},{1000000,-1000000},{1000001,-999999}});
+        auto lf=canonical; lf.replace("\r\n","\n");
+        QTest::newRow("非规范换行") << lf << valid << 1 << false;
+        auto extra=canonical; extra.replace("12 1 1\r\n","12 1 42\r\n");
+        QTest::newRow("非规范附加值") << extra << valid << 6 << false;
+    }
+    void rejectedPolylinePreservesRedoAndSequence() {
+        QFETCH(QByteArray,bytes);
+        QFETCH(QList<QPointF>,points);
+        QFETCH(int,layer);
+        QFETCH(bool,stale);
+        const auto input=pt::LegacyPcbReader::parse(bytes); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        // 用单线新增为规范和非规范来源都建立保存点与可重做操作。
+        QVERIFY(session.addTrack({600,300},{900,300},12,6,session.revision()));
+        const auto saved=session.document()->tracks.constLast();
+        const auto savedRevision=session.revision();
+        session.markSaved();
+        QVERIFY(session.undo());
+        const auto current=session.document();
+        const auto revision=session.revision();
+        QVERIFY(!session.addPolyline(points,layer,stale ? savedRevision : revision));
+        QCOMPARE(session.document(),current);
+        QCOMPARE(session.revision(),revision);
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(),revision+1);
+        QVERIFY(!session.dirty() && session.canUndo() && !session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),current->tracks.size()+1);
+        compareTrack(session.document()->tracks.constLast(),saved);
+        QVERIFY(session.addTrack({600,350},{900,350},12,6,session.revision()));
+        QCOMPARE(session.document()->tracks.constLast().identity,pt::TrackIdentity::created(saved.identity.value+1));
+    }
+
     void boundaryCoordinatesAndLargeBoardHistory() {
         auto board=std::make_shared<pt::BoardDocument>();
         board->tracks.fill({{0,0},{10,10},10,1},200000);
