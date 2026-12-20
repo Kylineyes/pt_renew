@@ -49,6 +49,8 @@ public:
     void setMeasurementSnapEnabled(bool enabled);
     bool measurementSnapEnabled() const { return m_measurementSnap; }
     std::optional<SnapPoint> snapPreview() const { return m_snapPreview; }
+    void setTrackGridSnapEnabled(bool enabled);
+    void setTrackEndpointSnapEnabled(bool enabled);
     // 只保存绘制数据；永久身份、文档修订及提交由主窗控制器管理。
     void setTrackPlacementPreview(bool active, int width = 0, int layer = 0,
                                   std::optional<QPointF> start = {}, std::optional<QPointF> end = {});
@@ -59,7 +61,7 @@ signals:
     void viewChanged();
     void selectionChanged();
     void measurementChanged();
-    void trackPlacementPointPicked(QPointF point);
+    void trackPlacementPointPicked(QPointF point, QPointF raw, qsizetype trackIndex);
     void trackPlacementEndPreviewed(QPointF point);
     void interactionCancelRequested();
     void trackPlacementContextChanged();
@@ -79,6 +81,15 @@ private:
     void zoomAt(qreal factor, const QPointF& anchor);
     std::optional<SnapPoint> measurementSnapAt(const QPointF& screen);
     void clearSnapPreview();
+    enum class TrackSnap { None, Grid, Endpoint };
+    struct TrackPick {
+        QPointF point;
+        TrackSnap snap = TrackSnap::None;
+        qsizetype trackIndex = -1;
+    };
+    TrackPick trackPickAt(const QPointF& screen);
+    void updateTrackHover();
+    void clearTrackHover();
     void applyBoardTransform(QPainter& painter) const;
     void drawBackground(QPainter& painter) const;
     void paintBackground(QPainter& painter);
@@ -86,6 +97,10 @@ private:
     bool m_trackPlacementMode = false;
     int m_trackWidth = 0, m_trackLayer = 0;
     std::optional<QPointF> m_trackStart, m_trackEnd;
+    bool m_trackGridSnap = false, m_trackEndpointSnap = false;
+    std::optional<EndpointSnapIndex> m_trackSnapIndex;
+    std::optional<QPointF> m_trackHoverScreen;
+    std::optional<TrackPick> m_trackSnapPreview;
     bool m_gridVisible = true;
     bool m_panning = false;
     qreal m_zoom = 1.0;
