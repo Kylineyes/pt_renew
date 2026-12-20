@@ -5,9 +5,11 @@
 #include "ui/BoardCanvas.h"
 #include "ui/ComponentBrowser.h"
 #include "ui/MainWindow.h"
+#include "ui/NetlistBrowser.h"
 #include <QAccessible>
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDialog>
 #include <QFile>
 #include <QKeySequence>
@@ -472,6 +474,112 @@ private slots:
         QTRY_COMPARE(loads.size(), 1);
         QVERIFY(loads.front().front().toBool());
         QVERIFY(!canvas->focusedComponent() && !preview->isEnabled() && !session.canRedo());
+    }
+    void componentCopperPreviewUsesActiveSourceAndPreservesHistory_data() {
+        QTest::addColumn<bool>("embedded");
+        QTest::newRow("外部NET") << false;
+        QTest::newRow("板内NETDEF") << true;
+    }
+    void componentCopperPreviewUsesActiveSourceAndPreservesHistory() {
+        QFETCH(bool, embedded);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QByteArray bytes = "PCB FILE 4\nCOMP\nU1\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
+                           "CP\n0 0 40 40 2 0 1 1\n1\nENDCOMP\n"
+                           "COMP\nU2\nDIP\nV\n200 0 10 0 1 7\n200 0 10 0 1 7\n200 0 2 2 2\n"
+                           "CP\n200 0 40 40 2 0 1 1\n1\nENDCOMP\n"
+                           "FT\n0 0 200 0 10 1\nFT\n500 500 600 500 10 1\n";
+        if (embedded) bytes += "NETDEF\nA\n(\nU1-1\nU2-1\n)\n";
+        bytes += "ENDPCB\n";
+        QFile pcb(directory.filePath(QStringLiteral("board.pcb")));
+        QVERIFY(pcb.open(QIODevice::WriteOnly));
+        QCOMPARE(pcb.write(bytes), bytes.size());
+        pcb.close();
+        QFile net(directory.filePath(QStringLiteral("fixture.net")));
+        const QByteArray network = embedded ? "(\nB\nU2-1\n)\n" : "(\nA\nU1-1\nU2-1\n)\n";
+        QVERIFY(net.open(QIODevice::WriteOnly));
+        QCOMPARE(net.write(network), network.size());
+        net.close();
+
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(pcb.fileName()));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        auto* preview = window.findChild<QAction*>(QStringLiteral("move.preview"));
+        auto* source = window.findChild<QComboBox*>(QStringLiteral("netlistSource"));
+        auto* undo = window.findChild<QAction*>(QStringLiteral("edit.undo"));
+        QVERIFY(canvas && browser && preview && source && undo);
+        // 只编辑远处的第二条自由线，预留撤销和重做，不影响两盘间的铜。
+        for (int i = 0; i < 2; ++i) {
+            QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 1}));
+            QVERIFY(window.moveSelectedTrack({20, 10}));
+        }
+        undo->trigger();
+        const auto& session = window.editSession();
+        QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
+        const auto snapshot = session.document();
+        const auto revision = session.revision();
+
+        auto verifyPreview = [&](bool hasNetwork) {
+            QVERIFY(canvas->focusComponent(0));
+            QVERIFY(preview->isEnabled());
+            bool opened = false;
+            QTimer timer;
+            timer.setSingleShot(true);
+            connect(&timer, &QTimer::timeout, &window, [&] {
+                const QPointer<QDialog> live(qobject_cast<QDialog*>(QApplication::activeModalWidget()));
+                QVERIFY(live);
+                const auto rejectOnExit = qScopeGuard([live] { if (live && live->isVisible()) live->reject(); });
+                opened = true;
+                QCOMPARE(live->objectName(), QStringLiteral("componentPreviewDialog"));
+                auto* dx = live->findChild<QLineEdit*>(QStringLiteral("componentDx"));
+                auto* dy = live->findChild<QLineEdit*>(QStringLiteral("componentDy"));
+                auto* check = live->findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+                const QPointer<QLabel> result(live->findChild<QLabel*>(QStringLiteral("componentCopperResult")));
+                QVERIFY(dx && dy && check && result);
+                QVERIFY(!check->isEnabled());
+                dy->setText(QStringLiteral("-100"));
+                QCOMPARE(check->isEnabled(), hasNetwork);
+                if (!hasNetwork) return;
+                dx->clear();
+                QVERIFY(!check->isEnabled());
+                dx->setText(QStringLiteral("0"));
+                QVERIFY(check->isEnabled());
+
+                const auto summary = QStringLiteral("同网断开 1");
+                check->click();
+                QVERIFY(!check->isEnabled());
+                dy->setText(QStringLiteral("-120"));
+                dy->setText(QStringLiteral("-100"));
+                QTRY_VERIFY(check->isEnabled());
+                QVERIFY(result->text().contains(QStringLiteral("尚未比较")));
+                QVERIFY(result->toolTip().isEmpty());
+                QTest::mouseClick(check, Qt::LeftButton);
+                QTRY_VERIFY(live && live->isVisible() && result && result->text().contains(summary));
+                dy->setText(QStringLiteral("-120"));
+                QVERIFY(live && live->isVisible() && result && !result->text().contains(summary));
+                if (embedded) source->setCurrentIndex(source->findData(1));
+                else browser->clearExternal();
+                QTRY_VERIFY(!live || !live->isVisible());
+            });
+            timer.start(0);
+            preview->trigger();
+            QVERIFY(opened);
+        };
+        if (!embedded) verifyPreview(false);
+        QVERIFY(browser->loadFile(net.fileName()));
+        if (embedded) {
+            QCOMPARE(source->currentData().toInt(), 1);
+            const auto internal = source->findData(0);
+            QVERIFY(internal >= 0);
+            source->setCurrentIndex(internal);
+        }
+        verifyPreview(true);
+        QCOMPARE(session.document(), snapshot);
+        QCOMPARE(canvas->document(), snapshot.get());
+        QCOMPARE(session.revision(), revision);
+        QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
     }
     void emptyBoardAndTextFocus() {
         pt::MainWindow window; expose(window);

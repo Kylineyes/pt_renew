@@ -18,6 +18,8 @@
 
 **引脚匹配不保证铜仍然连通。** [元件平移事务对照](../reference/editing/pcb-save-as.md#component-history)中，外部 NET 的两个节点仍各自匹配同一焊盘，但一个焊盘移离原自由走线后，重算由连接变为分离，撤销后恢复。该测试不开放元件修改，也不把外部声明写入板图。
 
+**预览位移时可按焊盘对比较。** 在[元件预览](../usage.md#component-preview)中点击“比较铜连接”，对当前选择的网表重算原位和目标。即使整网前后都分离，也可发现其中部分引脚失去或获得接触路径。显示的是[受限模型内的变化](../reference/board/copper-analysis.md#component-impact)，不是所有已有故障，也不能据此提交移动。
+
 **无跨网组不代表可以布线。** [同一几何对照](../reference/editing/free-track-creation-design.md#route-contract)中，两条相交路径各有明确网络时报告跨网；删除第二网的声明但不改任何铜，CLI 退出 0。另一个 1 mil 净距样例也退出 0，不能由此认定满足 2 mil 的间距要求。布线候选仍需独立查明障碍归属和规则。
 
 **启动、独立载入和换板需分别核验。** dev 通过 [requestOpenFileWithNetlist](../../src/main.cpp) 把随板启动的 NET 限定在该次 PCB 请求内。[文件框与旧读取的代次保护](../reference/editing/mainwindow-load-lifecycle.md#net-owner-generation)防止过期选择覆盖新来源，也避免旧任务挡住后继板附带的 NET。NET 也可以单独打开，因此不能用空画布证明无外部网表。核对时选中网表页，查看来源、状态和移除按钮。启动请求作废属 [EX-030](../exploration-backlog.md#ex-030)，已经发出的 NET 或铜分析迟到分别属 [EX-033](../exploration-backlog.md#ex-033)、[EX-034](../exploration-backlog.md#ex-034)。

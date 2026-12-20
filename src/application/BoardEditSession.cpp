@@ -94,27 +94,11 @@ bool BoardEditSession::moveComponent(qsizetype componentLine, quint64 revision, 
 
 bool BoardEditSession::ComponentMove::replay(BoardDocument& next, bool forward) const {
     if (index < 0 || index >= next.components.size()) return false;
-    auto& component = next.components[index];
+    const auto& component = next.components.at(index);
     const auto expected = forward ? origin : origin + delta;
     if (component.sourceLine != sourceLine || component.origin.x() != expected.x() || component.origin.y() != expected.y())
         return false;
-    const auto shift = forward ? delta : -delta;
-    component.origin += shift;
-    component.commentLabel.position += shift;
-    component.designatorLabel.position += shift;
-    // 前方自由走线可能已经删除，不能复用原板的走线数组下标。
-    auto move = [&](auto& items, auto translate) {
-        for (qsizetype i = 0; i < items.size(); ++i)
-            if (items.at(i).source.component == index) translate(items[i]);
-    };
-    move(next.tracks, [&](Track& t) { t.start += shift; t.end += shift; });
-    auto center = [&](auto& item) { item.center += shift; };
-    move(next.pads, center);
-    move(next.vias, center);
-    move(next.arcs, center);
-    move(next.fills, [&](Fill& f) { f.rectangle.translate(shift); });
-    move(next.texts, [&](BoardText& t) { t.position += shift; });
-    return true;
+    return translateComponentGeometry(next, index, (forward ? delta : -delta).toPoint());
 }
 
 bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error) {
@@ -466,7 +450,10 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     if (!std::holds_alternative<Operation>(entry)) {
         auto next = std::make_shared<BoardDocument>(*m_current);
         if (component) {
-            if (!component->replay(*next, forward)) return false;
+            if (!component->replay(*next, forward)) {
+                if (error) *error = QStringLiteral("元件来源不符或平移后坐标无效。");
+                return false;
+            }
         } else if (const auto* block = std::get_if<BlockEdit>(&entry)) {
             if (!block->replay(m_current->tracks, next->tracks, forward)) return false;
         } else if (!std::get<PolylineAddition>(entry).replay(m_current->tracks, next->tracks, forward)) {

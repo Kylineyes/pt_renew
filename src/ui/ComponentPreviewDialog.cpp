@@ -1,6 +1,10 @@
 #include "ui/ComponentPreviewDialog.h"
 #include "geometry/BoardGeometry.h"
+#include "geometry/CopperConnectivity.h"
 #include "ui/BoardRenderer.h"
+#include <QFutureWatcher>
+#include <QSemaphore>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -28,6 +32,8 @@ public:
         if (!m_target) return QStringLiteral("坐标超出 ±1000000 mil（含标签、原点及成员），未显示目标。");
         return QStringLiteral("目标原点：(%1, %2) mil").arg(int(m_target->x())).arg(int(m_target->y()));
     }
+
+    QPoint delta() const { return m_target ? (*m_target - m_projection.origin).toPoint() : QPoint(); }
 
 private:
     void paintEvent(QPaintEvent*) override {
@@ -66,10 +72,99 @@ private:
     BoardRenderIndex m_background;
     std::optional<QPointF> m_target;
 };
+
+class CopperCheck final : public QWidget {
+public:
+    CopperCheck(std::shared_ptr<const BoardDocument> board, qsizetype index,
+                std::shared_ptr<const Netlist> network, QWidget* parent) : QWidget(parent) {
+        auto* row = new QHBoxLayout(this);
+        row->setContentsMargins(0, 0, 0, 0);
+        m_check = new QPushButton(QStringLiteral("比较铜连接"), this);
+        m_check->setObjectName(QStringLiteral("componentCopperCheck"));
+        m_check->setAutoDefault(false);
+        row->addWidget(m_check);
+        m_result = new QLabel(this);
+        m_result->setObjectName(QStringLiteral("componentCopperResult"));
+        m_result->setWordWrap(true);
+        m_result->setTextFormat(Qt::PlainText);
+        m_result->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        row->addWidget(m_result, 1);
+        if (!network) {
+            m_check->setEnabled(false);
+            m_result->setText(QStringLiteral("无活动网表。请先载入 NET 或使用板内 NETDEF。"));
+            return;
+        }
+        m_source = network->embedded ? QStringLiteral("板内 NETDEF") : QStringLiteral("外部 NET");
+        m_check->setToolTip(QStringLiteral("%1 · 工作修订 %2\n网表 SHA-256：%3")
+            .arg(m_source).arg(board->workingRevision).arg(network->sha256));
+        connect(m_check, &QPushButton::clicked, this, [this, board, index, network] {
+            if (m_pending || m_delta.isNull()) return;
+            // 关闭对话框不会中断正在求交的任务，入队前限流，避免反复打开积压板图快照。
+            static QSemaphore slot(1);
+            if (!slot.tryAcquire()) {
+                m_result->setToolTip({});
+                m_result->setText(m_source + QStringLiteral("：上一项比较仍在结束，请稍后重试。"));
+                return;
+            }
+            const auto delta = m_delta;
+            m_pending = true;
+            m_stale = false;
+            m_result->setToolTip({});
+            m_result->setText(m_source + QStringLiteral("：正在比较原位与目标……"));
+            m_check->setEnabled(false);
+            m_watcher.setFuture(QtConcurrent::run([board, index, network, delta, permit = QSemaphoreReleaser(slot)]() mutable {
+                auto release = std::move(permit);
+                return compareComponentCopper(*board, index, delta, *network);
+            }));
+        });
+        connect(&m_watcher, &QFutureWatcher<ComponentCopperImpact>::finished, this, [this] {
+            m_pending = false;
+            if (m_stale) setDelta(m_delta);
+            else {
+                showImpact(m_watcher.result());
+                m_check->setEnabled(!m_delta.isNull());
+            }
+        });
+    }
+
+    void setDelta(QPoint delta) {
+        if (m_source.isEmpty()) return;
+        m_delta = delta;
+        m_stale = true;
+        m_result->setToolTip({});
+        m_result->setText(m_source + (delta.isNull() ? QStringLiteral("：请输入有效的非零位移。")
+            : m_pending ? QStringLiteral("：位移已变，等待上次计算结束。") : QStringLiteral("：尚未比较当前位移。")));
+        m_check->setEnabled(!delta.isNull() && !m_pending);
+    }
+
+private:
+    void showImpact(const ComponentCopperImpact& impact) {
+        if (!impact.error.isEmpty()) {
+            m_result->setText(m_source + QStringLiteral("：无法比较。") + impact.error);
+            return;
+        }
+        auto text = QStringLiteral("%1 · %2 个声明焊盘，按对计：同网断开 %3、接通 %4；跨网新增 %5、解除 %6；不确定 %7。")
+            .arg(m_source).arg(impact.declaredPads).arg(impact.lostSameNet).arg(impact.gainedSameNet)
+            .arg(impact.addedCrossNet).arg(impact.removedCrossNet).arg(impact.uncertainPairs);
+        if (!impact.example.isEmpty()) {
+            text += QStringLiteral("\n例如：") + fontMetrics().elidedText(impact.example, Qt::ElideMiddle, 380);
+            m_result->setToolTip(impact.example.toHtmlEscaped());
+        }
+        m_result->setText(text);
+    }
+
+    QFutureWatcher<ComponentCopperImpact> m_watcher;
+    QPushButton* m_check;
+    QLabel* m_result;
+    QString m_source;
+    QPoint m_delta;
+    bool m_pending = false, m_stale = false;
+};
 }
 
 ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocument> document,
-                                               qsizetype index, QWidget* parent) : QDialog(parent) {
+                                               qsizetype index, std::shared_ptr<const Netlist> network,
+                                               QWidget* parent) : QDialog(parent) {
     setObjectName(QStringLiteral("componentPreviewDialog"));
     setWindowTitle(QStringLiteral("预览元件位移（只读）"));
     resize(680, 540);
@@ -120,17 +215,22 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     auto* target = new QLabel(this);
     target->setObjectName(QStringLiteral("componentTarget"));
     layout->addWidget(target);
-    auto* view = new OffsetView(std::move(document), std::move(*projection), this);
+    auto* view = new OffsetView(document, std::move(*projection), this);
     layout->addWidget(view, 1);
-    auto* note = new QLabel(QStringLiteral("蓝色虚线为原位，黄色实线为偏移后轮廓，十字为原点。背景显示所有图层。\n"
-        "仅预览模型图元，文字用近似框表示。自由走线不跟随。不检查连接或间距，不修改板图。"), this);
+    auto* copper = new CopperCheck(std::move(document), index, std::move(network), this);
+    layout->addWidget(copper);
+    auto* note = new QLabel(QStringLiteral("蓝虚线为原位，黄色为目标，十字为原点。显示所有图层，文字用近似框。自由走线不跟随。\n"
+        "仅读取当前网表，比较受限模型内的连接变化。零变化不表示安全；不查间距，不做 DRC，不修改板图。"), this);
     note->setWordWrap(true);
     layout->addWidget(note);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     buttons->button(QDialogButtonBox::Close)->setText(QStringLiteral("关闭"));
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
-    auto refresh = [=] { target->setText(view->preview(dx->text(), dy->text())); };
+    auto refresh = [=] {
+        target->setText(view->preview(dx->text(), dy->text()));
+        copper->setDelta(view->delta());
+    };
     connect(dx, &QLineEdit::textChanged, this, refresh);
     connect(dy, &QLineEdit::textChanged, this, refresh);
     refresh();

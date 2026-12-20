@@ -46,6 +46,18 @@ struct CopperAnalysisLimits {
 // 用内接/外接多边形建立两个接触图；边界接触只进入“可能图”，避免近似误报通过。
 CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,
                             const CopperAnalysisLimits& limits={});
+struct ComponentCopperImpact {
+    QString error;
+    qsizetype declaredPads = 0;
+    qsizetype lostSameNet = 0, gainedSameNet = 0;
+    qsizetype addedCrossNet = 0, removedCrossNet = 0;
+    qsizetype uncertainPairs = 0;
+    QString example;
+};
+
+// 只比较所选网表已声明的无序焊盘对；任一侧不确定时不计作明确变化。
+ComponentCopperImpact compareComponentCopper(const BoardDocument& board, qsizetype index, QPoint delta,
+                                             const Netlist& netlist, const CopperAnalysisLimits& limits = {});
 QString copperCoverageIssueText(const CopperCoverageIssue& issue);
 QString copperAnalysisText(const CopperAnalysis& analysis);
 
