@@ -41,7 +41,7 @@
 
 真实 PLACED.PCB、660A.PCB 已有解析及预览证据；合成测试覆盖结构错误、绝对坐标、图层、异步迟到结果和来源。[文字预览与选择](../reference/board/copper-coverage.md#text-consumers)共用旋转、镜像和定位变换，空文字不影响适配。文字和部分焊盘轮廓仍为近似，旧代码页未确认。不能用画面相似替代字段及语义核验。
 
-[探索 EX-011](../exploration-backlog.md#ex-011)：[非对称实例对照](../reference/board/library-analysis.md#instance-contract)核实了读取时不重复变换绝对坐标，未证明原软件的放置属性、旋转和翻面规则。
+[探索 EX-011](../exploration-backlog.md#ex-011)：[实板字段分布](../reference/board/pcb-readonly.md#pad-fields)只覆盖形状 1、2，不能校准八角和圆角。[焊盘与过孔命中](../reference/board/selection-inspector.md#pad-distance)按逻辑外形计算到点击点的距离，避免低倍率描边误选、漏选；孔心仍可选。[非对称实例对照](../reference/board/library-analysis.md#instance-contract)核实了读取时不重复变换绝对坐标，未证明原软件的放置属性、旋转和翻面规则。
 
 主板和 LIB 预览在窄窗内将限制说明分行显示。含 `%1` 等字符的文件名不参与二次格式化。合成输入 `probe%1.pcb` 曾被误显示为 `probe288.pcb`，原大小和摘要错位；修复后主窗、网表及库详情均保留路径原文。[另存回归](../../tests/WritingTests.cpp)分别核对含百分号的源路径与目标路径、不同文件大小及两个完整摘要。原输入摘要不代表编辑后的工作副本。见[主板与库预览实测](../verification/async/async-product-file-dialog.md#canvas-notice)。
 

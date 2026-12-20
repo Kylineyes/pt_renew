@@ -159,10 +159,10 @@
 
 ### EX-011 PCB 历史变体与焊盘、坐标、图层的精确几何
 
-- 状态：研究中；负责人：v65 焊盘几何；分支：fix/v65-pad-geometry；会话／证据：Pi 01a292d7-8b4c-743d-8059-1986f769132f，`.local-analysis/priority-one/v65/pi/pad/`。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：格式语义。依赖：无，可先独立研究。
 - 原文细节：[读取器](reference/board/pcb-readonly.md#explore-ex-011)；[板图模型](topics/board.md#explore-ex-011)；[命中几何](reference/board/selection-inspector.md#explore-ex-011)。
-- 已知：当前严格支持有限记录和形状；八角／圆角焊盘近似，5／6 靶标等拒绝；保护上限不是原格式上限。
+- 已知：[两份实板](reference/board/pcb-readonly.md#pad-fields)仅见形状 1/2、偶数尺寸；[逻辑距离](reference/board/selection-inspector.md#pad-distance)已覆盖 1..4 与过孔，3/4 仍为预览模型，5/6 拒绝。保护上限不是原格式上限。
 - 要回答：尚未覆盖的记录、层号、精度、坐标范围、旋转／镜像和焊盘形状有哪些真实变体？预览、命中、孔洞与原输出边界如何统一？
 - 完成条件：按单图元样例归档字段与几何证据，逐项给出精确公式、支持范围及拒绝样例，不将文本可读或相似预览当兼容完成。
 
@@ -280,11 +280,11 @@
 
 ### EX-025 交互与自动布线的约束及网络状态机
 
-- 状态：研究中；负责人：v65 布线契约；分支：test/v65-route-contract；会话／证据：Pi 01a292d7-8b88-76bd-8806-deec07e23064，`.local-analysis/priority-one/v65/pi/route/`。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：工程设计。依赖：[封装实例契约](reference/board/library-analysis.md#instance-contract)、[EX-024](#ex-024)、[取点与精度契约](reference/editing/free-track-creation-design.md#point-contract)。
-- 原文细节：[放置约束](reference/editing/free-track-creation-design.md#explore-ex-025)。
-- 已知：内部单段自由 FT 放置存在；折线连续布线、自动避障和网络归属不在首版范围。
-- 要回答：原软件走线／自动布线如何处理网格、层切换、过孔、网络、避障、回退、取消和失败；新版最小可验证范围是什么？
+- 原文细节：[放置约束](reference/editing/free-track-creation-design.md#explore-ex-025)；[布线契约](reference/editing/free-track-creation-design.md#route-contract)。
+- 已知：固定 MNU 选项及部分预布整理已有静态证据；新版单网只读候选设计、离散搜索和跨网反例已记录。产品仍只放置自由单段，[面板终点](reference/editing/track-placement-ui.md#panel-end-source)不再被悬停替换。
+- 要回答：原软件连续第二段如何接续、捕捉，换层是否插孔？手动与自动模式如何处理网属、避障、回退、无解和中止后的部分结果？这些差异如何限制新版设计？
 - 完成条件：沉淀具体命令与工具状态、几何／电气约束及参考用例，再确定实现边界；不能把可新增一段自由线当布线完成。
 
 <a id="ex-026"></a>

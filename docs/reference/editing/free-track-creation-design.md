@@ -14,7 +14,7 @@
 
 ## 连续布线和自动寻路的最小契约（设计，不是产品入口）
 
-**原软件能证明什么。** v65 复核[固定摘要](../../research/legacy/ft-extra-static-semantics.md#scope)的 `TRAXEDIT.MNU`，下表是文件行号，不是实际事件序列。原生[单段保存与独立重开](../../verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)只证实 Place → Track 放置顶层 12 mil 的 `(1000,1000)→(1000,1025)` 并退出连续放置后，该段仍在。固定 KEY 的 [F3 宏](../../research/legacy/legacy-command-dispatch-static.md#macro-recording)有两次 Esc、P、T、Enter，不能按新版单个动作解释。
+**原软件能证明什么。** [探索 EX-025](../../exploration-backlog.md#ex-025) 尚缺连续放置和中止的原软件对照。v65 复核[固定摘要](../../research/legacy/ft-extra-static-semantics.md#scope)的 `TRAXEDIT.MNU`，下表是文件行号，不是实际事件序列。原生[单段保存与独立重开](../../verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)只证实 Place → Track 放置顶层 12 mil 的 `(1000,1000)→(1000,1025)` 并退出连续放置后，该段仍在。固定 KEY 的 [F3 宏](../../research/legacy/legacy-command-dispatch-static.md#macro-recording)有两次 Esc、P、T、Enter，不能按新版单个动作解释。
 
 | 行号 | 可核对的菜单或提示 | 不可外推 |
 | --- | --- | --- |
@@ -23,7 +23,7 @@
 | 914–920、942–975、1834–1841 | 线线、线孔、孔孔、孔盘四项间距；六层可设置走向，另有不用、单层及缺水平／垂直层提示 | 不据此补默认线盘间距、等距判定、换层插孔或实际方向限制 |
 | 922–940、992–995 | 列出预布处理、SMD 电源地、记忆、水平／垂直、L/Z/C、任意节点、迷宫及去孔／环／折返／残桩、弧替换；有中止确认 | 列表顺序和括号内过孔数不是已验证搜索顺序或全局预算；中止是否保留部分结果未知 |
 
-[平滑消费者](../../research/legacy/ft-extra-static-semantics.md#consumers)有更强的局部证据：特定同宽整理路径在平滑关闭时跳过标志非零的线。不能把 FT 第七字段用作网号、所有权或通用锁。仍需隔离样例对照连续第二段、退一步、切层、禁区、无解及中止后保存重开的实际差异，见[探索 EX-025](../../exploration-backlog.md#ex-025)。
+[平滑消费者](../../research/legacy/ft-extra-static-semantics.md#consumers)有更强的局部证据：特定同宽整理路径在平滑关闭时跳过标志非零的线。不能把 FT 第七字段用作网号、所有权或通用锁。仍需隔离样例对照连续第二段、退一步、切层、禁区、无解及中止后保存重开的实际差异。
 
 ### 新版候选如何工作
 
@@ -43,11 +43,15 @@
 
 ### 可复核反例
 
-`pt-copper-check` 读取合成板而非布线器输出。两端 20×20 矩形盘，A 由 `(100,100)→(200,100)→(200,200)` 两段 12 mil 线连接。在层 1 和 6 各做 11 种对照，见 `.local-analysis/priority-one/v65/checks.py` 及[跨网回归](../../../tests/CopperTests.cpp)。
+**寻路模型对照。** 在 `0..2 × 0..2` 单层单位网格上固定 `(0,1)` 到 `(2,1)`，其余七格枚举 128 种禁用组合。正交步长 1、对角步长 √2，斜走还要求两侧正交邻格均可用。以位置和进入方向为状态做最小代价搜索，独立枚举所有可能改进解的无重复顶点路径，按长度、转弯数、坐标序列依次比较。79 种有路、49 种无路，判定与具体路径全部一致。仅中心禁用时，两侧等价，选 `(0,1)→(0,0)→(1,0)→(2,0)→(2,1)`；只允许展开一个状态则未知。零预算下 128 种均未知。`.local-analysis/priority-one/v65/grid.py` 和 `grid.jsonl` 只核离散搜索约定，禁用集合是假设输入，不含真实铜的障碍膨胀、布线器实现或原程序算法。
+
+**电气模型对照。** `pt-copper-check` 读取合成板而非布线器输出。两端 20×20 矩形盘，A 由 `(100,100)→(200,100)→(200,200)` 两段 12 mil 线连接。在层 1 和 6 各做 11 种对照，见 `.local-analysis/priority-one/v65/checks.py` 及[跨网回归](../../../tests/CopperTests.cpp)。
 
 - 同层为 0；第二段起点改到 `(200,120)` 或第二段连终盘换到另一层为 2；换层处加外径 30、孔径 8 的过孔为 0，仅因理想镀通假设。另加远处平面或缺失节点均为 3。
 - B 为 `(130,30)→(130,y)→(170,y)→(170,30)`。`y=100/89` 为明确跨网组，退出 2；`88` 相切仅可能跨网，退出 3；`87` 有 1 mil 间隙，退出 0，但若要求 2 mil 仍应拒绝。各网内部均可连通。
 - 保留 `y=100` 全部几何，只去掉 B 的网络声明，退出由 2 变为 0。当前报告仅识别有明确归属的跨网组，**不能以零组证明路径安全**。
+
+**合并复验。** `0449ee26` 全量 CTest 26/26（QtTest 1170 项、Python 31 项），另测打包 23 项、库目录 6 项。两份[实板隔离副本和焊盘矩阵](../board/pcb-readonly.md#pad-fields)与上述 22 例共 764 次 CLI；实际主入口离屏复验[面板取点](track-placement-ui.md#panel-end-source)两层和[焊盘选择](../board/selection-inspector.md#pad-distance)，检查了三张截图与两份另存字节。合并回执见 `.local-analysis/priority-one/v65/checks-combined.jsonl`、`combined-*.png`。不替代 Windows 外部操作或原软件往返。
 
 ## 单段自由走线的提交条件
 
