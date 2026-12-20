@@ -1,5 +1,6 @@
 #include "FileDialogTestEnvironment.h"
 #include "application/BoardEditSession.h"
+#include "application/TrackCreationPolicy.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
 #include "ui/BoardCanvas.h"
@@ -52,6 +53,61 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void endpointEditsAreBoundToSnapshotAndPhysicalLine() {
+        const QByteArray head = "PCB FILE 4\r\n", ft = "FT\r\n0 0 100 0 12 1 1\r\n", tail = "ENDPCB\r\n";
+        const auto source = pt::LegacyPcbReader::parse(head + ft + ft + tail);
+        QVERIFY(source.succeeded());
+        pt::BoardEditSession session; session.reset(source.document);
+        const pt::PrimitiveId first{pt::PrimitiveKind::Track, 0}, second{pt::PrimitiveKind::Track, 1};
+        QVERIFY(session.setTrackEndpoint(second, session.revision(), pt::TrackEndpoint::End, {100, 25}));
+        const auto edits = session.endpointEdits();
+        using Writer = pt::LegacyPcbWriter;
+        const auto& original = *source.document;
+        QVERIFY(!Writer::prepare(original, *session.document()).succeeded());
+        QCOMPARE(Writer::prepare(original, *session.document(), edits).bytes,
+                 head + ft + "FT\r\n0 0 100 25 12 1 1\r\n" + tail);
+        auto forged = *session.document();
+        forged.tracks[0].end.setY(25);
+        QVERIFY(!Writer::prepare(original, forged, edits).succeeded());
+        forged = *session.document(); forged.tracks[1].end.setY(26);
+        QVERIFY(!Writer::prepare(original, forged, edits).succeeded());
+        forged = *session.document(); forged.tracks[1].width = 13;
+        QVERIFY(!Writer::prepare(original, forged, edits).succeeded());
+        const auto other = pt::LegacyPcbReader::parse(original.sourceBytes);
+        QVERIFY(other.succeeded());
+        QVERIFY(!Writer::prepare(*other.document, *session.document(), edits).succeeded());
+        QVERIFY(session.deleteTrack(first, session.revision()));
+        QVERIFY(!Writer::prepare(original, *session.document(), edits).succeeded());
+        QVERIFY(session.moveTrack(first, session.revision(), {10, -10}));
+        QVERIFY(session.setTrackEndpoint(first, session.revision(), pt::TrackEndpoint::Start, {-1000000, 12}));
+        QVERIFY(session.addTrack({1,2}, {3,4}, 12,6, session.revision()));
+        QVERIFY(session.setTrackEndpoint(second, session.revision(), pt::TrackEndpoint::End, {3, 1000000}));
+        const auto options = pt::TrackCreationPolicy::encoding();
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("另存.pcb"));
+        QVERIFY(!Writer::saveAsWithCreated(path, original, *session.document(), options, edits).succeeded());
+        QVERIFY(!QFile::exists(path));
+        const auto result = Writer::saveAsWithCreated(path, original, *session.document(), options, session.endpointEdits());
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        QCOMPARE(read(path), head + "FT\r\n-1000000 12 110 15 12 1 1\r\nFT\r\n1 2 3 1000000 12 6 1\r\n" + tail);
+        const auto reopened = pt::LegacyPcbReader::readFile(path); QVERIFY(reopened.succeeded());
+        QCOMPARE(reopened.document->tracks[0].identity, pt::TrackIdentity::loaded(2));
+        QCOMPARE(reopened.document->tracks[1].identity, pt::TrackIdentity::loaded(4));
+        QCOMPARE(original.sourceBytes, head + ft + ft + tail);
+    }
+
+    void endpointRejectsUnsupportedSource() {
+        const QByteArray noncanonical = "PCB FILE 4\r\nFT\r\n0 0 100 0 12 1 42\r\nENDPCB\r\n";
+        for (const auto& raw : {fixture(), noncanonical}) {
+            const auto source = pt::LegacyPcbReader::parse(raw); QVERIFY(source.succeeded());
+            pt::BoardEditSession session; session.reset(source.document);
+            const auto rev = session.revision();
+            QVERIFY(!session.setTrackEndpoint({pt::PrimitiveKind::Track, 0}, rev, pt::TrackEndpoint::End, {100, 20}));
+            QCOMPARE(session.revision(), rev); QVERIFY(!session.dirty());
+            QCOMPARE(pt::LegacyPcbWriter::prepare(*source.document, *session.document(), session.endpointEdits()).bytes, raw);
+        }
+    }
+
     void untouchedBytesRoundTripExactly_data() {
         QTest::addColumn<QByteArray>("bytes");
         QTest::newRow("mixed-encoding-and-netdef") << fixture();

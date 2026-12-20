@@ -20,7 +20,7 @@ struct MenuSpec {
     QList<CommandSpec> commands;
 };
 
-// 原软件新增 FT 编码与保存闭环核定前，产品入口统一关闭。
+// 规范简单板的新建、放置与端点编辑共用构建开关；实际可用性另由当前板图决定。
 bool trackPlacementUserEntryAvailable();
 const QList<MenuSpec>& commandCatalog();
 

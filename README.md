@@ -1,8 +1,10 @@
 # PT Renew
 
-**开发版 [v0.13.0-alpha 基础绘制](docs/releases/v0.13.0-alpha.md)**：Ctrl+N 新建空白板图，画布按 F3，输入可见层 1 或 6，勾选网格吸附，点选两端并确认，Ctrl+Shift+S 另存新文件。仅支持规范简单板的 12 mil 单段自由走线。
+**开发版 0.14.0-dev**：在规范简单板上选中自由走线，按 Ctrl+E 或画布 E→T，可按绝对坐标编辑单个端点。相邻走线不会跟随，不做电气连接检查。见[操作指南](docs/usage.md#track-endpoint)。
 
-截至 2026-12-20，公开下载仍为 v0.11.0-alpha 只读版。轻量编辑版已有 [v0.12.0-alpha 标签与合并版核验](docs/releases/v0.12.0-alpha-verification.md#merged)，标签不代表已上传 Windows 附件。
+**main 已合并 [v0.13.0-alpha 基础绘制](docs/releases/v0.13.0-alpha.md#merged)**：Ctrl+N 新建空白板图，画布按 F3，输入可见层 1 或 6，勾选网格吸附，点选两端并确认，Ctrl+Shift+S 另存新文件。仅支持规范简单板的 12 mil 单段自由走线。
+
+截至 2026-12-21，公开下载仍为 v0.11.0-alpha 只读版。轻量编辑版已有 [v0.12.0-alpha 标签与合并版核验](docs/releases/v0.12.0-alpha-verification.md#merged)，标签不代表已上传 Windows 附件。
 
 使用 **C++ + Qt 6** 重建 DOS 版 Protel AUTOTRAX 的 Windows 桌面工作流。支持 PCB、LIB、NET 查看和测量；开发分支还支持自由走线编辑、受限新增和保留原件的另存为。
 
@@ -14,7 +16,7 @@
 | --- | --- | --- |
 | 已发布 v0.11.0-alpha | PCB / LIB / NET 只读查看，选择、定位、测量及端点捕捉，受限铜分析 | 不含编辑、保存或新增；见[发布说明](docs/releases/v0.11.0-alpha.md) |
 | main 和 dev 源码 | 已载入自由走线（FT）的整数整线移动、删除、撤销重做、保存点及另存全新 PCB | 不覆盖原件或已有目标，Ctrl+S 未开放；[48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)对应固定编辑候选 |
-| dev 受限新增 | 符合[源文件条件](docs/reference/editing/track-placement-ui.md#restricted-product-candidate)的简单板可新增 12 mil 顶层／底层自由走线 | 未随只读包发布，不适用于含 NETDEF 的板；见[操作指南](docs/usage.md)和[验收边界](docs/topics/editing.md) |
+| main 和 dev 受限新增 | 符合[源文件条件](docs/reference/editing/track-placement-ui.md#restricted-product-candidate)的简单板可新增 12 mil 顶层／底层自由走线 | 未随只读包发布，不适用于含 NETDEF 的板；见[操作指南](docs/usage.md)和[验收边界](docs/topics/editing.md) |
 
 文字与部分轮廓为近似显示，旧格式覆盖受限。网络引脚映射与铜几何接触各有独立边界；当前不提供完整 DRC、断短路确认、交互布线、元件放置或生产输出。
 

@@ -5,7 +5,7 @@
 namespace pt {
 
 struct LegacyTrackInsertionPlan {
-    // 仅包含旧记录受限移动／删除后的字节，绝不含新增 FT 的编码。
+    // 仅包含载入记录的受限编辑结果，绝不含新增 FT 的编码。
     QByteArray baseBytes;
     // 所有偏移均相对 baseBytes，不能用于原输入字节。
     LegacyPcbLayout baseLayout;
@@ -19,7 +19,8 @@ struct LegacyTrackInsertionPlan {
 // 纯内存结构预检；成功不代表已有 FT 编码策略或通过原软件兼容验收。
 class LegacyTrackInsertionPlanner final {
 public:
-    static LegacyTrackInsertionPlan prepare(const BoardDocument& original, const BoardDocument& current);
+    static LegacyTrackInsertionPlan prepare(const BoardDocument& original, const BoardDocument& current,
+                                             const TrackEndpointEdits& edits = {});
 };
 
 }

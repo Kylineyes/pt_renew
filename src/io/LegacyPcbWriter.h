@@ -14,14 +14,16 @@ struct BoardWriteResult {
 // 默认只移动或删除原始 FT；新增输出须使用显式编码入口，禁止覆盖任何现有文件。
 class LegacyPcbWriter final {
 public:
-    static BoardWriteResult prepare(const BoardDocument& original, const BoardDocument& current);
-    static BoardWriteResult saveAs(const QString& path, const BoardDocument& original, const BoardDocument& current);
+    static BoardWriteResult prepare(const BoardDocument& original, const BoardDocument& current,
+                                    const TrackEndpointEdits& edits = {});
+    static BoardWriteResult saveAs(const QString& path, const BoardDocument& original, const BoardDocument& current,
+                                   const TrackEndpointEdits& edits = {});
     // 编码参数不设默认值；仅证明严格格式与工作副本一致，不代表原 AUTOTRAX 兼容。
     // 无新建段时沿用 prepare/saveAs，不消费编码参数；不改变编辑会话保存点。
     static BoardWriteResult prepareWithCreated(const BoardDocument& original, const BoardDocument& current,
-        const LegacyFreeTrackCodec::Options& options);
+        const LegacyFreeTrackCodec::Options& options, const TrackEndpointEdits& edits = {});
     static BoardWriteResult saveAsWithCreated(const QString& path, const BoardDocument& original, const BoardDocument& current,
-        const LegacyFreeTrackCodec::Options& options);
+        const LegacyFreeTrackCodec::Options& options, const TrackEndpointEdits& edits = {});
 };
 
 }

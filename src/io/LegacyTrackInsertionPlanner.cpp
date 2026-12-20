@@ -10,7 +10,8 @@ bool coordinate(qreal value) {
 }
 }
 
-LegacyTrackInsertionPlan LegacyTrackInsertionPlanner::prepare(const BoardDocument& original, const BoardDocument& current) {
+LegacyTrackInsertionPlan LegacyTrackInsertionPlanner::prepare(const BoardDocument& original, const BoardDocument& current,
+                                                              const TrackEndpointEdits& edits) {
     const auto fail = [](const QString& error) {
         LegacyTrackInsertionPlan result;
         result.error = error;
@@ -50,7 +51,7 @@ LegacyTrackInsertionPlan LegacyTrackInsertionPlanner::prepare(const BoardDocumen
     }
 
     // 复用冻结原件、摘要、载入身份、原记录次序与受限修改校验，禁止重新读取源路径。
-    const auto base = LegacyPcbWriter::prepare(original, loadedOnly);
+    const auto base = LegacyPcbWriter::prepare(original, loadedOnly, edits);
     if (!base.succeeded()) return fail(base.error);
 
     // 位移可改变数字长度，删除可缩短文件；必须在编辑后的字节上重新获取语法布局。

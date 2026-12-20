@@ -70,6 +70,25 @@ struct BoardDocument {
     qsizetype primitiveCount() const;
 };
 
+// 只有编辑会话能从当前有效历史声明载入 FT 的形状变化；普通快照不含写出授权。
+class TrackEndpointEdits {
+public:
+    bool permits(const BoardDocument& original, const BoardDocument& current, qsizetype index) const {
+        const auto snapshot = m_snapshot.lock();
+        if (m_original.lock().get() != &original || !snapshot || snapshot->workingRevision != current.workingRevision
+            || index < 0 || index >= snapshot->tracks.size() || index >= current.tracks.size()) return false;
+        // 插入规划会复制并剥离末尾的 Created 段，Loaded 下标与来源必须仍相同。
+        const auto& expected = snapshot->tracks[index];
+        const auto& actual = current.tracks[index];
+        return expected.identity == actual.identity && expected.source.line == actual.source.line
+            && expected.start.x() == actual.start.x() && expected.start.y() == actual.start.y()
+            && expected.end.x() == actual.end.x() && expected.end.y() == actual.end.y();
+    }
+private:
+    friend class BoardEditSession;
+    std::weak_ptr<const BoardDocument> m_original, m_snapshot;
+};
+
 struct BoardReadResult {
     std::shared_ptr<const BoardDocument> document;
     QString error;

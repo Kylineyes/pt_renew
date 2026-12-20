@@ -9,7 +9,8 @@
 | 发布的 v0.11.0-alpha | 只读，不含下述开发编辑功能 |
 | main 与 dev 普通用户路径 | 已载入自由 FT 整线移动／删除、Undo/Redo、保存点及另存全新 PCB |
 | 内部显式新增路径 | 身份、预览、提交、编码、插入、画布及 MainWindow 显式另存闭环已实现 |
-| dev 受限新增（main 用户入口禁用） | 仅[规范简单板](../reference/editing/track-placement-ui.md#restricted-product-candidate)，新增段宽度 12 mil，顶层或底层。含 NETDEF 的板仍拒绝新增。 |
+| main 与 dev 受限新增 | 仅[规范简单板](../reference/editing/track-placement-ui.md#restricted-product-candidate)，新增段宽度 12 mil，顶层或底层。含 NETDEF 的板仍拒绝新增。 |
+| 0.14 开发版 | 同范围内允许[单个端点坐标编辑](../reference/editing/pcb-save-as.md#track-endpoint)；不改线宽、层、附加字段或相邻走线。 |
 
 <a id="explore-ex-007"></a>
 

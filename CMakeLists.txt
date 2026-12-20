@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(PtRenew VERSION 0.13.0 LANGUAGES CXX)
-set(PT_RENEW_VERSION "${PROJECT_VERSION}-alpha")
-option(PT_RENEW_TRACK_CREATION "开放受限的自由走线新增入口" ON)
+project(PtRenew VERSION 0.14.0 LANGUAGES CXX)
+set(PT_RENEW_VERSION "${PROJECT_VERSION}-dev")
+option(PT_RENEW_TRACK_CREATION "开放规范简单板的新建、走线放置及端点编辑" ON)
 if(PT_RENEW_RELEASE_BUILD)
-    # 0.13 发行固定开放简单板的受限新增，不修改普通构建的缓存选项。
+    # 沿用上一版的发行配置做回归，开发版身份不匹配 0.13 打包器。
     set(PT_RENEW_TRACK_CREATION ON)
 endif()
 configure_file(src/application/Version.h.in generated/application/Version.h @ONLY)

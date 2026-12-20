@@ -212,7 +212,9 @@ ninja --version
 
 公开 v0.11.0-alpha 的固定 ZIP 与未公开 v0.12.0-alpha C 候选均只代表各自的 Windows 11 本机有限验证，不能外推当前 dev。
 
-**[0.13 基础绘制候选](releases/v0.13.0-alpha.md)**：普通构建 `PT_RENEW_TRACK_CREATION` 默认 ON，可设 OFF 做关闭对照。发行构建 `PT_RENEW_RELEASE_BUILD=ON` 固定打开受限新增，不沿用关闭缓存。生成头宏须为 1、配置为 ON，回执和 ZIP 的 `track_creation` 须为布尔真、`track_creation_scope` 须为 `simple-pcb-file-4-only`。不声明覆盖保存、通用原软件往返或干净机验证。0.12 与 0.13 回执不可互用。
+**0.14.0-dev**：普通构建打开 `PT_RENEW_TRACK_CREATION` 时提供[受限单端编辑](usage.md#track-endpoint)。开发标识与仍固定在 0.13 的发行打包器不匹配，不能用本分支生成冒充 0.13 的成品。要重建 0.13，请使用下述合并提交；后续候选还须独立核定能力与回执。
+
+**[0.13 基础绘制合并版](releases/v0.13.0-alpha.md#merged)**：普通构建 `PT_RENEW_TRACK_CREATION` 默认 ON，可设 OFF 做关闭对照。发行构建 `PT_RENEW_RELEASE_BUILD=ON` 固定打开受限新增，不沿用关闭缓存。生成头宏须为 1、配置为 ON，回执和 ZIP 的 `track_creation` 须为布尔真、`track_creation_scope` 须为 `simple-pcb-file-4-only`。不声明覆盖保存、通用原软件往返或干净机验证。0.12 与 0.13 回执不可互用。
 
 **历史 0.12 修订候选**：[成品与验证](releases/v0.12.0-alpha-verification.md#rc2)。`PT_RENEW_TRACK_CREATION` 在 dev 默认 ON，修订发行分支默认 OFF；下述 `PT_RENEW_RELEASE_BUILD=ON` 不论缓存值都关闭新增。生成的 `Version.h` 和发行配置必须同时禁用，回执与包内 `track_creation` 都必须为布尔假。旧版无此字段的回执不再用于新打包。普通另存也拒绝内部新建段。开发配置和关闭配置分别运行开放入口与禁用入口测试。打包时仅把说明中分隔标记前的用户指南放进 ZIP，历史报告不进包。
 

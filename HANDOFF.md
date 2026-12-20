@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：0.13 PR #19 已合并 `14981d6b`，未打标签。0.14 [单端编辑](docs/exploration-backlog.md#ex-043) 实现及验证中。未启 H2。
+[进度](PROGRESS.md)：0.13 合并包 `14981d6b` 已验，未打标签。0.14 单端编辑 `d8f7c36a` 已验，043 待原版往返。未启 H2。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：`alpha13/` 本轮；`alpha12-final/` 标签包与回执。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：`alpha13-final/` 合并包；`alpha14/` 端点回归。旧回放 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 

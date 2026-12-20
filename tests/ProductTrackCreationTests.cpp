@@ -9,6 +9,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -99,6 +100,77 @@ void setPanelPoint(pt::MainWindow& w, int x, int y) {
 class ProductTrackCreationTests final : public QObject {
     Q_OBJECT
 private slots:
+    void endpointDialogGuardsTargetAndSave() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto input = dir.filePath(QStringLiteral("two.pcb"));
+        const auto raw = header + nativeTrack + topTrack + endTag;
+        QVERIFY(writeFile(input, raw));
+        pt::MainWindow w; QVERIFY(w.inspectFile(input)); expose(w);
+        auto* c = canvas(w); auto* edit = action(w, "edit.track");
+        QVERIFY(!edit->isEnabled());
+        QCOMPARE(edit->shortcutContext(), Qt::WidgetShortcut);
+        QVERIFY(c->actions().contains(edit));
+        const pt::PrimitiveId first{pt::PrimitiveKind::Track,0}, second{pt::PrimitiveKind::Track,1};
+        QVERIFY(c->focusPrimitive(first)); QVERIFY(edit->isEnabled());
+        const auto initial = w.editSession().revision();
+        const auto connection = connect(&w,&pt::MainWindow::commandInvoked,&w,[&](const QString& id){
+            if (id == QStringLiteral("edit.track")) c->focusPrimitive(second);
+        });
+        QTimer guard;
+        connect(&guard,&QTimer::timeout,&w,[]{ if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->reject(); });
+        guard.start(1500);
+        edit->trigger(); disconnect(connection);
+        QCOMPARE(c->selection(), std::optional<pt::PrimitiveId>(second));
+        QCOMPARE(w.editSession().revision(), initial);
+        for (int pass : {0, 1, 2, 3}) {
+            QVERIFY(c->focusPrimitive(first)); c->setFocus();
+            QVERIFY(edit->isEnabled());
+            if (pass == 0) QTRY_VERIFY(c->hasFocus());
+            bool seen = false;
+            QTimer::singleShot(0,&w,[&]{
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != QStringLiteral("trackEndpointDialog")) return;
+                seen = true;
+                auto* x = dialog->findChild<QLineEdit*>(QStringLiteral("endpointX"));
+                auto* y = dialog->findChild<QLineEdit*>(QStringLiteral("endpointY"));
+                auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                QCOMPARE(y->text(), QStringLiteral("1000"));
+                dialog->findChild<QComboBox*>()->setCurrentIndex(1);
+                QCOMPARE(y->text(), QStringLiteral("1025"));
+                for (const auto& invalid : {"1.5", "1000001", "1000", "1025"}) {
+                    y->setText(QString::fromLatin1(invalid)); ok->click();
+                    QVERIFY(dialog->isVisible()); QCOMPARE(w.editSession().revision(), initial);
+                }
+                x->setText(QStringLiteral("-41")); y->setText(QStringLiteral("20"));
+                QVERIFY(dialog->findChild<QLabel*>(QStringLiteral("endpointMessage"))->text()
+                    .contains(QStringLiteral("(1000, 1000) → (-41, 20)")));
+                if (pass == 0) { dialog->reject(); return; }
+                if (pass == 1) QVERIFY(c->focusPrimitive(second));
+                if (pass == 2) c->setLayerVisible(1,false);
+                ok->click();
+            });
+            if (pass == 0) QTest::keyClick(c,Qt::Key_E,Qt::ControlModifier);
+            else edit->trigger();
+            QApplication::processEvents(); QVERIFY2(seen, qPrintable(QString::number(pass)));
+            if (pass == 2) c->setLayerVisible(1,true);
+            if (pass < 3) { QCOMPARE(w.editSession().revision(), initial); QVERIFY(!w.editSession().dirty()); }
+        }
+        guard.stop();
+        QVERIFY(!c->selection()); QVERIFY(w.editSession().dirty());
+        QVERIFY(!w.saveAsFile(input)); QVERIFY(w.editSession().dirty());
+        const auto output = dir.filePath(QStringLiteral("edited.pcb"));
+        QVERIFY(w.saveAsFile(output)); QVERIFY(!w.editSession().dirty());
+        QCOMPARE(readFile(output), header + "FT\r\n1000 1000 -41 20 12 1 1\r\n" + topTrack + endTag);
+        action(w,"edit.undo")->trigger(); QVERIFY(w.editSession().dirty());
+        action(w,"edit.redo")->trigger(); QVERIFY(!w.editSession().dirty());
+        QVERIFY(w.inspectFile(output)); QCOMPARE(w.editSession().document()->tracks.front().end, QPointF(-41,20));
+        QCOMPARE(readFile(input),raw);
+        const auto bad = dir.filePath(QStringLiteral("other.pcb"));
+        QVERIFY(writeFile(bad, header + "FT\r\n1 1 100 100 12 1 42\r\n" + endTag));
+        QVERIFY(w.inspectFile(bad)); QVERIFY(c->focusPrimitive(first));
+        QVERIFY(!edit->isEnabled()); QVERIFY(action(w,"move.track")->isEnabled());
+    }
+
     void newDrawSaveReopen() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         pt::MainWindow w; expose(w);

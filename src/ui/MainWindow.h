@@ -71,6 +71,8 @@ private:
     bool confirmDiscard();
     bool selectedTrackEditable() const;
     void moveTrackDialog();
+    bool selectedEndpointEditable() const;
+    void editTrackEndpointDialog();
     QString trackPlacementEntryRejection(bool requireNonModal = true) const;
     void trackPlacementDialog();
     enum class EndInput { Canvas, PanelEditing, PanelPicked, CanvasPicked };

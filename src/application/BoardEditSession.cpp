@@ -1,4 +1,5 @@
 #include "application/BoardEditSession.h"
+#include "application/TrackCreationPolicy.h"
 #include <QSet>
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,7 @@ bool sameTrack(const Track& a, const Track& b) {
 
 void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_original = std::move(original);
+    m_simpleSource.reset();
     // 深历史的容量不跨板保留；clear 只销毁操作，不释放存储。
     std::vector<Operation>().swap(m_history);
     m_position = 0; m_savedPosition = 0; ++m_revision;
@@ -57,6 +59,36 @@ bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta
     for (const auto value : {after.start.x(), after.start.y(), after.end.x(), after.end.y()})
         if (!coordinate(value)) return fail();
     return record({id.index, before, after});
+}
+
+bool BoardEditSession::setTrackEndpoint(PrimitiveId id, quint64 revision, TrackEndpoint endpoint,
+                                        QPointF point, QString* error) {
+    if (error) error->clear();
+    const auto fail = [error](const QString& why) { if (error) *error = why; return false; };
+    if (!editable(id, revision)) return fail(QStringLiteral("走线已失效，请重新选择当前板图中的自由走线。"));
+    if (endpoint != TrackEndpoint::Start && endpoint != TrackEndpoint::End)
+        return fail(QStringLiteral("请选择起点或终点。"));
+    if (!coordinate(point.x()) || !coordinate(point.y()))
+        return fail(QStringLiteral("端点坐标须为 ±1000000 mil 内的整数。"));
+    const auto& before = m_current->tracks[id.index];
+    if (!m_simpleSource) m_simpleSource = TrackCreationPolicy::sourceRejection(*m_original).isEmpty();
+    if (!*m_simpleSource || before.width != TrackCreationPolicy::widthMil || !TrackCreationPolicy::acceptsLayer(before.layer))
+        return fail(QStringLiteral("仅支持规范简单板上的 12 mil 顶层或底层自由走线。"));
+    auto after = before;
+    auto& target = endpoint == TrackEndpoint::Start ? after.start : after.end;
+    if (target == point) return fail(QStringLiteral("端点坐标未变化。"));
+    target = point;
+    if (after.start == after.end) return fail(QStringLiteral("走线起点和终点不能相同。"));
+    return record({id.index, before, after});
+}
+
+TrackEndpointEdits BoardEditSession::endpointEdits() const {
+    TrackEndpointEdits edits;
+    if (m_simpleSource.value_or(false)) {
+        edits.m_original = m_original;
+        edits.m_snapshot = m_current;
+    }
+    return edits;
 }
 
 bool BoardEditSession::deleteTrack(PrimitiveId id, quint64 revision) {

@@ -131,7 +131,8 @@ bool samePath(const QString& a, const QString& b) {
 }
 }
 
-BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const BoardDocument& current) {
+BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const BoardDocument& current,
+                                           const TrackEndpointEdits& edits) {
     auto fail = [](const QString& error) { return BoardWriteResult{{}, {}, {}, error}; };
     if (!original.sourceContext.isEmpty() || !current.sourceContext.isEmpty()) return fail(QStringLiteral("库预览不能另存为 PCB。"));
     const auto& raw = original.sourceBytes;
@@ -146,7 +147,7 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
     if (current.sourceBytes != raw || current.sha256 != original.sha256 || current.byteSize != original.byteSize
         || current.filePath != original.filePath || current.recordCounts != original.recordCounts
         || !sameOtherGeometry(original, current, true) || !sameNetlist(original.embeddedNetlist, current.embeddedNetlist, true))
-        return fail(QStringLiteral("当前另存为仅支持自由走线移动或删除，检测到其他文档修改。"));
+        return fail(QStringLiteral("检测到受限自由走线编辑之外的文档或来源修改，不能另存。"));
     // 载入身份必须与原来源行一致，新建身份不能借用旧行绕过新增限制。
     QMap<qsizetype, qsizetype> indices;
     for (qsizetype i = 0; i < original.tracks.size(); ++i) {
@@ -198,7 +199,9 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
             || !sameSource(before.source, after->source, true))
             return fail(QStringLiteral("不支持修改走线来源、宽度、图层和附加字段。"));
         const auto delta = after->start - before.start;
-        if (!samePoint(after->end - before.end, delta)) return fail(QStringLiteral("当前仅支持走线整体平移，不支持改变走线形状。"));
+        if (!samePoint(after->end - before.end, delta)
+            && (samePoint(after->start, after->end) || !edits.permits(original, current, expectedTracks.size() - 1)))
+            return fail(QStringLiteral("走线形状变化缺少当前编辑会话的单端修改依据。"));
         const qreal coordinates[] = {after->start.x(), after->start.y(), after->end.x(), after->end.y()};
         for (auto value : coordinates) if (!coordinate(value)) return fail(QStringLiteral("走线坐标必须是 ±1000000 mil 内的整数。"));
         // 以冻结输入为准；多次移动后回到原值的坐标也要保留符号和前导零。
@@ -239,12 +242,12 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
 }
 
 BoardWriteResult LegacyPcbWriter::prepareWithCreated(const BoardDocument& original, const BoardDocument& current,
-    const LegacyFreeTrackCodec::Options& options) {
+    const LegacyFreeTrackCodec::Options& options, const TrackEndpointEdits& edits) {
     const auto fail = [](const QString& error) { return BoardWriteResult{{}, {}, {}, error}; };
     // planner 仅调用默认 prepare 处理旧记录；默认路径不得反向调用 planner。
-    const auto plan = LegacyTrackInsertionPlanner::prepare(original, current);
+    const auto plan = LegacyTrackInsertionPlanner::prepare(original, current, edits);
     if (!plan.succeeded()) return fail(plan.error);
-    if (plan.createdTracks.isEmpty()) return prepare(original, current);
+    if (plan.createdTracks.isEmpty()) return prepare(original, current, edits);
     const auto base = LegacyPcbReader::parse(plan.baseBytes, original.filePath);
     if (!base.succeeded()) return fail(base.error);
     const auto offset = plan.insertionByteOffset;
@@ -276,13 +279,14 @@ BoardWriteResult LegacyPcbWriter::prepareWithCreated(const BoardDocument& origin
     return verifyOutput(output, current, expectedTracks, expectedCounts, plan.baseLayout, plan.baseBytes);
 }
 
-BoardWriteResult LegacyPcbWriter::saveAs(const QString& path, const BoardDocument& original, const BoardDocument& current) {
-    return publish(path, original, prepare(original, current));
+BoardWriteResult LegacyPcbWriter::saveAs(const QString& path, const BoardDocument& original, const BoardDocument& current,
+                                          const TrackEndpointEdits& edits) {
+    return publish(path, original, prepare(original, current, edits));
 }
 
 BoardWriteResult LegacyPcbWriter::saveAsWithCreated(const QString& path, const BoardDocument& original, const BoardDocument& current,
-    const LegacyFreeTrackCodec::Options& options) {
-    return publish(path, original, prepareWithCreated(original, current, options));
+    const LegacyFreeTrackCodec::Options& options, const TrackEndpointEdits& edits) {
+    return publish(path, original, prepareWithCreated(original, current, options, edits));
 }
 
 namespace {
