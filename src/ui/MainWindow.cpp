@@ -45,7 +45,7 @@ namespace pt {
 
 static QString trackCreationDescription() {
     return trackPlacementUserEntryAvailable()
-        ? QStringLiteral("Ctrl+N 新建空白板图。仅规范 CRLF 简单板可按 F3 放置 12 mil 自由走线，须明确选择可见顶层或底层。选中后按 Ctrl+E 修改单个端点或换层，Ctrl+B 分成两段；按住 Shift 可拖动端点，松开后确认。")
+        ? QStringLiteral("Ctrl+N 新建空白板图。仅规范 CRLF 简单板可按 F3 放置 12 mil 自由走线，须明确选择可见顶层或底层。选中后按 Ctrl+E 修改单个端点或换层，Ctrl+B 分成两段；按住 Shift 可拖动端点，松开后确认。Ctrl+D 框选，Ctrl+Shift+B 整组移动。")
         : QStringLiteral("本版不能新增走线。");
 }
 
@@ -240,6 +240,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(m_canvas,&BoardCanvas::measurementChanged,this,&MainWindow::updateMeasurementInfo);
     connect(m_canvas, &BoardCanvas::selectionChanged, this, &MainWindow::updateSelectionInfo);
+    connect(m_canvas, &BoardCanvas::selectionChanged, this, &MainWindow::updateViewStatus);
     connect(m_canvas, &BoardCanvas::legacyMenuRequested, this, &MainWindow::showLegacyMenu);
     connect(m_canvas, &BoardCanvas::viewChanged, this, &MainWindow::updateViewStatus);
     connect(qApp, &QGuiApplication::commitDataRequest, this, [this](QSessionManager& manager) {
@@ -283,6 +284,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void MainWindow::cancelTrackPlacement() {
+    if (m_canvas->definingBlock()) m_canvas->clearSelection();
     m_canvas->cancelEndpointDrag();
     if (trackPlacement().state() == TrackPlacementState::Idle && !m_canvas->trackPlacementMode()) return;
     m_trackPlacement.cancel();
@@ -511,7 +513,7 @@ void MainWindow::createMenus() {
                     || command.id == QStringLiteral("jump.origin") || command.id == QStringLiteral("delete.track")
                     || command.id == QStringLiteral("edit.undo") || command.id == QStringLiteral("edit.redo")
                     || command.id == QStringLiteral("edit.track") || command.id == QStringLiteral("place.track")
-                    || command.id == QStringLiteral("move.break");
+                    || command.id == QStringLiteral("move.break") || command.id.startsWith(QStringLiteral("block."));
                 if (canvasShortcut) {
                     action->setShortcutContext(Qt::WidgetShortcut);
                     m_canvas->addAction(action);
@@ -555,7 +557,19 @@ void MainWindow::executeCommand(const QString& id) {
     const auto before = fileState();
     const bool startedDuringLoad = m_loading;
     const auto selection = m_canvas->selection();
+    const auto block = m_canvas->selectedTracks();
     emit commandInvoked(id);
+    if (id == QStringLiteral("block.define") || id == QStringLiteral("block.move")) {
+        if (!isCurrent(before) || selection != m_canvas->selection() || block != m_canvas->selectedTracks()
+            || !blockSelectionAvailable() || m_confirmingDiscard || QApplication::activeModalWidget()) return;
+        if (id == QStringLiteral("block.define")) {
+            m_canvas->setFocus(Qt::ShortcutFocusReason);
+            if (isCurrent(before) && blockSelectionAvailable()) m_canvas->beginBlockSelection();
+        } else if (!block.isEmpty()) {
+            moveTrackDialog(true);
+        }
+        return;
+    }
     // 命令通知可以同步换选或重开同一路径；旧命令不能转而编辑新的目标。
     if ((id == QStringLiteral("edit.track") || id == QStringLiteral("move.break"))
         && (!isCurrent(before) || selection != m_canvas->selection())) return;
@@ -868,6 +882,14 @@ bool MainWindow::selectedSimpleTrackEditable() const {
         && m_trackPolicyOriginal.lock() == m_editSession.original() && m_trackPolicyRejection.isEmpty();
 }
 
+bool MainWindow::blockSelectionAvailable() const {
+    const auto& board = m_editSession.document();
+    return trackPlacementUserEntryAvailable() && !m_loading && !m_libraryBrowser->isActiveWindow()
+        && !m_canvas->measurementMode() && trackPlacement().state() == TrackPlacementState::Idle
+        && board && m_canvas->document() == board.get() && !board->tracks.isEmpty()
+        && m_trackPolicyOriginal.lock() == m_editSession.original() && m_trackPolicyRejection.isEmpty();
+}
+
 void MainWindow::updateEditingActions() {
     // QAction 的同步通知可重新选线或换板；嵌套刷新接管后不能再发布外层计算的值。
     const auto generation = ++m_editActionsGeneration;
@@ -888,7 +910,13 @@ void MainWindow::updateEditingActions() {
     if (m_trackAvailability->text() != availability)
         m_trackAvailability->setText(availability);
     if (generation != m_editActionsGeneration) return;
+    const bool canDefine = blockSelectionAvailable();
+    m_actions.value(QStringLiteral("block.define"))->setEnabled(canDefine);
+    if (generation != m_editActionsGeneration) return;
+    m_actions.value(QStringLiteral("block.move"))->setEnabled(canDefine && !m_canvas->selectedTracks().isEmpty());
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("selection.clear"))->setEnabled(placing || m_canvas->measurementMode()
+        || m_canvas->definingBlock() || !m_canvas->selectedTracks().isEmpty()
         || m_canvas->selection().has_value() || m_canvas->focusedComponent().has_value());
     if (generation != m_editActionsGeneration) return;
     const bool editable = selectedTrackEditable();
@@ -1180,24 +1208,41 @@ void MainWindow::splitTrackDialog() {
     if (before.original == m_editSession.original() && !m_loading) m_canvas->setFocus(Qt::ShortcutFocusReason);
 }
 
-void MainWindow::moveTrackDialog() {
-    const auto revision = m_editSession.revision();
+void MainWindow::moveTrackDialog(bool block) {
+    const auto before = fileState();
     const auto selection = m_canvas->selection();
-    // 仅排队读取、尚未换板时仍可编辑；同一修订内换选也要拒绝旧位移。
+    const auto indices = m_canvas->selectedTracks();
     const auto targetIsCurrent = [&] {
-        return revision == m_editSession.revision() && selection == m_canvas->selection() && selectedTrackEditable();
+        if (block) {
+            if (!isCurrent(before) || !blockSelectionAvailable() || indices.isEmpty()
+                || indices != m_canvas->selectedTracks() || m_confirmingDiscard) return false;
+            for (const auto index : indices)
+                if (!m_canvas->layerVisible(before.document->tracks[index].layer)) return false;
+            return true;
+        }
+        // 单线移动允许仅排队读取；同一修订内换选也要拒绝旧位移。
+        return before.revision == m_editSession.revision() && selection == m_canvas->selection() && selectedTrackEditable();
     };
     cancelTrackPlacement();
     if (!targetIsCurrent()) return;
     QDialog dialog(this); dialog.setObjectName(QStringLiteral("moveTrackDialog"));
-    dialog.setWindowTitle(QStringLiteral("移动所选自由走线"));
+    dialog.setWindowTitle(block ? QStringLiteral("移动框选走线") : QStringLiteral("移动所选自由走线"));
     auto* layout = new QFormLayout(&dialog);
+    if (block) {
+        qsizetype top = 0;
+        for (const auto index : indices) if (before.document->tracks[index].layer == 1) ++top;
+        layout->addRow(new QLabel(QStringLiteral("共 %1 条：顶层 %2 条，底层 %3 条。\n未选走线不跟随，请核对连接。")
+            .arg(indices.size()).arg(top).arg(indices.size() - top), &dialog));
+    }
     auto* dx = new QLineEdit(QStringLiteral("0"), &dialog); dx->setObjectName(QStringLiteral("moveDeltaX"));
     auto* dy = new QLineEdit(QStringLiteral("0"), &dialog); dy->setObjectName(QStringLiteral("moveDeltaY"));
     layout->addRow(QStringLiteral("ΔX（整数 mil，向右为正）："), dx);
     layout->addRow(QStringLiteral("ΔY（整数 mil，向上为正）："), dy);
-    auto* error = new QLabel(QStringLiteral("位移范围 ±2000000；端点范围 ±1000000 mil。原件不改，编辑后可另存为。"), &dialog);
+    const auto hint = QStringLiteral("位移范围 ±2000000；端点范围 ±1000000 mil。原件不改，编辑后可另存为。");
+    auto* error = new QLabel(hint, &dialog);
     error->setWordWrap(true); error->setObjectName(QStringLiteral("moveError")); layout->addRow(error);
+    for (auto* field : {dx, dy})
+        connect(field, &QLineEdit::textChanged, &dialog, [error, hint] { error->setText(hint); });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("移动"));
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消")); layout->addRow(buttons);
@@ -1209,9 +1254,17 @@ void MainWindow::moveTrackDialog() {
             error->setText(QStringLiteral("请输入 ±2000000 范围内的整数 mil，不接受小数或非有限值。")); return;
         }
         if (!targetIsCurrent()) { dialog.reject(); return; }
-        if (x == 0 && y == 0) { dialog.accept(); return; }
+        if (!block && x == 0 && y == 0) { dialog.accept(); return; }
         QString message;
-        if (moveSelectedTrack(QPointF(qreal(x), qreal(y)), &message)) dialog.accept();
+        const QPointF delta{qreal(x), qreal(y)};
+        if (block) {
+            if (!m_editSession.moveTracks(indices, before.revision, delta, &message)) {
+                error->setText(message);
+                return;
+            }
+            publishWorkingDocument();
+            dialog.accept();
+        } else if (moveSelectedTrack(delta, &message)) dialog.accept();
         else error->setText(message);
     });
     dialog.exec();
@@ -1260,9 +1313,15 @@ void MainWindow::updateFileInfo() {
 void MainWindow::updateSelectionInfo() {
     updateEditingActions();
     const auto id=m_canvas->selection();
-    m_actions.value(QStringLiteral("selection.clear"))->setEnabled(id.has_value() || m_canvas->focusedComponent().has_value()
-        || m_canvas->measurementMode() || trackPlacement().state() != TrackPlacementState::Idle);
     m_actions.value(QStringLiteral("selection.next"))->setEnabled(m_canvas->overlapCount()>1);
+    if (m_canvas->definingBlock() || !m_canvas->selectedTracks().isEmpty()) {
+        m_selectionText->setPlainText(m_canvas->definingBlock()
+            ? QStringLiteral("按住左键拖出矩形，框选两端都在框内的可见自由走线。Esc 取消。")
+            : QStringLiteral("已框选 %1 条自由走线。\nCtrl+Shift+B 移动整组，Esc 清除。\n未选走线不跟随，不自动修复连接。")
+                .arg(m_canvas->selectedTracks().size()));
+        m_selectionDock->show(); m_selectionDock->raise();
+        return;
+    }
     if (m_canvas->focusedComponent() && m_canvas->document()) {
         m_selectionText->setPlainText(componentDescription(*m_canvas->document(),*m_canvas->focusedComponent()));
         m_selectionDock->show(); m_selectionDock->raise();
@@ -1331,6 +1390,8 @@ void MainWindow::updateViewStatus() {
     m_viewStatus->setText(QStringLiteral("缩放 %1%　网格%2　%3　工作副本%4 · 另存为新文件")
         .arg(qRound(m_canvas->zoom() * 100)).arg(m_canvas->gridVisible() ? QStringLiteral("开") : QStringLiteral("关"))
         .arg(trackPlacement().state() != TrackPlacementState::Idle ? QStringLiteral("走线取点中")
+             : m_canvas->definingBlock() ? QStringLiteral("框选中")
+             : !m_canvas->selectedTracks().isEmpty() ? QStringLiteral("已选 %1 条").arg(m_canvas->selectedTracks().size())
              : m_canvas->measurementMode()?QStringLiteral("测量取点中"):QStringLiteral("选择模式"))
         .arg(m_editSession.dirty()?QStringLiteral("已修改"):QStringLiteral("未修改")));
 }

@@ -1,13 +1,14 @@
 #pragma once
 
 #include "domain/BoardDocument.h"
+#include <variant>
 #include <vector>
 
 namespace pt {
 
 enum class TrackEndpoint { Start, End };
 
-// 历史只保存目标走线的前后值、位置及分段追加序号，不持有整板快照。
+// 历史不持有整板快照；组移只保存目标原值及公共位移。
 class BoardEditSession final {
 public:
     void reset(std::shared_ptr<const BoardDocument> original = {});
@@ -20,6 +21,7 @@ public:
     bool canRedo() const { return m_position < m_history.size(); }
     bool editable(PrimitiveId id, quint64 revision) const;
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr);
+    bool moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
     bool setTrackEndpoint(PrimitiveId id, quint64 revision, TrackEndpoint endpoint, QPointF point, QString* error = nullptr);
     bool setTrackLayer(PrimitiveId id, quint64 revision, int layer, QString* error = nullptr);
     static std::optional<QPointF> suggestedSplitPoint(const Track& track);
@@ -38,11 +40,17 @@ private:
         // 分段的后段几何可由前后值还原；仅保留追加身份，重做不能重新分配。
         quint64 splitSequence = 0;
     };
+    struct BlockMove {
+        struct Target { qsizetype index; Track before; };
+        std::vector<Target> targets;
+        QPointF delta;
+    };
+    using HistoryEntry = std::variant<Operation, BlockMove>;
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
-    bool apply(const Operation& operation, bool forward);
-    bool record(Operation operation);
+    bool apply(const HistoryEntry& entry, bool forward);
+    bool record(HistoryEntry entry);
     std::shared_ptr<const BoardDocument> m_original, m_current;
-    std::vector<Operation> m_history;
+    std::vector<HistoryEntry> m_history;
     size_t m_position = 0;
     std::optional<size_t> m_savedPosition = 0;
     quint64 m_revision = 0;

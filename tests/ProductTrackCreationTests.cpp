@@ -100,6 +100,109 @@ void setPanelPoint(pt::MainWindow& w, int x, int y) {
 class ProductTrackCreationTests final : public QObject {
     Q_OBJECT
 private slots:
+    void blockDragCancellation() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto input = dir.filePath("cancel.pcb");
+        QVERIFY(writeFile(input, header + nativeTrack + topTrack + endTag));
+        pt::MainWindow w; QVERIFY(w.inspectFile(input)); expose(w);
+        auto* c = canvas(w);
+        auto* define = action(w,"block.define");
+        auto* move = action(w,"block.move");
+        const auto revision = w.editSession().revision();
+        for (int step = 0; step < 6; ++step) {
+            define->trigger();
+            QApplication::processEvents();
+            QVERIFY(c->definingBlock());
+            QTest::mousePress(c, Qt::LeftButton, {}, {5,5});
+            switch (step) {
+            case 0: QTest::keyClick(c, Qt::Key_Escape); break;
+            case 1: c->zoomOut(); break;
+            case 2: c->setLayerVisible(6, false); break;
+            case 3: action(w,"measure.toggle")->trigger(); QVERIFY(!define->isEnabled()); break;
+            case 4: QVERIFY(w.inspectFile(input)); break;
+            case 5: break;
+            }
+            QTest::mouseRelease(c, Qt::LeftButton, {}, step == 5 ? QPoint(-5, -5) : c->rect().bottomRight());
+            QVERIFY(!move->isEnabled() && c->selectedTracks().isEmpty());
+            if (step == 3) action(w,"measure.toggle")->trigger();
+            c->clearSelection();
+            if (step < 4) QCOMPARE(w.editSession().revision(), revision);
+        }
+        QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo());
+    }
+
+    void blockSelectionAndMove() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto input = dir.filePath("block.pcb");
+        const auto raw = header + "FT\r\n-50 30 50 30 12 1 1\r\nFT\r\n-200 0 200 0 12 1 1\r\nFT\r\n50 -30 -50 -30 12 6 1\r\n" + endTag;
+        QVERIFY(writeFile(input, raw));
+        pt::MainWindow w; QVERIFY(w.inspectFile(input)); expose(w);
+        auto* c = canvas(w);
+        auto* define = action(w,"block.define");
+        auto* move = action(w,"block.move");
+        QVERIFY(define->isEnabled() && !move->isEnabled());
+        QCOMPARE(define->shortcutContext(), Qt::WidgetShortcut);
+        QCOMPARE(move->shortcutContext(), Qt::WidgetShortcut);
+        const auto original = w.editSession().document();
+        auto drag = [&] {
+            define->trigger();
+            QVERIFY(c->definingBlock());
+            QApplication::processEvents();
+            QTest::mousePress(c, Qt::LeftButton, {}, c->boardToScreen({80,-40}).toPoint());
+            QTest::mouseRelease(c, Qt::LeftButton, {}, c->boardToScreen({-80,40}).toPoint());
+            QVERIFY(!c->definingBlock());
+        };
+        c->setLayerVisible(6, false);
+        drag();
+        QCOMPARE(c->selectedTracks(), QList<qsizetype>{0});
+        QVERIFY(move->isEnabled() && !action(w,"delete.track")->isEnabled());
+        c->setLayerVisible(6, true);
+        QVERIFY(!move->isEnabled() && c->selectedTracks().isEmpty());
+        drag();
+        QCOMPARE(c->selectedTracks(), QList<qsizetype>({0,2}));
+        const auto change = connect(&w, &pt::MainWindow::commandInvoked, &w, [&](const QString& id) {
+            if (id == "block.move") c->clearSelection();
+        });
+        move->trigger();
+        disconnect(change);
+        QVERIFY(!move->isEnabled());
+        for (int round = 0; round < 4; ++round) {
+            drag();
+            QCOMPARE(w.editSession().document(), original);
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d || d->objectName() != "moveTrackDialog") return;
+                QTimer::singleShot(1000, d, &QDialog::reject);
+                seen = true;
+                auto* dx = d->findChild<QLineEdit*>("moveDeltaX");
+                auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                for (const auto* bad : {"0", "1.5", "1000000"}) {
+                    dx->setText(bad); ok->click();
+                    QVERIFY(d->isVisible());
+                    QCOMPARE(w.editSession().document(), original);
+                }
+                dx->setText("-25");
+                if (round == 0) { d->reject(); return; }
+                if (round == 1) c->clearSelection();
+                if (round == 2) QVERIFY(w.saveAsFile(dir.filePath("interleaved.pcb")));
+                ok->click();
+            });
+            move->trigger();
+            QVERIFY(seen);
+        }
+        QCOMPARE(w.editSession().revision(), original->workingRevision + 1);
+        QVERIFY(!move->isEnabled() && c->selectedTracks().isEmpty());
+        const auto output = dir.filePath("result.pcb");
+        QVERIFY(w.saveAsFile(output));
+        QCOMPARE(readFile(output), header + "FT\r\n-75 30 25 30 12 1 1\r\nFT\r\n-200 0 200 0 12 1 1\r\nFT\r\n25 -30 -75 -30 12 6 1\r\n" + endTag);
+        QCOMPARE(readFile(input), raw);
+        action(w,"edit.undo")->trigger();
+        QVERIFY(!w.editSession().canUndo() && w.editSession().dirty());
+        action(w,"edit.redo")->trigger();
+        QVERIFY(!w.editSession().dirty());
+    }
+
     void endpointDialogGuardsTargetAndSave() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         const auto input = dir.filePath(QStringLiteral("two.pcb"));
@@ -889,6 +992,18 @@ private slots:
         const auto full = session.document();
         QVERIFY(!session.splitTrack({pt::PrimitiveKind::Track,0},session.revision(),{1000,1010}));
         QCOMPARE(session.document(),full); QVERIFY(!session.canUndo());
+        QVERIFY(action(w, "block.define")->isEnabled());
+        QList<qsizetype> all;
+        all.reserve(full->tracks.size());
+        for (qsizetype i = 0; i < full->tracks.size(); ++i) all.append(i);
+        QVERIFY(session.moveTracks(all, session.revision(), {1,2}));
+        QCOMPARE(session.document()->tracks.size(), 199999);
+        for (const auto& track : session.document()->tracks) {
+            QCOMPARE(track.start, QPointF(1001,1002));
+            QCOMPARE(track.end, QPointF(1001,1027));
+        }
+        QVERIFY(session.undo());
+        QVERIFY(!session.dirty() && !session.canUndo());
         QVERIFY(w.deleteSelectedTrack());
         QVERIFY(canvas(w)->focusPrimitive({pt::PrimitiveKind::Track, 0}));
         QVERIFY(split->isEnabled());
@@ -925,7 +1040,9 @@ private slots:
         QTest::newRow("六字段") << QByteArray(simple).replace("12 1 1\r\n","12 1\r\n");
         QTest::newRow("extra0") << QByteArray(simple).replace("12 1 1","12 1 0");
         QTest::newRow("extra42") << QByteArray(simple).replace("12 1 1","12 1 42");
+        QTest::newRow("宽度14") << QByteArray(simple).replace("12 1 1","14 1 1");
         QTest::newRow("宽度15") << QByteArray(simple).replace("12 1 1","15 1 1");
+        QTest::newRow("宽度20") << QByteArray(simple).replace("12 1 1","20 1 1");
         QTest::newRow("其它层") << QByteArray(simple).replace("12 1 1","12 2 1");
         QTest::newRow("COMP") << (header + nativeTrack + comp + endTag);
         QTest::newRow("FS") << (header + nativeTrack + "FS\r\n0 0 10 0 1 7\r\nENDPCB\r\n" + endTag);
@@ -940,6 +1057,8 @@ private slots:
         QVERIFY(action(w,"place.track")->toolTip().contains(QStringLiteral("规范 CRLF")));
         QVERIFY(availability(w));
         checkUnavailable(w,QStringLiteral("规范 CRLF"));
+        QVERIFY(!action(w,"block.define")->isEnabled());
+        QVERIFY(!action(w,"block.move")->isEnabled());
         QVERIFY(QMetaObject::invokeMethod(action(w,"place.track"),"triggered",Qt::DirectConnection,Q_ARG(bool,false)));
         QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("规范 CRLF")));
         const auto output = dir.filePath(QStringLiteral("OUTPUT.PCB")); QString error;

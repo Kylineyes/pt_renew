@@ -26,7 +26,8 @@ const QList<MenuSpec>& commandCatalog() {
     // 保留原一级菜单的字母顺序；未实现业务只展示入口，不能执行。
     static const QList<MenuSpec> menus{
         {QStringLiteral("B"), QStringLiteral("块操作(&B)"), {
-            command("block.define", "定义范围(&D)"), command("block.move", "移动块(&M)"),
+            command("block.define", "框选自由走线(&D)", {"Ctrl+D"}, trackPlacementUserEntryAvailable()),
+            command("block.move", "移动框选走线(&M)", {"Ctrl+Shift+B"}, trackPlacementUserEntryAvailable()),
             command("block.copy", "复制块(&C)"), command("block.read", "读取块(&R)"),
             command("block.write", "写出块(&W)")}},
         {QStringLiteral("C"), QStringLiteral("当前(&C)"), {
