@@ -24,6 +24,34 @@ bool valid(const BoardDocument& board, PrimitiveId id) {
 QRectF centered(const QPointF& point, qreal width, qreal height) {
     return {point.x()-width/2, point.y()-height/2, width, height};
 }
+qreal segmentDistance(QPointF point, QPointF a, QPointF b) {
+    const auto delta=b-a;
+    const auto squared=QPointF::dotProduct(delta,delta);
+    const auto t=squared>0 ? std::clamp(QPointF::dotProduct(point-a,delta)/squared,0.0,1.0) : 0.0;
+    const auto offset=point-(a+t*delta);
+    return std::hypot(offset.x(),offset.y());
+}
+qreal padRadius(const Pad& pad) {
+    const auto minor=qMin(pad.width,pad.height);
+    return pad.shape==1 ? minor/2.0 : pad.shape==4 ? minor/4.0 : 0.0;
+}
+const qreal bevelFraction=1.0-1.0/std::sqrt(2.0);
+
+bool padHit(const Pad& pad, QPointF point, qreal tolerance) {
+    const qreal x=std::abs(point.x()-pad.center.x()), y=std::abs(point.y()-pad.center.y());
+    const qreal w=pad.width/2.0, h=pad.height/2.0;
+    if (pad.shape==3) {
+        const qreal dx=pad.width*bevelFraction, dy=pad.height*bevelFraction;
+        // 折到第一象限。投影越过斜边端点时，最近点可能是端点而非延长线上的垂足。
+        if (x<=w-dx) return y<=h+tolerance;
+        if (y<=h-dy) return x<=w+tolerance;
+        if ((x-w+dx)*dy<=(h-y)*dx) return true;
+        return segmentDistance({x,y},{w-dx,h},{w,h-dy})<=tolerance;
+    }
+    if (pad.shape!=1 && pad.shape!=2 && pad.shape!=4) return false;
+    const qreal radius=padRadius(pad);
+    return std::hypot(qMax(0.0,x-(w-radius)),qMax(0.0,y-(h-radius)))<=radius+tolerance;
+}
 QPainterPath stroke(const QPainterPath& path, qreal width) {
     QPainterPathStroker stroker;
     stroker.setWidth(width);
@@ -79,11 +107,12 @@ void setPadOutline(QPainterPath& path, const Pad& pad) {
     path.clear();
     const QRectF box=centered(pad.center,pad.width,pad.height);
     switch (pad.shape) {
-    case 1: path.addRoundedRect(box,qMin(pad.width,pad.height)/2.0,qMin(pad.width,pad.height)/2.0); break;
+    case 1:
+    case 4: path.addRoundedRect(box,padRadius(pad),padRadius(pad)); break;
     case 2: path.addRect(box); break;
     case 3: {
-        const qreal x=pad.width*(1.0-1.0/std::sqrt(2.0));
-        const qreal y=pad.height*(1.0-1.0/std::sqrt(2.0));
+        const qreal x=pad.width*bevelFraction;
+        const qreal y=pad.height*bevelFraction;
         path.moveTo(box.left()+x,box.top());
         path.lineTo(box.right()-x,box.top()); path.lineTo(box.right(),box.top()+y);
         path.lineTo(box.right(),box.bottom()-y); path.lineTo(box.right()-x,box.bottom());
@@ -91,7 +120,6 @@ void setPadOutline(QPainterPath& path, const Pad& pad) {
         path.lineTo(box.left(),box.top()+y); path.closeSubpath();
         break;
     }
-    case 4: path.addRoundedRect(box,qMin(pad.width,pad.height)/4.0,qMin(pad.width,pad.height)/4.0); break;
     }
 }
 
@@ -294,14 +322,20 @@ QList<PrimitiveId> BoardHitTester::hitTest(const QPointF& position, qreal tolera
         const auto& items=m_layers[*layer];
         for (auto item=items.crbegin();item!=items.crend();++item) {
             if (!item->bounds.adjusted(-toleranceMil,-toleranceMil,toleranceMil,toleranceMil).contains(position)) continue;
+            // 低倍率下容差可能大于整个图元；对闭合轮廓再描粗边会产生空洞或越界。
             if (item->id.kind==PrimitiveKind::Track) {
-                // 对细线轮廓再描很粗的边会产生自交和空洞。圆头走线直接按到有限线段的距离命中。
                 const auto& track=m_document->tracks[item->id.index];
-                const auto delta=track.end-track.start;
-                const auto squared=QPointF::dotProduct(delta,delta);
-                const auto t=squared>0 ? std::clamp(QPointF::dotProduct(position-track.start,delta)/squared,0.0,1.0) : 0.0;
-                const auto offset=position-(track.start+t*delta);
-                if (std::hypot(offset.x(),offset.y())<=track.width/2.0+toleranceMil) result.append(item->id);
+                if (segmentDistance(position,track.start,track.end)<=track.width/2.0+toleranceMil) result.append(item->id);
+                continue;
+            }
+            if (item->id.kind==PrimitiveKind::Pad) {
+                if (padHit(m_document->pads[item->id.index],position,toleranceMil)) result.append(item->id);
+                continue;
+            }
+            if (item->id.kind==PrimitiveKind::Via) {
+                const auto& via=m_document->vias[item->id.index];
+                const auto d=position-via.center;
+                if (std::hypot(d.x(),d.y())<=via.diameter/2.0+toleranceMil) result.append(item->id);
                 continue;
             }
             const auto outline=primitiveOutline(*m_document,item->id);

@@ -13,6 +13,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
+#include <cmath>
 #include <limits>
 
 class SelectionTests final : public QObject {
@@ -77,6 +78,76 @@ private slots:
             board->pads.append({{0,0},40,60,shape,0,1,13,{}});
             tester.setDocument(board);
             QCOMPARE(tester.hitTest({0,0},0,{13}).size(),1);
+        }
+    }
+    void padAndViaPickDistance_data() {
+        QTest::addColumn<int>("shape"); QTest::addColumn<int>("width"); QTest::addColumn<int>("height");
+        for (int shape=0;shape<=4;++shape) {
+            for (int width:{41,81}) for (int height:{41,81}) {
+                if (!shape && width!=height) continue;
+                QTest::newRow(qPrintable(QStringLiteral("%1-%2x%3").arg(shape).arg(width).arg(height))) << shape << width << height;
+            }
+        }
+    }
+    void padAndViaPickDistance() {
+        QFETCH(int,shape); QFETCH(int,width); QFETCH(int,height);
+        const QByteArray row="900000 -900000 "+QByteArray::number(width)+" ";
+        const QByteArray record=shape ? "FP\n"+row+QByteArray::number(height)+" "+QByteArray::number(shape)+" 17 1 13\n1\n" : "FV\n"+row+"17\n";
+        const auto doc=pt::LegacyPcbReader::parse("PCB FILE 4\n"+record+"ENDPCB\n").document;
+        QVERIFY(doc);
+        const QPointF center(900000,-900000);
+        const pt::PrimitiveId id{shape?pt::PrimitiveKind::Pad:pt::PrimitiveKind::Via,0};
+        QCOMPARE(pt::primitiveBounds(*doc,id),QRectF(center-QPointF(width/2.0,height/2.0),QSizeF(width,height)));
+        pt::BoardHitTester tester; tester.setDocument(doc);
+        QCOMPARE(tester.hitTest(center,0,{13}).size(),1);
+        QVERIFY(tester.hitTest(center,7800,{6}).isEmpty());
+        for (qreal tolerance:{0.0,2.0,7800.0}) for (int sign:{-1,1}) {
+            for (const QPointF axis:{QPointF(sign,0),QPointF(0,sign)}) {
+                const auto edge=center+axis*((axis.x()?width:height)/2.0+tolerance);
+                QCOMPARE(tester.hitTest(edge,tolerance,{13}).size(),1);
+                QVERIFY(tester.hitTest(edge+axis*0.01,tolerance,{13}).isEmpty());
+            }
+            QCOMPARE(!tester.hitTest(center+QPointF(sign*(width/2.0+tolerance),height/2.0+tolerance),tolerance,{13}).isEmpty(),
+                     shape==2 && tolerance==0);
+        }
+        for (int x=-5;x<=5;++x) for (int y=-5;y<=5;++y) {
+            if (x*x+y*y>25) continue;
+            QCOMPARE(tester.hitTest(center+QPointF(x*1300,y*1300),7800,{13}).size(),1);
+        }
+    }
+    void obliquePadPick_data() {
+        QTest::addColumn<int>("shape"); QTest::addColumn<double>("margin");
+        for (int shape=1;shape<=4;++shape) for (double margin:{0.,6.,7800.})
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(shape).arg(margin))) << shape << margin;
+    }
+    void obliquePadPick() {
+        QFETCH(int,shape); QFETCH(double,margin);
+        auto board=std::make_shared<pt::BoardDocument>();
+        board->pads.append({{0,0},80,60,shape,20,1,13,{}});
+        pt::BoardHitTester tester; tester.setDocument(board);
+        // 3:4 是此八角形斜边的外法向；其余三种取同方向支撑点。
+        const QPointF edges[]={{28,24},{40,30},{40/std::sqrt(2.),30/std::sqrt(2.)},{34,27}};
+        for (int sx:{-1,1}) for (int sy:{-1,1}) {
+            const auto at=[&](double d) {
+                const auto p=edges[shape-1]+QPointF(0.6,0.8)*(margin+d);
+                return tester.hitTest({sx*p.x(),sy*p.y()},margin,{13}).size();
+            };
+            QCOMPARE(at(-0.05),1); QCOMPARE(at(0.05),0);
+        }
+    }
+    void padRasterAndLogicalHole() {
+        for (int shape:{1,2,3,4}) {
+            auto board=std::make_shared<pt::BoardDocument>();
+            board->pads.append({{0,0},40,40,shape,10,1,13,{}});
+            pt::BoardHitTester tester; tester.setDocument(board);
+            QImage image(500,500,QImage::Format_ARGB32_Premultiplied); image.fill(Qt::transparent);
+            QPainter painter(&image); painter.translate(250,250); painter.scale(10,-10);
+            pt::drawBoard(painter,*board,{13}); painter.end();
+            QCOMPARE(image.pixelColor(250,250),QColor(26,30,35));
+            QCOMPARE(tester.hitTest({0,0},0,{13}).size(),1);
+            const bool inside=shape==2 || shape==4;
+            QCOMPARE(image.pixelColor(410,80).alpha(),inside ? 255 : 0);
+            QCOMPARE(tester.hitTest({16,17},0,{13}).size(),inside ? 1 : 0);
         }
     }
     void arcQuadrantsAndCenterVoid_data() {
