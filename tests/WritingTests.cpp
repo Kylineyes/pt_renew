@@ -108,6 +108,39 @@ private slots:
         }
     }
 
+    void editedTracksMatchLegacyReadSamples_data() {
+        QTest::addColumn<QByteArray>("body");
+        QTest::addColumn<int>("layer");
+        QTest::addColumn<QPointF>("end");
+        QTest::addColumn<QString>("digest");
+        const QByteArray first = "FT\r\n1000 1000 1000 1025 12 1 1\r\n";
+        const QByteArray middle = "FT\r\n1100 1000 1100 1025 12 1 1\r\n";
+        const QByteArray last = "FT\r\n1200 1000 1250 1000 12 1 1\r\n";
+        // 固定摘要仅对应原版已重开的合成样例，不代表原版执行了相同的编辑。
+        QTest::newRow("SINGLE") << QByteArray("FT\r\n1000 1000 1000 1050 12 6 1\r\n") << 1 << QPointF(1000,1025)
+            << QStringLiteral("2ee6741f131ac22042c32b9806d3c74d464c0091cd115591ba9c624f76b1bb85");
+        QTest::newRow("UIBOTH") << (first + last) << 6 << QPointF(1250,1000)
+            << QStringLiteral("02a94fcdbb37802734fa54e1b639590fa808219482770048e90a42a2d5f8cabc");
+        QTest::newRow("MIXED") << (first + middle + last) << 6 << QPointF(1250,1000)
+            << QStringLiteral("a8752c9ae844904d05dd2fdcd909365b59d76daba2686a2bf287e8314f315840");
+    }
+    void editedTracksMatchLegacyReadSamples() {
+        QFETCH(QByteArray, body);
+        QFETCH(int, layer);
+        QFETCH(QPointF, end);
+        QFETCH(QString, digest);
+        const auto source = pt::LegacyPcbReader::parse("PCB FILE 4\r\n" + body + "ENDPCB\r\n");
+        QVERIFY(source.succeeded());
+        pt::BoardEditSession session; session.reset(source.document);
+        const pt::PrimitiveId id{pt::PrimitiveKind::Track, source.document->tracks.size() - 1};
+        QVERIFY(session.setTrackLayer(id, session.revision(), layer));
+        if (session.document()->tracks.last().end != end)
+            QVERIFY(session.setTrackEndpoint(id, session.revision(), pt::TrackEndpoint::End, end));
+        const auto result = pt::LegacyPcbWriter::prepare(*source.document, *session.document(), session.trackEdits());
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        QCOMPARE(QString::fromLatin1(QCryptographicHash::hash(result.bytes, QCryptographicHash::Sha256).toHex()), digest);
+    }
+
     void loadedLayerChangesOnlySixthWord_data() {
         QTest::addColumn<int>("fromLayer");
         QTest::addColumn<int>("toLayer");
