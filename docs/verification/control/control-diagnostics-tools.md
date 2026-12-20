@@ -27,6 +27,25 @@
 
 **离线反例。** [假接口回归](../../../tests/test_observe_legacy_click.py)给出两条历史：前景始终为 A，或两次读取间 A→B→A，返回的整份样本逐字段相同。另一例中预测命中、前景和捕获是三个不同窗口，未宣称实际接收者。14 项通过。另以 `controller_fields` 和假时钟交叉测试最近年龄 0.25、10、12 秒及保持 0/1：等待分别为 9.75、0、0 秒，与是否保持无关；等数量不同合成标记返回相同快照。脚本和结果在 `.local-analysis/priority-one/v67/evidence.py`、`evidence.json`。只用版本内记录与合成数据，未读旧会话、启动服务或查询桌面。
 
+<a id="phase-cutoff"></a>
+
+## 首次判定、日志打点和事后覆盖（v68）
+
+[探索 EX-036](../../exploration-backlog.md#ex-036) 仍缺调度、诊断开销和截图拒绝的直接因果。这里修正的是[离线重放](../../../tools/replay_control_health.py)，不是运行时心跳或健康门。
+
+[健康采样包装](../../../tools/control_indicator_health.py)先算 `now−heartbeat`，再查当前阶段，最后以 `finished−阶段起点` 计算 `phase_age_seconds`。即使同一行，阶段也不是判定瞬间的原子快照。阶段包装先取 `finished`、还原当前阶段，再调用 `TraceWriter.emit` 取 `monotonic`，之后才入队、异步写盘。跨线程文件行序、日志打点、调用结束和健康判定是不同证据。
+
+同一旧心跳 `H` 的首次及最后过期判定时钟为 `F` 和 `L`。仅统计指示线程，区间裁剪后取并集。新报告以 `phase_coverage_basis=phase-monotonic-at-or-before-first-now` 标识口径：
+
+- `first_stale_visible_phase_union_seconds` 及相应比例：只取阶段日志 `monotonic ≤ F` 的 `[started,finished]`，裁剪到 `[H,F]`，分母 `F−H`。同刻按包含处理，不证明先后、已入队、已落盘或判定方曾经读到。阶段打点早于结束、健康记录打点早于 `now` 均拒绝。另读的 `observations[].phase` 只作关联，不补齐耗时。
+- `first_stale_measured_phase_union_seconds` 使用全部事后阶段，同样裁到 `[H,F]`，允许迟发及跨界。`measured_phase_union_seconds` 按 `[H,L]` 统计，`measured_phase_union_by_name_seconds` 在该窗内按阶段名分别取并集；不同名称可嵌套，不可相加。无该名称不等于没执行，正常短于 50 ms 的阶段本就不单列。
+
+**反例。** `H=0,F=1.10`，阶段 `[0.80,1.05]` 在 1.15 打点，采样 1.20 打点。旧版把 0.25 秒计入首次可见，修正后为 0，事后仍为 0.25 秒。把阶段打点移到 1.10 则两者均为 0.25 秒。只附阶段起点 0.5 而无完成记录，旧版推计 0.6 秒，现不推计。[重放测试](../../../tests/test_control_health_replay.py)与[上传测试](../../../tests/test_control_upload_analysis.py)共 22 项；另用 0.1 秒刻度集合独立核对 60 组区间与行序、两组上传嵌套报告和 4 次错误退出且无报告。未加载桌面包。
+
+**历史资料能约束什么。** 本机未在原报告给出的路径找到[旧健康组](../../history/control/control-offline-replay.md)与[上传组](../../history/control/control-upload-offline-analysis.md#explore-ex-036)的原 trace，未重算其新口径。只按上传组公布的事后并集上下界反算：首次过期窗未覆盖 `1.0200467−[0.9463035,0.9464727]` 即 73.5740～73.7432 ms，最后过期窗为 73.5830～73.7522 ms。旧心跳至所列枚举起点相差 73.5323 ms，数值接近不证明空隙全部在枚举之前，更不能据此分配消息泵或调度成本。旧组的健康拒绝与同线程后续记录有据，不能从两个成功截图的邻近性推断其他截图拒绝。
+
+后续首先核原日志摘要、同一时基、安装开关和读序，按同轮完成标记对齐枚举、上传、泵及日志阶段；分离等待与运行需同轮调度证据，诊断增量需同负载对照，截图归因需对应请求的实际拒绝分支。缺任一证据就保留相应未知；不提前续心跳、不改变一秒阈值或关闭指示层，不据此启动现场。
+
 ## 工具和开关
 
 | 文件 | 行为 | 验证边界 |
@@ -36,9 +55,9 @@
 | `tools/control_app_refresh.py` | 原switch_app前刷新窗口缓存，继续原窗口过滤/查找/激活/前景后验 | `app_refresh_fix=true`且冻结模块才加载；不改变CanMinimize/CanMaximize枚举要求，不解释全部历史not found |
 | `tools/control_diagnostic_budget.py` | 恢复失败联动refused，停止组，保留冻结一次只读诊断/观察供收尾 | 客户端须调用restored(row)；不能自动重发输入，也不能替已拒绝的组记通过 |
 | `tools/control_geometry.py` | 临时PER_MONITOR_AWARE_V2读取物理rect并finally恢复原线程DPI上下文 | 未知/无效/恢复失败拒绝，无激活或窗口移动；不能直接将逻辑rect与物理点比较 |
-| `tools/control_indicator_health.py` | 每次记录判定实际alive/stopping/error、now/heartbeat/age、顺序与返回值；记录当时可见阶段和完成的慢阶段/异常 | `indicator_health_sampling=true`默认保持clock-first；另`indicator_health_fix=true`才heartbeat-first，必须同时采样；保留原1秒及故障拒绝 |
+| `tools/control_indicator_health.py` | 每次记录判定实际alive/stopping/error、now/heartbeat/age、顺序与返回值；记录判定后另读的阶段和完成的慢阶段/异常 | `indicator_health_sampling=true`默认保持clock-first；另`indicator_health_fix=true`才heartbeat-first，必须同时采样；保留原1秒及故障拒绝 |
 | `tools/control_test_window.py` | 真实Tk按钮/快捷键回调计数及逐行pid/monotonic/counts；显式stdout/stderr，异常原堆栈 | 修正旧event参数与输入kind冲突；仅测试窗，不用程序接口更新图冒充现场键鼠 |
-| `tools/replay_control_health.py` | 纯JSONL离线重放，按相同旧heartbeat归并过期区间，裁剪阶段并集，分开事后完整/当时可见覆盖 | 不导入控制包，拒绝未正常closed、丢失、矛盾/拼接日志；区间墙钟不是CPU归因 |
+| `tools/replay_control_health.py` | 纯JSONL离线重放，按相同旧heartbeat归并过期区间，裁剪阶段并集，区分[判定截止前已打点和事后覆盖](#phase-cutoff) | 不导入控制包，拒绝未正常closed、丢失、矛盾/拼接日志；区间墙钟不是CPU归因 |
 | `tools/control_bitmap_timing.py` | flash模块局部API代理，仅指示层线程上传范围每次汇总尺寸/字节、API次数/墙钟耗时/异常 | `indicator_bitmap_timing=true`需同时批准健康采样、冻结模块摘要；共享ctypes/WinDLL对象不改，不记录像素/坐标/HWND |
 | `tools/control_target_activation.py` | 未失败、已绑定/UIA核验目标、组前最多一次原App switch；激活前精确身份/桌面检查，后调用原前景后验 | 客户端独立批准并冻结模块摘要；不直接原生激活、不额外ControlStatus、不清锁存/集合，不在旧失败组补激活或重试 |
 | `tools/analyze_control_uploads.py` | 纯JSONL分析上传发出延迟、采样点裁剪与API集合占时边界；复用健康重放 | 正常schema 1上传专用，需核验同线程/同一时钟/心跳写入路径；上下界不是CPU或预计提速 |
