@@ -304,7 +304,7 @@
 - 状态：受阻；负责人：协调 Pi；分支：test/parallel-priority；会话／证据：`01a27b48-773c-7673-ae9d-8f79067e6016`，`.local-analysis/priority-one/`。仍缺外部输入和自然交错。
 - 类型：产品接入。依赖：[原生单线结论](verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)、[EX-009](#ex-009)。
 - 原文细节：[能力门](reference/editing/track-placement-ui.md#explore-ex-029)；[菜单验收](verification/product/track-placement-live-verification.md#explore-ex-029)；[编辑主题](topics/editing.md#explore-ex-029)；[焦点验收](verification/product/track-placement-live-verification.md#explore-ex-029-2)；[并行集成](history/editing/parallel-track-native-output.md#explore-ex-029)。
-- 已知：规范简单板的菜单新增、普通另存和双重重开已验。小写 p→t、参数框 IME、画布 F3 与铜层焦点、[拒绝理由及 LIB 隔离](verification/product/track-placement-live-verification.md#visible-reason-live-result)分候选成立。[本批输入与重入](verification/product/editing-stability-windows.md#focus)另核 F3、LIB 双向历史和旧参数保护，修复新载入提示被覆盖。[库文件框](verification/product/editing-stability-windows.md#library-dialog)已核 Qt 选入、原生取消、空库原生选入与主板历史；[实际异步换入](verification/product/editing-stability-windows.md#placement-switch)已核画布读取态 F3 和旧框接受；[坐标面板重取](reference/editing/track-placement-ui.md#panel-repick)已核 Windows 旧预览作废和撤销，限进程内。
+- 已知：[0.13 RC1](releases/v0.13.0-alpha.md#rc1) 已在部署程序离屏核对新建、F3、P→T、可选网格与端点吸附、确认另存、重开后再次新增；不是原生输入。规范简单板的菜单新增、普通另存和双重重开已验。小写 p→t、参数框 IME、画布 F3 与铜层焦点、[拒绝理由及 LIB 隔离](verification/product/track-placement-live-verification.md#visible-reason-live-result)分候选成立。[本批输入与重入](verification/product/editing-stability-windows.md#focus)另核 F3、LIB 双向历史和旧参数保护，修复新载入提示被覆盖。[库文件框](verification/product/editing-stability-windows.md#library-dialog)已核 Qt 选入、原生取消、空库原生选入与主板历史；[实际异步换入](verification/product/editing-stability-windows.md#placement-switch)已核画布读取态 F3 和旧框接受；[坐标面板重取](reference/editing/track-placement-ui.md#panel-repick)已核 Windows 旧预览作废和撤销，限进程内。
 - 要回答：其余 F3 上下文、LIB 命令及加载期间重入时，动作、提示和历史是否仍与当前板图一致？
 - 完成条件：限定已证策略，复用现有菜单、保存与双重重开证据；未测条件逐项取得真实交互与输出证据。工具拒绝不等于产品通过。
 
@@ -400,7 +400,7 @@
 
 ### EX-040 干净 Windows、平台版本与发行依赖矩阵
 
-- 状态：受阻；负责人：主会话与 Pi（部署导入核验）；分支：build/v60-imports；会话／证据：Pi `01a28fe9-55f8-701f-b379-fe212de4bad7`，`.local-analysis/priority-one/v60/`；已另备 0.12 修订候选，仍缺独立干净 Windows 验收。
+- 状态：受阻；负责人：主会话与 Pi（部署导入核验）；分支：build/v60-imports；会话／证据：Pi `01a28fe9-55f8-701f-b379-fe212de4bad7`，`.local-analysis/priority-one/v60/`；已另备 [0.13 RC1](releases/v0.13.0-alpha.md#rc1) 的部署与同包验证材料，仍缺独立干净 Windows 验收。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)；[大板前景输入与 DPI](verification/product/editing-stability-windows.md#scale-results)。
 - 已知：[平台矩阵](qt-development.md#platform-matrix-v56)区分本机冒烟和发行验收。[构建回执](qt-development.md#release-receipt-v59)绑定指定提交、tree、配置、EXE 和 QtCore；[成品读回](qt-development.md#package-verification-v58)核 ZIP 摘要与 PE 架构。[静态导入核验](qt-development.md#release-imports-v60)在合并版诊断包中核 17 个映像、237 条直接导入，外部依赖仍待目标机确认。[0.12 修订候选](releases/v0.12.0-alpha-verification.md#rc2)已记录本机 CLI 的 Windows 插件及离屏窗口的三份 Qt 核心库加载路径；仍缺干净 Windows 10／11、运行库初态、真实 DPI／IME／原生框及自然前景大板验证。

@@ -12,7 +12,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | [main 的 v0.12.0-alpha 源码](docs/releases/v0.12.0-alpha.md) | 有 | 有 | 用户入口禁用 |
 | dev 源码 | 有 | 有 | 仅规范简单板，固定 12 mil，层 1 或 6 |
 
-截至 2026-12-20，[v0.12.0-alpha 合并版](docs/releases/v0.12.0-alpha-verification.md#merged)与标签同指 `f0b39366`，公开发行页仍仅见 0.11。[0.13 基础绘制候选](docs/releases/v0.13.0-alpha.md)支持从内存空板开始绘制，按[开发环境](docs/qt-development.md#build-presets)构建。历史候选的 48 项窗口验收不覆盖后续版本。
+截至 2026-12-20，[v0.12.0-alpha 合并版](docs/releases/v0.12.0-alpha-verification.md#merged)与标签同指 `f0b39366`，公开发行页仍仅见 0.11。[0.13 基础绘制候选](docs/releases/v0.13.0-alpha.md#rc1)支持从内存空板开始绘制，RC1 已完成 Windows x64 打包、27 组测试及部署程序离屏验证。可按[开发环境](docs/qt-development.md#build-presets)构建。历史候选的 48 项窗口验收不覆盖后续版本。
 
 <a id="implemented"></a>
 
