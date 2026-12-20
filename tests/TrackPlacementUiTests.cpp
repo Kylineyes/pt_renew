@@ -14,7 +14,6 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
-#include <limits>
 
 namespace {
 QAction* action(pt::MainWindow& window, const char* id) {
@@ -25,12 +24,17 @@ bool writeBoard(const QString& path) {
     const QByteArray bytes("PCB FILE 4\nFT\n0 0 1000 1000 10 1\nFT\n0 1000 1000 0 12 6\nENDPCB\n");
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
 }
+void pointerAt(pt::BoardCanvas* canvas, QEvent::Type type, QPointF screen) {
+    const auto button = type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton;
+    QMouseEvent event(type, screen, canvas->mapToGlobal(screen), button, button, Qt::NoModifier);
+    QApplication::sendEvent(canvas, &event);
+}
 void exactClick(pt::BoardCanvas* canvas, QPointF point) {
     // 保留浮点屏幕坐标，验证画布取点本身不会经过 QPoint 取整。
-    const auto screen = canvas->boardToScreen(point);
-    QMouseEvent event(QEvent::MouseButtonPress, screen, canvas->mapToGlobal(screen),
-                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(canvas, &event);
+    pointerAt(canvas, QEvent::MouseButtonPress, canvas->boardToScreen(point));
+}
+void exactMove(pt::BoardCanvas* canvas, QPointF point) {
+    pointerAt(canvas, QEvent::MouseMove, canvas->boardToScreen(point));
 }
 }
 
@@ -39,7 +43,7 @@ class TrackPlacementUiTests final : public QObject {
 private:
     QTemporaryDir m_dir;
     QString m_path;
-    static void expose(pt::MainWindow& window) {
+    static void expose(QWidget& window) {
         window.show(); window.activateWindow();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QVERIFY(QTest::qWaitForWindowActive(&window));
@@ -104,10 +108,7 @@ private slots:
         const auto zoom = canvas->zoom(); const auto screen = canvas->boardToScreen({0,0});
         exactClick(canvas,{500,500});
         QCOMPARE(window.trackPlacement().startPoint(),std::optional<QPointF>({500,500}));
-        const auto endScreen = canvas->boardToScreen({600,500});
-        QMouseEvent move(QEvent::MouseMove,endScreen,canvas->mapToGlobal(endScreen),
-                         Qt::NoButton,Qt::NoButton,Qt::NoModifier);
-        QApplication::sendEvent(canvas,&move);
+        exactMove(canvas,{600,500});
         QCOMPARE(window.trackPlacement().previewEndPoint(),std::optional<QPointF>({600,500}));
         QVERIFY(!window.editSession().dirty()); QCOMPARE(canvas->document()->tracks.size(),2);
         exactClick(canvas,{600,500}); idle(window);
@@ -130,6 +131,111 @@ private slots:
         QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,2})); QVERIFY(window.deleteSelectedTrack());
         QCOMPARE(canvas->document()->tracks.size(),2);
     }
+    void canvasGridPreviewAndClickCommitWithDisplayGridHidden() {
+        pt::MainWindow window; QVERIFY(window.inspectFile(m_path)); expose(window);
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        canvas->setGridVisible(false);
+        canvas->setTrackGridSnapEnabled(true);
+        QVERIFY(!canvas->gridVisible());
+        QVERIFY(window.beginTrackPlacement(10,1));
+        QApplication::processEvents();
+        canvas->centerOn({-73,73});
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, canvas->rect().center());
+        QCOMPARE(window.trackPlacement().startPoint(), std::optional<QPointF>({-75,75}));
+        QApplication::processEvents();
+        canvas->centerOn({99,-149});
+        const auto endScreen = canvas->rect().center() + QPoint(1,0);
+        QTest::mouseMove(canvas, endScreen);
+        QTRY_COMPARE(window.trackPlacement().previewEndPoint(), std::optional<QPointF>({100,-150}));
+        QVERIFY(!window.editSession().dirty());
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, endScreen);
+        idle(window);
+        QCOMPARE(canvas->document()->tracks.last().start, QPointF(-75,75));
+        QCOMPARE(canvas->document()->tracks.last().end, QPointF(100,-150));
+    }
+    void canvasGridRoundsSignedTiesAndDoesNotClampOutOfRange() {
+        pt::BoardCanvas canvas; canvas.resize(800,600);
+        canvas.setDocument(std::make_shared<pt::BoardDocument>()); expose(canvas);
+        canvas.setTrackPlacementPreview(true,10,1);
+        QSignalSpy moved(&canvas, &pt::BoardCanvas::trackPlacementEndPreviewed);
+        QSignalSpy picked(&canvas, &pt::BoardCanvas::trackPlacementPointPicked);
+        exactMove(&canvas, {-12.5,12.5});
+        QCOMPARE(moved.size(), 1);
+        QCOMPARE(moved.takeFirst().first().toPointF(), QPointF(-12.5,12.5));
+        canvas.setTrackGridSnapEnabled(true);
+        QCOMPARE(moved.size(), 1);
+        QCOMPARE(moved.takeFirst().first().toPointF(), QPointF(-25,25));
+        struct Case { QPointF raw, expected; };
+        for (const auto& [raw, expected] : {Case{{-12.5,12.5}, {-25,25}},
+                                             Case{{-999999.5,999999.5}, {-1000000,1000000}},
+                                             Case{{-1000001,1000001}, {-1000001,1000001}},
+                                             Case{{-1000013,1000013}, {-1000013,1000013}}}) {
+            canvas.centerOn(raw);
+            exactMove(&canvas, raw); exactClick(&canvas, raw);
+            QCOMPARE(moved.size(), 1); QCOMPARE(picked.size(), 1);
+            QCOMPARE(moved.takeFirst().first().toPointF(), expected);
+            QCOMPARE(picked.takeFirst().first().toPointF(), expected);
+        }
+    }
+    void canvasEndpointPriorityLayerRadiusAndDocumentReplacement() {
+        auto board = std::make_shared<pt::BoardDocument>();
+        board->tracks.append({{103,107}, {700,600}, 10, 1});
+        board->tracks.append({{108,107}, {600,700}, 10, 6});
+        board->pads.append({{109,107}, 20, 20, 1, 0, 0, 1});
+        pt::BoardCanvas canvas; canvas.resize(800,600); canvas.setDocument(board); expose(canvas);
+        canvas.setTrackPlacementPreview(true,10,1);
+        QSignalSpy moved(&canvas, &pt::BoardCanvas::trackPlacementEndPreviewed);
+        QSignalSpy picked(&canvas, &pt::BoardCanvas::trackPlacementPointPicked);
+        const auto verifyPick = [&](QPointF raw, QPointF expected) {
+            moved.clear(); picked.clear();
+            exactMove(&canvas, raw); exactClick(&canvas, raw);
+            QCOMPARE(moved.size(), 1); QCOMPARE(picked.size(), 1);
+            QCOMPARE(moved.takeFirst().first().toPointF(), expected);
+            QCOMPARE(picked.takeFirst().first().toPointF(), expected);
+        };
+        canvas.setTrackGridSnapEnabled(true);
+        verifyPick({109,107}, {100,100});
+        canvas.setTrackEndpointSnapEnabled(true);
+        // 指针正对焊盘，异层端点也更近，但只有目标层走线端点有资格优先于网格。
+        verifyPick({109,107}, {103,107});
+        canvas.setLayerVisible(1,false);
+        verifyPick({109,107}, {100,100});
+        canvas.setLayerVisible(1,true);
+        canvas.setTrackGridSnapEnabled(false);
+        for (int zoom = 0; zoom < 2; ++zoom) {
+            if (zoom) canvas.zoomIn();
+            canvas.centerOn({103,107});
+            for (const auto& offset : {QPoint(9,0), QPoint(10,0), QPoint(11,0), QPoint(8,8)}) {
+                const auto screen = canvas.rect().center() + offset;
+                const auto expected = offset.y() == 0 && offset.x() <= 10
+                    ? QPointF(103,107) : canvas.screenToBoard(screen);
+                moved.clear(); picked.clear();
+                pointerAt(&canvas, QEvent::MouseMove, screen);
+                QCOMPARE(moved.size(), 1);
+                QCOMPARE(moved.takeFirst().first().toPointF(), expected);
+                QTest::mouseClick(&canvas, Qt::LeftButton, Qt::NoModifier, screen);
+                QCOMPARE(picked.size(), 1);
+                QCOMPARE(picked.takeFirst().first().toPointF(), expected);
+            }
+        }
+        canvas.setTrackGridSnapEnabled(true);
+        auto replacement = std::make_shared<pt::BoardDocument>(*board);
+        replacement->tracks[0].start = {403,407};
+        canvas.setDocument(replacement);
+        canvas.setTrackPlacementPreview(true,10,1);
+        verifyPick({109,107}, {100,100});
+        verifyPick({409,407}, {403,407});
+
+        canvas.setMeasurementMode(true);
+        const QPointF measurePoint(109.25,107.25);
+        exactClick(&canvas, measurePoint);
+        QCOMPARE(canvas.measurementStart(), std::optional<QPointF>(canvas.screenToBoard(canvas.boardToScreen(measurePoint))));
+        canvas.setMeasurementSnapEnabled(true);
+        exactClick(&canvas, measurePoint);
+        QVERIFY(canvas.measurement()); QVERIFY(!canvas.measurement()->startAnchor);
+        QCOMPARE(canvas.measurement()->end, QPointF(109,107));
+        QCOMPARE(canvas.measurement()->endAnchor, std::optional<pt::PrimitiveId>({pt::PrimitiveKind::Pad,0}));
+    }
     void fractionalCanvasClickExplainsAndIntegerPanelWorks() {
         pt::MainWindow window; QVERIFY(window.inspectFile(m_path)); expose(window);
         auto* canvas = window.findChild<pt::BoardCanvas*>();
@@ -137,20 +243,23 @@ private slots:
         QCOMPARE(window.trackPlacement().state(),pt::TrackPlacementState::WaitingForStart);
         QVERIFY(!window.editSession().dirty());
         auto* status = window.findChild<QLabel*>(QStringLiteral("trackPlacementStatus"));
-        QVERIFY(status->text().contains(QStringLiteral("整数"))); QVERIFY(status->text().contains(QStringLiteral("没有网格捕捉或取整")));
+        QVERIFY(status->text().contains(QStringLiteral("整数")));
+        canvas->setTrackGridSnapEnabled(true);
+        canvas->setTrackEndpointSnapEnabled(true);
         auto* x = window.findChild<QLineEdit*>(QStringLiteral("trackPointX"));
         auto* y = window.findChild<QLineEdit*>(QStringLiteral("trackPointY"));
         auto* pick = window.findChild<QPushButton*>(QStringLiteral("trackPointPick"));
         x->setText(QStringLiteral("1.5")); y->setText(QStringLiteral("2")); pick->click();
         QCOMPARE(window.trackPlacement().state(),pt::TrackPlacementState::WaitingForStart);
-        x->setText(QStringLiteral("-50")); y->setText(QStringLiteral("75")); pick->click();
-        QVERIFY(status->text().contains(QStringLiteral("(-50, 75)")));
-        x->setText(QStringLiteral("100")); y->setText(QStringLiteral("-200")); pick->click();
-        QVERIFY(status->text().contains(QStringLiteral("(100, -200)")));
+        x->setText(QStringLiteral("-53")); y->setText(QStringLiteral("76")); pick->click();
+        QVERIFY(status->text().contains(QStringLiteral("(-53, 76)")));
+        x->setText(QStringLiteral("101")); y->setText(QStringLiteral("-203")); pick->click();
+        exactMove(canvas,{600,500});
+        QVERIFY(status->text().contains(QStringLiteral("(101, -203)")));
         QVERIFY(!window.editSession().dirty());
         window.findChild<QPushButton*>(QStringLiteral("trackPlacementCommit"))->click(); idle(window);
-        QCOMPARE(canvas->document()->tracks.last().start,QPointF(-50,75));
-        QCOMPARE(canvas->document()->tracks.last().end,QPointF(100,-200));
+        QCOMPARE(canvas->document()->tracks.last().start,QPointF(-53,76));
+        QCOMPARE(canvas->document()->tracks.last().end,QPointF(101,-203));
     }
     void canvasMenuAndButtonCancelShareState() {
         pt::MainWindow window; QVERIFY(window.inspectFile(m_path)); expose(window);
