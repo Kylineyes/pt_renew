@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
-project(PtRenew VERSION 0.12.0 LANGUAGES CXX)
+project(PtRenew VERSION 0.13.0 LANGUAGES CXX)
 set(PT_RENEW_VERSION "${PROJECT_VERSION}-alpha")
-option(PT_RENEW_TRACK_CREATION "开放受限的自由走线新增入口" OFF)
+option(PT_RENEW_TRACK_CREATION "开放受限的自由走线新增入口" ON)
 if(PT_RENEW_RELEASE_BUILD)
-    # 0.12 发行范围固定，不沿用开发构建缓存中的开放状态。
-    set(PT_RENEW_TRACK_CREATION OFF)
+    # 0.13 发行固定开放简单板的受限新增，不修改普通构建的缓存选项。
+    set(PT_RENEW_TRACK_CREATION ON)
 endif()
 configure_file(src/application/Version.h.in generated/application/Version.h @ONLY)
 
@@ -133,10 +133,14 @@ if(BUILD_TESTING)
             COMMAND "${Python3_EXECUTABLE}" -m unittest discover
                 -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p test_legacy_text.py)
         set_tests_properties(pt-legacy-text-tests PROPERTIES TIMEOUT 30)
-        add_test(NAME pt-package-tests
-            COMMAND "${Python3_EXECUTABLE}" -I -B -m unittest discover
-                -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p test_package_release.py)
-        set_tests_properties(pt-package-tests PROPERTIES TIMEOUT 60)
+        if(Python3_VERSION VERSION_GREATER_EQUAL "3.11")
+            add_test(NAME pt-package-release-tests
+                COMMAND "${Python3_EXECUTABLE}" -I -B -m unittest discover
+                    -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p test_package_release.py)
+            set_tests_properties(pt-package-release-tests PROPERTIES TIMEOUT 60)
+        else()
+            message(STATUS "发行打包测试需要 Python 3.11 或更高版本，其他测试不受影响。")
+        endif()
     else()
         message(STATUS "未找到 Python 3：跳过覆盖模块、文字及打包测试，Qt 应用构建不受影响。")
     endif()

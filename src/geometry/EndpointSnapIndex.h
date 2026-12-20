@@ -3,6 +3,7 @@
 #include "domain/BoardDocument.h"
 #include <QSet>
 #include <optional>
+#include <optional>
 #include <vector>
 
 namespace pt {
@@ -17,7 +18,8 @@ class EndpointSnapIndex final {
 public:
     void setDocument(const BoardDocument* document);
     std::optional<SnapPoint> nearest(const QPointF& position, qreal tolerance,
-                                     const QSet<int>& visibleLayers) const;
+                                     const QSet<int>& visibleLayers,
+                                     std::optional<PrimitiveKind> kind = {}) const;
 
 private:
     struct Candidate {

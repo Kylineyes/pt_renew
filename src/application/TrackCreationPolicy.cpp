@@ -71,6 +71,11 @@ CheckedBoard readForEditing(const QString& path) {
     return {{parsed.document, parsed.error}, parsedRejection(parsed)};
 }
 
+CheckedBoard newBoard() {
+    const auto parsed = LegacyPcbReader::parseWithLayout(QByteArrayLiteral("PCB FILE 4\r\nENDPCB\r\n"));
+    return {{parsed.document, parsed.error}, parsedRejection(parsed)};
+}
+
 QString capacityRejection(const BoardDocument& current) {
     if (current.tracks.size() >= LegacyPcbReader::maximumRecords - 1)
         return QStringLiteral("板图已达到 %1 条记录上限（含 ENDPCB），无法再新增走线。")
