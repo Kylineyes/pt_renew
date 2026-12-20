@@ -43,9 +43,14 @@ class PackageTests(unittest.TestCase):
         self.archive = self.root / 'package.zip'
         self.exe = image(dll=False)
         self.digest = hashlib.sha256(self.exe).hexdigest()
-        info = dict(build_commit='b' * 40, build_tree='c' * 40, version=release.VERSION, architecture='windows-x64',
-                    qt_version=release.QT_VERSION, executable_sha256=self.digest, track_creation=False)
-        receipt = json.dumps(dict(info, qt_core_sha256=hashlib.sha256(image()).hexdigest())).encode()
+        info = dict(build_commit='b' * 40, build_tree='c' * 40, version='0.13.0-alpha', architecture='windows-x64',
+                    qt_version=release.QT_VERSION, executable_sha256=self.digest, track_creation=True,
+                    track_creation_scope='simple-pcb-file-4-only', clean_windows_verified=False,
+                    overwrite_saving=False, original_autotrax_roundtrip_verified=False)
+        receipt_keys = ('build_commit', 'build_tree', 'version', 'architecture', 'qt_version', 'executable_sha256',
+                        'track_creation', 'track_creation_scope')
+        receipt = json.dumps(dict({key: info[key] for key in receipt_keys}, configuration='Release',
+                                  qt_core_sha256=hashlib.sha256(image()).hexdigest())).encode()
         info['build_receipt_sha256'] = hashlib.sha256(receipt).hexdigest()
         self.files = {
             'pt-renew.exe': self.exe, 'Qt6Core.dll': image(), 'Qt6Gui.dll': image(), 'Qt6Widgets.dll': image(),
@@ -208,12 +213,13 @@ class PackageTests(unittest.TestCase):
         build = self.root / 'build'
         header = build / 'generated/application/Version.h'
         header.parent.mkdir(parents=True)
-        header.write_text(f'#define PT_RENEW_TRACK_CREATION 0\ninline constexpr char ApplicationVersion[] = "{release.VERSION}";', encoding='utf-8')
+        header.write_text('#define PT_RENEW_TRACK_CREATION 1\n'
+                          'inline constexpr char ApplicationVersion[] = "0.13.0-alpha";\n', encoding='utf-8')
         (build / 'pt-renew.exe').write_bytes(self.exe)
         (self.root / 'bin').mkdir()
         (self.root / 'bin/Qt6Core.dll').write_bytes(self.files['Qt6Core.dll'])
         (build / 'generated/release-config.txt').write_text(
-            f'version={release.VERSION}\nconfiguration=Release\ntrack_creation=OFF\nqt_version={release.QT_VERSION}\n'
+            f'version=0.13.0-alpha\nconfiguration=Release\ntrack_creation=ON\nqt_version={release.QT_VERSION}\n'
             f'qt_dir={self.root / "lib/cmake/Qt6"}\ncompiler=MSVC\ncompiler_version=19.44.35230.0\n'
             'toolset=14.44.35207\nwindows_sdk=10.0.26100.0\\\n', encoding='utf-8')
         with patch.object(release, 'git', return_value='c' * 40):
@@ -224,7 +230,16 @@ class PackageTests(unittest.TestCase):
 
     def mock_package(self, deploy):
         build, digest = self.candidate()
-        with patch.object(release, 'QT_SOURCE_HASHES', {}), patch.object(release.subprocess, 'run', side_effect=deploy), \
+        # 只使用合成发行材料，不依赖正式说明或示例是否已入树。
+        repo = self.root / 'repo'
+        (repo / 'docs/releases').mkdir(parents=True)
+        (repo / 'docs/releases/v0.13.0-alpha.md').write_text(
+            '# 合成发行说明\n\n<!-- 发行包说明结束 -->\n', encoding='utf-8')
+        (repo / 'LICENSE').write_text('合成许可', encoding='utf-8')
+        (repo / 'examples').mkdir()
+        (repo / 'examples/preview.pcb').write_bytes(b'PCB FILE 4\r\nENDPCB\r\n')
+        with patch.object(release, 'ROOT', repo), patch.object(release, 'QT_SOURCE_HASHES', {}), \
+                patch.object(release.subprocess, 'run', side_effect=deploy), \
                 patch.object(release, 'read_imports', side_effect=fake_imports), \
                 patch.object(release, 'clean_head', return_value='a' * 40), patch.object(release, 'git', return_value='c' * 40):
             return release.package(build, self.root / 'out', self.root, self.root, 'b' * 40, digest)
@@ -253,28 +268,68 @@ class PackageTests(unittest.TestCase):
             qt_core.write_bytes(self.files['Qt6Core.dll'])
             data = json.loads(receipt.read_bytes())
             for field, value in [('configuration', 'Debug'), ('architecture', 'windows-arm64'), ('build_tree', 'a' * 40),
-                                 ('qt_version', '6.11.0'), ('target', 'pt-writing-tests'), ('executable_bytes', 1)]:
-                with self.subTest(field=field):
-                    receipt.write_text(json.dumps({**data, field: value}), encoding='utf-8')
+                                 ('qt_version', '6.11.0'), ('target', 'pt-writing-tests'), ('executable_bytes', 1),
+                                 ('version', '0.12.0-alpha'), ('track_creation', False), ('track_creation', 1),
+                                 ('track_creation_scope', 'all-boards'), ('track_creation_scope', None)]:
+                with self.subTest(field=field, value=value):
+                    modified = {**data, field: value}
+                    if value is None:
+                        del modified[field]
+                    receipt.write_text(json.dumps(modified), encoding='utf-8')
                     rejected(expected=release.sha256(receipt))
             receipt.unlink()
             rejected()
 
-    def test_rejects_track_creation_in_archive(self):
-        info = json.loads(self.files['release-info.json'])
-        self.files['release-info.json'] = json.dumps({**info, 'track_creation': True}).encode()
-        with self.assertRaisesRegex(ValueError, '元数据'):
-            self.build()
+    def test_zip_rejects_wrong_release_claims_even_with_consistent_hashes(self):
+        base_info = json.loads(self.files['release-info.json'])
+        base_receipt = json.loads(self.files[release.RECEIPT])
+        cases = [
+            ('回执', 'track_creation', False), ('元数据', 'track_creation', 1),
+            ('回执', 'track_creation_scope', 'all-boards'), ('元数据', 'track_creation_scope', None),
+            ('两者', 'version', '0.12.0-alpha'), ('回执', 'configuration', 'Debug'),
+            ('元数据', 'overwrite_saving', True), ('元数据', 'clean_windows_verified', True),
+            ('元数据', 'original_autotrax_roundtrip_verified', True),
+        ]
+        for index, (target, field, value) in enumerate(cases):
+            with self.subTest(target=target, field=field, value=value):
+                self.stage = self.root / f'package-{index}'
+                self.archive = self.stage.with_suffix('.zip')
+                info, receipt = base_info.copy(), base_receipt.copy()
+                for label, data in [('元数据', info), ('回执', receipt)]:
+                    if target in (label, '两者'):
+                        if value is None:
+                            del data[field]
+                        else:
+                            data[field] = value
+                raw = json.dumps(receipt).encode()
+                info['build_receipt_sha256'] = hashlib.sha256(raw).hexdigest()
+                self.files[release.RECEIPT] = raw
+                self.files['release-info.json'] = json.dumps(info).encode()
+                with self.assertRaisesRegex(ValueError, '元数据'):
+                    self.build()
+                self.assertFalse(self.archive.exists())
 
-    def test_rejects_track_creation_in_configuration_or_header(self):
+    def test_rejects_wrong_release_configuration_or_header(self):
         build, _ = self.candidate()
-        for name, field, changed in [('release-config.txt', 'track_creation=OFF', 'track_creation=ON'),
-                                     ('application/Version.h', 'TRACK_CREATION 0', 'TRACK_CREATION 1')]:
+        cases = [
+            ('release-config.txt', 'track_creation=ON', 'track_creation=OFF', '受限新增走线'),
+            ('release-config.txt', 'track_creation=ON', '', '受限新增走线'),
+            ('release-config.txt', 'track_creation=ON', 'track_creation=OFF\ntrack_creation=ON', '重复键'),
+            ('release-config.txt', '0.13.0-alpha', '0.12.0-alpha', '构建版本'),
+            ('application/Version.h', 'TRACK_CREATION 1', 'TRACK_CREATION 0', '受限新增走线'),
+            ('application/Version.h', '#define PT_RENEW_TRACK_CREATION 1', '// 未生成宏', '受限新增走线'),
+            ('application/Version.h', 'TRACK_CREATION 1', 'TRACK_CREATION 1\n#define PT_RENEW_TRACK_CREATION 0',
+             '受限新增走线'),
+            ('application/Version.h', '0.13.0-alpha', '0.12.0-alpha', '构建版本头'),
+        ]
+        for name, field, changed, error in cases:
             path = build / 'generated' / name
             original = path.read_text(encoding='utf-8')
-            path.write_text(original.replace(field, changed), encoding='utf-8')
-            with self.subTest(name=name), patch.object(release, 'git', return_value='c' * 40), \
-                    self.assertRaisesRegex(ValueError, '禁用新增走线'):
+            # 删除整行，避免把空行误当作无效配置键。
+            old = field if changed else field + '\n'
+            path.write_text(original.replace(old, changed), encoding='utf-8')
+            with self.subTest(name=name, changed=changed), patch.object(release, 'git', return_value='c' * 40), \
+                    self.assertRaisesRegex(ValueError, error):
                 release.build_facts(build, self.root.resolve(), 'b' * 40)
             path.write_text(original, encoding='utf-8')
 
@@ -311,11 +366,22 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(result['packaging_commit'], 'a' * 40)
         self.assertEqual(result['build_commit'], 'b' * 40)
         self.assertEqual(result['build_tree'], 'c' * 40)
+        self.assertEqual(result['version'], '0.13.0-alpha')
         with zipfile.ZipFile(result['zip']) as archive:
             self.assertEqual(result['package_files'], len(archive.infolist()))
-            receipt = archive.read(Path(result['package']).name + '/' + release.RECEIPT)
+            prefix = Path(result['package']).name + '/'
+            self.assertEqual(prefix, 'pt-renew-v0.13.0-alpha-windows-x64/')
+            receipt = archive.read(prefix + release.RECEIPT)
             self.assertEqual(hashlib.sha256(receipt).hexdigest(), result['build_receipt_sha256'])
-            self.assertEqual(json.loads(receipt)['executable_sha256'], self.digest)
+            facts = json.loads(receipt)
+            self.assertEqual(facts['executable_sha256'], self.digest)
+            self.assertEqual(facts['configuration'], 'Release')
+            info = json.loads(archive.read(prefix + 'release-info.json'))
+            for data in (facts, info, result):
+                self.assertIs(data['track_creation'], True)
+                self.assertEqual(data['track_creation_scope'], 'simple-pcb-file-4-only')
+            for key in ('overwrite_saving', 'original_autotrax_roundtrip_verified', 'clean_windows_verified'):
+                self.assertIs(info[key], False)
 
     def test_failed_deployment_does_not_emit_success_receipts(self):
         with self.assertRaisesRegex(ValueError, 'qt6widgets.dll'):

@@ -52,7 +52,8 @@ void EndpointSnapIndex::setDocument(const BoardDocument* document) {
 }
 
 std::optional<SnapPoint> EndpointSnapIndex::nearest(const QPointF& position, qreal tolerance,
-                                                    const QSet<int>& visibleLayers) const {
+                                                    const QSet<int>& visibleLayers,
+                                                    std::optional<PrimitiveKind> kind) const {
     if (!std::isfinite(position.x()) || !std::isfinite(position.y()) ||
         !std::isfinite(tolerance) || tolerance < 0 || visibleLayers.isEmpty()) return {};
     auto first = std::lower_bound(m_candidates.begin(), m_candidates.end(), position.x() - tolerance,
@@ -71,6 +72,7 @@ std::optional<SnapPoint> EndpointSnapIndex::nearest(const QPointF& position, qre
     const Candidate* best = nullptr;
     qreal distance = tolerance;
     for (auto it = first; it != last; ++it) {
+        if (kind && it->point.primitive.kind != *kind) continue;
         const auto delta = it->point.position - position;
         if (std::abs(delta.y()) > distance || !visibleLayers.contains(it->layer)) continue;
         const qreal current = std::hypot(delta.x(), delta.y());
