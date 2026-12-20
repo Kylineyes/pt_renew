@@ -1037,6 +1037,69 @@ private slots:
         }
         QCOMPARE(original->sourceBytes,bytes);
     }
+    void componentTranslationPatchesOnlySelectedPhysicalBlock() {
+        const QByteArray head = "PCB FILE 4\r\n\r\nFT\n-010 +002 020 -000 12 1 1\r\n";
+        const QByteArray block = " COMP \r\nU1\nDIP\r\n\n"
+            "\t+0005  +0008\t10 17 01 7 \r\n-0020 -0004 10 0 1 7\n+000 -000 +02 01 2\r\n"
+            "CT\n\t+000   0002\t0020 +0002 010 1\r\nCP\r\n-000 +0003 60 80 1 20 1 13\n\x83\r\n"
+            "CV\n0001 -000 40 20\r\nCA\n-0002 +009 50 5 10 7\r\n"
+            "CF\n+0012  +0020  -0008 0004 06\r\nCS\n0003 +001 60 17 10 7\nCT\r\nENDCOMP\r\n";
+        const QByteArray moved = " COMP \r\nU1\nDIP\r\n\n"
+            "\t20  +0008\t10 17 01 7 \r\n-5 -0004 10 0 1 7\n15 -000 +02 01 2\r\n"
+            "CT\n\t15   0002\t35 +0002 010 1\r\nCP\r\n15 +0003 60 80 1 20 1 13\n\x83\r\n"
+            "CV\n16 -000 40 20\r\nCA\n13 +009 50 5 10 7\r\n"
+            "CF\n27  +0020  7 0004 06\r\nCS\n18 +001 60 17 10 7\nCT\r\nENDCOMP\r\n";
+        const QByteArray gap = "\t\r\n", tail = "ENDPCB\r\n\x1a \t\r\n";
+        const auto raw = head + block + gap + block + tail;
+        const auto source = pt::LegacyPcbReader::parse(raw);
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        const auto& original = *source.document;
+        QCOMPARE(original.components.size(), 2);
+        QCOMPARE(original.components[0].sourceLine, qsizetype(5));
+        constexpr qsizetype line = 28;
+        const auto& target = original.components[1];
+        QCOMPARE(target.sourceLine, line);
+        QCOMPARE(target.designator, original.components[0].designator);
+        QCOMPARE(target.origin, QPointF(0, 0));
+        QCOMPARE(target.designatorLabel.position, QPointF(-20, -4));
+        QVERIFY(!target.designatorLabel.visible);
+        QCOMPARE(target.commentLabel.position, QPointF(5, 8));
+        QVERIFY(target.comment.isEmpty());
+        QVERIFY(target.commentLabel.visible);
+
+        using Writer = pt::LegacyPcbWriter;
+        const QPoint delta(15, 0);
+        const auto result = Writer::prepareComponentTranslation(original, line, delta);
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        QCOMPARE(result.bytes, head + block + gap + moved + tail);
+
+        const auto emptyFailure = [](const pt::BoardWriteResult& value) {
+            return !value.succeeded() && value.bytes.isEmpty() && value.sha256.isEmpty() && value.filePath.isEmpty();
+        };
+        const auto rejected = [&](const pt::BoardDocument& input, qsizetype physicalLine, QPoint offset) {
+            return emptyFailure(Writer::prepareComponentTranslation(input, physicalLine, offset));
+        };
+        QVERIFY(rejected(original, line, {}));
+        QVERIFY(rejected(original, line + 7, delta));
+        // 原点恰好触及下界，但隐藏编号标签已越界。
+        QVERIFY(rejected(original, line, {0, -1000000}));
+        auto forged = original;
+        forged.workingRevision = 1;
+        QVERIFY(rejected(forged, line, delta));
+        forged = original;
+        forged.components[1].designatorLabel.position += QPointF(1, 0);
+        QVERIFY(rejected(forged, line, delta));
+        QVERIFY(emptyFailure(Writer::prepare(original, forged)));
+        forged = original;
+        forged.sourceBytes.replace('\x83', '\x84');
+        QVERIFY(rejected(forged, line, delta));
+
+        const auto networked = pt::LegacyPcbReader::parse(head + block + "NETDEF\nGND\n(\nU1-1\n)\n" + tail);
+        QVERIFY2(networked.succeeded(), qPrintable(networked.error));
+        QVERIFY(rejected(*networked.document, 5, delta));
+        QCOMPARE(original.sourceBytes, raw);
+    }
+
     void rejectsUnsupportedOrForgedEdits_data() {
         QTest::addColumn<QString>("mode");
         for (const auto* mode : {"shape", "width", "layer", "extra", "component-move", "component-delete", "source", "reorder", "duplicate", "new-track",
