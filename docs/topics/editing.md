@@ -15,6 +15,8 @@
 
 [原生单线样例](../verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)证明当次原软件的字段和换行；[产品输出重开](../verification/product/track-placement-live-verification.md#restricted-product-live-result)证明另一方向的有限兼容。
 
+[面板终点](../reference/editing/track-placement-ui.md#panel-end-source)选定后不会随鼠标移动；显式点击合法画布点仍直接以新点提交。这是一段自由线的取点保护，不是[连续布线](../reference/editing/free-track-creation-design.md#route-contract)。原版 Route 的菜单参数和部分预布走线整理已有静态依据，多段接续、换层与中止后的实际结果仍未核定。
+
 ## 第一层分析：一次修改需要哪些身份
 
 Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。选择引用还必须匹配当前文档与修订，不能将旧索引套到新文档。编辑产生新工作快照，原始输入字节保持冻结。

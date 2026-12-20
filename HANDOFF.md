@@ -1,12 +1,12 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：无人值守 GUI 完成。v64 修复文字定位与原文显示，新增库区间摘要。1179 项通过，余 33 项。未写库、未发行，H2 未启动，无桌面输入。
+[进度](PROGRESS.md)：无人值守 GUI 完成。v65 修复焊盘／过孔选择与面板终点。1230 项通过，余 33 项。未开放布线，H2 未启动，无桌面输入。
 
 <a id="plan"></a>
 
 ## 下一步
 
-1. [待办](docs/exploration-backlog.md)：030 待正式自然送达与回收，禁盲跑 8 MiB；040 待正式包、加载路径及干净机；010/021–024 待原网表、层孔及 DRC 对照；012 待旧代码页与原软件往返；041 待 GRAPH.DRV 槽目标与调用约定。035 缺原包与外部链；029/033/034 待外测，032 禁注销。
+1. [待办](docs/exploration-backlog.md)：030 待正式自然送达与回收，禁盲跑 8 MiB；040 待正式包、加载路径及干净机；010/021–024 待原网表、层孔及 DRC 对照；011/025 待原倒角及连续布线对照；012 待旧代码页往返；041 待 GRAPH.DRV 槽目标与调用约定。035 缺原包与外部链；029/033/034 待外测，032 禁注销。
 2. [H2](docs/verification/product/parallel-save-hardening-live.md#h2-renew-readiness)：冻结 3df5a7d0、签发原候选 6100ef8；旧资格不复用。签发者 Pi 01a27d90-4424-71d4-9a97-50d19823e1d9、唯一操作者 01a27d2f-33f5-725b-ab59-ef7c4cd33792。需当批用户空闲原行双批准及 inspect 原回执。首次守卫前 <500 ms 双读并发出。禁回落、重发、旧索引、强激活、换通道、改系统或执行策略。仅准 Scoop Python 补包。
 
 ## 有效授权与限制
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v64、v63、v56、h2。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：v65、v64、v56、h2。旧回放 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 
