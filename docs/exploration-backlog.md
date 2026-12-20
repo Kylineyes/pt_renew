@@ -235,10 +235,10 @@
 
 ### EX-021 真实 NETDEF、元数据和其他网表语法
 
-- 状态：研究中；负责人：v70-net；分支：feat/v70-net-declarations；会话／证据：Pi 01a2933c-b420-7432-a7c6-840a39f8614a，.local-analysis/priority-one/v70/pi/net/。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：格式语义。依赖：无，可先独立研究。
-- 原文细节：[网表语法](reference/board/netlist-compatibility.md#explore-ex-021)；[引脚映射](topics/connectivity.md#explore-ex-021)。
-- 已知：仅有公开结构与合成对照。[元数据原字节与块位置](reference/board/netlist-compatibility.md#netdef-blocks-v61)在前方删线后仍保真；失败不返回局部网络。列表内的位置不证明节点归属或电气属性。
+- 原文细节：[网表语法](reference/board/netlist-compatibility.md#explore-ex-021)；[引脚映射](topics/connectivity.md#explore-ex-021)；[有效焊盘与封装声明](reference/board/netlist-compatibility.md#assigned-pad-footprints)。
+- 已知：实板与外部 DEMO.NET 的 370 个已归属盘中有 6 个封装异名，涉及 5 网。内嵌 NETDEF 仅有公开结构与合成对照。[元数据原字节与块位置](reference/board/netlist-compatibility.md#netdef-blocks-v61)在前方删线后仍保真；失败不返回局部网络。列表内的位置不证明节点归属或电气属性。
 - 要回答：真实原软件生成的 NETDEF 及 NET 变体如何表达节点、元数据、命名和终止边界？与实际引脚／封装声明如何对应？
 - 完成条件：取得可追溯真实样例并核定已支持与拒绝语法、元数据意义及映射结果；不能用合成样例证明所有变体。
 
@@ -246,10 +246,10 @@
 
 ### EX-022 铜层、负片平面、孔与镀通的实际连接规则
 
-- 状态：研究中；负责人：v70-plane；分支：feat/v70-plane-flags；会话／证据：Pi 01a2933c-b45a-73bf-b7d0-fb615972bd2a，.local-analysis/priority-one/v70/pi/plane/。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：电气语义。依赖：[EX-008](#ex-008)、[EX-018](#ex-018)。
-- 原文细节：[铜层模型](reference/board/copper-analysis.md#explore-ex-022)；[网络边界](topics/connectivity.md#explore-ex-022)。
-- 已知：[孔环与跨层内缘对照](reference/board/copper-analysis.md#annulus-v61)仅验证理想镀通模型。包络不能确认孔环连续时不入图。孔只扣所属图元；9／10 平面、部分 13 层几何、零孔多层焊盘仍不完整。
+- 原文细节：[铜层模型](reference/board/copper-analysis.md#explore-ex-022)；[网络边界](topics/connectivity.md#explore-ex-022)；[层孔与标志矩阵](reference/board/copper-analysis.md#pad-stack-matrix)。
+- 已知：36 种层对及全部标志仅核对当前模型，标志 2–255 的多层桥可入图但网络仍未知。[孔环连续性](reference/board/copper-analysis.md#annulus-v61)不明时不入图。孔只扣所属图元；9／10 平面、部分 13 层几何、零孔多层焊盘仍不完整。
 - 要回答：层号、负片平面、热焊盘、孔环、平面标志及多层对象实际如何导通或隔离？钻削影响哪些层和其他图元，理想镀通假设适用于哪些输入？
 - 完成条件：建立来自单图元及网络对照的层／孔／平面规则矩阵，给出覆盖与未知条件；不从图像接触直接推实际电气导通。
 

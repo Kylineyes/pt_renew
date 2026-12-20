@@ -93,4 +93,6 @@ dev 的 LIB 检查提供[编码摘要](reference/board/library-analysis.md#encod
 
 dev 的 PCB 检查还提供[元件原字节摘要](reference/board/pcb-check.md#component-summary)，可在移动或删除自由走线后对照整组 COMP 是否保持不变。[孔位输入摘要](reference/board/pcb-check.md#hole-summary)，可对照正孔径记录数、不同中心数和位置／孔径摘要。不是刀具分配表或钻孔文件。
 
+dev 的 NET 检查在提供 PCB 时，用 `assigned_pad_footprints` 区分[有效焊盘所属元件的封装同名、异名、名称不明及未声明](reference/board/netlist-compatibility.md#assigned-pad-footprints)。铜检查的 `pad_stacks` 按[层号、平面标志与有无孔](reference/board/copper-analysis.md#pad-stack-matrix)列出输入及实际入图数。入图不表示已确认镀通或支持负片平面。
+
 这些是不同范围的结构或几何检查，须同时检查退出码、JSON 状态和限制。PCB 检查成功不证明原 AUTOTRAX 接受文件；NET 和铜分析的退出码也不能直接表示 DRC 通过。字段与退出码从[PCB](reference/board/pcb-check.md)、[LIB](reference/board/library-analysis.md)、[NET](reference/board/netlist-compatibility.md)、[铜分析](reference/board/copper-analysis.md)各专题查阅。
