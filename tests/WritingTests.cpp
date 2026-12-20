@@ -1222,6 +1222,68 @@ private slots:
         QCOMPARE(original.sourceBytes, raw);
     }
 
+    void componentRotationPreservesBytesThroughMixedHistory() {
+        const QByteArray head = "PCB FILE 4\r\n", removed = "FT\n0 0 10 0 12 1 1\r\n";
+        const QByteArray gap = "\t\r\n", tail = "ENDPCB\r\n\x1a \t\r\n";
+        const QByteArray block = " COMP \r\nU7\nASYM\r\n\n"
+            "\t+0014  -0022\t010 03 +01 07 \r\n+0006 -0013 010 +016 01 07\n+0010 -0020 +02 01 +077\r\n"
+            "CT\n\t+0010   -0020\t0022 -0027 010 01 -0042\r\n"
+            "CP\r\n+0015 -0024 +060 0080 02 +020 01 013\nENDPCB\r\n"
+            "CV\n0013 -0010 +040 020\r\nCA\n+0004 -0031 050 +009 010 07\r\n"
+            "CF\n+0018  -0011\t+0002 -0028 06\r\n"
+            "CS\n+0014 -0021 060 02 010 07\n\x82\r\nCS\r\n0008 -0023 060 17 010 07\r\nCT\nENDCOMP\r\n";
+        // 旧原点 (10, -20)，位移 (3, -4)，逆时针一转后两角仍按源记录次序写出。
+        const QByteArray rotated = " COMP \r\nU7\nASYM\r\n\n"
+            "\t15  -20\t010 0 +01 07 \r\n+0006 -28 010 19 01 07\n13 -24 +02 01 +077\r\n"
+            "CT\n\t13   -24\t20 -12 010 01 -0042\r\n"
+            "CP\r\n17 -19 80 60 02 +020 01 013\nENDPCB\r\n"
+            "CV\n3 -21 +040 020\r\nCA\n24 -30 050 3 010 07\r\n"
+            "CF\n4  -16\t21 -32 06\r\n"
+            "CS\n+0014 -20 060 3 010 07\n\x82\r\nCS\r\n16 -26 060 16 010 07\r\nCT\nENDCOMP\r\n";
+        const auto raw = head + removed + block + gap + block + tail;
+        const auto withoutTrack = head + block + gap + block + tail;
+        const auto expected = head + block + gap + rotated + tail;
+        const auto input = pt::LegacyPcbReader::parse(raw);
+        QVERIFY2(input.succeeded(), qPrintable(input.error));
+        const auto& original = *input.document;
+        QCOMPARE(original.components.size(), 2);
+        const auto& target = original.components[1];
+        QCOMPARE(target.designator, original.components[0].designator);
+        QVERIFY(!target.designatorLabel.visible && target.commentLabel.visible && target.comment.isEmpty());
+        const auto line = target.sourceLine;
+
+        using Writer = pt::LegacyPcbWriter;
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto check = [&](const QByteArray& bytes) {
+            const auto output = Writer::prepareComponentEdits(session, session.revision());
+            QVERIFY2(output.succeeded(), qPrintable(output.error));
+            QCOMPARE(output.bytes, bytes);
+        };
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        QString error;
+        QVERIFY2(session.rotateComponent(line, session.revision(), {3, -4}, 1, &error), qPrintable(error));
+        QCOMPARE(session.document()->components[1].sourceLine, line);
+        QCOMPARE(session.document()->components[1].origin, QPointF(13, -24));
+        check(expected);
+        QVERIFY(!Writer::prepare(original, *session.document(), session.trackEdits()).succeeded());
+
+        QVERIFY(session.undo());
+        check(withoutTrack);
+        QVERIFY(session.undo());
+        check(raw);
+        QVERIFY(session.redo());
+        QVERIFY(session.redo());
+        check(expected);
+
+        // 移回原点，再原地转三次；四转后连原数字拼写也必须复原，只留下删线。
+        QVERIFY(session.moveComponent(line, session.revision(), {-3, 4}));
+        for (int i = 0; i < 3; ++i)
+            QVERIFY(session.rotateComponent(line, session.revision(), {}, 1));
+        check(withoutTrack);
+        QCOMPARE(original.sourceBytes, raw);
+    }
+
     void componentMoveRejectsUntrustedOriginalAndStaleOutput() {
         using Writer = pt::LegacyPcbWriter;
         const auto input = pt::LegacyPcbReader::parse("PCB FILE 4\nCOMP\nU1\nDIP\nA\n"
