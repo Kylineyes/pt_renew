@@ -146,7 +146,7 @@ Shift 加左键仅在已选走线中判定起拖端：10 个逻辑像素内必�
 
 ### 只读元件的整块保护（v69）
 
-[探索 EX-043](../../exploration-backlog.md#ex-043) 仍缺属性和各图元原软件往返。现在可定位[六行头字段与成员区间](../board/pcb-layout-analysis.md#component-layout)，但用户路径仍禁止修改任何 COMP 字段和成员。[元件位移预览](../board/library-analysis.md#component-preview)可绘制偏移轮廓、[比较所选网表的铜连接变化](../board/copper-analysis.md#component-impact)，[移动预检](#component-preflight)只在内存验证受限候选，不发布变化。不能从 `BoardDocument::texts` 重建隐藏标签，也不能从规范矩形、替代字符或近似渲染还原原字节。
+[探索 EX-043](../../exploration-backlog.md#ex-043) 仍缺属性和各图元原软件往返。现在可定位[六行头字段与成员区间](../board/pcb-layout-analysis.md#component-layout)，但用户路径仍禁止修改任何 COMP 字段和成员。[元件位移与旋转预览](../board/library-analysis.md#component-preview)可绘制目标轮廓、[比较所选网表的铜连接变化](../board/copper-analysis.md#component-impact)，[移动预检](#component-preflight)只在内存验证纯平移的受限候选，不发布变化。不能从 `BoardDocument::texts` 重建隐藏标签，也不能从规范矩形、替代字符或近似渲染还原原字节。
 
 [写出器](../../../src/io/LegacyPcbWriter.cpp)在原有身份、语义和重解析校验之外，逐块比较重读结果中的 COMP 与基准原字节，直接比较完整区间，不靠摘要。默认 `prepare` 用冻结原件；`prepareWithCreated` 的基础字节先过默认校验，追加后再与 `plan.baseLayout` 和 `plan.baseBytes` 比较。两个布局分别确定块的位置，允许前面删线或变长的坐标使它整体移动。比对失败不创建目标。没有新增绕过产品策略的入口。
 
@@ -174,7 +174,7 @@ Shift 加左键仅在已选走线中判定起拖端：10 个逻辑像素内必�
 
 ### 元件平移和自由走线的混合历史（内部验证）
 
-[探索 EX-043](../../exploration-backlog.md#ex-043) 的阶段结果。下面是编辑核心的实验，不是 `move.component` 或文件发布权限。界面仍只提供[位移预览](../board/library-analysis.md#component-preview)。普通 `prepare`、`saveAs` 及带新增段的路径不能写出元件变化。
+[探索 EX-043](../../exploration-backlog.md#ex-043) 的阶段结果。下面是编辑核心的实验，不是 `move.component` 或文件发布权限。界面仍只提供[位移与旋转预览](../board/library-analysis.md#component-preview)。普通 `prepare`、`saveAs` 及带新增段的路径不能写出元件变化。
 
 - [会话](../../../src/application/BoardEditSession.cpp)按当前修订和冻结的 COMP 标签行定位。`ComponentMove` 只存实例下标、来源行、起始原点和整数位移；不存整板历史。原点、两个标签及所属六类图元作为一笔操作，回放按当前归属扫描，不用删线前的 CT 数组下标。自由走线不跟随。提交、撤销、重做各发布一次修订，保存点仍比较历史位置而非几何是否相同。
 - [内存输出](../../../src/io/LegacyPcbWriter.cpp)的 `prepareComponentEdits(session, revision)` 只取这次会话的原板和当前快照，旧修订拒绝。从每个原点的净位移一次生成所有 COMP 补丁，逐项校验重读结果。净位移归零的轴保留原词。再把未改变物理行的中间板作为普通 FT 路径的临时基准，严格保护已平移的元件整块，校验自由 FT 的移动、删除及重载身份。原件和工作副本中的冻结字节、原行和保存点不重绑。
@@ -191,7 +191,7 @@ Shift 加左键仅在已选走线中判定起拖端：10 个逻辑像素内必�
 
 ### 元件位移的受限预检（开发版，只读）
 
-[探索 EX-043](../../exploration-backlog.md#ex-043) 的内部候选模型。**不是原软件的可写格式白名单，也没有产品提交或保存权限。** [预览窗口](../../../src/ui/ComponentPreviewDialog.cpp)在手动比较时只取计算报告和拒绝原因，不保留可执行计划。[预检](../../../src/application/ComponentMovePreflight.cpp)先计算[活动网表变化](../board/copper-analysis.md#component-impact)，即使不在候选范围仍可查看原有比较。修改位移即丢弃两项旧结论；切换活动网表会关闭预览。
+[探索 EX-043](../../exploration-backlog.md#ex-043) 的内部候选模型。**不是原软件的可写格式白名单，也没有产品提交或保存权限。** [预览窗口](../../../src/ui/ComponentPreviewDialog.cpp)在手动比较时只取计算报告和拒绝原因，不保留可执行计划。[预检](../../../src/application/ComponentMovePreflight.cpp)先计算[活动网表变化](../board/copper-analysis.md#component-impact)，即使不在候选范围仍可查看原有比较。修改位移或转角即丢弃两项旧结论；切换活动网表会关闭预览。非零转角仅做[旋转几何和铜比较](../board/library-analysis.md#component-rotation)，不会把相同位移按纯平移预检。
 
 1. 对照要求无 NETDEF 的冻结原板和当前修订。当前状态必须能通过普通 `prepare`（不带特殊走线凭据），允许已载入自由线整体平移或删除，不接受仍有元件净位移或新增段的工作副本。按冻结 COMP 行选定实例，目标位移为非零整数 mil。原始字段按严格布局核对，连已删除的原走线也检查。
 2. 实验只取每个实例至少有一个 CP、全板仅含元件顶层实心矩形焊盘（形状 2、孔 0、平面标志 1、层 1）和可选非零长顶层六字段 FT，盘、线合计最多 4000。标号唯一、封装及引脚名非空；不接受未知编码。两条标签都隐藏，样式末四词限定 `10 0 1 7`，放置属性限定值 2。以上值只用来固定对照条件，不推断 2 为某个转角或 1 为某种电气属性。

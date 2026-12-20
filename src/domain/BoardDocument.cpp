@@ -6,12 +6,19 @@
 
 namespace pt {
 
-bool translateComponentGeometry(BoardDocument& candidate, qsizetype index, QPoint delta) {
-    if (index < 0 || index >= candidate.components.size() || delta.isNull()) return false;
+bool transformComponentGeometry(BoardDocument& candidate, qsizetype index, QPoint delta, int quarterTurns) {
+    if (index < 0 || index >= candidate.components.size() || quarterTurns < 0 || quarterTurns > 3
+        || (!quarterTurns && delta.isNull())) return false;
     auto next = candidate;
     auto& component = next.components[index];
+    const auto origin = component.origin;
     bool valid = true;
     auto shifted = [&](QPointF point) {
+        // 板上坐标已经包含实例姿态；只绕旧原点增量旋转，不解释 placement。
+        for (int i = 0; i < quarterTurns; ++i) {
+            const auto offset = point - origin;
+            point = origin + QPointF(-offset.y(), offset.x());
+        }
         point += delta;
         for (const auto value : {point.x(), point.y()})
             if (!std::isfinite(value) || std::abs(value) > 1000000 || std::trunc(value) != value) valid = false;
@@ -26,14 +33,30 @@ bool translateComponentGeometry(BoardDocument& candidate, qsizetype index, QPoin
             if (items.at(i).source.component == index) translate(items[i]);
     };
     move(next.tracks, [&](Track& t) { t.start = shifted(t.start); t.end = shifted(t.end); });
-    auto center = [&](auto& item) { item.center = shifted(item.center); };
-    move(next.pads, center);
-    move(next.vias, center);
-    move(next.arcs, center);
-    move(next.fills, [&](Fill& f) {
-        f.rectangle = QRectF(shifted(f.rectangle.topLeft()), shifted(f.rectangle.bottomRight()));
+    move(next.pads, [&](Pad& p) {
+        p.center = shifted(p.center);
+        if (quarterTurns % 2) std::swap(p.width, p.height);
     });
-    move(next.texts, [&](BoardText& t) { t.position = shifted(t.position); });
+    move(next.vias, [&](Via& v) { v.center = shifted(v.center); });
+    move(next.arcs, [&](Arc& a) {
+        a.center = shifted(a.center);
+        if (quarterTurns) {
+            if (a.quadrants < 1 || a.quadrants > 15) { valid = false; return; }
+            a.quadrants = ((a.quadrants << quarterTurns) & 15) | (a.quadrants >> (4 - quarterTurns));
+        }
+    });
+    move(next.fills, [&](Fill& f) {
+        const QRectF box(shifted(f.rectangle.topLeft()), shifted(f.rectangle.bottomRight()));
+        f.rectangle = quarterTurns ? box.normalized() : box;
+    });
+    move(next.texts, [&](BoardText& t) {
+        t.position = shifted(t.position);
+        if (quarterTurns) {
+            if (t.direction < 0 || t.direction > 3) { valid = false; return; }
+            // 显示模型先按方向转动、再镜像，板坐标增量在镜像文字上符号相反。
+            t.direction = (t.direction + (t.mirrored ? 4 - quarterTurns : quarterTurns)) % 4;
+        }
+    });
     if (valid) candidate = std::move(next);
     return valid;
 }

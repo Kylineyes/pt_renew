@@ -385,10 +385,11 @@ CopperAnalysis analyzeCopper(const BoardDocument& board, const Netlist& netlist,
 }
 
 ComponentCopperImpact compareComponentCopper(const BoardDocument& board, qsizetype index, QPoint delta,
-                                             const Netlist& netlist, const CopperAnalysisLimits& limits) {
+                                             const Netlist& netlist, const CopperAnalysisLimits& limits,
+                                             int quarterTurns) {
     BoardDocument target = board;
-    if (!translateComponentGeometry(target, index, delta))
-        return {QStringLiteral("元件或位移无效。")};
+    if (!transformComponentGeometry(target, index, delta, quarterTurns))
+        return {QStringLiteral("元件、位移或转角无效。")};
     QList<PinGroup> before, after;
     if (const auto error = collectPins(board, netlist, limits, before); !error.isEmpty())
         return {QStringLiteral("原位：") + error};
