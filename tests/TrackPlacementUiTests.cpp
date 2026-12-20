@@ -144,8 +144,11 @@ private slots:
         QCOMPARE(window.trackPlacement().startPoint(), std::optional<QPointF>({-75,75}));
         QApplication::processEvents();
         canvas->centerOn({99,-149});
+        const auto before = canvas->geometry();
         const auto endScreen = canvas->rect().center() + QPoint(1,0);
         QTest::mouseMove(canvas, endScreen);
+        QApplication::processEvents();
+        QCOMPARE(canvas->geometry(), before);
         QTRY_COMPARE(window.trackPlacement().previewEndPoint(), std::optional<QPointF>({100,-150}));
         QVERIFY(!window.editSession().dirty());
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, endScreen);

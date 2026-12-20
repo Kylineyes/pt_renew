@@ -20,8 +20,9 @@ constexpr qreal snapRadiusPixels = 10.0;
 constexpr qreal trackCoordinateLimit = 1000000.0;
 
 void drawEmptyHelp(QPainter& painter,const QRect& area) {
-    const auto help=QStringLiteral(
-        "自由走线移动、删除与撤销重做；另存为新 PCB，保留原件\n"
+    const auto help = (trackPlacementUserEntryAvailable()
+        ? QStringLiteral("Ctrl+N 新建空白板图，F3 放置走线，可选网格吸附。\n") : QString())
+        + QStringLiteral("自由走线移动、删除与撤销重做；另存为新 PCB，保留原件\n"
         "Ctrl+O 板图；网络菜单载入 NET，再运行几何分析。不是完整 DRC 或制造验收。\n"
         "画布内按 F/P/N 等唤出菜单；滚轮缩放，中键拖动，Esc 返回工作区。");
     // 先收窄边距，仍放不下时才为本次绘制选择能完整显示的最大字号。
@@ -90,7 +91,6 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     m_panning=false;
     m_background = {};
     m_snapIndex.reset();
-    m_trackSnapIndex.reset();
     m_hitTester.setDocument(m_document);
     m_renderIndex.setDocument(m_document);
     // 同步槽也能读到新文档的完整说明；视觉换行不改变无障碍文本。
@@ -269,16 +269,11 @@ BoardCanvas::TrackPick BoardCanvas::trackPickAt(const QPointF& screen) {
         || std::abs(position.x()) > trackCoordinateLimit || std::abs(position.y()) > trackCoordinateLimit)
         return {position};
     if (m_trackEndpointSnap && m_visibleLayers.contains(m_trackLayer)) {
-        if (!m_trackSnapIndex) {
-            // 现有索引只按图层筛选；以仅含走线的模型建索引，其他图元不能抢占端点。
-            BoardDocument tracksOnly;
-            tracksOnly.tracks = m_document->tracks;
-            m_trackSnapIndex.emplace().setDocument(&tracksOnly);
-        }
+        if (!m_snapIndex) m_snapIndex.emplace().setDocument(m_document.get());
         // 仅补偿屏幕逆变换的浮点误差，保留恰好位于 10 像素边界的端点。
         constexpr qreal roundoffMil = 4 * std::numeric_limits<qreal>::epsilon() * trackCoordinateLimit;
         const qreal tolerance = snapRadiusPixels / (baseScale() * m_zoom) + roundoffMil;
-        const auto endpoint = m_trackSnapIndex->nearest(position, tolerance, QSet<int>{m_trackLayer});
+        const auto endpoint = m_snapIndex->nearest(position, tolerance, QSet<int>{m_trackLayer}, PrimitiveKind::Track);
         if (endpoint) return {endpoint->position, TrackSnap::Endpoint, endpoint->primitive.index};
     }
     if (m_trackGridSnap) {

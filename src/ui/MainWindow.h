@@ -73,7 +73,8 @@ private:
     void moveTrackDialog();
     QString trackPlacementEntryRejection(bool requireNonModal = true) const;
     void trackPlacementDialog();
-    enum class EndInput { Canvas, PanelEditing, PanelPicked };
+    enum class EndInput { Canvas, PanelEditing, PanelPicked, CanvasPicked };
+    bool usingTrackSnap() const;
     bool previewEndFrom(QPointF point, EndInput input, QString* error);
     void syncTrackPlacement();
     bool checkTrackPlacementContext(QString* error);
@@ -97,6 +98,7 @@ private:
     QDockWidget* m_trackDock = nullptr;
     QLabel* m_trackStatus = nullptr;
     EndInput m_endInput = EndInput::Canvas;
+    QString m_startSnapInfo, m_endSnapInfo;
     BoardCanvas* m_canvas = nullptr;
     QDockWidget* m_infoDock = nullptr;
     QLabel* m_trackAvailability = nullptr;

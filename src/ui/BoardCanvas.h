@@ -98,7 +98,6 @@ private:
     int m_trackWidth = 0, m_trackLayer = 0;
     std::optional<QPointF> m_trackStart, m_trackEnd;
     bool m_trackGridSnap = false, m_trackEndpointSnap = false;
-    std::optional<EndpointSnapIndex> m_trackSnapIndex;
     std::optional<QPointF> m_trackHoverScreen;
     std::optional<TrackPick> m_trackSnapPreview;
     bool m_gridVisible = true;

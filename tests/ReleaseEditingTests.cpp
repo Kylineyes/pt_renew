@@ -38,6 +38,8 @@ private slots:
         QVERIFY(window.inspectFile(input.fileName()));
         QVERIFY(pt::TrackCreationPolicy::sourceRejection(*window.editSession().original()).isEmpty());
         QVERIFY(!pt::trackPlacementUserEntryAvailable());
+        for (auto id : {"file.new", "grid.snap", "grid.endpoint"})
+            QVERIFY(!window.findChild<QAction*>(QString::fromLatin1(id))->isEnabled());
         QVERIFY(info->toPlainText().contains(QStringLiteral("本版不能新增走线")));
         auto* place = window.findChild<QAction*>(QStringLiteral("place.track"));
         QVERIFY(place && !place->isEnabled());

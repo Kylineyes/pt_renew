@@ -348,14 +348,14 @@ Qt Core、Gui、Widgets、Concurrent及部署插件来自Qt {QT_VERSION}官方MS
 本包按GNU LGPL第3版所允许的动态链接方式使用相应Qt库；许可证原文、版权与Qt第三方许可保存在licenses/qtbase与licenses/qtsvg，官方SPDX组件清单一并附上。Qt商业许可不是本项目采用的许可。
 用户可以替换兼容的Qt动态链接库。为修改、调试这些库而进行的必要逆向不受本项目额外限制。
 
-本发行页面同时提供以下完整、未修改的对应源码归档，其SHA-256已与Qt官方校验文件比对：
+请随程序包一同取得以下完整、未修改的对应源码归档，其SHA-256已与Qt官方校验文件比对：
 '''
     for module, expected in QT_SOURCE_HASHES.items():
         name = f'{module}-everywhere-src-{QT_VERSION}.tar.xz'
         notices += f'\n- {name}：`{expected}`\n  官方来源：https://download.qt.io/official_releases/qt/6.12/{QT_VERSION}/submodules/{name}\n'
     notices += f'''
 Qt重建可使用对应源码内README/CMake构建说明及config.summary；需要MSVC x64、CMake和Ninja，使用共享库构建，再替换本包相应DLL。本包保留官方Qt DLL字节，qt.conf仅指定部署目录，不包含Qt源码补丁。
-PT Renew对应源码可在https://github.com/Kylineyes/pt_renew/releases/tag/v{VERSION}下载；按README及docs/qt-development.md使用Qt 6.12与MSVC重建，CMake默认动态链接Qt。
+PT Renew 对应构建提交：https://github.com/Kylineyes/pt_renew/tree/{facts['build_commit']} 。按 README 及 docs/qt-development.md 使用 Qt 6.12 与 MSVC 重建，CMake 默认动态链接 Qt。
 
 ## Microsoft运行库
 
