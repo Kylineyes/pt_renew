@@ -79,9 +79,12 @@ private:
     QString trackPickDetail(QPointF point, QPointF raw, qsizetype index) const;
     QString trackPlacementEntryRejection(bool requireNonModal = true) const;
     void trackPlacementDialog();
-    enum class EndInput { Canvas, PanelEditing, PanelPicked, CanvasPicked };
+    bool startPlacement(int width, int layer, bool polyline, QString* error);
+    bool appendPolylinePoint(QPointF point, const QString& detail, QString* error);
+    enum class EndInput { Canvas, PanelEditing, PanelPicked, CanvasPicked, InvalidVertex };
     bool usingTrackSnap() const;
     bool previewEndFrom(QPointF point, EndInput input, QString* error);
+    void syncPolylineFields();
     void syncTrackPlacement();
     bool checkTrackPlacementContext(QString* error);
     void cancelInteraction();

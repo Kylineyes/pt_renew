@@ -8,6 +8,9 @@ namespace pt {
 // 固定版本兼容对照支持的正式新增用途，不推断原软件的通用默认值。
 namespace TrackCreationPolicy {
 constexpr int widthMil = 12;
+constexpr qsizetype maximumPolylineSegments = 256;
+// 前缀须已逐点通过同一检查；仅核本折线的中心线，不检查板上其它图元。
+QString polylinePointRejection(const QList<QPointF>& prefix, QPointF point);
 bool acceptsLayer(int layer);
 
 struct CheckedBoard {

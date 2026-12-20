@@ -100,6 +100,139 @@ void setPanelPoint(pt::MainWindow& w, int x, int y) {
 class ProductTrackCreationTests final : public QObject {
     Q_OBJECT
 private slots:
+    void polylineCancellationAndLayerGuard() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath("start.pcb");
+        const auto raw = header + nativeTrack + endTag;
+        QVERIFY(writeFile(path,raw));
+        pt::MainWindow w; QVERIFY(w.inspectFile(path)); expose(w);
+        auto* c = canvas(w);
+        auto* commit = w.findChild<QPushButton*>("trackPlacementCommit");
+        for (int step = 0; step < 5; ++step) {
+            useParameters(w, [&]{action(w,"place.track")->trigger();}, [](QDialog& d){
+                d.findChild<QCheckBox*>("trackPolyline")->setChecked(true);
+                acceptLayer(d,1);
+            });
+            setPanelPoint(w,1000,1000);
+            setPanelPoint(w,1010,1010);
+            QVERIFY(commit->isEnabled());
+            auto* x = w.findChild<QLineEdit*>("trackPointX");
+            x->setFocus();
+            QTest::keyClick(x, Qt::Key_Backspace);
+            QCOMPARE(w.trackPlacement().vertices().size(),2);
+            QVERIFY(!commit->isEnabled());
+            QVERIFY(!w.commitTrackPlacement());
+            setPanelPoint(w,1020,1010);
+            QVERIFY(commit->isEnabled());
+            switch (step) {
+            case 0: QTest::keyClick(c,Qt::Key_Escape); break;
+            case 1: c->setLayerVisible(1,false); c->setLayerVisible(1,true); break;
+            case 2: {
+                const auto out = dir.filePath("cancel.pcb");
+                QVERIFY(w.saveAsFile(out));
+                QCOMPARE(readFile(out),raw);
+                break;
+            }
+            case 3: QVERIFY(w.inspectFile(path)); break;
+            case 4: w.findChild<QPushButton*>("trackPlacementCancel")->click(); break;
+            }
+            checkIdle(w);
+            QVERIFY(w.trackPlacement().vertices().isEmpty());
+            QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo());
+            QCOMPARE(w.editSession().document()->tracks.size(),1);
+            QVERIFY(!commit->isEnabled());
+        }
+        QCOMPARE(readFile(path),raw);
+    }
+
+    void polylineRejectsOffDirectionEndpointInsteadOfUsingGrid() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath("snap.pcb");
+        QVERIFY(writeFile(path, header + "FT\r\n49 3 500 3 12 1 1\r\n" + endTag));
+        pt::MainWindow w; QVERIFY(w.inspectFile(path)); expose(w);
+        useParameters(w, [&]{action(w,"place.track")->trigger();}, [](QDialog& d){
+            d.findChild<QCheckBox*>("trackPolyline")->setChecked(true);
+            d.findChild<QCheckBox*>("trackGridSnap")->setChecked(true);
+            d.findChild<QCheckBox*>("trackEndpointSnap")->setChecked(true);
+            acceptLayer(d,1);
+        });
+        setPanelPoint(w,0,0);
+        auto* c = canvas(w);
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->boardToScreen({49,3}).toPoint());
+        QCOMPARE(w.trackPlacement().vertices().size(), 1);
+        QVERIFY(w.findChild<QLabel*>("trackPlacementStatus")->text().startsWith(QStringLiteral("下一段须为")));
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->boardToScreen({100,3}).toPoint());
+        QCOMPARE(w.trackPlacement().vertices(), QList<QPointF>({{0,0},{100,0}}));
+        QVERIFY(!w.editSession().dirty());
+    }
+
+    void polylinePreviewBackAndCommit() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        pt::MainWindow w; expose(w);
+        action(w,"file.new")->trigger();
+        auto* c = canvas(w);
+        const auto original = w.editSession().document();
+        useParameters(w, [&] { action(w,"place.track")->trigger(); }, [&](QDialog& d) {
+            auto* mode = d.findChild<QCheckBox*>("trackPolyline");
+            QVERIFY(mode && !mode->isChecked());
+            mode->setChecked(true);
+            d.findChild<QCheckBox*>("trackGridSnap")->setChecked(true);
+            acceptLayer(d,6);
+        });
+        const auto& placement = w.trackPlacement();
+        QVERIFY(placement.isPolyline());
+        auto* commit = w.findChild<QPushButton*>("trackPlacementCommit");
+        auto* back = w.findChild<QPushButton*>("trackPolylineBack");
+        QVERIFY(back->isVisible() && !back->isEnabled() && !commit->isEnabled());
+        auto click = [&](QPointF point) { QTest::mouseClick(c, Qt::LeftButton, {}, c->boardToScreen(point).toPoint()); };
+        click({-201,3});
+        QCOMPARE(placement.vertices(), QList<QPointF>({{-200,0}}));
+        click({-104,3});
+        QCOMPARE(placement.vertices().size(), 2);
+        QCOMPARE(w.findChild<QLineEdit*>("trackPointX")->text(), QStringLiteral("-100"));
+        QCOMPARE(w.findChild<QLineEdit*>("trackPointY")->text(), QStringLiteral("0"));
+        QVERIFY(commit->isEnabled());
+        click({-49,24});
+        QCOMPARE(placement.vertices().size(), 2);
+        QVERIFY(!commit->isEnabled() && !w.commitTrackPlacement());
+        click({-49,49});
+        QCOMPARE(placement.vertices().constLast(), QPointF(-50,50));
+        QTest::keyClick(c, Qt::Key_Backspace);
+        QCOMPARE(placement.vertices().size(), 2);
+        setPanelPoint(w,-55,45);
+        setPanelPoint(w,-55,120);
+        const QList<QPointF> fixed{{-200,0},{-100,0},{-55,45},{-55,120}};
+        QCOMPARE(placement.vertices(), fixed);
+        setPanelPoint(w,-55,30);
+        QVERIFY(!commit->isEnabled());
+        QCOMPARE(placement.vertices(), fixed);
+        back->click();
+        QCOMPARE(placement.vertices().size(), 3);
+        setPanelPoint(w,-55,120);
+        QVERIFY(w.previewTrackPlacementEnd({40,120}));
+        QCOMPARE(placement.vertices(), fixed);
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(c, &leave);
+        QVERIFY(!placement.previewEndPoint());
+        QCOMPARE(placement.vertices(), fixed);
+        QVERIFY(w.previewTrackPlacementEnd({40,120}));
+        QVERIFY(commit->isEnabled());
+        QCOMPARE(w.editSession().document(), original);
+        QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo());
+        commit->click(); checkIdle(w);
+        QVERIFY(!placement.isPolyline() && placement.vertices().isEmpty());
+        QCOMPARE(w.editSession().revision(), original->workingRevision+1);
+        const auto output = dir.filePath("chain.pcb");
+        QVERIFY(w.saveAsFile(output));
+        QCOMPARE(readFile(output), header + "FT\r\n-200 0 -100 0 12 6 1\r\nFT\r\n-100 0 -55 45 12 6 1\r\nFT\r\n-55 45 -55 120 12 6 1\r\n" + endTag);
+        action(w,"edit.undo")->trigger();
+        QVERIFY(w.editSession().document()->tracks.isEmpty());
+        QVERIFY(!w.editSession().canUndo() && w.editSession().dirty());
+        action(w,"edit.redo")->trigger();
+        QVERIFY(!w.editSession().dirty());
+        QCOMPARE(w.editSession().document()->tracks.size(), 3);
+    }
+
     void blockCopyAndDeleteBindConfirmation() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         const auto input = dir.filePath("copy.pcb");
@@ -1107,6 +1240,9 @@ private slots:
         QVERIFY(session.deleteTracks({0}, session.revision()));
         const auto oneFree = session.document();
         QString reason;
+        QVERIFY(!session.addPolyline({{0,0},{10,0},{20,10}}, 1, session.revision(), &reason));
+        QVERIFY(reason.contains(QStringLiteral("只能再新增 1 条")));
+        QCOMPARE(session.document(), oneFree);
         QVERIFY(!session.copyTracks({0,1}, session.revision(), {1,2}, &reason));
         QVERIFY(reason.contains(QStringLiteral("只能再新增 1 条")));
         QCOMPARE(session.document(), oneFree);
@@ -1138,6 +1274,23 @@ private slots:
         checkUnavailable(w, QStringLiteral("200000"));
         action(w, "edit.redo")->trigger();
         QVERIFY(place->isEnabled());
+        useParameters(w, [&]{place->trigger();}, [](QDialog& d){
+            d.findChild<QCheckBox*>("trackPolyline")->setChecked(true);
+            acceptLayer(d,1);
+        });
+        QVERIFY(w.pickTrackPlacementPoint({1,1}));
+        QVERIFY(w.pickTrackPlacementPoint({2,2}));
+        QVERIFY(w.trackPlacement().polylineFull());
+        auto* x = w.findChild<QLineEdit*>("trackPointX");
+        QVERIFY(x->isReadOnly() && !w.findChild<QPushButton*>("trackPointPick")->isEnabled());
+        QVERIFY(!w.pickTrackPlacementPoint({3,3}));
+        QVERIFY(w.findChild<QPushButton*>("trackPlacementCommit")->isEnabled());
+        w.findChild<QPushButton*>("trackPolylineBack")->click();
+        QVERIFY(!x->isReadOnly() && x->text() == "1");
+        QVERIFY(w.pickTrackPlacementPoint({2,2}));
+        QVERIFY(w.commitTrackPlacement());
+        checkUnavailable(w, QStringLiteral("200000"));
+        action(w, "edit.undo")->trigger();
         QVERIFY(w.beginTrackPlacement(12, 1));
         QVERIFY(w.pickTrackPlacementPoint({1, 1}));
         QVERIFY(w.pickTrackPlacementPoint({2, 2}));

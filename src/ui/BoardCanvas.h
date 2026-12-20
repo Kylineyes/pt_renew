@@ -58,7 +58,8 @@ public:
     void setTrackEndpointSnapEnabled(bool enabled);
     // 只保存绘制数据；永久身份、文档修订及提交由主窗控制器管理。
     void setTrackPlacementPreview(bool active, int width = 0, int layer = 0,
-                                  std::optional<QPointF> start = {}, std::optional<QPointF> end = {});
+                                  std::optional<QPointF> start = {}, std::optional<QPointF> end = {},
+                                  const QList<QPointF>& vertices = {});
     bool trackPlacementMode() const { return m_trackPlacementMode; }
 
 signals:
@@ -69,6 +70,7 @@ signals:
     void endpointDropped(bool start, QPointF point, QPointF raw, qsizetype trackIndex);
     void trackPlacementPointPicked(QPointF point, QPointF raw, qsizetype trackIndex);
     void trackPlacementEndPreviewed(QPointF point);
+    void trackHoverEnded();
     void interactionCancelRequested();
     void trackPlacementContextChanged();
 
@@ -111,6 +113,7 @@ private:
     QImage m_background;
     bool m_trackPlacementMode = false;
     int m_trackWidth = 0, m_trackLayer = 0;
+    QList<QPointF> m_trackVertices;
     std::optional<QPointF> m_trackStart, m_trackEnd;
     bool m_trackGridSnap = false, m_trackEndpointSnap = false;
     std::optional<QPointF> m_trackHoverScreen;

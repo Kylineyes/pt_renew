@@ -1,4 +1,5 @@
 #include "application/BoardEditSession.h"
+#include "application/TrackCreationPolicy.h"
 #include "io/LegacyPcbReader.h"
 #include "ui/BoardCanvas.h"
 #include "ui/MainWindow.h"
@@ -916,6 +917,61 @@ private slots:
         compareTrack(session.document()->tracks.constLast(),saved);
         QVERIFY(session.addTrack({600,350},{900,350},12,6,session.revision()));
         QCOMPARE(session.document()->tracks.constLast().identity,pt::TrackIdentity::created(saved.identity.value+1));
+    }
+
+    void polylineIntersectionMatchesHalfMilSamples() {
+        // 八方向整数段的交点一定落在半 mil 格上。采样新段时跳过与上一段共用的起点。
+        QList<QPointF> steps;
+        for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) {
+            if (!dx && !dy) continue;
+            for (int length = 1; length <= 3; ++length) steps.append({qreal(dx*length), qreal(dy*length)});
+        }
+        const auto samples = [](QPointF start, QPointF delta) {
+            QList<QPointF> points;
+            const int n = int(2*qMax(qAbs(delta.x()), qAbs(delta.y())));
+            for (int i = 1; i <= n; ++i) points.append(start + delta*i/n);
+            return points;
+        };
+        int checked = 0;
+        for (auto first : steps) for (auto second : steps) {
+            QList<QPointF> seen{QPointF()};
+            seen += samples({}, first);
+            const auto middle = samples(first, second);
+            if (seen.contains(middle.first())) continue;
+            seen += middle;
+            const QList<QPointF> prefix{{0,0}, first, first+second};
+            for (auto third : steps) {
+                bool contact = false;
+                for (auto p : samples(prefix.last(), third)) if (seen.contains(p)) contact = true;
+                QCOMPARE(pt::TrackCreationPolicy::polylinePointRejection(prefix, prefix.last()+third).isEmpty(), !contact);
+                ++checked;
+            }
+        }
+        QCOMPARE(checked, 12096);
+    }
+
+    void polylineSegmentLimitAndBranch() {
+        const auto input = pt::LegacyPcbReader::parse(endpointBoardBytes());
+        QVERIFY(input.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        QList<QPointF> points;
+        for (int i = 0; i <= 257; ++i) points.append({qreal(i), 0});
+        const auto before = session.document();
+        QVERIFY(!session.addPolyline(points, 1, session.revision()));
+        QCOMPARE(session.document(), before);
+        points.removeLast();
+        QVERIFY(session.addPolyline(points, 1, session.revision()));
+        QCOMPARE(session.document()->tracks.size(), 258);
+        QCOMPARE(session.document()->tracks.constLast().identity, pt::TrackIdentity::created(256));
+        QVERIFY(session.deleteTracks({1, 3, 100, 257}, session.revision()));
+        QVERIFY(session.undo());
+        QVERIFY(session.undo());
+        QCOMPARE(session.document()->tracks.size(), 2);
+        QVERIFY(session.redo());
+        QVERIFY(session.copyTracks({2, 257}, session.revision(), {2, 3}));
+        QCOMPARE(session.document()->tracks.constLast().identity, pt::TrackIdentity::created(258));
+        QVERIFY(!session.canRedo());
     }
 
     void polylineAppendsWithAtomicHistory_data() {

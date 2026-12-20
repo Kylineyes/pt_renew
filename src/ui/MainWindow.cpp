@@ -37,6 +37,7 @@
 #include <QScrollArea>
 #include <QSessionManager>
 #include <QScopedValueRollback>
+#include <QSignalBlocker>
 #include <QKeyEvent>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -155,6 +156,19 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     trackLayout->addRow(QStringLiteral("Y（整数 mil）："), y);
     auto* pick = new QPushButton(QStringLiteral("使用此点（起点 / 终点预览）"), trackPanel);
     pick->setObjectName(QStringLiteral("trackPointPick")); trackLayout->addRow(pick);
+    auto* back = new QPushButton(QStringLiteral("退回一点"), trackPanel);
+    back->setObjectName(QStringLiteral("trackPolylineBack"));
+    trackLayout->addRow(back);
+    back->hide();
+    connect(back, &QPushButton::clicked, this, [this] {
+        if (!trackPlacement().isPolyline() || !checkTrackPlacementContext(nullptr)) return;
+        m_trackPlacement.removeVertex();
+        syncPolylineFields();
+        m_startSnapInfo.clear();
+        m_endInput = EndInput::Canvas;
+        syncTrackPlacement();
+        m_canvas->setFocus(Qt::ShortcutFocusReason);
+    });
     auto* commit = new QPushButton(QStringLiteral("确认提交预览"), trackPanel);
     commit->setObjectName(QStringLiteral("trackPlacementCommit")); commit->setEnabled(false);
     trackLayout->addRow(commit);
@@ -180,12 +194,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         QString error;
         if (!xOk || !yOk || px < -1000000 || px > 1000000 || py < -1000000 || py > 1000000)
             error = QStringLiteral("请输入 ±1000000 范围内的整数 mil，不接受小数或非有限值。");
+        else if (trackPlacement().isPolyline())
+            appendPolylinePoint({qreal(px), qreal(py)}, QStringLiteral("（面板）"), &error);
         else if (trackPlacement().state() == TrackPlacementState::WaitingForStart)
             setTrackPlacementStart({qreal(px), qreal(py)}, &error);
         else previewEndFrom({qreal(px), qreal(py)}, EndInput::PanelPicked, &error);
         if (!error.isEmpty()) {
             syncTrackPlacement();
-            m_trackStatus->setText(m_trackStatus->text() + QLatin1Char('\n') + error);
+            m_trackStatus->setText(error + QLatin1Char('\n') + m_trackStatus->text());
         }
     });
     m_trackDock->setWidget(trackPanel); addDockWidget(Qt::RightDockWidgetArea, m_trackDock);
@@ -221,6 +237,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_canvas, &BoardCanvas::trackPlacementPointPicked, this, [this](QPointF point, QPointF raw, qsizetype index) {
         QString error;
         const bool snap = usingTrackSnap();
+        if (trackPlacement().isPolyline()) {
+            if (trackPlacement().polylineFull()) return;
+            const auto detail = QLatin1Char('\n') + trackPickDetail(point, raw, index);
+            if (!appendPolylinePoint(point, detail, &error)) {
+                m_trackStatus->setText(error + QLatin1Char('\n') + m_trackStatus->text());
+                if (!m_loading) statusBar()->showMessage(error, 10000);
+            }
+            return;
+        }
         const bool confirm = snap && trackPlacement().state() == TrackPlacementState::WaitingForEnd;
         if (snap) {
             auto& detail = confirm ? m_endSnapInfo : m_startSnapInfo;
@@ -233,6 +258,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             m_trackStatus->setText(m_trackStatus->text() + QLatin1Char('\n') + message);
             statusBar()->showMessage(message, 10000);
         }
+    });
+    connect(m_canvas, &BoardCanvas::trackHoverEnded, this, [this] {
+        if (!trackPlacement().isPolyline()) return;
+        m_trackPlacement.clearEndPreview();
+        syncTrackPlacement();
     });
     connect(m_canvas, &BoardCanvas::trackPlacementEndPreviewed, this, [this](QPointF point) {
         if (m_endInput == EndInput::Canvas && trackPlacement().state() == TrackPlacementState::WaitingForEnd)
@@ -269,6 +299,13 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         const auto tip = static_cast<QStatusTipEvent*>(event)->tip();
         if (m_loading || (tip.isEmpty() && statusBar()->currentMessage() != m_statusTip)) return true;
         m_statusTip = tip;
+    }
+    if (watched == m_canvas && trackPlacement().isPolyline() && event->type() == QEvent::KeyPress) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        if (key->modifiers() == Qt::NoModifier && key->key() == Qt::Key_Backspace) {
+            if (!key->isAutoRepeat()) m_trackDock->findChild<QPushButton*>(QStringLiteral("trackPolylineBack"))->click();
+            return true;
+        }
     }
     if (trackPlacement().state() != TrackPlacementState::Idle && event->type() == QEvent::KeyPress
         && (qobject_cast<QMenu*>(watched) || watched == menuBar())) {
@@ -310,6 +347,16 @@ bool MainWindow::usingTrackSnap() const {
         || m_actions.value(QStringLiteral("grid.endpoint"))->isChecked();
 }
 
+void MainWindow::syncPolylineFields() {
+    const auto last = trackPlacement().startPoint();
+    auto* x = m_trackDock->findChild<QLineEdit*>(QStringLiteral("trackPointX"));
+    auto* y = m_trackDock->findChild<QLineEdit*>(QStringLiteral("trackPointY"));
+    // 由画布或退点同步的坐标不是待确认的新输入。
+    const QSignalBlocker blockX(x), blockY(y);
+    x->setText(last ? QString::number(int(last->x())) : QString());
+    y->setText(last ? QString::number(int(last->y())) : QString());
+}
+
 void MainWindow::syncTrackPlacement() {
     const auto& placement = trackPlacement();
     const bool active = placement.state() != TrackPlacementState::Idle;
@@ -318,20 +365,31 @@ void MainWindow::syncTrackPlacement() {
         m_startSnapInfo.clear();
     }
     if (m_endInput != EndInput::CanvasPicked || !placement.previewEndPoint()) m_endSnapInfo.clear();
+    const bool polyline = placement.isPolyline();
+    const bool full = placement.polylineFull();
+    const auto segments = qMax<qsizetype>(0, placement.vertices().size() - 1);
     m_canvas->setTrackPlacementPreview(active, placement.width(), placement.layer(),
-                                      placement.startPoint(), placement.previewEndPoint());
+                                      placement.startPoint(), placement.previewEndPoint(), placement.vertices());
     if (m_trackStatus) {
         QString text = active ? QStringLiteral("%1 mil · 层 %2 · %3\n画布：%4%5。面板不吸附。")
             .arg(placement.width()).arg(placement.layer())
-            .arg(placement.state() == TrackPlacementState::WaitingForStart
+            .arg(polyline ? QStringLiteral("折线已定 %1 段").arg(segments)
+                 : placement.state() == TrackPlacementState::WaitingForStart
                 ? QStringLiteral("等待起点") : usingTrackSnap() ? QStringLiteral("选终点后确认提交")
                     : QStringLiteral("输入终点预览后确认提交；画布第二次单击直接提交"))
             .arg(m_actions.value(QStringLiteral("grid.endpoint"))->isChecked() ? QStringLiteral("同层端点优先，") : QString(),
                  m_actions.value(QStringLiteral("grid.snap"))->isChecked() ? QStringLiteral("吸附 25 mil 网格") : QStringLiteral("不取整"))
             : QStringLiteral("放置已结束；没有待提交预览。");
         const auto pointText = [](QPointF p) { return QStringLiteral("(%1, %2) mil").arg(p.x(), 0, 'f', 0).arg(p.y(), 0, 'f', 0); };
-        if (placement.startPoint()) text += QStringLiteral("\n起点：") + pointText(*placement.startPoint()) + m_startSnapInfo;
-        if (m_endInput == EndInput::PanelEditing) text += QStringLiteral("\n请点“使用此点”重新预览；悬停不会替换输入。");
+        if (full) text += QStringLiteral("\n已达段数或板图容量上限，请提交或退回一点。");
+        else if (polyline && !placement.startPoint()) text += QStringLiteral("\n请选起点，再沿水平、垂直或 45° 取点。");
+        else if (polyline && m_endInput == EndInput::Canvas)
+            text += QStringLiteral("\n水平、垂直或 45°；Backspace 退一点。悬停不提交。");
+        if (placement.startPoint()) text += (polyline ? QStringLiteral("\n已定末点：") : QStringLiteral("\n起点："))
+            + pointText(*placement.startPoint()) + m_startSnapInfo;
+        if (m_endInput == EndInput::PanelEditing) text += polyline ? QStringLiteral("\n请点“加入此点”确认输入。")
+                                                                : QStringLiteral("\n请点“使用此点”重新预览；悬停不会替换输入。");
+        if (m_endInput == EndInput::InvalidVertex) text += QStringLiteral("\n取点无效，请重选或退回一点。");
         if (placement.previewEndPoint()) {
             text += QStringLiteral("\n预览终点：") + pointText(*placement.previewEndPoint());
             if (m_endInput == EndInput::CanvasPicked) text += QStringLiteral("（画布已选定）") + m_endSnapInfo;
@@ -341,8 +399,17 @@ void MainWindow::syncTrackPlacement() {
     }
     if (m_trackDock) {
         auto* commit = m_trackDock->findChild<QPushButton*>(QStringLiteral("trackPlacementCommit"));
-        commit->setEnabled(active && placement.previewEndPoint().has_value()
-                           && (!usingTrackSnap() || m_endInput != EndInput::Canvas));
+        auto* pick = m_trackDock->findChild<QPushButton*>(QStringLiteral("trackPointPick"));
+        auto* back = m_trackDock->findChild<QPushButton*>(QStringLiteral("trackPolylineBack"));
+        back->setVisible(polyline);
+        back->setEnabled(!placement.vertices().isEmpty());
+        pick->setEnabled(!full);
+        m_trackDock->findChild<QLineEdit*>(QStringLiteral("trackPointX"))->setReadOnly(full);
+        m_trackDock->findChild<QLineEdit*>(QStringLiteral("trackPointY"))->setReadOnly(full);
+        pick->setText(polyline ? QStringLiteral("加入此点") : QStringLiteral("使用此点（起点 / 终点预览）"));
+        commit->setText(polyline ? QStringLiteral("提交折线（%1 段）").arg(segments) : QStringLiteral("确认提交预览"));
+        commit->setEnabled(polyline ? segments > 0 && m_endInput == EndInput::Canvas
+            : active && placement.previewEndPoint().has_value() && (!usingTrackSnap() || m_endInput != EndInput::Canvas));
     }
     updateEditingActions(); updateViewStatus();
 }
@@ -358,13 +425,18 @@ bool MainWindow::checkTrackPlacementContext(QString* error) {
 }
 
 bool MainWindow::beginTrackPlacement(int width, int layer, QString* error) {
+    return startPlacement(width, layer, false, error);
+}
+
+bool MainWindow::startPlacement(int width, int layer, bool polyline, QString* error) {
     if (error) error->clear();
     if (m_loading || QApplication::activeModalWidget() || m_libraryBrowser->isActiveWindow()
         || m_canvas->document() != m_editSession.document().get()) {
         if (error) *error = QStringLiteral("请在当前板图工作区、无模态窗口且读取结束后开始放置。");
         return false;
     }
-    if (!m_trackPlacement.begin(width, layer, m_canvas->layerVisible(layer), error)) return false;
+    if (!m_trackPlacement.begin(width, layer, m_canvas->layerVisible(layer), error, polyline)) return false;
+    if (polyline) syncPolylineFields();
     m_canvas->setMeasurementMode(false); m_canvas->clearMeasurement(); m_canvas->clearSelection();
     syncTrackPlacement();
     m_trackDock->show(); m_trackDock->raise();
@@ -392,9 +464,29 @@ bool MainWindow::previewEndFrom(QPointF point, EndInput input, QString* error) {
     syncTrackPlacement(); return success;
 }
 
+bool MainWindow::appendPolylinePoint(QPointF point, const QString& detail, QString* error) {
+    if (!checkTrackPlacementContext(error)) return false;
+    if (trackPlacement().polylineFull()) {
+        if (error) *error = QStringLiteral("已达段数或板图容量上限，请提交或退回一点。");
+        return false;
+    }
+    const bool success = m_trackPlacement.appendVertex(point, true, error);
+    m_endInput = success ? EndInput::Canvas : EndInput::InvalidVertex;
+    if (success) {
+        m_startSnapInfo = detail;
+        syncPolylineFields();
+    }
+    syncTrackPlacement();
+    return success;
+}
+
 bool MainWindow::commitTrackPlacement(QString* error) {
     if (error) error->clear();
     if (!checkTrackPlacementContext(error)) return false;
+    if (trackPlacement().isPolyline() && m_endInput != EndInput::Canvas) {
+        if (error) *error = QStringLiteral("请先确认点位或退回一点。");
+        return false;
+    }
     const bool success = m_trackPlacement.commit(true, error);
     syncTrackPlacement();
     if (success) publishWorkingDocument();
@@ -402,6 +494,7 @@ bool MainWindow::commitTrackPlacement(QString* error) {
 }
 
 bool MainWindow::pickTrackPlacementPoint(QPointF point, QString* error) {
+    if (trackPlacement().isPolyline()) return appendPolylinePoint(point, {}, error);
     if (trackPlacement().state() == TrackPlacementState::WaitingForStart) return setTrackPlacementStart(point, error);
     return previewTrackPlacementEnd(point, error) && commitTrackPlacement(error);
 }
@@ -447,8 +540,11 @@ void MainWindow::trackPlacementDialog() {
     endpointChoice->setChecked(endpoints->isChecked());
     layout->addRow(gridChoice);
     layout->addRow(endpointChoice);
+    auto* polyline = new QCheckBox(QStringLiteral("连续折线（水平、垂直或 45°，整条提交）"), &dialog);
+    polyline->setObjectName(QStringLiteral("trackPolyline"));
+    layout->addRow(polyline);
     layer->setFocus();
-    auto* message = new QLabel(QStringLiteral("仅支持规范 CRLF 简单板。启用吸附后，单击选定终点，再确认提交。数值输入不吸附。"), &dialog);
+    auto* message = new QLabel(QStringLiteral("仅支持规范 CRLF 简单板。单段吸附后需确认。折线逐点选定，不避障、不检查网络。面板不吸附。"), &dialog);
     message->setObjectName(QStringLiteral("trackPlacementParametersMessage"));
     message->setWordWrap(true); layout->addRow(message);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -481,7 +577,7 @@ void MainWindow::trackPlacementDialog() {
             if (!isCurrent(before)) return;
             endpoints->setChecked(endpointChoice->isChecked());
             if (!isCurrent(before)) return;
-            if (beginTrackPlacement(TrackCreationPolicy::widthMil, selectedLayer, &error)) return;
+            if (startPlacement(TrackCreationPolicy::widthMil, selectedLayer, polyline->isChecked(), &error)) return;
         }
     }
     statusBar()->showMessage(error, 10000);

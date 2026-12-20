@@ -34,13 +34,18 @@ public:
     int layer() const { return m_layer; }
     std::optional<QPointF> startPoint() const { return m_start; }
     std::optional<QPointF> previewEndPoint() const { return m_end; }
+    bool isPolyline() const { return m_polyline; }
+    bool polylineFull() const;
+    const QList<QPointF>& vertices() const { return m_vertices; }
+    bool appendVertex(QPointF point, QString* error);
+    void removeVertex();
 
     // 参数非法时不改变当前活动状态或已有预览。
     bool begin(std::shared_ptr<const BoardDocument> document, quint64 revision, int width,
-               int layer, bool targetLayerVisible, QString* error = nullptr);
-    // WaitingForEnd 时重新指定起点会丢弃旧终点预览，但仍保留本次放置上下文。
+               int layer, bool targetLayerVisible, QString* error = nullptr, bool polyline = false);
+    // 单段模式重新指定起点会丢弃旧终点预览；折线已有顶点时不能替换起点。
     bool setStart(QPointF start, QString* error = nullptr);
-    // 端点非法时不改变已有预览；零长度终点不能进入预览。
+    // 单段放置拒绝时保留已有预览；折线仅清除悬停末段，不影响已选顶点。
     bool previewEnd(QPointF end, QString* error = nullptr);
     void clearEndPreview() { m_end.reset(); }
 
@@ -65,6 +70,7 @@ private:
                                 quint64 revision, int width, int layer,
                                 bool targetLayerVisible, QString* error);
     static bool fail(QString* error, const QString& message);
+    QString vertexRejection(QPointF point) const;
     void clear();
 
     TrackPlacementState m_state = TrackPlacementState::Idle;
@@ -72,6 +78,8 @@ private:
     quint64 m_revision = 0;
     int m_width = 0;
     int m_layer = 0;
+    bool m_polyline = false;
+    QList<QPointF> m_vertices;
     std::optional<QPointF> m_start;
     std::optional<QPointF> m_end;
 };

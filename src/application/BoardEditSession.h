@@ -33,6 +33,7 @@ public:
     bool deleteTrack(PrimitiveId id, quint64 revision);
     // 核心编辑不承诺可写出；正式入口另按原输入、编码和全板记录数限制新增。
     bool addTrack(QPointF start, QPointF end, int width, int layer, quint64 revision, QString* error = nullptr);
+    bool addPolyline(const QList<QPointF>& points, int layer, quint64 revision, QString* error = nullptr);
     bool undo();
     bool redo();
 private:
@@ -52,7 +53,14 @@ private:
         std::vector<Target> targets;
         bool replay(const QList<Track>& current, QList<Track>& next, bool forward) const;
     };
-    using HistoryEntry = std::variant<Operation, BlockEdit>;
+    struct PolylineAddition {
+        QList<QPointF> points;
+        int layer;
+        qsizetype originalCount;
+        quint64 firstSequence;
+        bool replay(const QList<Track>& current, QList<Track>& next, bool forward) const;
+    };
+    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     bool apply(const HistoryEntry& entry, bool forward);
