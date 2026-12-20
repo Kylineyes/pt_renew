@@ -356,8 +356,9 @@ private slots:
             auto* dx = dialog->findChild<QLineEdit*>(QStringLiteral("componentDx"));
             auto* dy = dialog->findChild<QLineEdit*>(QStringLiteral("componentDy"));
             auto* target = dialog->findChild<QLabel*>(QStringLiteral("componentTarget"));
-            QVERIFY(dx && dy && target);
-
+            auto* view = dialog->findChild<QWidget*>(QStringLiteral("componentOffsetView"));
+            QVERIFY(dx && dy && target && view);
+            const auto originalView = view->grab().toImage();
             const auto expected = QStringLiteral("(25, -30)");
             const auto enter = [](QLineEdit* field, const char* text) {
                 field->setFocus();
@@ -367,9 +368,11 @@ private slots:
             enter(dx, "15");
             enter(dy, "-50");
             QVERIFY(target->text().contains(expected));
+            QVERIFY(view->grab().toImage() != originalView);
             enter(dx, "1000000");
             QVERIFY(target->text().contains(QStringLiteral("超出")));
             QVERIFY(!target->text().contains(expected));
+            QCOMPARE(view->grab().toImage(), originalView);
             enter(dx, "15");
             QVERIFY(target->text().contains(expected));
             dx->selectAll();
@@ -407,6 +410,56 @@ private slots:
         QVERIFY(!canvas->focusedComponent() && !preview->isEnabled());
         QCOMPARE(dialogCount, 1);
         QVERIFY(!window.findChild<QDialog*>(dialogName));
+    }
+    void componentPreviewPreservesHistoryAndClosesOnReload() {
+        QTemporaryDir directory;
+        QFile file(directory.filePath(QStringLiteral("board.pcb")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(fileBytes()), fileBytes().size());
+        file.close();
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(file.fileName()));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* preview = window.findChild<QAction*>(QStringLiteral("move.preview"));
+        const auto& session = window.editSession();
+        for (int i = 0; i < 2; ++i) {
+            QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 0}));
+            QVERIFY(window.moveSelectedTrack({20, 10}));
+        }
+        auto* undo = window.findChild<QAction*>(QStringLiteral("edit.undo"));
+        undo->trigger();
+        QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
+        const auto snapshot = session.document();
+        QVERIFY(canvas->focusComponent(0));
+        QSignalSpy loads(&window, &pt::MainWindow::boardLoadFinished);
+        for (bool reload : {false, true}) {
+            bool closed = false;
+            QTimer timer;
+            timer.setSingleShot(true);
+            connect(&timer, &QTimer::timeout, &window, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                if (reload) window.requestOpenFile(file.fileName());
+                else canvas->clearSelection();
+                closed = !dialog->isVisible();
+                if (!closed) dialog->reject();
+            });
+            timer.start(0);
+            preview->trigger();
+            QVERIFY(closed);
+            QVERIFY(!preview->isEnabled());
+            if (!reload) {
+                QCOMPARE(session.document(), snapshot);
+                QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
+                undo->trigger();
+                QVERIFY(!session.dirty() && session.canRedo());
+                QVERIFY(canvas->focusComponent(0));
+            }
+        }
+        QTRY_COMPARE(loads.size(), 1);
+        QVERIFY(loads.front().front().toBool());
+        QVERIFY(!canvas->focusedComponent() && !preview->isEnabled() && !session.canRedo());
     }
     void emptyBoardAndTextFocus() {
         pt::MainWindow window; expose(window);

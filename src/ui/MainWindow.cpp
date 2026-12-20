@@ -9,6 +9,7 @@
 #include <QPixmap>
 #include "ui/BoardCanvas.h"
 #include "ui/ComponentBrowser.h"
+#include "ui/ComponentPreviewDialog.h"
 #include "ui/LibraryBrowser.h"
 #include "ui/NetlistBrowser.h"
 #include <QFutureWatcher>
@@ -609,7 +610,8 @@ void MainWindow::createMenus() {
                     || command.id == QStringLiteral("jump.origin") || command.id == QStringLiteral("delete.track")
                     || command.id == QStringLiteral("edit.undo") || command.id == QStringLiteral("edit.redo")
                     || command.id == QStringLiteral("edit.track") || command.id == QStringLiteral("place.track")
-                    || command.id == QStringLiteral("move.break") || command.id.startsWith(QStringLiteral("block."));
+                    || command.id == QStringLiteral("move.preview") || command.id == QStringLiteral("move.break")
+                    || command.id.startsWith(QStringLiteral("block."));
                 if (canvasShortcut) {
                     action->setShortcutContext(Qt::WidgetShortcut);
                     m_canvas->addAction(action);
@@ -654,7 +656,20 @@ void MainWindow::executeCommand(const QString& id) {
     const bool startedDuringLoad = m_loading;
     const auto selection = m_canvas->selection();
     const auto block = m_canvas->selectedTracks();
+    const auto component = m_canvas->focusedComponent();
     emit commandInvoked(id);
+    if (id == QStringLiteral("move.preview")) {
+        if (startedDuringLoad || m_loading || m_confirmingDiscard || m_libraryBrowser->isActiveWindow()
+            || QApplication::activeModalWidget() || !component || !before.document || !isCurrent(before)
+            || m_canvas->document() != before.document.get() || m_canvas->focusedComponent() != component) return;
+        ComponentPreviewDialog dialog(before.document, *component, this);
+        connect(m_canvas, &BoardCanvas::selectionChanged, &dialog, &QDialog::reject);
+        connect(m_actions.value(id), &QAction::enabledChanged, &dialog, [&dialog](bool enabled) {
+            if (!enabled) dialog.reject();
+        });
+        if (isCurrent(before) && m_canvas->focusedComponent() == component) dialog.exec();
+        return;
+    }
     if (id == QStringLiteral("block.define") || id == QStringLiteral("block.move")
         || id == QStringLiteral("block.copy") || id == QStringLiteral("block.join") || id == QStringLiteral("block.delete")) {
         if (!isCurrent(before) || selection != m_canvas->selection() || block != m_canvas->selectedTracks()
@@ -1030,6 +1045,9 @@ void MainWindow::updateEditingActions() {
     m_actions.value(QStringLiteral("selection.clear"))->setEnabled(placing || m_canvas->measurementMode()
         || m_canvas->definingBlock() || !m_canvas->selectedTracks().isEmpty()
         || m_canvas->selection().has_value() || m_canvas->focusedComponent().has_value());
+    if (generation != m_editActionsGeneration) return;
+    m_actions.value(QStringLiteral("move.preview"))->setEnabled(!m_loading && !placing && m_canvas->focusedComponent()
+        && m_editSession.document() && m_canvas->document() == m_editSession.document().get());
     if (generation != m_editActionsGeneration) return;
     const bool editable = selectedTrackEditable();
     const bool simple = selectedSimpleTrackEditable();
@@ -1486,7 +1504,8 @@ void MainWindow::updateSelectionInfo() {
         return;
     }
     if (m_canvas->focusedComponent() && m_canvas->document()) {
-        m_selectionText->setPlainText(componentDescription(*m_canvas->document(),*m_canvas->focusedComponent()));
+        m_selectionText->setPlainText(QStringLiteral("Ctrl+Alt+M 预览元件位移（只读）。\n\n")
+            + componentDescription(*m_canvas->document(),*m_canvas->focusedComponent()));
         m_selectionDock->show(); m_selectionDock->raise();
         return;
     }
