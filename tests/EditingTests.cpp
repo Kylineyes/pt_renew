@@ -280,6 +280,145 @@ private slots:
         compareTrack(session.document()->tracks[1],saved);
     }
 
+    void trackLayerEditPreservesIdentityAndHistory_data() {
+        QTest::addColumn<int>("loadedLayer");
+        QTest::newRow("loaded-1-to-6-created-6-to-1") << 1;
+        QTest::newRow("loaded-6-to-1-created-1-to-6") << 6;
+    }
+    void trackLayerEditPreservesIdentityAndHistory() {
+        QFETCH(int,loadedLayer);
+        auto bytes=endpointBoardBytes();
+        if (loadedLayer==6) bytes.replace("12 1 1\r\n","12 6 1\r\n");
+        const auto input=pt::LegacyPcbReader::parse(bytes); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        QCOMPARE(session.document()->tracks.size(),2);
+        const auto neighbor=session.document()->tracks[0];
+        const auto loaded=session.document()->tracks[1];
+        QCOMPARE(loaded.identity.kind,pt::TrackIdentity::Kind::Loaded);
+        QCOMPARE(neighbor.start,loaded.start); QCOMPARE(neighbor.end,loaded.end);
+        QCOMPARE(neighbor.layer,loaded.layer); QCOMPARE(loaded.layer,loadedLayer);
+        QVERIFY(neighbor.identity!=loaded.identity);
+        const pt::PrimitiveId loadedId{pt::PrimitiveKind::Track,1};
+        const pt::PrimitiveId createdId{pt::PrimitiveKind::Track,2};
+        const int oppositeLayer=loadedLayer==1 ? 6 : 1;
+        QVERIFY(session.addTrack({600,100},{900,100},12,oppositeLayer,session.revision()));
+        QCOMPARE(session.document()->tracks.size(),3);
+        const auto created=session.document()->tracks[2];
+        QCOMPARE(created.identity.kind,pt::TrackIdentity::Kind::Created);
+        QVERIFY(created.identity!=loaded.identity);
+        const auto compareWorkingTracks=[&](const pt::Track& expectedLoaded, const pt::Track& expectedCreated) {
+            QCOMPARE(session.document()->tracks.size(),3);
+            compareTrack(session.document()->tracks[0],neighbor);
+            compareTrack(session.document()->tracks[1],expectedLoaded);
+            compareTrack(session.document()->tracks[2],expectedCreated);
+        };
+
+        auto layeredLoaded=loaded; layeredLoaded.layer=oppositeLayer;
+        auto revision=session.revision();
+        QVERIFY(session.setTrackLayer(loadedId,revision,oppositeLayer));
+        QVERIFY(session.revision()!=revision);
+        compareWorkingTracks(layeredLoaded,created);
+
+        auto endpointCreated=created; endpointCreated.end=QPointF(950,140);
+        QVERIFY(session.setTrackEndpoint(createdId,session.revision(),pt::TrackEndpoint::End,endpointCreated.end));
+        auto layeredCreated=endpointCreated; layeredCreated.layer=loadedLayer;
+        revision=session.revision();
+        QVERIFY(session.setTrackLayer(createdId,revision,loadedLayer));
+        QVERIFY(session.revision()!=revision);
+        compareWorkingTracks(layeredLoaded,layeredCreated);
+        session.markSaved();
+        QVERIFY(!session.dirty() && session.canUndo() && !session.canRedo());
+
+        auto endpointLoaded=layeredLoaded; endpointLoaded.start=QPointF(125,150);
+        QVERIFY(session.setTrackEndpoint(loadedId,session.revision(),pt::TrackEndpoint::Start,endpointLoaded.start));
+        QVERIFY(session.dirty());
+        compareWorkingTracks(endpointLoaded,layeredCreated);
+
+        QVERIFY(session.undo());
+        QVERIFY(!session.dirty() && session.canRedo());
+        compareWorkingTracks(layeredLoaded,layeredCreated);
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && session.canRedo());
+        compareWorkingTracks(layeredLoaded,endpointCreated);
+        QVERIFY(session.undo());
+        compareWorkingTracks(layeredLoaded,created);
+        QVERIFY(session.undo());
+        compareWorkingTracks(loaded,created);
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),2);
+        compareTrack(session.document()->tracks[0],neighbor);
+        compareTrack(session.document()->tracks[1],loaded);
+
+        QVERIFY(session.redo());
+        compareWorkingTracks(loaded,created);
+        QVERIFY(session.redo());
+        compareWorkingTracks(layeredLoaded,created);
+        QVERIFY(session.redo());
+        compareWorkingTracks(layeredLoaded,endpointCreated);
+        QVERIFY(session.redo());
+        QVERIFY(!session.dirty() && session.canRedo());
+        compareWorkingTracks(layeredLoaded,layeredCreated);
+        QVERIFY(session.redo());
+        QVERIFY(session.dirty() && session.canUndo() && !session.canRedo());
+        compareWorkingTracks(endpointLoaded,layeredCreated);
+        QCOMPARE(session.original()->tracks.size(),2);
+        compareTrack(session.original()->tracks[0],neighbor);
+        compareTrack(session.original()->tracks[1],loaded);
+    }
+
+    void rejectedTrackLayerEditPreservesRedo_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<int>("layer");
+        QTest::addColumn<int>("index");
+        QTest::addColumn<bool>("stale");
+        const auto canonical=endpointBoardBytes();
+        const auto withSecondRecord=[](const QByteArray& fields) {
+            return QByteArrayLiteral("PCB FILE 4\r\nFT\r\n100 100 400 500 12 1 1\r\nFT\r\n")
+                + fields + "\r\nENDPCB\r\n";
+        };
+        auto lf=canonical; lf.replace("\r\n","\n");
+        QTest::newRow("unsupported-layer") << canonical << 2 << 1 << false;
+        QTest::newRow("out-of-range-layer") << canonical << 0 << 1 << false;
+        QTest::newRow("unchanged") << canonical << 1 << 1 << false;
+        QTest::newRow("stale-revision") << canonical << 6 << 1 << true;
+        QTest::newRow("invalid-index") << canonical << 6 << 2 << false;
+        QTest::newRow("lf-source") << lf << 6 << 1 << false;
+        QTest::newRow("six-fields") << withSecondRecord("100 100 400 500 12 1") << 6 << 1 << false;
+        QTest::newRow("wrong-extra") << withSecondRecord("100 100 400 500 12 1 42") << 6 << 1 << false;
+        QTest::newRow("wrong-width") << withSecondRecord("100 100 400 500 10 1 1") << 6 << 1 << false;
+        QTest::newRow("wrong-source-layer") << withSecondRecord("100 100 400 500 12 2 1") << 6 << 1 << false;
+        QTest::newRow("zero-length") << withSecondRecord("100 100 100 100 12 1 1") << 6 << 1 << false;
+    }
+    void rejectedTrackLayerEditPreservesRedo() {
+        QFETCH(QByteArray,bytes);
+        QFETCH(int,layer);
+        QFETCH(int,index);
+        QFETCH(bool,stale);
+        const auto input=pt::LegacyPcbReader::parse(bytes); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        QCOMPARE(session.document()->tracks.size(),2);
+        // 先移动首条线，为不支持换层的来源也建立独立的重做分支。
+        QVERIFY(session.moveTrack({pt::PrimitiveKind::Track,0},session.revision(),{20,30}));
+        const auto saved=session.document()->tracks[0];
+        const auto savedRevision=session.revision();
+        session.markSaved();
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        const auto current=session.document();
+        const auto revision=session.revision();
+        QVERIFY(revision!=savedRevision);
+        QVERIFY(!session.setTrackLayer({pt::PrimitiveKind::Track,index},stale ? savedRevision : revision,layer));
+        QCOMPARE(session.document(),current);
+        QCOMPARE(session.revision(),revision);
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        QVERIFY(session.redo());
+        QVERIFY(!session.dirty() && session.canUndo() && !session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),2);
+        compareTrack(session.document()->tracks[0],saved);
+        compareTrack(session.document()->tracks[1],input.document->tracks[1]);
+    }
+
     void boundaryCoordinatesAndLargeBoardHistory() {
         auto board=std::make_shared<pt::BoardDocument>();
         board->tracks.fill({{0,0},{10,10},10,1},200000);
