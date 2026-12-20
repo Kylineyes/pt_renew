@@ -42,7 +42,8 @@ const QList<MenuSpec>& commandCatalog() {
             command("selection.clear", "取消当前工具 / 清除选择(&C)", {"Esc"}, true),
             command("selection.next", "切换重叠图元(&N)", {"Ctrl+Tab"}, true),
             command("edit.arc", "编辑圆弧(&A)"), command("edit.component", "编辑元件(&C)"),
-            command("edit.pad", "编辑焊盘(&P)"), command("edit.track", "编辑走线(&T)"),
+            command("edit.pad", "编辑焊盘(&P)"),
+            command("edit.track", "编辑所选自由走线端点（受限）(&T)", {"Ctrl+E"}, trackPlacementUserEntryAvailable()),
             command("edit.string", "编辑文字(&S)")}},
         {QStringLiteral("F"), QStringLiteral("文件(&F)"), {
             command("file.new", "新建空白板图(&N)", {"Ctrl+N"}, trackPlacementUserEntryAvailable()),

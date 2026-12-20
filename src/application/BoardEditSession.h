@@ -5,6 +5,8 @@
 
 namespace pt {
 
+enum class TrackEndpoint { Start, End };
+
 // 历史只保存一条走线的前后值与位置，不持有整板快照。
 class BoardEditSession final {
 public:
@@ -18,6 +20,8 @@ public:
     bool canRedo() const { return m_position < m_history.size(); }
     bool editable(PrimitiveId id, quint64 revision) const;
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr);
+    bool setTrackEndpoint(PrimitiveId id, quint64 revision, TrackEndpoint endpoint, QPointF point, QString* error = nullptr);
+    TrackEndpointEdits endpointEdits() const;
     bool deleteTrack(PrimitiveId id, quint64 revision);
     // 核心编辑不承诺可写出；正式入口另按原输入、编码和全板记录数限制新增。
     bool addTrack(QPointF start, QPointF end, int width, int layer, quint64 revision, QString* error = nullptr);
@@ -34,6 +38,7 @@ private:
     quint64 m_revision = 0;
     quint64 m_nextTrackSequence = 1;
     bool m_identitiesValid = false;
+    std::optional<bool> m_simpleSource;
 };
 
 }

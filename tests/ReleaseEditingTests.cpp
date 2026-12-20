@@ -38,7 +38,7 @@ private slots:
         QVERIFY(window.inspectFile(input.fileName()));
         QVERIFY(pt::TrackCreationPolicy::sourceRejection(*window.editSession().original()).isEmpty());
         QVERIFY(!pt::trackPlacementUserEntryAvailable());
-        for (auto id : {"file.new", "grid.snap", "grid.endpoint"})
+        for (auto id : {"file.new", "grid.snap", "grid.endpoint", "edit.track"})
             QVERIFY(!window.findChild<QAction*>(QString::fromLatin1(id))->isEnabled());
         QVERIFY(info->toPlainText().contains(QStringLiteral("本版不能新增走线")));
         auto* place = window.findChild<QAction*>(QStringLiteral("place.track"));
@@ -47,6 +47,11 @@ private slots:
         QVERIFY(!window.findChild<QAction*>(QStringLiteral("file.save"))->isEnabled());
         QVERIFY(window.findChild<QAction*>(QStringLiteral("file.save_as"))->isEnabled());
         auto* canvas = window.findChild<pt::BoardCanvas*>();
+        if (!body.isEmpty()) {
+            QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 0}));
+            QVERIFY(window.findChild<QAction*>(QStringLiteral("move.track"))->isEnabled());
+            QVERIFY(!window.findChild<QAction*>(QStringLiteral("edit.track"))->isEnabled());
+        }
         auto* menu = window.findChild<QMenu*>(QStringLiteral("menu.P"));
         const auto revision = window.editSession().revision();
         QSignalSpy commands(&window, &pt::MainWindow::commandInvoked);

@@ -27,6 +27,7 @@
 #include <QStatusTipEvent>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QCloseEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -44,7 +45,7 @@ namespace pt {
 
 static QString trackCreationDescription() {
     return trackPlacementUserEntryAvailable()
-        ? QStringLiteral("Ctrl+N 新建空白板图。仅规范 CRLF 简单板可按 F3 放置 12 mil 自由走线，须明确选择可见顶层或底层。")
+        ? QStringLiteral("Ctrl+N 新建空白板图。仅规范 CRLF 简单板可按 F3 放置 12 mil 自由走线，须明确选择可见顶层或底层。选中该类板上的自由走线后，可在画布按 Ctrl+E 修改单个端点。")
         : QStringLiteral("本版不能新增走线。");
 }
 
@@ -489,7 +490,12 @@ void MainWindow::createMenus() {
                 }
                 action->setShortcuts(keys);
                 action->setShortcutContext(Qt::WindowShortcut);
-                if (command.id.startsWith(QStringLiteral("selection.")) || command.id==QStringLiteral("measure.toggle") || command.id==QStringLiteral("measure.snap") || command.id==QStringLiteral("jump.origin") || command.id==QStringLiteral("delete.track") || command.id==QStringLiteral("edit.undo") || command.id==QStringLiteral("edit.redo") || command.id==QStringLiteral("place.track")) {
+                const bool canvasShortcut = command.id.startsWith(QStringLiteral("selection."))
+                    || command.id == QStringLiteral("measure.toggle") || command.id == QStringLiteral("measure.snap")
+                    || command.id == QStringLiteral("jump.origin") || command.id == QStringLiteral("delete.track")
+                    || command.id == QStringLiteral("edit.undo") || command.id == QStringLiteral("edit.redo")
+                    || command.id == QStringLiteral("edit.track") || command.id == QStringLiteral("place.track");
+                if (canvasShortcut) {
                     action->setShortcutContext(Qt::WidgetShortcut);
                     m_canvas->addAction(action);
                 }
@@ -534,6 +540,7 @@ void MainWindow::executeCommand(const QString& id) {
     const auto selection = m_canvas->selection();
     emit commandInvoked(id);
     // 命令通知可以同步换选或重开同一路径；旧命令不能转而编辑新的目标。
+    if (id == QStringLiteral("edit.track") && (!isCurrent(before) || selection != m_canvas->selection())) return;
     if ((id == QStringLiteral("move.track") || id == QStringLiteral("delete.track"))
         && (before.revision != m_editSession.revision() || selection != m_canvas->selection())) return;
     if (fileCommand && !isCurrent(before)) return;
@@ -567,6 +574,9 @@ void MainWindow::executeCommand(const QString& id) {
         // 先撤销待载入结果，避免读取完成在放弃确认框内再弹出换图确认。
         if (!invalidatePendingLoad()) return;
         if (confirmDiscard()) clearFileInfo();
+    } else if (id == QStringLiteral("edit.track")) {
+        editTrackEndpointDialog();
+        return;
     } else if (id == QStringLiteral("move.track")) {
         moveTrackDialog();
     } else if (id == QStringLiteral("delete.track")) {
@@ -831,6 +841,12 @@ bool MainWindow::selectedTrackEditable() const {
         && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(), *id));
 }
 
+bool MainWindow::selectedEndpointEditable() const {
+    return trackPlacementUserEntryAvailable() && !m_loading
+        && trackPlacement().state() == TrackPlacementState::Idle && selectedTrackEditable()
+        && m_trackPolicyOriginal.lock() == m_editSession.original() && m_trackPolicyRejection.isEmpty();
+}
+
 void MainWindow::updateEditingActions() {
     // QAction 的同步通知可重新选线或换板；嵌套刷新接管后不能再发布外层计算的值。
     const auto generation = ++m_editActionsGeneration;
@@ -855,6 +871,8 @@ void MainWindow::updateEditingActions() {
         || m_canvas->selection().has_value() || m_canvas->focusedComponent().has_value());
     if (generation != m_editActionsGeneration) return;
     const bool editable = selectedTrackEditable();
+    m_actions.value(QStringLiteral("edit.track"))->setEnabled(selectedEndpointEditable());
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("move.track"))->setEnabled(editable);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("delete.track"))->setEnabled(editable);
@@ -922,8 +940,9 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
         }
         options = &policyEncoding;
     }
-    const auto result = options ? LegacyPcbWriter::saveAsWithCreated(path, *original, current, *options)
-                                : LegacyPcbWriter::saveAs(path, *original, current);
+    const auto edits = m_editSession.endpointEdits();
+    const auto result = options ? LegacyPcbWriter::saveAsWithCreated(path, *original, current, *options, edits)
+                                : LegacyPcbWriter::saveAs(path, *original, current, edits);
     if (!result.succeeded()) {
         if (error) *error = result.error;
         statusBar()->showMessage(QStringLiteral("另存为失败：%1；工作副本和历史已保留。").arg(result.error), 15000);
@@ -957,6 +976,86 @@ void MainWindow::saveAsDialog() {
     }
     QString error;
     if (!saveAsFile(path, &error)) QMessageBox::warning(this, QStringLiteral("另存为失败"), error);
+}
+
+void MainWindow::editTrackEndpointDialog() {
+    if (!selectedEndpointEditable() || QApplication::activeModalWidget() || m_confirmingDiscard) return;
+    const auto before = fileState();
+    const auto id = *m_canvas->selection();
+    const auto& track = before.document->tracks[id.index];
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("trackEndpointDialog"));
+    dialog.setWindowTitle(QStringLiteral("编辑自由走线端点 · 层 %1 · %2 mil").arg(track.layer).arg(track.width));
+    auto* layout = new QFormLayout(&dialog);
+    auto* endpoint = new QComboBox(&dialog);
+    endpoint->setObjectName(QStringLiteral("trackEndpoint"));
+    endpoint->addItem(QStringLiteral("起点 (%1, %2)").arg(qint64(track.start.x())).arg(qint64(track.start.y())));
+    endpoint->addItem(QStringLiteral("终点 (%1, %2)").arg(qint64(track.end.x())).arg(qint64(track.end.y())));
+    auto* x = new QLineEdit(&dialog); x->setObjectName(QStringLiteral("endpointX"));
+    auto* y = new QLineEdit(&dialog); y->setObjectName(QStringLiteral("endpointY"));
+    auto* message = new QLabel(&dialog);
+    message->setObjectName(QStringLiteral("endpointMessage"));
+    message->setWordWrap(true);
+    layout->addRow(QStringLiteral("修改端点："), endpoint);
+    layout->addRow(QStringLiteral("绝对 X（mil）："), x);
+    layout->addRow(QStringLiteral("绝对 Y（mil）："), y);
+    layout->addRow(new QLabel(QStringLiteral("只改选定端点，不移动相邻走线。请自行核对连接。"), &dialog));
+    layout->addRow(message);
+    const auto preview = [&] {
+        bool xOk = false, yOk = false;
+        const auto px = x->text().toInt(&xOk), py = y->text().toInt(&yOk);
+        if (!xOk || !yOk || px < -1000000 || px > 1000000 || py < -1000000 || py > 1000000) {
+            message->setText(QStringLiteral("坐标范围 ±1000000 mil，整数输入，不吸附。"));
+            return;
+        }
+        const bool start = endpoint->currentIndex() == 0;
+        const auto other = start ? track.end : track.start;
+        message->setText(QStringLiteral("修改后：(%1, %2) → (%3, %4) mil")
+            .arg(start ? px : int(other.x())).arg(start ? py : int(other.y()))
+            .arg(start ? int(other.x()) : px).arg(start ? int(other.y()) : py));
+    };
+    connect(x, &QLineEdit::textChanged, &dialog, preview);
+    connect(y, &QLineEdit::textChanged, &dialog, preview);
+    const auto loadPoint = [&](int index) {
+        const auto p = index == 0 ? track.start : track.end;
+        x->setText(QString::number(qint64(p.x())));
+        y->setText(QString::number(qint64(p.y())));
+        preview();
+    };
+    connect(endpoint, &QComboBox::currentIndexChanged, &dialog, loadPoint);
+    loadPoint(0);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("应用修改"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    layout->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        if (!isCurrent(before) || m_canvas->selection() != id || !selectedEndpointEditable()) {
+            dialog.reject();
+            if (!m_loading) statusBar()->showMessage(QStringLiteral("板图或选择已变化，端点未修改。"), 10000);
+            return;
+        }
+        bool xOk = false, yOk = false;
+        const auto px = x->text().toInt(&xOk), py = y->text().toInt(&yOk);
+        if (!xOk || !yOk) {
+            message->setText(QStringLiteral("请输入整数坐标，不接受小数或空值。"));
+            return;
+        }
+        if (endpoint->currentIndex() != 0 && endpoint->currentIndex() != 1) {
+            message->setText(QStringLiteral("请选择起点或终点。"));
+            return;
+        }
+        const auto which = endpoint->currentIndex() == 0 ? TrackEndpoint::Start : TrackEndpoint::End;
+        QString error;
+        if (!m_editSession.setTrackEndpoint(id, before.revision, which, {qreal(px), qreal(py)}, &error)) {
+            message->setText(error);
+            return;
+        }
+        publishWorkingDocument();
+        dialog.accept();
+    });
+    dialog.exec();
+    if (before.original == m_editSession.original() && !m_loading) m_canvas->setFocus(Qt::ShortcutFocusReason);
 }
 
 void MainWindow::moveTrackDialog() {
