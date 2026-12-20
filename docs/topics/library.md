@@ -6,7 +6,7 @@
 
 <a id="explore-ex-020"></a>
 
-LIB 可以在独立窗口只读浏览、筛选、缩放并查看图元字节来源；PCB 内元件可以检索定位。封装放置、替换、库写入／合并／压缩及元件编辑尚未实现。
+LIB 可以在独立窗口只读浏览、筛选、缩放并查看图元字节来源；PCB 内元件可以检索定位，开发版另可[预览现有元件的整数位移](../usage.md#component-preview)。封装放置、替换、库写入／合并／压缩及元件编辑尚未实现。
 
 [编码摘要](../reference/board/library-analysis.md#encoding-summary)识别不同原始目录名显示成同一名称的情况。四个样本库所有已解码的目录名、焊盘名及文字都不含高位字节，不能用库文件的二进制内容猜测文本代码页。
 
@@ -26,6 +26,7 @@ LIB 可以在独立窗口只读浏览、筛选、缩放并查看图元字节来�
 | [LegacyLibraryReader.h](../../src/io/LegacyLibraryReader.h) | 指针、范围、图元数及字段解码 |
 | [LibraryBrowser.h](../../src/ui/LibraryBrowser.h) | 独立窗口、筛选、后台读取与预览 |
 | [ComponentTableModel.h](../../src/application/ComponentTableModel.h) | PCB 实例筛选与定位数据 |
+| [ComponentPreviewDialog.cpp](../../src/ui/ComponentPreviewDialog.cpp) | 在工作副本背景上[只读对比实例偏移](../reference/board/library-analysis.md#component-preview) |
 | [InspectLibrary.cpp](../../tools/InspectLibrary.cpp) | 只读结构诊断 pt-library-check |
 
 库与主板使用不同文档和画布。库坏头／坏指针导致整库失败；单条目含未知图元或坏续记录时拒绝该条目的部分预览，其他完整条目仍可查看。库来源显示字节偏移，PCB 来源显示文本行，不能混用。

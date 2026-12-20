@@ -1,3 +1,4 @@
+#include "geometry/BoardGeometry.h"
 #include "io/LegacyPcbReader.h"
 #include "ui/BoardCanvas.h"
 #include "ui/BoardRenderer.h"
@@ -67,6 +68,114 @@ private slots:
         QCOMPARE(b.pads[0].name,QStringLiteral("ENDPCB"));
         QCOMPARE(b.texts.size(),1); QCOMPARE(b.texts[0].value,QStringLiteral("R1"));
         QCOMPARE(b.texts[0].position,QPointF(250,350));
+    }
+
+    void componentProjectionUsesInstanceMembersWithoutMovingBoard() {
+        using Kind = pt::PrimitiveKind;
+        pt::BoardDocument board;
+        board.components.append({QStringLiteral("U1"), QStringLiteral("DIP"), {}, {100,200}});
+        board.components.append({QStringLiteral("U1"), QStringLiteral("DIP"), {}, {300,400}});
+        const pt::PrimitiveSource member{0,0}, other{0,1};
+        board.tracks.append({{0,-1000000},{10,-1000000},10,1});
+        board.tracks.append({{101,200},{120,220},10,1,{},member});
+        board.tracks.append({{1000000,0},{1000000,10},10,1,{},other});
+        board.tracks.append({{160,210},{180,230},10,1,{},member});
+        board.pads.append({{110,210},40,30,1,10,0,13,QStringLiteral("1"),member});
+        board.vias.append({{120,210},30,10,member});
+        board.arcs.append({{130,210},40,15,8,7,member});
+        board.fills.append({QRectF(140,210,10,20),1,member});
+        board.texts.append({{150,210},30,0,3,7,false,QStringLiteral("U1"),member});
+
+        const auto first = pt::componentProjection(board,0);
+        const auto second = pt::componentProjection(board,1);
+        QVERIFY(first && second);
+        const QList<pt::PrimitiveId> expected{{Kind::Track,1},{Kind::Track,3},{Kind::Pad,0},
+                                             {Kind::Via,0},{Kind::Arc,0},{Kind::Fill,0},{Kind::Text,0}};
+        QCOMPARE(first->members.size(),expected.size());
+        for (const auto id : expected) QVERIFY(first->members.contains(id));
+        QCOMPARE(second->members.size(),1);
+        QVERIFY(second->members.contains({Kind::Track,2}));
+
+        // 自由走线和同名实例的走线若误入预览，都会导致本次位移越界。
+        const auto target = first->targetOrigin({20,-30});
+        QVERIFY(target.has_value());
+        QCOMPARE(*target,QPointF(120,170));
+        // 所有成员仍在界内时，原点越界也必须拒绝。
+        QVERIFY(!first->targetOrigin({-1000101,0}));
+        QCOMPARE(board.components[0].origin,QPointF(100,200));
+        QCOMPARE(board.tracks[1].start,QPointF(101,200));
+        QCOMPARE(board.tracks[1].end,QPointF(120,220));
+        QCOMPARE(board.tracks[3].start,QPointF(160,210));
+        QCOMPARE(board.tracks[3].end,QPointF(180,230));
+        QCOMPARE(board.pads[0].center,QPointF(110,210));
+        QCOMPARE(board.vias[0].center,QPointF(120,210));
+        QCOMPARE(board.arcs[0].center,QPointF(130,210));
+        QCOMPARE(board.fills[0].rectangle,QRectF(140,210,10,20));
+        QCOMPARE(board.texts[0].position,QPointF(150,210));
+    }
+
+    void componentProjectionChecksRecordCoordinates_data() {
+        using Kind = pt::PrimitiveKind;
+        QTest::addColumn<int>("kind");
+        QTest::newRow("走线两端") << int(Kind::Track);
+        QTest::newRow("焊盘中心") << int(Kind::Pad);
+        QTest::newRow("过孔中心") << int(Kind::Via);
+        QTest::newRow("圆弧中心") << int(Kind::Arc);
+        QTest::newRow("矩形两角") << int(Kind::Fill);
+        QTest::newRow("文字位置") << int(Kind::Text);
+    }
+
+    void componentProjectionChecksRecordCoordinates() {
+        QFETCH(int,kind);
+        using Kind = pt::PrimitiveKind;
+        const QPointF low(-999999,-999999), high(999999,999999), origin(3,5);
+        const pt::PrimitiveSource member{0,0};
+        pt::BoardDocument board;
+        board.components.append({{}, {}, {}, origin});
+        switch (Kind(kind)) {
+        case Kind::Track: board.tracks.append({low,high,10,1,{},member}); break;
+        case Kind::Fill: board.fills.append({QRectF(low,high),1,member}); break;
+        case Kind::Pad:
+            for (const auto p : {low,high}) board.pads.append({p,40,30,1,10,0,13,{},member});
+            break;
+        case Kind::Via:
+            for (const auto p : {low,high}) board.vias.append({p,30,10,member});
+            break;
+        case Kind::Arc:
+            for (const auto p : {low,high}) board.arcs.append({p,40,15,8,7,member});
+            break;
+        case Kind::Text:
+            for (const auto p : {low,high}) board.texts.append({p,30,0,3,7,false,QStringLiteral("U1"),member});
+            break;
+        }
+
+        const auto projection = pt::componentProjection(board,0);
+        QVERIFY(projection.has_value());
+        // 记录坐标可到达四条边界；线宽、半径等外轮廓不参与限位。
+        for (const auto delta : {QPoint(0,0),QPoint(1,-1),QPoint(-1,1)}) {
+            const auto target = projection->targetOrigin(delta);
+            QVERIFY(target.has_value());
+            QCOMPARE(*target,origin+QPointF(delta));
+        }
+        for (const auto delta : {QPoint(2,0),QPoint(-2,0),QPoint(0,2),QPoint(0,-2)})
+            QVERIFY(!projection->targetOrigin(delta));
+    }
+
+    void componentProjectionChecksEmptyComponentOriginAndIndex() {
+        pt::BoardDocument board;
+        board.components.append({{}, {}, {}, {-999999,999999}});
+        QVERIFY(!pt::componentProjection(board,-1));
+        QVERIFY(!pt::componentProjection(board,board.components.size()));
+        const auto projection = pt::componentProjection(board,0);
+        QVERIFY(projection.has_value());
+        QVERIFY(projection->members.isEmpty());
+        const auto zero = projection->targetOrigin({0,0});
+        const auto edge = projection->targetOrigin({-1,1});
+        QVERIFY(zero && edge);
+        QCOMPARE(*zero,QPointF(-999999,999999));
+        QCOMPARE(*edge,QPointF(-1000000,1000000));
+        QVERIFY(!projection->targetOrigin({-2,0}));
+        QVERIFY(!projection->targetOrigin({0,2}));
     }
 
     void emptyAndKeywordTextAreNotControlRecords() {

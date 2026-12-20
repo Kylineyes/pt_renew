@@ -218,6 +218,8 @@ ninja --version
 
 Windows 图形程序的 `--version` 验收应重定向输出、读取进程退出码并设超时，不以 PowerShell 返回提示符为准。0.14 首次在 PowerShell 直接启动离屏开发版 `--version` 后，终端命令已返回但该进程仍驻留；核实为独立版本查询后清理。重测仅在子进程环境设 `QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES=1`，捕获到 `pt-renew 0.14.0-dev`，退出 0。候选部署的 `--version`、`--help` 使用独立等待和输出捕获，均正常退出。
 
+[元件位移预览](reference/board/library-analysis.md#component-preview)开发提交 `925b055f` 在两棵独立 Release 工作树核实版本 `0.14.0-dev`、生成宏 1／0，均非发行构建。走线入口开启时 28/28 组、1,640 项，关闭时 28/28 组、1,587 项；两边均通过 8 项元件几何与 2 项界面新增回归。默认开发 EXE 离屏复验含快捷键及 M→V、6 张图、另存重开和组件原字节对照。见 `.local-analysis/priority-one/layout1/audit.json`。不改变已冻结 RC1 的能力。
+
 折线开发提交 `7979d8fe` 在两棵独立工作树以 Release、`BUILD_TESTING=ON`、`PT_RENEW_RELEASE_BUILD=OFF` 验证。`PT_RENEW_TRACK_CREATION` 开启时 28/28 组、1,597 项；关闭时 28/28 组、1,545 项。两边各含 24 套 QtTest 和 4 套 Python；关闭对照验证入口限制，不是发行构建。见[真实程序离屏验证](reference/editing/track-placement-ui.md#restricted-product-candidate)及 `.local-analysis/priority-one/alpha14f/audit.json`。
 
 **[0.13 基础绘制合并版](releases/v0.13.0-alpha.md#merged)**：普通构建 `PT_RENEW_TRACK_CREATION` 默认 ON，可设 OFF 做关闭对照。发行构建 `PT_RENEW_RELEASE_BUILD=ON` 固定打开受限新增，不沿用关闭缓存。生成头宏须为 1、配置为 ON，回执和 ZIP 的 `track_creation` 须为布尔真、`track_creation_scope` 须为 `simple-pcb-file-4-only`。不声明覆盖保存、通用原软件往返或干净机验证。0.12 与 0.13 回执不可互用。

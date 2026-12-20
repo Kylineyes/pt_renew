@@ -146,7 +146,7 @@ Shift 加左键仅在已选走线中判定起拖端：10 个逻辑像素内必�
 
 ### 只读元件的整块保护（v69）
 
-[探索 EX-043](../../exploration-backlog.md#ex-043) 仍缺属性和各图元原软件往返。现在可定位[六行头字段与成员区间](../board/pcb-layout-analysis.md#component-layout)，但所有 COMP 字段和成员仍禁止修改。不能从 `BoardDocument::texts` 重建隐藏标签，也不能从规范矩形、替代字符或近似渲染还原原字节。
+[探索 EX-043](../../exploration-backlog.md#ex-043) 仍缺属性和各图元原软件往返。现在可定位[六行头字段与成员区间](../board/pcb-layout-analysis.md#component-layout)，但所有 COMP 字段和成员仍禁止修改。[元件位移预览](../board/library-analysis.md#component-preview)只在独立视图绘制偏移轮廓，不向写出器提交变化。不能从 `BoardDocument::texts` 重建隐藏标签，也不能从规范矩形、替代字符或近似渲染还原原字节。
 
 [写出器](../../../src/io/LegacyPcbWriter.cpp)在原有身份、语义和重解析校验之外，逐块比较重读结果中的 COMP 与基准原字节，直接比较完整区间，不靠摘要。默认 `prepare` 用冻结原件；`prepareWithCreated` 的基础字节先过默认校验，追加后再与 `plan.baseLayout` 和 `plan.baseBytes` 比较。两个布局分别确定块的位置，允许前面删线或变长的坐标使它整体移动。比对失败不创建目标。没有新增绕过产品策略的入口。
 

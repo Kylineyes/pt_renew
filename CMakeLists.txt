@@ -92,6 +92,8 @@ add_library(pt_ui STATIC
     src/ui/MainWindow.h
     src/ui/ComponentBrowser.h
     src/ui/ComponentBrowser.cpp
+    src/ui/ComponentPreviewDialog.h
+    src/ui/ComponentPreviewDialog.cpp
     src/ui/NetlistBrowser.h
     src/ui/NetlistBrowser.cpp
     src/ui/LibraryBrowser.h

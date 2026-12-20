@@ -294,22 +294,45 @@ QString primitiveDescription(const BoardDocument& board, PrimitiveId id) {
     return text+QStringLiteral("\n全部属性仅供查看，不可编辑；未建立网络连通性或生产校验。");
 }
 
-QRectF componentBounds(const BoardDocument& board, qsizetype index) {
-    if (index<0 || index>=board.components.size()) return {};
-    QRectF bounds;
-    auto include=[&](PrimitiveKind kind, qsizetype count) {
-        for (qsizetype i=0;i<count;++i) {
-            const PrimitiveId id{kind,i};
-            if (primitiveSource(board,id).component!=index) continue;
-            const auto box=primitiveBounds(board,id);
-            if (!box.isEmpty()) bounds=bounds.isEmpty()?box:bounds.united(box);
+std::optional<QPointF> ComponentProjection::targetOrigin(QPoint delta) const {
+    const auto low = minimum + delta, high = maximum + delta;
+    if (low.x() < -1000000 || low.y() < -1000000 || high.x() > 1000000 || high.y() > 1000000) return {};
+    return origin + delta;
+}
+
+std::optional<ComponentProjection> componentProjection(const BoardDocument& board, qsizetype index) {
+    if (index < 0 || index >= board.components.size()) return {};
+    ComponentProjection result;
+    result.origin = result.minimum = result.maximum = board.components[index].origin;
+    // 约束的是记录坐标，不是线宽、焊盘外缘或近似文字框。
+    auto point = [&](QPointF p) {
+        result.minimum = {qMin(result.minimum.x(), p.x()), qMin(result.minimum.y(), p.y())};
+        result.maximum = {qMax(result.maximum.x(), p.x()), qMax(result.maximum.y(), p.y())};
+    };
+    auto include = [&](PrimitiveKind kind, const auto& items, auto coordinates) {
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            if (items[i].source.component != index) continue;
+            const PrimitiveId id{kind, i};
+            result.members.append(id);
+            coordinates(items[i]);
+            const auto box = primitiveBounds(board, id);
+            if (!box.isEmpty()) result.bounds = result.bounds.united(box);
         }
     };
-    include(PrimitiveKind::Track,board.tracks.size()); include(PrimitiveKind::Pad,board.pads.size());
-    include(PrimitiveKind::Via,board.vias.size()); include(PrimitiveKind::Arc,board.arcs.size());
-    include(PrimitiveKind::Fill,board.fills.size()); include(PrimitiveKind::Text,board.texts.size());
-    // 无可见文字或几何的元件仍能按已记录原点定位，不伪造封装尺寸。
-    return bounds.isEmpty()?centered(board.components[index].origin,1,1):bounds;
+    include(PrimitiveKind::Track, board.tracks, [&](const Track& t) { point(t.start); point(t.end); });
+    auto center = [&](const auto& item) { point(item.center); };
+    include(PrimitiveKind::Pad, board.pads, center);
+    include(PrimitiveKind::Via, board.vias, center);
+    include(PrimitiveKind::Arc, board.arcs, center);
+    include(PrimitiveKind::Fill, board.fills, [&](const Fill& f) { point(f.rectangle.topLeft()); point(f.rectangle.bottomRight()); });
+    include(PrimitiveKind::Text, board.texts, [&](const BoardText& t) { point(t.position); });
+    if (result.bounds.isEmpty()) result.bounds = centered(result.origin, 1, 1);
+    return result;
+}
+
+QRectF componentBounds(const BoardDocument& board, qsizetype index) {
+    const auto projection = componentProjection(board, index);
+    return projection ? projection->bounds : QRectF();
 }
 
 QString componentDescription(const BoardDocument& board, qsizetype index) {

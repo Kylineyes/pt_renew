@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QTransform>
 #include <array>
+#include <optional>
 
 namespace pt {
 
@@ -24,6 +25,14 @@ QRectF primitiveBounds(const BoardDocument& board, PrimitiveId id);
 int primitiveLayer(const BoardDocument& board, PrimitiveId id);
 PrimitiveSource primitiveSource(const BoardDocument& board, PrimitiveId id);
 QString primitiveDescription(const BoardDocument& board, PrimitiveId id);
+// 成员下标仅对传入的不可变板图有效，不作为写出身份。
+struct ComponentProjection {
+    QList<PrimitiveId> members;
+    QRectF bounds;
+    QPointF origin, minimum, maximum;
+    std::optional<QPointF> targetOrigin(QPoint delta) const;
+};
+std::optional<ComponentProjection> componentProjection(const BoardDocument& board, qsizetype index);
 QRectF componentBounds(const BoardDocument& board, qsizetype index);
 QString componentDescription(const BoardDocument& board, qsizetype index);
 
