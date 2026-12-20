@@ -1,4 +1,8 @@
+#include "application/BoardEditSession.h"
+#include "application/NetlistMapping.h"
 #include "io/LegacyLibraryReader.h"
+#include "io/LegacyPcbReader.h"
+#include "io/LegacyPcbWriter.h"
 #include "ui/LibraryBrowser.h"
 #include "ui/MainWindow.h"
 #include "ui/BoardCanvas.h"
@@ -75,6 +79,73 @@ private slots:
         QVERIFY(pt::primitiveDescription(b,{pt::PrimitiveKind::Pad,0}).contains(QStringLiteral("源文件字节偏移")));
         QVERIFY(pt::primitiveDescription(b,{pt::PrimitiveKind::Pad,0}).contains(QStringLiteral("独立预览，未放置")));
         QCOMPARE(result.library->sourceBytes,bytes);
+    }
+    void localLibraryAndAbsoluteInstance_data() {
+        QTest::addColumn<int>("turns"); QTest::addColumn<QByteArray>("records");
+        QTest::newRow("zero") << 0 << QByteArray("CA\n970 2050 50 1 10 7\nCP\n1090 2220 60 80 2 20 1 13\nP1\n");
+        QTest::newRow("quarter") << 1 << QByteArray("CA\n950 1970 50 2 10 7\nCP\n780 2090 80 60 2 20 1 13\nP1\n");
+        QTest::newRow("half") << 2 << QByteArray("CA\n1030 1950 50 4 10 7\nCP\n910 1780 60 80 2 20 1 13\nP1\n");
+        QTest::newRow("three-quarters") << 3 << QByteArray("CA\n1050 2030 50 8 10 7\nCP\n1220 1910 80 60 2 20 1 13\nP1\n");
+    }
+    void localLibraryAndAbsoluteInstance() {
+        QFETCH(int,turns); QFETCH(QByteArray,records);
+        auto body=allPrimitives().left(16)+allPrimitives().mid(32,32);
+        body[8]=1;
+        const auto bytes=library({{5,"ASYM",2,body},{0,"ASYM",1,track()}});
+        const auto lib=pt::LegacyLibraryReader::parse(bytes).library; QVERIFY(lib);
+        QCOMPARE(lib->entries.size(),2);
+        const auto& entry=lib->entries[1];
+        QCOMPARE(entry.name,lib->entries[0].name); QCOMPARE(entry.slot,5); QCOMPARE(entry.firstRecord,401);
+        QVERIFY(entry.preview); const auto& preview=*entry.preview;
+        QCOMPARE(preview.pads.size(),1); QCOMPARE(preview.arcs.size(),1);
+        QCOMPARE(preview.pads.first().source.byteOffset,6432);
+        const auto pcb="PCB FILE 4\nCOMP\nU1\nASYM\nTest\n1001 2002 10 0 1 7\n1010 2010 10 0 1 7\n1000 2000 1 2 77\n"
+            +records+"ENDCOMP\nENDPCB\n";
+        const auto doc=pt::LegacyPcbReader::parse(pcb).document; QVERIFY(doc);
+        QCOMPARE(doc->components.size(),1); QCOMPARE(doc->components.first().placement,77);
+        QCOMPARE(doc->texts.size(),1); QCOMPARE(doc->texts.first().position,QPointF(1010,2010));
+        // 锚点与转角是显式设计输入，不能从 placement 或包围框反推。
+        const auto placed=[&](QPointF local) {
+            auto p=local-QPointF(10,-20);
+            for (int i=0;i<turns;++i) p=QPointF(-p.y(),p.x());
+            return doc->components.first().origin+p;
+        };
+        QCOMPARE(doc->pads.size(),1); QCOMPARE(doc->arcs.size(),1);
+        const auto& pad=doc->pads.first(); const auto& local=preview.pads.first();
+        QCOMPARE(pad.center,placed(local.center)); QCOMPARE(pad.name,local.name);
+        QCOMPARE(pad.width,turns%2?local.height:local.width); QCOMPARE(pad.height,turns%2?local.width:local.height);
+        QCOMPARE(pad.drill,local.drill); QCOMPARE(pad.layer,local.layer); QCOMPARE(pad.planeFlags,local.planeFlags);
+        QCOMPARE(pad.source.component,0); QCOMPARE(pad.source.byteOffset,-1);
+        QCOMPARE(doc->arcs.first().center,placed(preview.arcs.first().center));
+        QCOMPARE(doc->arcs.first().quadrants,preview.arcs.first().quadrants<<turns);
+        QVERIFY(!pt::LegacyPcbWriter::prepare(preview,preview).succeeded());
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*doc,*doc).bytes,pcb);
+        QCOMPARE(lib->sourceBytes,bytes);
+    }
+    void instancePinsAndRejectedReplacementPreserveHistory() {
+        const QByteArray pcb="PCB FILE 4\nFT\n0 0 30 0 12 1\nCOMP\nU1\nASYM\nTest\n0 1 10 0 1 7\n2 3 10 0 1 7\n1000 2000 2 2 77\n"
+            "CP\n800 2000 40 40 1 0 1 1\nP2\nCP\n780 2090 82 60 2 20 1 13\nP1\nCT\n0 0 30 0 12 1\nENDCOMP\n"
+            "NETDEF\nZ\n(\nU1-P1\n)\nNETDEF\nA\n(\nU1-P2\n)\nENDPCB\n";
+        const auto doc=pt::LegacyPcbReader::parse(pcb).document; QVERIFY(doc && doc->embeddedNetlist);
+        const auto mapping=pt::mapNetlist(*doc->embeddedNetlist,doc.get());
+        QCOMPARE(mapping.nets[0].uniquePads,QList<qsizetype>({1}));
+        QCOMPARE(mapping.nets[1].uniquePads,QList<qsizetype>({0}));
+        pt::BoardEditSession session; session.reset(doc);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track,0},session.revision()));
+        QVERIFY(session.undo()); QVERIFY(session.canRedo());
+        const auto snapshot=session.document(); const auto revision=session.revision();
+        QVERIFY(!session.moveTrack({pt::PrimitiveKind::Track,1},revision,{10,0}));
+        auto candidate=*snapshot; candidate.pads[1].width=80;
+        QCOMPARE(pt::mapNetlist(*doc->embeddedNetlist,&candidate).resolved,2);
+        QVERIFY(!pt::LegacyPcbWriter::prepare(*doc,candidate).succeeded());
+        candidate.pads[1].name=QStringLiteral("P2");
+        const auto conflict=pt::mapNetlist(*doc->embeddedNetlist,&candidate);
+        QCOMPARE(conflict.missing,1); QCOMPARE(conflict.ambiguous,1);
+        QVERIFY(conflict.nets[0].uniquePads.isEmpty()); QVERIFY(conflict.nets[1].uniquePads.isEmpty());
+        QCOMPARE(session.document(),snapshot); QCOMPARE(session.revision(),revision);
+        QCOMPARE(snapshot->pads[1].width,82); QVERIFY(!session.dirty()); QVERIFY(session.redo());
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*doc,*session.document()).bytes,
+                 QByteArray(pcb).replace("FT\n0 0 30 0 12 1\n",""));
     }
     void equalDisplayNamesKeepSeparateSlotsAndRawBytes() {
         auto first = allPrimitives();
