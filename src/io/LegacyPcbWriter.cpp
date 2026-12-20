@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QTemporaryFile>
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace pt {
@@ -47,7 +48,8 @@ bool same(const BoardText& a, const BoardText& b, bool lines) {
         && a.layer == b.layer && a.mirrored == b.mirrored && a.value == b.value && sameSource(a.source, b.source, lines);
 }
 bool same(const ComponentLabel& a, const ComponentLabel& b) {
-    return a.visible == b.visible && samePoint(a.position, b.position);
+    return a.visible == b.visible && a.direction == b.direction && a.mirrored == b.mirrored
+        && samePoint(a.position, b.position);
 }
 bool same(const Component& a, const Component& b, bool lines) {
     return a.designator == b.designator && a.footprint == b.footprint && a.comment == b.comment
@@ -261,48 +263,83 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
 }
 
 namespace {
+enum class ComponentFields { Point, TwoPoints, Pad, Arc, Text };
+
 QString appendComponentPatch(const QByteArray& raw, const LegacyPcbComponentLayout& fields,
-                             const LegacyPcbRecordBoundary& block, QPoint delta, QByteArray& output, qsizetype& copied) {
+                             const LegacyPcbRecordBoundary& block, QPoint origin, QPoint delta, int turns,
+                             QByteArray& output, qsizetype& copied) {
     // 从冻结区间顺序拷贝，不从规范化矩形、显示文字或图元顺序反推原词。
-    auto translate = [&](qsizetype cursor, qsizetype end, int count) {
+    auto patch = [&](qsizetype cursor, qsizetype end, ComponentFields kind) {
         if (cursor < copied || cursor < block.beginOffset || end > fields.endTagOffset) return false;
+        const int count = kind == ComponentFields::Point ? 2 : 4;
+        std::array<qsizetype, 4> begin{}, finish{};
+        std::array<qint64, 4> before{};
         for (int i = 0; i < count; ++i) {
             const auto field = nextField(raw, cursor, end);
-            if (field.isEmpty()) return false;
-            const int shift = i % 2 ? delta.y() : delta.x();
-            if (!shift) continue;
             bool ok;
-            const auto value = qint64(field.toInt(&ok)) + shift;
-            if (!ok || value < -1000000 || value > 1000000) return false;
-            const auto length = cursor - field.size() - copied;
-            const auto word = QByteArray::number(value);
+            before[i] = field.toInt(&ok);
+            if (!ok) return false;
+            begin[i] = cursor - field.size();
+            finish[i] = cursor;
+        }
+        auto after = before;
+        for (int i = 0; i < (kind == ComponentFields::TwoPoints ? 4 : 2); i += 2) {
+            const auto x = before[i] - origin.x(), y = before[i+1] - origin.y();
+            const qint64 rx[] = {x, -y, -x, y}, ry[] = {y, x, -y, -x};
+            after[i] = rx[turns] + origin.x() + delta.x();
+            after[i+1] = ry[turns] + origin.y() + delta.y();
+            if (std::abs(after[i]) > 1000000 || std::abs(after[i+1]) > 1000000) return false;
+        }
+        if (kind == ComponentFields::Pad && turns % 2) std::swap(after[2], after[3]);
+        if (kind == ComponentFields::Arc) {
+            after[3] = 0;
+            for (int q = 0; q < 4; ++q)
+                if (before[3] & (qint64{1} << q)) after[3] |= qint64{1} << ((q + turns) % 4);
+        }
+        if (kind == ComponentFields::Text) {
+            const auto mirror = before[3] & 16;
+            after[3] = mirror | ((before[3] + (mirror ? 4 - turns : turns)) & 3);
+        }
+        for (int i = 0; i < count; ++i) {
+            if (before[i] == after[i]) continue;
+            const auto length = begin[i] - copied;
+            const auto word = QByteArray::number(after[i]);
             if (length < 0 || output.size() + length + word.size() > maximumBytes) return false;
             output.append(raw.constData() + copied, length).append(word);
-            copied = cursor;
+            copied = finish[i];
         }
         return true;
     };
-    if (!translate(fields.commentStyleOffset, fields.designatorStyleOffset, 2)
-        || !translate(fields.designatorStyleOffset, fields.placementOffset, 2)
-        || !translate(fields.placementOffset, fields.headerEndOffset, 2))
-        return QStringLiteral("元件标签或原点的位移超出范围，或记录不完整。");
+    if (!patch(fields.commentStyleOffset, fields.designatorStyleOffset, ComponentFields::Text)
+        || !patch(fields.designatorStyleOffset, fields.placementOffset, ComponentFields::Text)
+        || !patch(fields.placementOffset, fields.headerEndOffset, ComponentFields::Point))
+        return QStringLiteral("元件标签或原点超出范围，或记录不完整。");
     for (const auto& member : fields.members) {
+        ComponentFields kind;
+        if (member.tag == "CT" || member.tag == "CF") kind = ComponentFields::TwoPoints;
+        else if (member.tag == "CP") kind = ComponentFields::Pad;
+        else if (member.tag == "CV") kind = ComponentFields::Point;
+        else if (member.tag == "CA") kind = ComponentFields::Arc;
+        else if (member.tag == "CS") kind = ComponentFields::Text;
+        else return QStringLiteral("不支持此元件成员的变换。");
         const auto tagEnd = raw.indexOf('\n', member.beginOffset);
-        const bool pair = member.tag == "CT" || member.tag == "CF";
-        if (!pair && member.tag != "CP" && member.tag != "CV" && member.tag != "CA" && member.tag != "CS")
-            return QStringLiteral("不支持此元件成员的位移。");
-        if (tagEnd < member.beginOffset || !translate(tagEnd + 1, member.endOffset, pair ? 4 : 2))
+        if (tagEnd < member.beginOffset || !patch(tagEnd + 1, member.endOffset, kind))
             return QStringLiteral("元件第 %1 行的坐标超出范围或记录不完整。").arg(member.line);
     }
     return {};
 }
 
-BoardReadResult translatedComponents(const BoardDocument& original, const QList<QPoint>& deltas) {
+BoardReadResult patchedComponents(const BoardDocument& original, const BoardDocument& current,
+                                  const QList<int>& turns) {
     const auto fail = [](const QString& error) { return BoardReadResult{{}, error}; };
     if (original.workingRevision || !original.sourceContext.isEmpty() || original.embeddedNetlist
-        || deltas.size() != original.components.size() || deltas.isEmpty())
-        return fail(QStringLiteral("元件位移对照只接受含元件且无内嵌网络的原板。"));
+        || original.components.isEmpty())
+        return fail(QStringLiteral("元件变换对照只接受含元件且无内嵌网络的原板。"));
     const auto& raw = original.sourceBytes;
+    if (current.components.size() != original.components.size() || current.sourceBytes != raw
+        || current.byteSize != original.byteSize || current.sha256 != original.sha256
+        || (!turns.isEmpty() && turns.size() != original.components.size()))
+        return fail(QStringLiteral("工作副本与冻结原板不匹配。"));
     const auto baseline = LegacyPcbReader::parseWithLayout(raw, original.filePath);
     if (!matchesOriginal(original, baseline) || baseline.document->sha256 != original.sha256
         || raw.size() != original.byteSize || baseline.layout.netdefCount)
@@ -310,81 +347,50 @@ BoardReadResult translatedComponents(const BoardDocument& original, const QList<
     QByteArray output;
     output.reserve(raw.size());
     qsizetype copied = 0;
-    auto components = original.components;
-    for (qsizetype i = 0; i < deltas.size(); ++i) {
-        const auto delta = deltas[i];
-        if (delta.isNull()) continue;
+    for (qsizetype i = 0; i < original.components.size(); ++i) {
+        const auto& component = original.components[i];
+        const auto origin = current.components[i].origin;
+        const int angle = turns.value(i);
+        if (!coordinate(origin.x()) || !coordinate(origin.y()) || angle < 0 || angle > 3)
+            return fail(QStringLiteral("元件原点或净转角无效。"));
+        const auto delta = (origin - component.origin).toPoint();
+        if (delta.isNull() && !angle) continue;
         const auto& fields = baseline.layout.components[i];
         const auto& block = baseline.layout.topLevelRecords[fields.topLevelIndex];
-        auto& component = components[i];
         if (block.tag != "COMP" || block.line != component.sourceLine) return fail(QStringLiteral("元件来源行与记录不符。"));
-        const auto error = appendComponentPatch(raw, fields, block, delta, output, copied);
+        const auto error = appendComponentPatch(raw, fields, block, component.origin.toPoint(), delta, angle, output, copied);
         if (!error.isEmpty()) return fail(error);
-        component.origin += delta;
-        component.commentLabel.position += delta;
-        component.designatorLabel.position += delta;
     }
-    if (output.size() + raw.size() - copied > maximumBytes) return fail(QStringLiteral("元件位移后超过 64 MiB。"));
+    if (output.size() + raw.size() - copied > maximumBytes) return fail(QStringLiteral("元件变换后超过 64 MiB。"));
     output.append(raw.constData() + copied, raw.size() - copied);
-
-    // 独立从原模型按归属推导结果，逐项检查重读后的来源行、几何和未改属性。
-    const auto reopened = LegacyPcbReader::parse(output, original.filePath);
-    if (!reopened.succeeded()) return fail(reopened.error);
-    const auto& board = *reopened.document;
-    auto matches = [&](const auto& before, const auto& after, auto move) {
-        if (before.size() != after.size()) return false;
-        for (qsizetype i = 0; i < before.size(); ++i) {
-            auto expected = before[i];
-            const auto owner = expected.source.component;
-            if (owner >= 0) move(expected, deltas[owner]);
-            if (!same(expected, after[i], true)) return false;
-        }
-        return true;
-    };
-    auto center = [](auto& item, QPoint delta) { item.center += delta; };
-    if (board.recordCounts != original.recordCounts || board.embeddedNetlist
-        || !sameList(components, board.components, true)
-        || !matches(original.tracks, board.tracks, [](Track& t, QPoint d) { t.start += d; t.end += d; })
-        || !matches(original.pads, board.pads, center) || !matches(original.vias, board.vias, center)
-        || !matches(original.arcs, board.arcs, center)
-        || !matches(original.fills, board.fills, [](Fill& f, QPoint d) { f.rectangle.translate(d); })
-        || !matches(original.texts, board.texts, [](BoardText& t, QPoint d) { t.position += d; }))
-        return fail(QStringLiteral("元件位移后重读与独立推导不符。"));
-    return reopened;
+    return LegacyPcbReader::parse(output, original.filePath);
 }
 }
 
 BoardWriteResult LegacyPcbWriter::prepareComponentTranslation(const BoardDocument& original,
                                                               qsizetype componentLine, QPoint delta) {
     if (componentLine <= 0 || delta.isNull()) return {{}, {}, {}, QStringLiteral("需要有效来源行和非零位移。")};
-    QList<QPoint> deltas(original.components.size());
     for (qsizetype i = 0; i < original.components.size(); ++i) {
         if (original.components[i].sourceLine != componentLine) continue;
-        deltas[i] = delta;
-        const auto result = translatedComponents(original, deltas);
+        auto target = original;
+        if (!translateComponentGeometry(target, i, delta))
+            return {{}, {}, {}, QStringLiteral("元件平移后坐标无效。")};
+        const auto result = patchedComponents(original, target, {});
         if (!result.succeeded()) return {{}, {}, {}, result.error};
-        return {result.document->sourceBytes, {}, result.document->sha256, {}};
+        const auto& board = *result.document;
+        if (board.recordCounts != original.recordCounts || board.embeddedNetlist
+            || !sameList(board.tracks, target.tracks, true) || !sameOtherGeometry(board, target, true))
+            return {{}, {}, {}, QStringLiteral("元件平移后重读与独立推导不符。")};
+        return {board.sourceBytes, {}, board.sha256, {}};
     }
     return {{}, {}, {}, QStringLiteral("未找到对应来源行的元件。")};
 }
 
-BoardWriteResult LegacyPcbWriter::prepareComponentState(const BoardDocument& original, const BoardDocument& current) {
-    if (current.components.size() != original.components.size() || current.sourceBytes != original.sourceBytes
-        || current.byteSize != original.byteSize || current.sha256 != original.sha256)
-        return {{}, {}, {}, QStringLiteral("工作副本与冻结原板不匹配。")};
-    QList<QPoint> deltas;
-    deltas.reserve(original.components.size());
-    for (qsizetype i = 0; i < original.components.size(); ++i) {
-        const auto origin = current.components[i].origin;
-        const auto delta = origin - original.components[i].origin;
-        if (!coordinate(origin.x()) || !coordinate(origin.y()) || !coordinate(original.components[i].origin.x())
-            || !coordinate(original.components[i].origin.y()))
-            return {{}, {}, {}, QStringLiteral("元件原点无效。")};
-        deltas.append(delta.toPoint());
-    }
-    // 先平移全部 COMP，不能改变任何行号；再由普通 FT 路径严格保护已平移的完整块并处理删行。
-    const auto shifted = translatedComponents(original, deltas);
+BoardWriteResult LegacyPcbWriter::prepareComponentState(const BoardDocument& original, const BoardDocument& current,
+                                                        const QList<int>& turns) {
+    const auto shifted = patchedComponents(original, current, turns);
     if (!shifted.succeeded()) return {{}, {}, {}, shifted.error};
+    // COMP 补丁不增删行。用独立变换的工作模型核对重读结果，FT 路径再保护完整块并处理删行。
     BoardDocument rebased = current;
     rebased.sourceBytes = shifted.document->sourceBytes;
     rebased.byteSize = shifted.document->byteSize;
@@ -395,8 +401,8 @@ BoardWriteResult LegacyPcbWriter::prepareComponentState(const BoardDocument& ori
 BoardWriteResult LegacyPcbWriter::prepareComponentEdits(const BoardEditSession& session, quint64 revision) {
     if (!session.original() || !session.document() || revision != session.revision()
         || revision != session.document()->workingRevision)
-        return {{}, {}, {}, QStringLiteral("元件位移会话已失效。")};
-    return prepareComponentState(*session.original(), *session.document());
+        return {{}, {}, {}, QStringLiteral("元件变换会话已失效。")};
+    return prepareComponentState(*session.original(), *session.document(), session.m_componentTurns);
 }
 
 BoardWriteResult LegacyPcbWriter::prepareWithCreated(const BoardDocument& original, const BoardDocument& current,

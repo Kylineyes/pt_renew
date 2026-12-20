@@ -34,7 +34,8 @@ public:
 private:
     friend class BoardEditSession;
     friend class ComponentMovePreflight;
-    static BoardWriteResult prepareComponentState(const BoardDocument& original, const BoardDocument& current);
+    static BoardWriteResult prepareComponentState(const BoardDocument& original, const BoardDocument& current,
+                                                  const QList<int>& turns = {});
 };
 
 }

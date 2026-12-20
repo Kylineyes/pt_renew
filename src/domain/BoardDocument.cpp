@@ -24,9 +24,15 @@ bool transformComponentGeometry(BoardDocument& candidate, qsizetype index, QPoin
             if (!std::isfinite(value) || std::abs(value) > 1000000 || std::trunc(value) != value) valid = false;
         return point;
     };
+    auto text = [&](auto& t) {
+        t.position = shifted(t.position);
+        if (!quarterTurns) return;
+        if (t.direction < 0 || t.direction > 3) { valid = false; return; }
+        t.direction = rotatedTextDirection(t.direction, t.mirrored, quarterTurns);
+    };
     component.origin = shifted(component.origin);
-    component.commentLabel.position = shifted(component.commentLabel.position);
-    component.designatorLabel.position = shifted(component.designatorLabel.position);
+    text(component.commentLabel);
+    text(component.designatorLabel);
     // 前方自由走线可能已经删除，不能复用原板的走线数组下标。
     auto move = [&](auto& items, auto translate) {
         for (qsizetype i = 0; i < items.size(); ++i)
@@ -49,14 +55,7 @@ bool transformComponentGeometry(BoardDocument& candidate, qsizetype index, QPoin
         const QRectF box(shifted(f.rectangle.topLeft()), shifted(f.rectangle.bottomRight()));
         f.rectangle = quarterTurns ? box.normalized() : box;
     });
-    move(next.texts, [&](BoardText& t) {
-        t.position = shifted(t.position);
-        if (quarterTurns) {
-            if (t.direction < 0 || t.direction > 3) { valid = false; return; }
-            // 显示模型先按方向转动、再镜像，板坐标增量在镜像文字上符号相反。
-            t.direction = (t.direction + (t.mirrored ? 4 - quarterTurns : quarterTurns)) % 4;
-        }
-    });
+    move(next.texts, text);
     if (valid) candidate = std::move(next);
     return valid;
 }

@@ -42,6 +42,22 @@ public:
             .arg(int(m_target->x())).arg(int(m_target->y())).arg(90 * turns);
     }
 
+    QString targetLabels(const Component& component) const {
+        if (!m_target) return QStringLiteral("目标标签：坐标无效，未生成预览。");
+        const auto rotation = m_projection.rotation(m_turns);
+        const auto describe = [&](const ComponentLabel& label) {
+            const auto position = rotation.map(label.position) + (*m_target - m_projection.origin);
+            const auto direction = rotatedTextDirection(label.direction, label.mirrored, m_turns);
+            const int mirrorBit = label.mirrored ? 16 : 0;
+            return QStringLiteral("(%1, %2) %3%4→%5")
+                .arg(int(position.x())).arg(int(position.y()))
+                .arg(label.mirrored ? QStringLiteral("镜像 ") : QString())
+                .arg(mirrorBit + label.direction).arg(mirrorBit + direction);
+        };
+        return QStringLiteral("目标标签（mil，方向码原→目标）：标号 %1 · 备注 %2")
+            .arg(describe(component.designatorLabel), describe(component.commentLabel));
+    }
+
     std::optional<QPoint> delta() const {
         if (!m_target) return {};
         return (*m_target - m_projection.origin).toPoint();
@@ -270,6 +286,12 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     auto* target = new QLabel(this);
     target->setObjectName(QStringLiteral("componentTarget"));
     layout->addWidget(target);
+    auto* labels = new QLabel(this);
+    labels->setObjectName(QStringLiteral("componentTargetLabels"));
+    labels->setWordWrap(true);
+    labels->setVisible(component.sourceLine > 0);
+    labels->setToolTip(QStringLiteral("方向码 0–3 表示普通文字，16–19 表示镜像文字。仅按预览模型计算，不改原始记录。"));
+    layout->addWidget(labels);
     auto* view = new OffsetView(document, std::move(*projection), this);
     layout->addWidget(view, 1);
     auto* copper = new CopperCheck(std::move(original), std::move(document), index, std::move(network), this);
@@ -284,6 +306,7 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     layout->addWidget(buttons);
     auto refresh = [=] {
         target->setText(view->preview(dx->text(), dy->text(), turns->currentIndex(), limits));
+        labels->setText(view->targetLabels(component));
         copper->setPose(view->delta(), turns->currentIndex());
     };
     connect(turns, &QComboBox::currentIndexChanged, this, refresh);

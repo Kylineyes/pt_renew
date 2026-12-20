@@ -54,6 +54,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     std::vector<HistoryEntry>().swap(m_history);
     m_position = 0; m_savedPosition = 0; ++m_revision;
     m_componentMoves = 0;
+    m_componentTurns = {};
     m_nextTrackSequence = 1;
     m_identitiesValid = m_original != nullptr;
     QSet<quint64> loadedLines;
@@ -79,15 +80,31 @@ bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
 }
 
 bool BoardEditSession::moveComponent(qsizetype componentLine, quint64 revision, QPointF delta, QString* error) {
+    return transformComponent(componentLine, revision, delta, 0, error);
+}
+
+bool BoardEditSession::rotateComponent(qsizetype componentLine, quint64 revision, QPointF delta,
+                                       int quarterTurns, QString* error) {
+    if (quarterTurns < 1 || quarterTurns > 3) {
+        if (error) *error = QStringLiteral("元件旋转仅支持逆时针 90°、180° 或 270°。");
+        return false;
+    }
+    return transformComponent(componentLine, revision, delta, quarterTurns, error);
+}
+
+bool BoardEditSession::transformComponent(qsizetype componentLine, quint64 revision, QPointF delta,
+                                          int quarterTurns, QString* error) {
     if (error) error->clear();
     const auto fail = [error](const QString& message) { if (error) *error = message; return false; };
     if (!m_current || revision != m_revision || !m_identitiesValid || componentLine <= 0)
         return fail(QStringLiteral("元件来源或修订已失效。"));
-    if (!validDelta(delta) || delta.isNull()) return fail(QStringLiteral("元件位移须为非零的整数 mil 向量。"));
+    if (!validDelta(delta) || (!quarterTurns && delta.isNull()))
+        return fail(QStringLiteral("位移须为整数 mil，且位移和转角不能同时为零。"));
     const auto& components = m_current->components;
     for (qsizetype i = 0; i < components.size(); ++i) {
         const auto& c = components[i];
-        if (c.sourceLine == componentLine) return record(ComponentMove{i, componentLine, c.origin, delta}, error);
+        if (c.sourceLine == componentLine)
+            return record(ComponentMove{i, componentLine, c.origin, delta, quarterTurns}, error);
     }
     return fail(QStringLiteral("当前板图中没有对应原始行的元件。"));
 }
@@ -98,7 +115,7 @@ bool BoardEditSession::ComponentMove::replay(BoardDocument& next, bool forward) 
     const auto expected = forward ? origin : origin + delta;
     if (component.sourceLine != sourceLine || component.origin.x() != expected.x() || component.origin.y() != expected.y())
         return false;
-    return translateComponentGeometry(next, index, (forward ? delta : -delta).toPoint());
+    return transformComponentGeometry(next, index, (forward ? delta : -delta).toPoint(), turns(forward));
 }
 
 bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error) {
@@ -431,15 +448,22 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     const bool forward = action != HistoryAction::Undo;
     const auto* component = std::get_if<ComponentMove>(&entry);
     auto publish = [&](std::shared_ptr<BoardDocument> next) {
+        auto turns = m_componentTurns;
+        if (component && component->quarterTurns) {
+            if (turns.isEmpty()) turns.fill(0, next->components.size());
+            auto& angle = turns[component->index];
+            angle = (angle + component->turns(forward)) % 4;
+        }
         // 混合历史的每个新状态都必须能完整重读。回放仅重建已经核实过的状态。
         if (action == HistoryAction::Commit && (component || m_componentMoves)) {
-            const auto check = LegacyPcbWriter::prepareComponentState(*m_original, *next);
+            const auto check = LegacyPcbWriter::prepareComponentState(*m_original, *next, turns);
             if (!check.succeeded()) {
                 if (error) *error = check.error;
                 return false;
             }
         }
         if (component) {
+            m_componentTurns = std::move(turns);
             if (forward) ++m_componentMoves;
             else --m_componentMoves;
         }
@@ -451,7 +475,7 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
         auto next = std::make_shared<BoardDocument>(*m_current);
         if (component) {
             if (!component->replay(*next, forward)) {
-                if (error) *error = QStringLiteral("元件来源不符或平移后坐标无效。");
+                if (error) *error = QStringLiteral("元件来源不符或变换后几何无效。");
                 return false;
             }
         } else if (const auto* block = std::get_if<BlockEdit>(&entry)) {

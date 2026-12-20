@@ -6,7 +6,7 @@
 
 <a id="explore-ex-020"></a>
 
-LIB 可以在独立窗口只读浏览、筛选、缩放并查看图元字节来源；PCB 内元件可以检索定位，开发版另可[预览现有元件的整数位移与增量旋转](../usage.md#component-preview)，查看原板行号和包含隐藏、空标签的坐标限位，并可[比较变换前后的铜连接](../reference/board/copper-analysis.md#component-impact)。封装放置、替换、库写入／合并／压缩及元件编辑尚未实现。
+LIB 可以在独立窗口只读浏览、筛选、缩放并查看图元字节来源；PCB 内元件可以检索定位，开发版另可[预览现有元件的整数位移与增量旋转](../usage.md#component-preview)，查看原板行号、隐藏或空标签的目标坐标、方向码和坐标限位，并可[比较变换前后的铜连接](../reference/board/copper-analysis.md#component-impact)。封装放置、替换、库写入／合并／压缩及元件编辑尚未实现。
 
 [编码摘要](../reference/board/library-analysis.md#encoding-summary)识别不同原始目录名显示成同一名称的情况。四个样本库所有已解码的目录名、焊盘名及文字都不含高位字节，不能用库文件的二进制内容猜测文本代码页。
 
