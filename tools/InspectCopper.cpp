@@ -5,7 +5,34 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonDocument>
+#include <QMap>
 #include <iostream>
+#include <tuple>
+
+namespace {
+QJsonArray padStacks(const pt::BoardDocument& board,const pt::CopperAnalysis& analysis) {
+    // 过孔记录没有层号或平面标志；内部哨兵 0 不属于 PCB 合法层号。
+    using Key=std::tuple<int,int,bool>;
+    struct Counts { qint64 input=0,modeled=0; };
+    QMap<Key,Counts> counts;
+    const auto padKey=[](const pt::Pad& pad) { return Key{pad.layer,pad.planeFlags,pad.drill>0}; };
+    const auto viaKey=[](const pt::Via& via) { return Key{0,0,via.drill>0}; };
+    for (const auto& pad:board.pads) ++counts[padKey(pad)].input;
+    for (const auto& via:board.vias) ++counts[viaKey(via)].input;
+    for (const auto& id:analysis.modeledPadsAndVias) {
+        const auto key=id.kind==pt::PrimitiveKind::Pad ? padKey(board.pads.at(id.index)) : viaKey(board.vias.at(id.index));
+        ++counts[key].modeled;
+    }
+    QJsonArray rows;
+    for (auto it=counts.cbegin();it!=counts.cend();++it) {
+        const auto& [layer,flags,drilled]=it.key();
+        rows.append(QJsonObject{{"kind",layer ? "pad" : "via"},{"layer",layer ? QJsonValue(layer) : QJsonValue(QJsonValue::Null)},
+            {"plane_flags",layer ? QJsonValue(flags) : QJsonValue(QJsonValue::Null)},{"drilled",drilled},
+            {"input_count",it->input},{"modeled_count",it->modeled}});
+    }
+    return rows;
+}
+}
 
 int main(int argc,char** argv) {
     QCoreApplication application(argc,argv);const auto args=application.arguments();
@@ -60,7 +87,7 @@ int main(int argc,char** argv) {
     const QJsonObject output{{"board_sha256",board.document->sha256},{"netlist_sha256",network->sha256},
         {"coverage_complete",result.coverageComplete},{"limit_reached",result.limitReached},{"connected",connected},
         {"separated",separated},{"indeterminate",unknown},{"cross_net_contact_groups",qint64(result.crossNetContacts.size())},
-        {"modeled_copper_elements",qint64(result.copperElements)},
+        {"modeled_copper_elements",qint64(result.copperElements)},{"pad_stacks",padStacks(*board.document,result)},
         {"pair_checks",qint64(result.pairChecks)},{"nets",nets},{"cross_net_contacts",contacts(result.crossNetContacts)},
         {"uncertain_cross_net_groups",qint64(result.uncertainCrossNetContacts.size())},
         {"uncertain_cross_net_contacts",contacts(result.uncertainCrossNetContacts)},

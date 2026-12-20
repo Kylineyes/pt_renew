@@ -170,6 +170,8 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         if (item.inside.isEmpty() || item.outside.isEmpty()) { unknown(QStringLiteral("铜图元没有可验证的正面积轮廓。"),primitive);return; }
         item.bounds=item.outside.boundingRect().adjusted(-numericalBand,-numericalBand,numericalBand,numericalBand);
         if (item.pad>=0) padElements.insert(item.pad,elements.size());
+        if (primitive.kind==PrimitiveKind::Pad || primitive.kind==PrimitiveKind::Via)
+            result.modeledPadsAndVias.append(primitive);
         elements.append(std::move(item));
     };
     for (qsizetype i=0;i<board.tracks.size();++i) {

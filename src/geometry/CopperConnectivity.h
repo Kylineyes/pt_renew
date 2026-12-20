@@ -32,6 +32,8 @@ struct CopperAnalysis {
     QList<CopperContact> crossNetContacts,uncertainCrossNetContacts;
     QStringList limitations;
     qsizetype copperElements=0,pairChecks=0;
+    // 只记录已入图的物理对象；覆盖问题可能对应入图对象，也可能被限额截断。
+    QList<PrimitiveId> modeledPadsAndVias;
     bool coverageComplete=true;
     bool limitReached=false;
 };
