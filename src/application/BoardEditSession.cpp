@@ -14,6 +14,16 @@ bool validEndpoints(const Track& track) {
     return coordinate(track.start.x()) && coordinate(track.start.y())
         && coordinate(track.end.x()) && coordinate(track.end.y());
 }
+bool validDelta(QPointF delta) {
+    for (const auto value : {delta.x(), delta.y()})
+        if (!std::isfinite(value) || std::trunc(value) != value || std::abs(value) > 2000000) return false;
+    return true;
+}
+Track translated(Track track, QPointF delta) {
+    track.start += delta;
+    track.end += delta;
+    return track;
+}
 bool sameTrack(const Track& a, const Track& b) {
     return a.identity == b.identity && a.start == b.start && a.end == b.end
         && a.width == b.width && a.layer == b.layer && a.extra == b.extra
@@ -26,7 +36,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_original = std::move(original);
     m_simpleSource.reset();
     // 深历史的容量不跨板保留；clear 只销毁操作，不释放存储。
-    std::vector<Operation>().swap(m_history);
+    std::vector<HistoryEntry>().swap(m_history);
     m_position = 0; m_savedPosition = 0; ++m_revision;
     m_nextTrackSequence = 1;
     m_identitiesValid = m_original != nullptr;
@@ -56,14 +66,34 @@ bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta
     if (error) error->clear();
     if (!editable(id, revision)) return false;
     auto fail = [&] { if (error) *error = QStringLiteral("位移须为 ±2000000 mil 内的整数，移动后的端点须在 ±1000000 mil 内。"); return false; };
-    for (const auto value : {delta.x(), delta.y()})
-        if (!std::isfinite(value) || std::trunc(value) != value || std::abs(value) > 2000000) return fail();
+    if (!validDelta(delta)) return fail();
     if (delta.isNull()) return false;
-    const auto before = m_current->tracks[id.index];
-    auto after = before; after.start += delta; after.end += delta;
-    for (const auto value : {after.start.x(), after.start.y(), after.end.x(), after.end.y()})
-        if (!coordinate(value)) return fail();
-    return record({id.index, before, after});
+    const auto& before = m_current->tracks[id.index];
+    const auto after = translated(before, delta);
+    if (!validEndpoints(after)) return fail();
+    return record(Operation{id.index, before, after});
+}
+
+bool BoardEditSession::moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error) {
+    const auto fail = [error](const QString& why) { if (error) *error = why; return false; };
+    if (indices.isEmpty() || !m_current || indices.size() > m_current->tracks.size())
+        return fail(QStringLiteral("请重新框选自由走线。"));
+    if (!validDelta(delta) || delta.isNull())
+        return fail(QStringLiteral("位移须为 ±2000000 mil 内的整数，且不能同时为零。"));
+    BlockMove move;
+    move.delta = delta;
+    move.targets.reserve(indices.size());
+    for (const auto index : indices) {
+        if (!move.targets.empty() && index <= move.targets.back().index)
+            return fail(QStringLiteral("走线下标须严格递增，不能重复。"));
+        if (!checkSimpleTrack({PrimitiveKind::Track, index}, revision, error)) return false;
+        const auto& track = m_current->tracks[index];
+        if (!validEndpoints(translated(track, delta)))
+            return fail(QStringLiteral("走线 #%1 移动后超出 ±1000000 mil，整组未移动。").arg(index + 1));
+        move.targets.push_back({index, track});
+    }
+    if (!record(std::move(move))) return fail(QStringLiteral("走线历史状态不一致，整组未移动。"));
+    return true;
 }
 
 bool BoardEditSession::checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error) {
@@ -90,7 +120,7 @@ bool BoardEditSession::setTrackLayer(PrimitiveId id, quint64 revision, int layer
     }
     auto after = before;
     after.layer = layer;
-    return record({id.index, before, after});
+    return record(Operation{id.index, before, after});
 }
 
 bool BoardEditSession::setTrackEndpoint(PrimitiveId id, quint64 revision, TrackEndpoint endpoint,
@@ -107,7 +137,7 @@ bool BoardEditSession::setTrackEndpoint(PrimitiveId id, quint64 revision, TrackE
     if (target == point) return fail(QStringLiteral("端点坐标未变化。"));
     target = point;
     if (after.start == after.end) return fail(QStringLiteral("走线起点和终点不能相同。"));
-    return record({id.index, before, after});
+    return record(Operation{id.index, before, after});
 }
 
 std::optional<QPointF> BoardEditSession::suggestedSplitPoint(const Track& track) {
@@ -137,7 +167,7 @@ bool BoardEditSession::splitTrack(PrimitiveId id, quint64 revision, QPointF poin
     if (m_nextTrackSequence == 0) return fail(QStringLiteral("会话走线身份已耗尽，请重新载入板图。"));
     auto after = before;
     after.end = point;
-    if (!record({id.index, before, after, m_nextTrackSequence}))
+    if (!record(Operation{id.index, before, after, m_nextTrackSequence}))
         return fail(QStringLiteral("走线历史状态不一致，未分段。"));
     ++m_nextTrackSequence;
     return true;
@@ -154,7 +184,7 @@ TrackEdits BoardEditSession::trackEdits() const {
 
 bool BoardEditSession::deleteTrack(PrimitiveId id, quint64 revision) {
     if (!editable(id, revision)) return false;
-    return record({id.index, m_current->tracks[id.index], {}});
+    return record(Operation{id.index, m_current->tracks[id.index], {}});
 }
 
 bool BoardEditSession::addTrack(QPointF start, QPointF end, int width, int layer, quint64 revision, QString* error) {
@@ -172,12 +202,12 @@ bool BoardEditSession::addTrack(QPointF start, QPointF end, int width, int layer
     if (m_nextTrackSequence == 0) return fail(QStringLiteral("会话走线身份已耗尽，请重新载入板图。"));
     // 新建记录不伪造来源行，也不从已有线复制未解释的附加字段。
     Track after{start, end, width, layer, {}, {}, TrackIdentity::created(m_nextTrackSequence)};
-    if (!record({m_current->tracks.size(), {}, after})) return fail(QStringLiteral("走线历史状态不一致，未提交新增。"));
+    if (!record(Operation{m_current->tracks.size(), {}, after})) return fail(QStringLiteral("走线历史状态不一致，未提交新增。"));
     ++m_nextTrackSequence;
     return true;
 }
 
-bool BoardEditSession::record(Operation operation) {
+bool BoardEditSession::record(HistoryEntry operation) {
     // 先验证并应用，再截断重做分支；失败不能丢失历史或保存点。
     if (!apply(operation, true)) return false;
     if (m_savedPosition && *m_savedPosition > m_position) m_savedPosition.reset();
@@ -186,8 +216,22 @@ bool BoardEditSession::record(Operation operation) {
     return true;
 }
 
-bool BoardEditSession::apply(const Operation& operation, bool forward) {
-    if (!m_current || (!operation.before && !operation.after)) return false;
+bool BoardEditSession::apply(const HistoryEntry& entry, bool forward) {
+    if (!m_current) return false;
+    if (const auto* block = std::get_if<BlockMove>(&entry)) {
+        auto next = std::make_shared<BoardDocument>(*m_current);
+        for (const auto& target : block->targets) {
+            const auto after = translated(target.before, block->delta);
+            if (target.index < 0 || target.index >= m_current->tracks.size()
+                || !sameTrack(m_current->tracks[target.index], forward ? target.before : after)) return false;
+            next->tracks[target.index] = forward ? after : target.before;
+        }
+        next->workingRevision = ++m_revision;
+        m_current = std::move(next);
+        return true;
+    }
+    const auto& operation = std::get<Operation>(entry);
+    if (!operation.before && !operation.after) return false;
     if (operation.before && operation.after && operation.before->identity != operation.after->identity) return false;
     const auto& expected = forward ? operation.before : operation.after;
     const auto& replacement = forward ? operation.after : operation.before;

@@ -70,7 +70,8 @@ private:
     void createMenus();
     bool confirmDiscard();
     bool selectedTrackEditable() const;
-    void moveTrackDialog();
+    bool blockSelectionAvailable() const;
+    void moveTrackDialog(bool block = false);
     void splitTrackDialog();
     bool selectedSimpleTrackEditable() const;
     void editTrackDialog(std::optional<TrackEndpoint> dragged = {}, QPointF point = {}, const QString& detail = {});

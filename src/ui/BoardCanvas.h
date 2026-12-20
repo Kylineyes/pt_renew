@@ -36,6 +36,9 @@ public:
     std::optional<PrimitiveId> selection() const { return m_selection; }
     qsizetype overlapCount() const { return m_hits.size(); }
     qsizetype overlapPosition() const { return m_hitPosition; }
+    void beginBlockSelection();
+    bool definingBlock() const { return m_definingBlock; }
+    const QList<qsizetype>& selectedTracks() const { return m_selectedTracks; }
     void clearSelection();
     void selectNextOverlap();
     bool focusComponent(qsizetype index);
@@ -81,6 +84,7 @@ protected:
     void leaveEvent(QEvent* event) override;
 
 private:
+    void resetSelection(bool definingBlock);
     qreal baseScale() const;
     void zoomAt(qreal factor, const QPointF& anchor);
     std::optional<SnapPoint> measurementSnapAt(const QPointF& screen);
@@ -122,6 +126,9 @@ private:
     QRectF m_boardBounds;
     BoardHitTester m_hitTester;
     BoardRenderIndex m_renderIndex;
+    bool m_definingBlock = false;
+    std::optional<QRectF> m_blockDrag;
+    QList<qsizetype> m_selectedTracks;
     std::optional<PrimitiveId> m_selection;
     QList<PrimitiveId> m_hits;
     qsizetype m_hitPosition = -1;

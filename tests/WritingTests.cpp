@@ -369,6 +369,123 @@ private slots:
         QCOMPARE(original.sourceBytes, raw);
     }
 
+    void moveTracksHistoryAndSaveAsPreservePhysicalIdentity() {
+        const QByteArray head = "PCB FILE 4\r\n", same = "FT\r\n0 0 100 0 12 1 1\r\n", tail = "ENDPCB\r\n";
+        const auto raw = head + same + same + same + "FT\r\n200 10 300 10 12 1 1\r\n" + tail;
+        const auto beforeBytes = head + same + same + "FT\r\n200 10 240 10 12 6 1\r\nFT\r\n240 10 300 10 12 6 1\r\n" + tail;
+        const auto movedBytes = head + "FT\r\n25 -30 125 -30 12 1 1\r\n" + same
+            + "FT\r\n225 -20 265 -20 12 6 1\r\nFT\r\n265 -20 325 -20 12 6 1\r\n" + tail;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto input = dir.filePath("input.pcb"), output = dir.filePath("moved.pcb"), occupied = dir.filePath("existing.pcb");
+        const QByteArray sentinel = "keep-me";
+        QVERIFY(write(input, raw));
+        QVERIFY(write(occupied, sentinel));
+        const auto source = pt::LegacyPcbReader::readFile(input);
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        const auto& original = *source.document;
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        const pt::PrimitiveId split{pt::PrimitiveKind::Track, 2};
+        QVERIFY(session.setTrackLayer(split, session.revision(), 6));
+        QVERIFY(session.splitTrack(split, session.revision(), {240, 10}));
+        session.markSaved();
+        const auto revision = session.revision();
+        using Writer = pt::LegacyPcbWriter;
+        const auto options = pt::TrackCreationPolicy::encoding();
+        const auto prepared = [&] {
+            return Writer::prepareWithCreated(original, *session.document(), options, session.trackEdits()).bytes;
+        };
+        QCOMPARE(prepared(), beforeBytes);
+
+        // 删除后按当前下标选中一条同形线和分段的两段，另一条同形线不动。
+        QString error;
+        QVERIFY2(session.moveTracks({0, 2, 3}, revision, {25, -30}, &error), qPrintable(error));
+        QCOMPARE(session.revision(), revision + 1);
+        QVERIFY(session.dirty());
+        QCOMPARE(prepared(), movedBytes);
+        QVERIFY(session.undo());
+        QCOMPARE(session.revision(), revision + 2);
+        QVERIFY(!session.dirty());
+        QCOMPARE(prepared(), beforeBytes);
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(), revision + 3);
+        QVERIFY(session.dirty());
+        QCOMPARE(prepared(), movedBytes);
+
+        const auto& tracks = session.document()->tracks;
+        QCOMPARE(tracks.size(), 4);
+        QCOMPARE(tracks[0].identity, pt::TrackIdentity::loaded(4));
+        QCOMPARE(tracks[1].identity, pt::TrackIdentity::loaded(6));
+        QCOMPARE(tracks[2].identity, pt::TrackIdentity::loaded(8));
+        QCOMPARE(tracks[3].identity, pt::TrackIdentity::created(1));
+        QVERIFY(!tracks[3].extra.has_value());
+        const auto save = [&](const QString& path) {
+            return Writer::saveAsWithCreated(path, original, *session.document(), options, session.trackEdits());
+        };
+        const auto result = save(output);
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        QCOMPARE(read(output), movedBytes);
+        const auto reopened = pt::LegacyPcbReader::readFile(output);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        QCOMPARE(reopened.document->tracks.size(), tracks.size());
+        for (qsizetype i = 0; i < tracks.size(); ++i) {
+            const auto& track = reopened.document->tracks[i];
+            QCOMPARE(track.identity, pt::TrackIdentity::loaded(2 + 2 * i));
+            QCOMPARE(track.start, tracks[i].start);
+            QCOMPARE(track.end, tracks[i].end);
+            QCOMPARE(track.width, tracks[i].width);
+            QCOMPARE(track.layer, tracks[i].layer);
+            QCOMPARE(track.extra, std::optional<int>(1));
+        }
+        QVERIFY(!save(input).succeeded());
+        QVERIFY(!save(occupied).succeeded());
+        QCOMPARE(read(input), raw);
+        QCOMPARE(read(occupied), sentinel);
+        QCOMPARE(original.sourceBytes, raw);
+    }
+
+    void moveTracksRejectsInvalidGroupsWithoutPartialChanges() {
+        const QByteArray raw = "PCB FILE 4\r\nFT\r\n0 0 100 0 12 1 1\r\n"
+                               "FT\r\n999900 1000000 1000000 1000000 12 6 1\r\nENDPCB\r\n";
+        const auto source = pt::LegacyPcbReader::parse(raw);
+        QVERIFY(source.succeeded());
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        QVERIFY(session.addTrack({0, 10}, {100, 10}, 14, 1, session.revision()));
+        session.markSaved();
+        const auto revision = session.revision();
+        const auto before = session.document();
+        // 末项下标无效、宽度不支持或坐标越界时，首项也不得移动。
+        const struct { QList<qsizetype> indices; QPointF delta; } invalid[] = {
+            {{}, {1, 0}}, {{-1, 0}, {1, 0}}, {{0, 0}, {1, 0}}, {{1, 0}, {-1, 0}},
+            {{0, 3}, {1, 0}}, {{0, 2}, {1, 0}}, {{0, 1}, {1, 0}}, {{0, 1}, {0, 1}},
+            {{0}, {0, 0}}, {{0}, {1, 0.5}}, {{0}, {-2000001, 0}},
+            {{0}, {0, std::numeric_limits<qreal>::quiet_NaN()}},
+        };
+        QVERIFY(!session.moveTracks({0}, revision - 1, {1, 0}));
+        for (const auto& request : invalid) {
+            QVERIFY(!session.moveTracks(request.indices, revision, request.delta));
+            QCOMPARE(session.revision(), revision);
+            QCOMPARE(session.document(), before);
+            QVERIFY(!session.dirty());
+            QVERIFY(session.canUndo());
+            QVERIFY(!session.canRedo());
+        }
+
+        auto unsupported = raw;
+        unsupported.replace("12 6 1\r\n", "12 6 2\r\n");
+        const auto other = pt::LegacyPcbReader::parse(unsupported);
+        QVERIFY(other.succeeded());
+        session.reset(other.document);
+        const auto otherRevision = session.revision();
+        QVERIFY(!session.moveTracks({0}, otherRevision, {1, 0}));
+        QCOMPARE(session.revision(), otherRevision);
+        QVERIFY(!session.dirty());
+        QVERIFY(!session.canUndo());
+    }
+
     void untouchedBytesRoundTripExactly_data() {
         QTest::addColumn<QByteArray>("bytes");
         QTest::newRow("mixed-encoding-and-netdef") << fixture();

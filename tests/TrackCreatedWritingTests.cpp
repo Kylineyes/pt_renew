@@ -1,4 +1,5 @@
 #include "application/BoardEditSession.h"
+#include "application/TrackCreationPolicy.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
 #include <QCryptographicHash>
@@ -52,6 +53,44 @@ QByteArray paddedBoard(qsizetype size) {
 class TrackCreatedWritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void widthCandidatesStayOutsideProductPolicy_data() {
+        QTest::addColumn<int>("width");
+        QTest::newRow("14-mil") << 14;
+        QTest::newRow("20-mil") << 20;
+    }
+    void widthCandidatesStayOutsideProductPolicy() {
+        QFETCH(int, width);
+        const QByteArray prefix = "PCB FILE 4\r\nFT\r\n1000 1000 1000 1025 ";
+        const QByteArray suffix = " 1 1\r\nENDPCB\r\n";
+        const auto source = pt::LegacyPcbReader::parse(prefix + "12" + suffix);
+        QVERIFY(source.succeeded());
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        QVERIFY(session.setTrackEndpoint(track(0), session.revision(), pt::TrackEndpoint::End, {1000,1050}));
+        auto forged = *session.document();
+        forged.tracks[0].width = width;
+        rejected(Writer::prepare(*source.document, forged, session.trackEdits()));
+
+        const auto blank = pt::TrackCreationPolicy::newBoard().read.document;
+        QVERIFY(blank);
+        session.reset(blank);
+        QVERIFY(session.addTrack({1000,1000}, {1000,1025}, width, 1, session.revision()));
+        QVERIFY(!pt::TrackCreationPolicy::saveRejection(*blank, *session.document()).isEmpty());
+        const auto candidate = Writer::prepareWithCreated(*blank, *session.document(), pt::TrackCreationPolicy::encoding());
+        QVERIFY2(candidate.succeeded(), qPrintable(candidate.error));
+        QCOMPARE(candidate.bytes, prefix + QByteArray::number(width) + suffix);
+        const auto reopened = pt::LegacyPcbReader::parseWithLayout(candidate.bytes);
+        QVERIFY(reopened.succeeded());
+        QCOMPARE(reopened.document->tracks.size(), 1);
+        QCOMPARE(reopened.document->tracks[0].width, width);
+        QVERIFY(!pt::TrackCreationPolicy::sourceRejection(*reopened.document).isEmpty());
+        session.reset(reopened.document);
+        QVERIFY(!session.moveTracks({0}, session.revision(), {0,1}));
+        QVERIFY(session.moveTrack(track(0), session.revision(), {0,1}));
+        QCOMPARE(Writer::prepare(*reopened.document, *session.document()).bytes,
+            QByteArray("PCB FILE 4\r\nFT\r\n1000 1001 1000 1026 ") + QByteArray::number(width) + suffix);
+    }
+
     void explicitEncodingRoundTrips_data() {
         QTest::addColumn<bool>("seven"); QTest::addColumn<bool>("crlf"); QTest::addColumn<int>("extra");
         QTest::newRow("six-lf") << false << false << 0;
