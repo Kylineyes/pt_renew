@@ -35,7 +35,7 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 | 校验与发布 | [LegacyPcbWriter.h](../../src/io/LegacyPcbWriter.h) | 冻结板图与内嵌来源一致，字节与几何复核，全新目标、不覆盖原件 |
 | 主窗闭环 | [MainWindow.h](../../src/ui/MainWindow.h) | 普通另存按策略选用写出路径，内部 saveAsFileWithCreated 接受显式参数；发布成功才标保存点 |
 
-已有 FT 移动[只替换最终数值变化的坐标词](../reference/editing/pcb-save-as.md#primitive-patch-contract)，单轴平移保留另一轴的原始符号和前导零。删除只移除该记录；其他字段、空白、换行和未知附加值原样保留。输出先重解析比较，逐一核对[元件整块原始字节](../reference/editing/pcb-save-as.md#component-preservation)，再写目标同目录临时文件并改名发布。取消和失败保留工作、历史及 dirty；Ctrl+S 覆盖保存未开放。
+已有 FT 移动[只替换最终数值变化的坐标词](../reference/editing/pcb-save-as.md#primitive-patch-contract)，单轴平移保留另一轴的原始符号和前导零。删除只移除该记录；其他字段、空白、换行和未知附加值原样保留。输出先重解析比较，逐一核对[元件整块](../reference/editing/pcb-save-as.md#component-preservation)和[自由文字三行](../reference/editing/pcb-save-as.md#free-text-preservation)的原始字节，再写目标同目录临时文件并改名发布。取消和失败保留工作、历史及 dirty；Ctrl+S 覆盖保存未开放。
 
 内部新增支持有限整数 mil、坐标 ±1000000、宽 1..1000000、层 1/6，零长拒绝；[取点与精度契约](../reference/editing/free-track-creation-design.md#point-contract)区分当前整数输入和未开放的吸附策略。修改取点面板坐标立即清除旧终点，悬停不能恢复提交。换图、模态、隐藏目标层、测量及历史操作取消放置，避免预览跨上下文提交。
 

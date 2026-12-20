@@ -77,7 +77,8 @@ v66 用 `[FP,FV,CP,CV]`、3 个 X、2 个 Y、4 个孔径及两种换行组合�
 | `recordCounts` | reader 的全部记录分类计数，包含元件内部记录和 ENDCOMP，不含 ENDPCB |
 | `syntaxRecordCount` | `recordCounts` 总和加 ENDPCB 一条；字段行及 COMP 隐式文字不另计记录 |
 | `primitiveCount` | 模型全部图元总数，含元件内图元和可见的元件隐式文字，不等同于语法记录数 |
-| `holeSummary` | [正孔径记录数、中心数及规范化摘要](#hole-summary)，不作钻孔判定 |
+| `holeSummary` | [正孔径记录数、中心数及规范化摘要](#hole-summary)，供[严格钻孔子集对照](reverse-architecture.md#drill-compare)，不作生产判定 |
+| `layout.freeTextSummary` | [顶层 FS 的长度、方向、原始记录摘要和受限对象复制模型](#free-text-summary) |
 | `freeTrackCount` | 全部顶层自由 FT 数量，排除元件 CT |
 | `trackLimit`、`freeTracksOmitted` | 本次明细上限与实际省略条数 |
 | `freeTracks` | 最多上限数量的自由 FT 明细，保持文件顺序 |

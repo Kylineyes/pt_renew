@@ -180,10 +180,10 @@
 
 ### EX-013 文字实际导入方向、长度截断与保存往返
 
-- 状态：研究中；负责人：v71-text；分支：feat/v71-free-text；会话／证据：Pi 01a2934a-d145-71aa-8588-b6cba61a50fb，.local-analysis/priority-one/v71/pi/text/。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：运行语义。依赖：[两轮客体捕获结论](verification/legacy/native-capture-checkpoint.md#continuous-capture-conclusion)。
-- 原文细节：[文字字段](research/legacy/legacy-pcb-text-path.md#explore-ex-013)；[复制边界](verification/legacy/legacy-text-copy-verification.md#explore-ex-013)。
-- 已知：FS 静态读入上限 80、对象创建上限 32，受控复制已证；DS:d59a 条件映射和方向 32／48 的实际接受未证。
+- 原文细节：[文字字段](research/legacy/legacy-pcb-text-path.md#explore-ex-013)；[复制边界](verification/legacy/legacy-text-copy-verification.md#explore-ex-013)；[自由文字摘要](reference/board/pcb-check.md#free-text-summary)；[Qt 另存重开](reference/editing/pcb-save-as.md#free-text-preservation)。
+- 已知：FS 静态读入上限 80、对象创建上限 32，受控复制已证。PT Renew 已核八种方向下的文字原字节保留，不证明原软件实际导入、DS:d59a 条件映射、方向 32／48 或保存边界。
 - 要回答：实际导入时坐标／方向变换全局值是什么？33–80 字符是否截到 32；驱动就绪的层校验、方向组合和保存后的字段如何变化？
 - 完成条件：对真实载入、属性和保存重开联合核验，记录导入状态、对象字段及长度／方向边界；函数实验不升级为完整运行已过。
 
@@ -290,10 +290,10 @@
 
 ### EX-026 打印、Gerber、钻孔与配套工具的生产语义
 
-- 状态：研究中；负责人：v71-drill；分支：feat/v71-drill-compare；会话／证据：Pi 01a2934a-d181-7472-852f-8880892d9b05，.local-analysis/priority-one/v71/pi/drill/。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：输出语义。依赖：[EX-011](#ex-011)、[EX-012](#ex-012)、[文字几何与铜覆盖契约](reference/board/copper-coverage.md#text-consumers)、[EX-022](#ex-022)。
-- 原文细节：[配套工具](history/legacy/initial-assessment.md#explore-ex-026)；[生产边界](history/legacy/initial-assessment.md#explore-ex-026-2)；[绘图输入](reference/board/reverse-architecture.md#plot-inputs)。
-- 已知：TRAXPLOT、GVIEW 菜单、DFT 表名、APT 光圈与 TOL 样表已静态核对；[孔位摘要](reference/board/pcb-check.md#hole-summary)仅供输入对照。缺实际刀具匹配、单位、输出与独立验收。
+- 原文细节：[配套工具](history/legacy/initial-assessment.md#explore-ex-026)；[生产边界](history/legacy/initial-assessment.md#explore-ex-026-2)；[绘图输入](reference/board/reverse-architecture.md#plot-inputs)；[钻孔独立比对](reference/board/reverse-architecture.md#drill-compare)。
+- 已知：TRAXPLOT、GVIEW 菜单、DFT 表名、APT 光圈与 TOL 样表已静态核对。显式十进制子集可与[孔位摘要](reference/board/pcb-check.md#hole-summary)比较，已核合成与实板派生对照；仍缺原程序实际刀具匹配、单位、输出与独立验收。
 - 要回答：各工具处理哪些文件与规则；层、极性、单位、孔表、字体和输出设备参数怎样映射为可制造结果？
 - 完成条件：先恢复工具／文件／参数关系和最小输出样例，定义独立查看与几何／孔位比对判据；没有证据不宣称生产可用。
 
