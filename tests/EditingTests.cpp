@@ -611,6 +611,163 @@ private slots:
         for (qsizetype i=0; i<saved->tracks.size(); ++i) compareTrack(session.document()->tracks[i],saved->tracks[i]);
     }
 
+    void trackJoinPreservesDirection_data() {
+        QTest::addColumn<bool>("firstStartsAtJoint");
+        QTest::addColumn<bool>("secondStartsAtJoint");
+        QTest::addColumn<int>("layer");
+        QTest::newRow("首首") << true << true << 1;
+        QTest::newRow("首尾") << true << false << 6;
+        QTest::newRow("尾首") << false << true << 1;
+        QTest::newRow("尾尾") << false << false << 6;
+    }
+    void trackJoinPreservesDirection() {
+        QFETCH(bool,firstStartsAtJoint);
+        QFETCH(bool,secondStartsAtJoint);
+        QFETCH(int,layer);
+        const auto suffix=QByteArrayLiteral(" 12 ")+QByteArray::number(layer)+" 1\r\n";
+        const auto bytes=QByteArrayLiteral("PCB FILE 4\r\nFT\r\n")
+            +(firstStartsAtJoint ? "200 160 100 100" : "100 100 200 160")+suffix+"FT\r\n"
+            +(secondStartsAtJoint ? "200 160 350 250" : "350 250 200 160")+suffix+"ENDPCB\r\n";
+        const auto input=pt::LegacyPcbReader::parse(bytes); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        auto expected=session.document()->tracks[0];
+        (firstStartsAtJoint ? expected.start : expected.end)=QPointF(350,250);
+        const auto revision=session.revision();
+        QVERIFY(session.joinTracks({0,1},revision));
+        QCOMPARE(session.revision(),revision+1);
+        QCOMPARE(session.document()->tracks.size(),1);
+        compareTrack(session.document()->tracks[0],expected);
+        QVERIFY(session.undo());
+        QVERIFY(!session.dirty() && !session.canUndo() && session.canRedo());
+    }
+
+    void trackJoinPreservesMixedIdentityAndAtomicHistory() {
+        const auto input=pt::LegacyPcbReader::parse(
+            "PCB FILE 4\r\nFT\r\n100 100 200 160 12 1 1\r\nFT\r\n200 40 200 400 12 6 1\r\nENDPCB\r\n");
+        QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        // 异层线穿过接点；同层线只在接点之外相交。
+        QVERIFY(session.addTrack({350,250},{200,160},12,1,session.revision()));
+        QVERIFY(session.addTrack({270,180},{270,235},12,1,session.revision()));
+        const auto before=session.document()->tracks;
+        QCOMPARE(before.size(),4);
+        QCOMPARE(before[0].identity.kind,pt::TrackIdentity::Kind::Loaded);
+        QCOMPARE(before[2].identity.kind,pt::TrackIdentity::Kind::Created);
+        auto joined=before;
+        joined[0].end={350,250};
+        joined.removeAt(2);
+        const auto compareWorking=[&](const QList<pt::Track>& expected) {
+            const auto& tracks=session.document()->tracks;
+            QCOMPARE(tracks.size(),expected.size());
+            QCOMPARE(session.document()->workingRevision,session.revision());
+            for (qsizetype i=0; i<expected.size(); ++i) compareTrack(tracks[i],expected[i]);
+        };
+
+        session.markSaved();
+        const auto revision=session.revision();
+        QVERIFY(session.joinTracks({0,2},revision));
+        QCOMPARE(session.revision(),revision+1);
+        compareWorking(joined);
+        QVERIFY(session.dirty() && !session.canRedo());
+        QVERIFY(session.undo());
+        QCOMPARE(session.revision(),revision+2);
+        compareWorking(before);
+        QVERIFY(!session.dirty() && session.canRedo());
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(),revision+3);
+        compareWorking(joined);
+        session.markSaved();
+        QVERIFY(session.undo());
+        compareWorking(before);
+        QVERIFY(session.dirty() && session.canRedo());
+        QVERIFY(session.redo());
+        compareWorking(joined);
+        QVERIFY(!session.dirty() && !session.canRedo());
+
+        // 几何相同的新分支既不能复用已丢弃的保存点，也不应消耗新序号。
+        QVERIFY(session.undo());
+        QVERIFY(session.joinTracks({0,2},session.revision()));
+        compareWorking(joined);
+        QVERIFY(session.dirty() && !session.canRedo());
+        QVERIFY(session.undo());
+        compareWorking(before);
+        QVERIFY(session.dirty() && session.canRedo());
+        QVERIFY(session.redo());
+        compareWorking(joined);
+        QVERIFY(session.dirty() && !session.canRedo());
+        QVERIFY(session.addTrack({600,300},{900,300},12,6,session.revision()));
+        QCOMPARE(session.document()->tracks.constLast().identity,pt::TrackIdentity::created(before[3].identity.value+1));
+    }
+
+    void rejectedTrackJoinPreservesRedo_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QList<qsizetype>>("indices");
+        QTest::addColumn<bool>("stale");
+        const auto board=[](const QByteArray& second="200 100 400 100 12 1 1",
+                            const QByteArray& third="600 100 900 100 12 1 1",
+                            const QByteArray& first="100 100 200 100 12 1 1") {
+            return QByteArrayLiteral("PCB FILE 4\r\nFT\r\n")+first+"\r\nFT\r\n"+second+"\r\nFT\r\n"+third+"\r\nENDPCB\r\n";
+        };
+        const auto canonical=board();
+        const QList<qsizetype> both{0,1};
+        const auto selection=[&](const char* name, const QList<qsizetype>& indices, bool stale=false) {
+            QTest::newRow(name) << canonical << indices << stale;
+        };
+        selection("空组",{});
+        selection("仅一条",{0});
+        selection("三条",{0,1,2});
+        selection("重复下标",{0,0});
+        selection("逆序下标",{1,0});
+        selection("负下标",{-1,0});
+        selection("下标越界",{0,3});
+        selection("旧修订",both,true);
+        const auto geometry=[&](const char* name, const QByteArray& bytes) {
+            QTest::newRow(name) << bytes << both << false;
+        };
+        geometry("不相接",board("201 100 400 100 12 1 1"));
+        geometry("零长",board("200 100 200 100 12 1 1"));
+        geometry("不同层",board("200 100 400 100 12 6 1"));
+        geometry("共端点但折角",board("200 100 400 110 12 1 1"));
+        geometry("相交而非共端点",board("150 50 150 150 12 1 1"));
+        geometry("共享两端",board("200 100 100 100 12 1 1"));
+        geometry("共享一端但重叠",board("200 100 150 100 12 1 1"));
+        // 大坐标下的两段向量叉积为 -1，仍不是严格共线。
+        geometry("近似共线",board("0 -1 999999 999997 12 1 1","600 100 900 100 12 1 1",
+                                  "-1000000 -1000000 0 -1 12 1 1"));
+        geometry("同层第三条端点接触",board("200 100 400 100 12 1 1","220 151 200 100 12 1 1"));
+        geometry("同层第三条内部穿过",board("200 100 400 100 12 1 1","160 70 260 145 12 1 1"));
+        geometry("非规范线宽",board("200 100 400 100 10 1 1"));
+        geometry("不支持的层",board("200 100 400 100 12 2 1","600 100 900 100 12 1 1","100 100 200 100 12 2 1"));
+        auto lf=canonical; lf.replace("\r\n","\n");
+        geometry("非规范换行",lf);
+    }
+    void rejectedTrackJoinPreservesRedo() {
+        QFETCH(QByteArray,bytes);
+        QFETCH(QList<qsizetype>,indices);
+        QFETCH(bool,stale);
+        const auto input=pt::LegacyPcbReader::parse(bytes); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        QCOMPARE(session.document()->tracks.size(),3);
+        QVERIFY(session.addTrack({600,300},{900,300},12,6,session.revision()));
+        const auto saved=session.document()->tracks.constLast();
+        const auto savedRevision=session.revision();
+        session.markSaved();
+        QVERIFY(session.undo());
+        const auto current=session.document();
+        const auto revision=session.revision();
+        QVERIFY(!session.joinTracks(indices,stale ? savedRevision : revision));
+        QCOMPARE(session.document(),current);
+        QCOMPARE(session.revision(),revision);
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(),revision+1);
+        QVERIFY(!session.dirty() && session.canUndo() && !session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),4);
+        compareTrack(session.document()->tracks.constLast(),saved);
+        QVERIFY(session.addTrack({600,350},{900,350},12,6,session.revision()));
+        QCOMPARE(session.document()->tracks.constLast().identity,pt::TrackIdentity::created(saved.identity.value+1));
+    }
+
     void blockMovePreservesIdentityAndAtomicHistory() {
         const auto input=pt::LegacyPcbReader::parse(endpointBoardBytes()); QVERIFY(input.succeeded());
         pt::BoardEditSession session; session.reset(input.document);
