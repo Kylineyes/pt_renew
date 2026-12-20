@@ -42,6 +42,8 @@
 
 **加载验收的例子。** [正式 CLI 旧样本](../verification/product/parallel-save-hardening-live.md#ex030-cli-live-result)只有正常载入正对照，未命中启动作废；[Windows 九帧](../verification/product/parallel-save-hardening-live.md#ex030-cli-tab-layout-live)走诊断布局与受控排队；[自然加载](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)只用离屏进程测时和几何。三者不可合并为一次实际取消成功。诊断工具的 Python 回放需要对应本地原件，不是随源码交付的全量 CTest。
 
+[输入和前景来源判据](../verification/control/control-diagnostics-tools.md#source-evidence)：等待续期、按键保持和当前前景是不同事实。不能从 `user` 状态推定操作者，亦不能用相同的前后采样排除期间切换。诊断不是操作许可。
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。

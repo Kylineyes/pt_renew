@@ -89,6 +89,8 @@ HW/LI 的目录顺序与数据物理顺序不同。读取器根据记录号排�
 
 独立 CLI 对照：类型 8 首字节 0..15、附加标志全部 256 值、焊盘平面标志全部 256 值、文字方向全部 256 值、两种续记录类型各 5 值、截掉尾部保留 0..5 条记录，共 800 例。268 例可预览，531 例只拒绝一个槽，1 例整库拒绝。初次脚本把保留零条也按截断预计，实际使两个指针相同，按目录级错误单列后通过。标志值可解码不等于已知用途。证据 `.local-analysis/priority-one/v67/` 下 `fields.py`、`library-before.txt`、`cli-branch.jsonl`（首次中断）、`cli-corrected.jsonl`、`branch-via.png`、`branch-end.png`。输入摘要前后相同。
 
+合并候选 `fda46449` 复验四库、实板和 800 例，`cli-combined.jsonl` 与修正后的分支回执 SHA-256 一致。两次离屏主入口均退出 0，`combined-via.png`、`combined-end.png` 核对了错误位置与槽号。全量 CTest 26/26，QtTest 1295 项、Python 31 项，另测打包 23 项、库目录 6 项和[假接口来源边界](../../verification/control/control-diagnostics-tools.md#source-evidence)14 项。未验证原软件选库和字段电气意义。
+
 <a id="instance-contract"></a>
 
 ## 从库到板上实例的最小领域契约（设计，未开放）
