@@ -28,6 +28,8 @@ public:
     bool editable(PrimitiveId id, quint64 revision) const;
     // 仅用于无 NETDEF 原板的内部事务验证，不提供元件保存入口。
     bool moveComponent(qsizetype componentLine, quint64 revision, QPointF delta, QString* error = nullptr);
+    bool rotateComponent(qsizetype componentLine, quint64 revision, QPointF delta, int quarterTurns,
+                         QString* error = nullptr);
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr);
     bool moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
     bool copyTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
@@ -73,14 +75,20 @@ private:
     struct ComponentMove {
         qsizetype index, sourceLine;
         QPointF origin, delta;
+        int quarterTurns;
+        int turns(bool forward) const { return forward ? quarterTurns : (4 - quarterTurns) % 4; }
         bool replay(BoardDocument& next, bool forward) const;
     };
+    bool transformComponent(qsizetype line, quint64 revision, QPointF delta, int quarterTurns, QString* error);
+    friend class LegacyPcbWriter;
     using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     enum class HistoryAction { Commit, Undo, Redo };
     bool apply(const HistoryEntry& entry, HistoryAction action, QString* error = nullptr);
     bool record(HistoryEntry entry, QString* error = nullptr);
+    // 仅记录当前历史前缀相对冻结原件的净转数，不从对称轮廓或 placement 猜角度。
+    QList<int> m_componentTurns;
     size_t m_componentMoves = 0;
     std::shared_ptr<const BoardDocument> m_original, m_current;
     std::vector<HistoryEntry> m_history;

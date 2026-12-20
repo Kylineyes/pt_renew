@@ -393,6 +393,34 @@ private slots:
         QCOMPARE(session.document()->texts.constLast().direction, 3);
     }
 
+    void componentRotationRejectsGrowthWithoutLosingSavedBranch() {
+        // 掩码 5 转 90° 成为 10，仅方向字段增宽就会超过单行上限。
+        const auto arc = QByteArray("0 0 40 5 8 7").leftJustified(65536, ' ');
+        const auto bytes = "PCB FILE 4\nCOMP\nJ\nP\n\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCA\n"
+            + arc + "\nENDCOMP\nENDPCB\n";
+        const auto source = pt::LegacyPcbReader::parse(bytes);
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        QVERIFY(session.rotateComponent(2, session.revision(), {}, 2));
+        const auto saved = pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision());
+        QVERIFY(saved.succeeded());
+        session.markSaved();
+        QVERIFY(session.undo());
+        const auto before = session.document();
+        const auto revision = session.revision();
+        QString error;
+        QVERIFY(!session.rotateComponent(2, revision, {}, 1, &error));
+        QVERIFY(error.contains(QStringLiteral("单行")));
+        QVERIFY(!session.rotateComponent(2, revision, {0.25, 0}, 2));
+        QCOMPARE(session.document(), before);
+        QCOMPARE(session.revision(), revision);
+        QCOMPARE(pt::LegacyPcbWriter::prepareComponentEdits(session, revision).bytes, bytes);
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        QVERIFY(session.redo() && !session.dirty());
+        QCOMPARE(pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision()).bytes, saved.bytes);
+    }
+
     void componentRotationFailuresDoNotChangeHistory() {
         auto bytes = componentRotationHistoryBytes();
         const auto input = pt::LegacyPcbReader::parse(bytes);

@@ -303,7 +303,7 @@ private slots:
         auto bytes = fileBytes();
         // 使用非零原点，避免把位移误当成目标原点也能通过。
         bytes.replace("0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n",
-                      "999985 7 10 0 1 7\n-1 -999950 10 0 1 7\n10 20 2 2 2\n");
+                      "999985 7 10 17 1 7\n-1 -999950 10 3 1 7\n10 20 2 2 2\n");
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly));
         QCOMPARE(file.write(bytes), qint64(bytes.size()));
@@ -378,7 +378,17 @@ private slots:
             QVERIFY(anchors->text().contains(QStringLiteral("标号 (-1, -999950) 隐藏")));
             QVERIFY(anchors->text().contains(QStringLiteral("备注 (999985, 7) 隐藏")));
             QVERIFY(limits->text().contains(QStringLiteral("X [-999999, 15]，Y [-50, 999980]")));
+            auto* labels = dialog->findChild<QLabel*>(QStringLiteral("componentTargetLabels"));
+            auto* rotation = dialog->findChild<QComboBox*>(QStringLiteral("componentRotation"));
+            QVERIFY(labels && rotation);
+            QVERIFY(labels->text().contains(QStringLiteral("标号 (14, -1000000) 3→3")));
+            QVERIFY(labels->text().contains(QStringLiteral("备注 (1000000, -43) 镜像 17→17")));
+            rotation->setCurrentIndex(1);
+            QVERIFY(labels->text().contains(QStringLiteral("标号 (999995, -41) 3→0")));
+            QVERIFY(labels->text().contains(QStringLiteral("备注 (38, 999945) 镜像 17→16")));
+            rotation->setCurrentIndex(0);
             enter(dx, "16");
+            QVERIFY(!labels->text().contains(QStringLiteral("→")));
             QVERIFY(target->text().contains(QStringLiteral("超出")));
             QVERIFY(!target->text().contains(expected));
             QCOMPARE(view->grab().toImage(), originalView);

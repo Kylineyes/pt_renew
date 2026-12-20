@@ -368,6 +368,31 @@ private slots:
         verify(pt::CopperNetState::Separated);
         QCOMPARE(original.document->pads[0].center, QPointF());
     }
+    void componentRotationReopenedCopperMatchesPreview() {
+        auto bytes = pcbBytes();
+        bytes.replace("200 0 2 2 2", "140 0 2 2 2");
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        QVERIFY(input.succeeded());
+        const auto nets = netlist();
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        for (int k = 1; k <= 3; ++k) {
+            const auto preview = pt::compareComponentCopper(*session.document(), 1, {}, nets, {}, k);
+            QVERIFY(preview.error.isEmpty());
+            QCOMPARE(preview.lostSameNet, k == 2 ? 0 : 1);
+            QVERIFY(session.rotateComponent(input.document->components[1].sourceLine, session.revision(), {}, k));
+            const auto output = pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision());
+            QVERIFY2(output.succeeded(), qPrintable(output.error));
+            const auto reopened = pt::LegacyPcbReader::parse(output.bytes);
+            QVERIFY(reopened.succeeded());
+            QCOMPARE(pt::mapNetlist(nets, reopened.document.get()).resolved, 2);
+            const auto copper = pt::analyzeCopper(*reopened.document, nets);
+            QVERIFY(copper.coverageComplete);
+            QCOMPARE(copper.nets.first().state, preview.lostSameNet ? pt::CopperNetState::Separated : pt::CopperNetState::Connected);
+            QVERIFY(session.undo());
+            QCOMPARE(pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision()).bytes, bytes);
+        }
+    }
     void componentMovePreflight_data() {
         QTest::addColumn<QByteArray>("pcb");
         QTest::addColumn<QByteArray>("net");

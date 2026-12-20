@@ -1284,6 +1284,104 @@ private slots:
         QCOMPARE(original.sourceBytes, raw);
     }
 
+    void componentRotationKeepsInvisibleDirectionsAndRefusesOrdinarySave() {
+        const QByteArray header = "PCB FILE 4\nCOMP\nJ1\nDIP\n\n";
+        const QByteArray body = "0 0 2 1 2\nCP\n0 0 40 40 2 0 1 1\n1\nENDCOMP\nENDPCB\n";
+        const auto raw = header + "0 0 10 +016 1 7\n0 0 10 03 1 7\n" + body;
+        const auto input = pt::LegacyPcbReader::parse(raw);
+        QVERIFY(input.succeeded() && input.document->texts.isEmpty());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto revision = session.revision();
+        QVERIFY(session.rotateComponent(2, revision, {}, 1));
+        const auto& current = *session.document();
+        QVERIFY(current.texts.isEmpty());
+        const auto& c = current.components.first();
+        QVERIFY(c.commentLabel.visible && c.commentLabel.mirrored && !c.designatorLabel.visible);
+        QCOMPARE(c.commentLabel.direction, 3);
+        QCOMPARE(c.designatorLabel.direction, 0);
+        using Writer = pt::LegacyPcbWriter;
+        QVERIFY(!Writer::prepareComponentEdits(session, revision).succeeded());
+        QCOMPARE(Writer::prepareComponentEdits(session, session.revision()).bytes,
+                 header + "0 0 10 19 1 7\n0 0 10 0 1 7\n" + body);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath(QStringLiteral("不可写.pcb"));
+        QVERIFY(!Writer::saveAs(path, *input.document, current, session.trackEdits()).succeeded());
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(session.rotateComponent(2, session.revision(), {}, 3));
+        QCOMPARE(Writer::prepareComponentEdits(session, session.revision()).bytes, raw);
+        QVERIFY(session.dirty());
+        auto forged = *input.document;
+        forged.components[0].commentLabel.mirrored = false;
+        QVERIFY(!Writer::prepare(forged, forged).succeeded());
+        QVERIFY(!Writer::prepare(*input.document, forged).succeeded());
+    }
+
+    void componentRotationSeparatesNetTurnsByInstanceAndBranch() {
+        const QByteArray head = "PCB FILE 4\n", end = "ENDPCB\n";
+        const QByteArray line = "FT\n0 0 10 0 12 1\n";
+        const QByteArray shifted = "FT\n5 1 15 1 12 1\n";
+        const auto instance = [](int k) {
+            const auto label = "0 0 10 " + QByteArray::number(k) + " 1 7\n";
+            return "COMP\nU1\nDIP\n\n" + label + label + "0 0 2 2 2\nENDCOMP\n";
+        };
+        const auto input = pt::LegacyPcbReader::parse(head + instance(0) + line + instance(0) + end);
+        QVERIFY(input.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto check = [&](int a, int b, const QByteArray& ft) {
+            const auto result = pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision());
+            QVERIFY2(result.succeeded(), qPrintable(result.error));
+            QCOMPARE(result.bytes, head + instance(a) + ft + instance(b) + end);
+        };
+        const auto second = input.document->components[1].sourceLine;
+        QVERIFY(session.rotateComponent(second, session.revision(), {}, 3));
+        QVERIFY(session.moveTrack({pt::PrimitiveKind::Track, 0}, session.revision(), {5, 1}));
+        QVERIFY(session.rotateComponent(2, session.revision(), {}, 2));
+        check(2, 3, shifted);
+        QVERIFY(session.rotateComponent(second, session.revision(), {}, 1));
+        check(2, 0, shifted);
+        QVERIFY(session.undo());
+        check(2, 3, shifted);
+        QVERIFY(session.undo());
+        check(0, 3, shifted);
+        QVERIFY(session.rotateComponent(2, session.revision(), {}, 1));
+        QVERIFY(!session.canRedo());
+        check(1, 3, shifted);
+        session.reset(input.document);
+        check(0, 0, line);
+    }
+
+    void componentRotationMatchesIndependentMasksAndCodes() {
+        const auto fixture = [](int mask, int direction, int k) {
+            const int codes[] = {0,1,2,3,16,17,18,19};
+            const int normal[] = {0,1,2,3}, mirror[] = {0,3,2,1};
+            const int expected = codes[(direction / 4) * 4 + (direction % 4 + (direction < 4 ? normal[k] : mirror[k])) % 4];
+            for (int i = 0; i < k; ++i) mask = (mask * 2) % 16 + mask / 8;
+            const auto code = QByteArray::number(expected);
+            const QByteArray label = "100 200 10 " + code + " 1 7\n";
+            return "PCB FILE 4\nCOMP\nU1\nDIP\nText\n" + label + label + "100 200 1 2 77\n"
+                + "CA\n100 200 35 " + QByteArray::number(mask) + " 4 7\nCS\n" + label + "ENDPCB\nENDCOMP\nENDPCB\n";
+        };
+        int checks = 0;
+        for (int mask = 1; mask <= 15; ++mask) for (int code = 0; code < 8; ++code) {
+            const auto input = pt::LegacyPcbReader::parse(fixture(mask, code, 0));
+            QVERIFY2(input.succeeded(), qPrintable(input.error));
+            pt::BoardEditSession session;
+            session.reset(input.document);
+            for (int turn = 1; turn <= 4; ++turn) {
+                QVERIFY(session.rotateComponent(2, session.revision(), {}, 1));
+                const auto result = pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision());
+                QVERIFY2(result.succeeded(), qPrintable(result.error));
+                QCOMPARE(result.bytes, fixture(mask, code, turn % 4));
+                QVERIFY(result.filePath.isEmpty());
+                ++checks;
+            }
+        }
+        QCOMPARE(checks, 480);
+    }
+
     void componentMoveRejectsUntrustedOriginalAndStaleOutput() {
         using Writer = pt::LegacyPcbWriter;
         const auto input = pt::LegacyPcbReader::parse("PCB FILE 4\nCOMP\nU1\nDIP\nA\n"

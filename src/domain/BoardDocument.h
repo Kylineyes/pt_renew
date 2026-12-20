@@ -41,10 +41,16 @@ struct BoardText {
     // 仅供全板适配和视口粗筛，不能用于字形命中或判断铜面积。
     QRectF previewEnvelope() const;
 };
+// 显示模型先转动再镜像，因此板坐标增量在镜像文字的方向字段上符号相反。
+inline int rotatedTextDirection(int direction, bool mirrored, int quarterTurns) {
+    return (direction + (mirrored ? 4 - quarterTurns : quarterTurns)) % 4;
+}
 struct ComponentLabel {
     QPointF position;
     // 原记录显隐位与内容是否为空无关；隐藏或空标签不产生显示图元。
     bool visible = false;
+    int direction = 0;
+    bool mirrored = false;
 };
 struct Component {
     QString designator, footprint, comment;
