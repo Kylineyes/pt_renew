@@ -8,6 +8,8 @@
 
 LIB 可以在独立窗口只读浏览、筛选、缩放并查看图元字节来源；PCB 内元件可以检索定位。封装放置、替换、库写入／合并／压缩及元件编辑尚未实现。
 
+[编码摘要](../reference/board/library-analysis.md#encoding-summary)识别不同原始目录名显示成同一名称的情况。四个样本库所有已解码的目录名、焊盘名及文字都不含高位字节，不能用库文件的二进制内容猜测文本代码页。
+
 [只读区间核验](../reference/board/library-analysis.md#library-record-ranges)能区分含续记录的封装数据与当前未引用的记录，不能证明空洞可删除。[写出设计](../reference/board/library-analysis.md#library-output-contract)限定全新目标、逐槽差分、整批失败保护和原软件重开条件。
 
 ## 第一层分析：库定义和板上实例
