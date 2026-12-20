@@ -34,7 +34,7 @@
 
 - m146请求supported路径，但0366图文件名框出现无关中文；来源未知。保留原请求和图像，另行完整180秒退让，压缩后只读诊断，再通过文件列表选择并截图0373核对`supported.pcb`，0385才确认载入。没有将Type成功当加载成功。
 
-[探索 EX-038](../../exploration-backlog.md#ex-038)。
+[后续证据边界](../../verification/control/control-diagnostics-tools.md#source-evidence)：0366 的文字来源不可追溯，后续成功不能倒推旧请求的投递。
 - m188菜单点击已执行，后置Snapshot返回“Previous screenshot flash did not close before capture”，无图像；本轮正确锁存失败，诊断/显式resume后0464单独补观察，没有重发菜单点击。
 - 候选正常退出后，post_native因前景不再属于目标而保守停链。保留180秒截止，以进程句柄退出码确认，再显式retire；没有恢复已退出PID或重发放弃。
 

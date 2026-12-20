@@ -16,7 +16,7 @@
 
 <a id="explore-ex-001"></a>
 
-早期两槽没有取得有效连续图，后续[两轮真实捕获](../verification/legacy/native-capture-checkpoint.md#continuous-capture-conclusion)取得的是启动页，不是板图或配置来源证明。旧前景变化的触发者仍未知。历史批准、坐标和旧槽不得重用；见[现场限制](../../HANDOFF.md#evidence)。
+早期两槽没有取得有效连续图，后续[两轮真实捕获](../verification/legacy/native-capture-checkpoint.md#continuous-capture-conclusion)取得的是启动页，不是板图或配置来源证明。[旧前景变化的触发者不可追溯](../verification/control/control-diagnostics-tools.md#source-evidence)，不能由命中预测或采样端点补证。历史批准、坐标和旧槽不得重用；见[现场限制](../../HANDOFF.md#evidence)。
 
 **开发版采用的约束不是原软件通用默认值。** [受限新增](editing.md)把已验证的窄范围做成用户入口。其他线宽、层、附加值、含元件或 NETDEF 的实例仍需逐类对照，见 [EX-008](../exploration-backlog.md#ex-008)、[EX-009](../exploration-backlog.md#ex-009) 和 [EX-010](../exploration-backlog.md#ex-010)。
 
