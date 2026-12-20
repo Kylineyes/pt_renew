@@ -76,10 +76,15 @@ private:
         qsizetype index, sourceLine;
         QPointF origin, delta;
         int quarterTurns;
+        // 仅由预检入口写入，随历史前缀一起撤销、重做；不延长外部网表寿命。
+        std::weak_ptr<const Netlist> checkedNetwork;
+        QString networkDigest;
         int turns(bool forward) const { return forward ? quarterTurns : (4 - quarterTurns) % 4; }
         bool replay(BoardDocument& next, bool forward) const;
     };
-    bool transformComponent(qsizetype line, quint64 revision, QPointF delta, int quarterTurns, QString* error);
+    bool transformComponent(qsizetype line, quint64 revision, QPointF delta, int quarterTurns, QString* error,
+                            const std::shared_ptr<const Netlist>& checkedNetwork = {});
+    friend class ComponentMovePreflight;
     friend class LegacyPcbWriter;
     using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);

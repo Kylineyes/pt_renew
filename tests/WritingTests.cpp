@@ -1,5 +1,7 @@
 #include "FileDialogTestEnvironment.h"
 #include "application/BoardEditSession.h"
+#include "application/ComponentMovePreflight.h"
+#include "io/LegacyNetlistReader.h"
 #include "application/TrackCreationPolicy.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
@@ -1220,6 +1222,46 @@ private slots:
         QVERIFY2(zero.succeeded(), qPrintable(zero.error));
         QCOMPARE(zero.bytes, head + movedFree + first + second + tail);
         QCOMPARE(original.sourceBytes, raw);
+    }
+
+    void checkedSequenceUsesFrozenFieldsAcrossBothInstances() {
+        const QByteArray head = "PCB FILE 4\r\n", ft = "FT\n900 500 950 500 12 1\n", tail = "ENDPCB\r\n\x1a";
+        const QByteArray a = "COMP\nU1\nDIP\nA\n+0010 0 10 0 1 7\n0 -5 10 0 1 7\n0 0 2 2 2\n"
+                             "CP\n+0020 0 +040 020 2 0 1 1\n1\nENDCOMP\n";
+        const QByteArray b = "COMP\nU2\nDIP\nB\n500 0 10 0 1 7\n500 0 10 0 1 7\n500 0 2 2 2\n"
+                             "CP\n500 0 40 40 2 0 1 1\n1\nENDCOMP\n";
+        const QByteArray a1 = "COMP\nU1\nDIP\nA\n+0010 40 10 1 1 7\n15 30 10 1 1 7\n10 30 2 2 2\n"
+                              "CP\n10 50 20 40 2 0 1 1\n1\nENDCOMP\n";
+        const QByteArray a2 = "COMP\nU1\nDIP\nA\n-10 30 10 2 1 7\n0 35 10 2 1 7\n0 30 2 2 2\n"
+                              "CP\n-20 30 +040 020 2 0 1 1\n1\nENDCOMP\n";
+        auto b3 = b;
+        b3.replace("10 0 1 7", "10 3 1 7");
+        const auto pcb = pt::LegacyPcbReader::parse(head + ft + a + b + tail);
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        const auto step = [&](int index, QPoint delta, int turns, const QByteArray& expected) {
+            const auto line = pcb.document->components.at(index).sourceLine;
+            const auto plan = pt::ComponentMovePreflight::check(session, net.netlist, line, delta, turns);
+            QVERIFY2(plan.ready(), qPrintable(plan.error()));
+            QVERIFY(plan.apply(session, net.netlist));
+            const auto out = pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision());
+            QVERIFY2(out.succeeded(), qPrintable(out.error));
+            QCOMPARE(out.bytes, head + expected + tail);
+        };
+        step(0, {10, 30}, 1, a1 + b);
+        step(1, {}, 3, a1 + b3);
+        step(0, {-10, 0}, 1, a2 + b3);
+        step(0, {0, -30}, 2, a + b3);
+        QVERIFY(!pt::LegacyPcbWriter::prepare(*session.original(), *session.document()).succeeded());
+        step(1, {}, 1, a + b);
+        QVERIFY(session.dirty());
+        QVERIFY(session.undo());
+        QCOMPARE(pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision()).bytes, head + a + b3 + tail);
+        QVERIFY(session.redo());
+        step(0, {10, 30}, 1, a1 + b);
     }
 
     void componentRotationPreservesBytesThroughMixedHistory() {
