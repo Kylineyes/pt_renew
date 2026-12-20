@@ -54,6 +54,13 @@ QByteArray componentHistoryBytes() {
         "CV\n44 49 30 10\nCA\n49 52 40 3 8 7\nCF\n60 66 43 50 6\n"
         "CS\n95 42 16 18 2 7\nBody\nENDCOMP\nENDPCB\n";
 }
+QByteArray componentRotationHistoryBytes() {
+    auto bytes = componentHistoryBytes();
+    bytes.replace("U1\nDIP\nB\n", "U1\nDIP\n\n");
+    bytes.replace("49 52 40 3 8 7", "49 52 40 9 8 7");
+    bytes.replace("CS\n95 42", "CS\n33 43 15 3 2 8\nPlain\nCS\n95 42");
+    return bytes;
+}
 constexpr auto componentPreflightNetBytes = "(\nA\nU1-1\nU2-1\n)\n";
 QByteArray componentPreflightBoardBytes(bool withTracks) {
     QByteArray bytes = "PCB FILE 4\nCOMP\nU1\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
@@ -309,6 +316,124 @@ private slots:
         session.reset(longLine.document);
         // 坐标仍合法，但多一位数字会使冻结布局超过读取单行上限。
         rejectComponentMove(session, line, session.revision(), {5, 0});
+    }
+
+    void componentRotationMixesHistoryWithTranslationAndTrackDeletion() {
+        const auto input = pt::LegacyPcbReader::parse(componentRotationHistoryBytes());
+        QVERIFY2(input.succeeded(), qPrintable(input.error));
+        const auto line = input.document->components.at(1).sourceLine;
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 1}, session.revision()));
+        const auto revision = session.revision();
+        QString error;
+        QVERIFY2(session.rotateComponent(line, revision, {6, -8}, 1, &error), qPrintable(error));
+        QCOMPARE(session.revision(), revision + 1);
+        const auto rotated = session.document();
+        const auto& target = rotated->components.at(1);
+        QCOMPARE(target.sourceLine, line);
+        QCOMPARE(target.origin, QPointF(36, 37));
+        QCOMPARE(target.placement, 5);
+        QVERIFY(target.comment.isEmpty() && target.commentLabel.visible && !target.designatorLabel.visible);
+        QCOMPARE(target.commentLabel.position, QPointF(30, 47));
+        QCOMPARE(target.designatorLabel.position, QPointF(201, 49));
+        QCOMPARE(rotated->components.at(0).origin, QPointF(10, 20));
+        QCOMPARE(rotated->tracks.size(), 3);
+        compareTrack(rotated->tracks.at(0), input.document->tracks.at(0));
+        compareTrack(rotated->tracks.at(1), input.document->tracks.at(2));
+        auto expectedTrack = input.document->tracks.at(3);
+        expectedTrack.start = {35, 42};
+        expectedTrack.end = {20, 61};
+        compareTrack(rotated->tracks.at(2), expectedTrack);
+        QCOMPARE(rotated->pads.at(0).center, QPointF(33, 44));
+        QCOMPARE(QSize(rotated->pads.at(0).width, rotated->pads.at(0).height), QSize(30, 20));
+        QCOMPARE(rotated->vias.at(0).center, QPointF(32, 51));
+        QCOMPARE(rotated->arcs.at(0).center, QPointF(29, 56));
+        QCOMPARE(rotated->arcs.at(0).quadrants, 3);
+        QCOMPARE(rotated->fills.at(0).rectangle, QRectF(15, 50, 16, 17));
+        QCOMPARE(rotated->fills.at(0).layer, 6);
+        QCOMPARE(rotated->texts.size(), 3);
+        QCOMPARE(rotated->texts.at(1).position, QPointF(38, 40));
+        QCOMPARE(rotated->texts.at(1).direction, 0);
+        QVERIFY(!rotated->texts.at(1).mirrored);
+        QCOMPARE(rotated->texts.at(2).position, QPointF(39, 102));
+        QCOMPARE(rotated->texts.at(2).direction, 1);
+        QVERIFY(rotated->texts.at(2).mirrored);
+
+        session.markSaved();
+        QVERIFY(session.moveComponent(line, session.revision(), {-4, 3}));
+        QCOMPARE(session.document()->texts.constLast().position, QPointF(35, 105));
+        QVERIFY(session.dirty() && session.undo());
+        QVERIFY(!session.dirty() && session.canRedo());
+        QCOMPARE(session.document()->texts.constLast().position, QPointF(39, 102));
+        QVERIFY(session.undo() && session.dirty());
+        QCOMPARE(session.document()->components.at(1).origin, QPointF(30, 45));
+        QCOMPARE(session.document()->pads.at(0).width, 20);
+        QCOMPARE(session.document()->arcs.at(0).quadrants, 9);
+        QCOMPARE(session.document()->texts.constLast().direction, 2);
+        compareTrack(session.document()->tracks.at(2), input.document->tracks.at(3));
+        QVERIFY(session.undo() && !session.canUndo());
+        QCOMPARE(session.document()->tracks.size(), 4);
+        compareTrack(session.document()->tracks.at(1), input.document->tracks.at(1));
+        QVERIFY(session.redo() && session.redo());
+        QVERIFY(!session.dirty() && session.canRedo());
+        compareTrack(session.document()->tracks.at(2), expectedTrack);
+        QVERIFY(session.redo() && !session.canRedo());
+        const auto prepared = pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision());
+        QVERIFY2(prepared.succeeded(), qPrintable(prepared.error));
+        QVERIFY(session.dirty());
+        session.markSaved();
+        QVERIFY(session.undo() && session.canRedo());
+        QVERIFY(session.rotateComponent(line, session.revision(), {}, 2));
+        QVERIFY(session.dirty() && !session.canRedo());
+        QCOMPARE(session.document()->components.at(1).origin, QPointF(36, 37));
+        QCOMPARE(session.document()->pads.at(0).width, 30);
+        QCOMPARE(session.document()->arcs.at(0).quadrants, 12);
+        QCOMPARE(session.document()->texts.constLast().position, QPointF(33, -28));
+        QCOMPARE(session.document()->texts.constLast().direction, 3);
+    }
+
+    void componentRotationFailuresDoNotChangeHistory() {
+        auto bytes = componentRotationHistoryBytes();
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        QVERIFY2(input.succeeded(), qPrintable(input.error));
+        const auto line = input.document->components.at(1).sourceLine;
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto reject = [&](quint64 revision, QPointF delta, int turns) {
+            const auto before = session.document();
+            const auto current = session.revision();
+            const bool dirty = session.dirty(), undo = session.canUndo(), redo = session.canRedo();
+            QVERIFY(!session.rotateComponent(line, revision, delta, turns));
+            QCOMPARE(session.document(), before);
+            QCOMPARE(session.revision(), current);
+            QCOMPARE(session.dirty(), dirty);
+            QCOMPARE(session.canUndo(), undo);
+            QCOMPARE(session.canRedo(), redo);
+        };
+        const auto stale = session.revision();
+        QVERIFY(session.rotateComponent(line, stale, {}, 3));
+        session.markSaved();
+        QVERIFY(session.undo() && session.dirty() && session.canRedo());
+        reject(stale, {}, 1);
+        for (const int turns : {-1, 0, 4}) reject(session.revision(), {1, 0}, turns);
+        reject(session.revision(), {0, 999891}, 1); // 仅末成员文字的纵坐标越界。
+        QVERIFY(session.redo() && !session.dirty());
+        QCOMPARE(session.document()->texts.constLast().position, QPointF(27, -20));
+
+        session.reset(input.document);
+        QVERIFY(session.addTrack({500, 100}, {600, 100}, 12, 1, session.revision()));
+        QCOMPARE(session.document()->tracks.constLast().identity.kind, pt::TrackIdentity::Kind::Created);
+        reject(session.revision(), {}, 1);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, session.document()->tracks.size() - 1}, session.revision()));
+        QVERIFY(session.rotateComponent(line, session.revision(), {}, 1));
+
+        bytes.insert(bytes.lastIndexOf("ENDPCB"), "NETDEF\nGND\n(\nU1-1\n)\n");
+        const auto network = pt::LegacyPcbReader::parse(bytes);
+        QVERIFY2(network.succeeded(), qPrintable(network.error));
+        QVERIFY(network.document->embeddedNetlist);
+        session.reset(network.document);
+        reject(session.revision(), {}, 1);
     }
 
     void componentMovePreflightCommitsOneHistoryEntry_data() {
