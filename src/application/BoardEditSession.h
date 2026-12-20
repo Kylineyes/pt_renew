@@ -20,6 +20,8 @@ public:
     bool canUndo() const { return m_position > 0; }
     bool canRedo() const { return m_position < m_history.size(); }
     bool editable(PrimitiveId id, quint64 revision) const;
+    // 仅用于无 NETDEF 原板的内部事务验证，不提供元件保存入口。
+    bool moveComponent(qsizetype componentLine, quint64 revision, QPointF delta, QString* error = nullptr);
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr);
     bool moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
     bool copyTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
@@ -62,11 +64,18 @@ private:
         quint64 firstSequence;
         bool replay(const QList<Track>& current, QList<Track>& next, bool forward) const;
     };
-    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition>;
+    struct ComponentMove {
+        qsizetype index, sourceLine;
+        QPointF origin, delta;
+        bool replay(BoardDocument& next, bool forward) const;
+    };
+    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
-    bool apply(const HistoryEntry& entry, bool forward);
-    bool record(HistoryEntry entry);
+    enum class HistoryAction { Commit, Undo, Redo };
+    bool apply(const HistoryEntry& entry, HistoryAction action, QString* error = nullptr);
+    bool record(HistoryEntry entry, QString* error = nullptr);
+    size_t m_componentMoves = 0;
     std::shared_ptr<const BoardDocument> m_original, m_current;
     std::vector<HistoryEntry> m_history;
     size_t m_position = 0;

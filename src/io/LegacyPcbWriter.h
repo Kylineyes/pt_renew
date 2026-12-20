@@ -5,6 +5,8 @@
 
 namespace pt {
 
+class BoardEditSession;
+
 struct BoardWriteResult {
     QByteArray bytes;
     QString filePath, sha256, error;
@@ -21,12 +23,17 @@ public:
     // 仅对冻结原件进行内存对照，不接收编辑会话，不提供元件发布入口。
     static BoardWriteResult prepareComponentTranslation(const BoardDocument& original, qsizetype componentLine,
                                                         QPoint delta);
+    // 会话对照只返回经重读核对的内存字节，不发布文件或移动保存点。
+    static BoardWriteResult prepareComponentEdits(const BoardEditSession& session, quint64 revision);
     // 编码参数不设默认值；仅证明严格格式与工作副本一致，不代表原 AUTOTRAX 兼容。
     // 无新建段时沿用 prepare/saveAs，不消费编码参数；不改变编辑会话保存点。
     static BoardWriteResult prepareWithCreated(const BoardDocument& original, const BoardDocument& current,
         const LegacyFreeTrackCodec::Options& options, const TrackEdits& edits = {});
     static BoardWriteResult saveAsWithCreated(const QString& path, const BoardDocument& original, const BoardDocument& current,
         const LegacyFreeTrackCodec::Options& options, const TrackEdits& edits = {});
+private:
+    friend class BoardEditSession;
+    static BoardWriteResult prepareComponentState(const BoardDocument& original, const BoardDocument& current);
 };
 
 }

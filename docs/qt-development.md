@@ -218,6 +218,8 @@ ninja --version
 
 Windows 图形程序的 `--version` 验收应重定向输出、读取进程退出码并设超时，不以 PowerShell 返回提示符为准。0.14 首次在 PowerShell 直接启动离屏开发版 `--version` 后，终端命令已返回但该进程仍驻留；核实为独立版本查询后清理。重测仅在子进程环境设 `QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES=1`，捕获到 `pt-renew 0.14.0-dev`，退出 0。候选部署的 `--version`、`--help` 使用独立等待和输出捕获，均正常退出。
 
+[元件与走线混合历史](reference/editing/pcb-save-as.md#component-history)开发提交 `82d66e18` 的 Release 双配置均为 `0.14.0-dev`、非发行构建，走线入口开／关分别通过 28/28 组、1,655／1,602 项。新增 8 项测试，包括 24 种交错次序的 288 个状态和外部映射不变而铜分离的对照。真实开发 EXE 两轮离屏操作只验证原有走线历史、另存与元件只读预览；最终 5 张图、3 份 PCB，未开放或实测元件位移落盘。见 `.local-analysis/priority-one/layout3/audit.json`。
+
 [元件标签限位和内存平移对照](reference/editing/pcb-save-as.md#component-translation)开发提交 `1b053333` 在相同的两套非发行配置中，走线入口开／关分别为 28/28 组、1,647／1,594 项。默认开发 EXE 完成两轮真实离屏交互，最终 7 张图；读图时曾把 X 下限误作 Y 下限，按控件记录和同图复核纠正。首次临时驱动核验使用旧文件数，删除前停止；修正为上批相对路径集合加本批生成的 `draw.inc`。证据见 `.local-analysis/priority-one/layout2/first-audit-failure.txt` 和 `audit.json`。
 
 [元件位移预览](reference/board/library-analysis.md#component-preview)开发提交 `925b055f` 在两棵独立 Release 工作树核实版本 `0.14.0-dev`、生成宏 1／0，均非发行构建。走线入口开启时 28/28 组、1,640 项，关闭时 28/28 组、1,587 项；两边均通过 8 项元件几何与 2 项界面新增回归。默认开发 EXE 离屏复验含快捷键及 M→V、6 张图、另存重开和组件原字节对照。见 `.local-analysis/priority-one/layout1/audit.json`。不改变已冻结 RC1 的能力。
