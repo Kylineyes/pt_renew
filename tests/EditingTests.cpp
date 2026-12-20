@@ -784,6 +784,190 @@ private slots:
         QVERIFY(session.undo() && !session.dirty() && session.canRedo());
     }
 
+    void componentPreflightSequenceKeepsPoseAndSavePoint() {
+        auto bytes = componentPreflightBoardBytes(true);
+        bytes.replace("200 0 40 40 2 0 1 1", "230 10 40 20 2 0 1 1");
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        const auto nets = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        QVERIFY(input.succeeded() && nets.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto u1 = input.document->components.at(0).sourceLine;
+        const auto u2 = input.document->components.at(1).sourceLine;
+        QVERIFY(session.moveTrack({pt::PrimitiveKind::Track, 0}, session.revision(), {10, -10}));
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 1}, session.revision()));
+        const auto comparePose = [&](QPointF origin, QPointF center, QSize size) {
+            const auto& pad = session.document()->pads.at(1);
+            QCOMPARE(session.document()->components.at(1).origin, origin);
+            QCOMPARE(pad.center, center);
+            QCOMPARE(QSize(pad.width, pad.height), size);
+        };
+
+        QString error;
+        const auto first = pt::ComponentMovePreflight::check(session, nets.netlist, u2, {10, 100}, 1);
+        QVERIFY2(first.ready(), qPrintable(first.error()));
+        QVERIFY2(first.apply(session, nets.netlist, &error), qPrintable(error));
+        comparePose({210, 100}, {200, 130}, {20, 40});
+        session.markSaved();
+
+        const auto second = pt::ComponentMovePreflight::check(session, nets.netlist, u2, {13, 42}, 1);
+        QVERIFY2(second.ready(), qPrintable(second.error()));
+        QVERIFY2(second.apply(session, nets.netlist, &error), qPrintable(error));
+        comparePose({223, 142}, {193, 132}, {40, 20});
+        QVERIFY(session.dirty() && session.undo());
+        QVERIFY(!session.dirty() && session.canRedo());
+        comparePose({210, 100}, {200, 130}, {20, 40});
+        QVERIFY(session.redo() && session.dirty() && !session.canRedo());
+        comparePose({223, 142}, {193, 132}, {40, 20});
+
+        // 重做后继续预检另一元件，再从同一前缀建立分支，丢弃原保存点。
+        const auto third = pt::ComponentMovePreflight::check(session, nets.netlist, u1, {0, 80});
+        QVERIFY2(third.ready(), qPrintable(third.error()));
+        QVERIFY2(third.apply(session, nets.netlist, &error), qPrintable(error));
+        QCOMPARE(session.document()->pads.at(0).center, QPointF(0, 80));
+        session.markSaved();
+        QVERIFY(session.undo() && session.dirty() && session.canRedo());
+        const auto branch = pt::ComponentMovePreflight::check(session, nets.netlist, u1, {-60, 0});
+        QVERIFY2(branch.ready(), qPrintable(branch.error()));
+        QVERIFY2(branch.apply(session, nets.netlist, &error), qPrintable(error));
+        QVERIFY(session.dirty() && !session.canRedo());
+        QCOMPARE(session.document()->pads.at(0).center, QPointF(-60, 0));
+        comparePose({223, 142}, {193, 132}, {40, 20});
+        QCOMPARE(session.document()->tracks.size(), 1);
+        QCOMPARE(session.document()->tracks.at(0).start, QPointF(510, 490));
+    }
+
+    void componentPreflightSequenceRejectsNetworkAndHistoryChanges() {
+        const auto input = pt::LegacyPcbReader::parse(componentPreflightBoardBytes(true));
+        const auto nets = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        const auto reloaded = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        const auto renamed = pt::LegacyNetlistReader::parse("(\nB\nU1-1\nU2-1\n)\n");
+        QVERIFY(input.succeeded() && nets.succeeded() && reloaded.succeeded() && renamed.succeeded());
+        auto network = std::make_shared<pt::Netlist>(*nets.netlist);
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto line = input.document->components.at(1).sourceLine;
+        const auto check = [&](const std::shared_ptr<const pt::Netlist>& activeNetwork) {
+            return pt::ComponentMovePreflight::check(session, activeNetwork, line, {0, 100});
+        };
+        QString error;
+        const auto first = check(network);
+        QVERIFY2(first.ready(), qPrintable(first.error()));
+        QVERIFY2(first.apply(session, network, &error), qPrintable(error));
+        session.markSaved();
+        const auto before = session.document();
+        const auto second = check(network);
+        QVERIFY2(second.ready(), qPrintable(second.error()));
+        QVERIFY(!check(reloaded.netlist).ready());
+        QVERIFY(!second.apply(session, reloaded.netlist, &error) && !error.isEmpty());
+        // 保持对象不变，换成另一份有效网表，单独验证摘要绑定。
+        *network = *renamed.netlist;
+        QVERIFY(!check(network).ready());
+        *network = *nets.netlist;
+        QCOMPARE(session.document(), before);
+        QVERIFY(!session.dirty() && !session.canRedo());
+
+        enum class Interruption { TrackMove, DirectMove, DirectRotation };
+        for (const auto kind : {Interruption::TrackMove, Interruption::DirectMove, Interruption::DirectRotation}) {
+            switch (kind) {
+            case Interruption::TrackMove:
+                QVERIFY(session.moveTrack({pt::PrimitiveKind::Track, 0}, session.revision(), {10, 0}));
+                break;
+            case Interruption::DirectMove:
+                QVERIFY(session.moveComponent(line, session.revision(), {20, 0}));
+                break;
+            case Interruption::DirectRotation:
+                QVERIFY(session.rotateComponent(line, session.revision(), {20, 0}, 1));
+                break;
+            }
+            QVERIFY(!check(network).ready());
+            QVERIFY(session.undo() && !session.dirty() && session.canRedo());
+            const auto restored = check(network);
+            QVERIFY2(restored.ready(), qPrintable(restored.error()));
+        }
+        const auto resumed = check(network);
+        QVERIFY2(resumed.ready(), qPrintable(resumed.error()));
+        QVERIFY2(resumed.apply(session, network, &error), qPrintable(error));
+        QCOMPARE(session.document()->pads.at(1).center, QPointF(200, 200));
+        QVERIFY(session.dirty() && !session.canRedo());
+    }
+
+    void sequentialPreviewMatchesSessionOnEveryTurnTriple() {
+        auto bytes = componentPreflightBoardBytes(false);
+        bytes.replace("200 0 40 40 2 0 1 1", "230 10 40 20 2 0 1 1");
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        const auto net = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        QVERIFY(input.succeeded() && net.succeeded());
+        const auto line = input.document->components.at(1).sourceLine;
+        const QPoint shifts[] = {{15, 5}, {-5, 10}, {-10, -15}};
+        const QPointF offsets[] = {{30, 10}, {-10, 30}, {-30, -10}, {10, -30}};
+        using Preflight = pt::ComponentMovePreflight;
+        for (int sequence = 0; sequence < 64; ++sequence) {
+            pt::BoardEditSession session;
+            session.reset(input.document);
+            auto preview = std::make_shared<const Preflight::Preview>(session.original(), session.document(), net.netlist, line);
+            QPointF origin(200, 0);
+            int angle = 0;
+            for (int i = 0; i < 3; ++i) {
+                const int k = (sequence >> (2 * i)) & 3;
+                origin += shifts[i];
+                angle = (angle + k) % 4;
+                const auto report = preview->compare(shifts[i], k);
+                QVERIFY2(report.next, qPrintable(report.restriction));
+                const auto plan = Preflight::check(session, net.netlist, line, shifts[i], k);
+                QVERIFY2(plan.ready(), qPrintable(plan.error()));
+                QVERIFY(plan.apply(session, net.netlist));
+                preview = report.next;
+                QCOMPARE(preview->steps(), quint64(i + 1));
+                QCOMPARE(preview->netQuarterTurns(1), angle);
+                for (const auto& board : {preview->document(), session.document()}) {
+                    QCOMPARE(board->components.at(1).origin, origin);
+                    QCOMPARE(board->components.at(1).designatorLabel.direction, angle);
+                    QCOMPARE(board->pads.at(1).center, origin + offsets[angle]);
+                    QCOMPARE(board->pads.at(1).width, angle % 2 ? 20 : 40);
+                }
+            }
+        }
+    }
+
+    void uncheckedHistoryCannotResumeThroughIdenticalGeometry() {
+        const auto input = pt::LegacyPcbReader::parse(componentPreflightBoardBytes(true));
+        const auto nets = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        const auto reloaded = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        QVERIFY(input.succeeded() && nets.succeeded() && reloaded.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto line = session.original()->components.at(1).sourceLine;
+        const auto reject = [&](const auto& network) {
+            const auto before = session.document();
+            const auto revision = session.revision();
+            QVERIFY(!pt::ComponentMovePreflight::check(session, network, line, {}, 1).ready());
+            // 单步只读检查能看到原始几何，应用时仍须重新核实历史来源。
+            const auto single = pt::ComponentMovePreflight::check(session.original(), before, network, line, {}, 1);
+            QVERIFY2(single.ready(), qPrintable(single.error()));
+            QVERIFY(!single.apply(session, network));
+            QCOMPARE(session.document(), before);
+            QCOMPARE(session.revision(), revision);
+        };
+        for (int i = 0; i < 2; ++i) {
+            const auto turn = pt::ComponentMovePreflight::check(session, nets.netlist, line, {}, 2);
+            QVERIFY(turn.ready() && turn.apply(session, nets.netlist));
+        }
+        session.markSaved();
+        reject(reloaded.netlist);
+        QVERIFY(session.moveComponent(line, session.revision(), {10, 0}));
+        QVERIFY(session.moveComponent(line, session.revision(), {-10, 0}));
+        reject(nets.netlist);
+        QVERIFY(session.undo() && session.undo() && !session.dirty());
+        QVERIFY(pt::ComponentMovePreflight::check(session, nets.netlist, line, {}, 1).ready());
+        const pt::PrimitiveId track{pt::PrimitiveKind::Track, 0};
+        QVERIFY(session.moveTrack(track, session.revision(), {5, 0}));
+        QVERIFY(session.moveTrack(track, session.revision(), {-5, 0}));
+        reject(nets.netlist);
+        session.reset(input.document);
+        QVERIFY(pt::ComponentMovePreflight::check(session, reloaded.netlist, line, {}, 1).ready());
+    }
+
     void mixedHistoryFailureDoesNotPublishOrConsumeSequence() {
         auto bytes = componentHistoryBytes();
         const QByteArray values = "100 100 200 200 12 1";

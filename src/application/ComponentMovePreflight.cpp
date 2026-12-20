@@ -92,18 +92,59 @@ ComponentMovePreflight ComponentMovePreflight::check(const std::shared_ptr<const
                                                       const std::shared_ptr<const BoardDocument>& current,
                                                       const std::shared_ptr<const Netlist>& network,
                                                       qsizetype componentLine, QPoint delta, int quarterTurns) {
+    return Preview(original, current, network, componentLine).evaluate(delta, quarterTurns);
+}
+
+ComponentMovePreflight ComponentMovePreflight::check(const BoardEditSession& session,
+                                                      const std::shared_ptr<const Netlist>& network,
+                                                      qsizetype componentLine, QPoint delta, int quarterTurns) {
+    Preview state(session.original(), session.document(), network, componentLine);
+    if (session.document() && session.m_componentMoves) {
+        // 每笔受检事务都要求前缀已经通过；插入普通操作后，只有撤销回该前缀才可继续。
+        const auto& last = session.m_history.at(session.m_position - 1);
+        const auto* move = std::get_if<BoardEditSession::ComponentMove>(&last);
+        if (!move || !network || move->checkedNetwork.lock() != network) {
+            ComponentMovePreflight rejected;
+            rejected.m_error = QStringLiteral("连续预检要求上一笔是同一网表下的受检元件变换。");
+            rejected.m_impact.error = rejected.m_error;
+            return rejected;
+        }
+        state.m_checkedTurns = session.m_componentTurns;
+        state.m_networkDigest = move->networkDigest;
+    }
+    return state.evaluate(delta, quarterTurns);
+}
+
+ComponentMovePreflight::Preview::Preview(std::shared_ptr<const BoardDocument> original,
+                                         std::shared_ptr<const BoardDocument> current,
+                                         std::shared_ptr<const Netlist> network, qsizetype componentLine)
+    : m_original(std::move(original)), m_current(std::move(current)), m_network(std::move(network)),
+      m_line(componentLine) {}
+
+ComponentMovePreflight::Preview::Report ComponentMovePreflight::Preview::compare(QPoint delta, int quarterTurns) const {
+    auto next = std::make_shared<Preview>(*this);
+    const auto result = evaluate(delta, quarterTurns, next.get());
+    return {result.impact(), result.error(), result.ready() ? next : nullptr};
+}
+
+ComponentMovePreflight ComponentMovePreflight::Preview::evaluate(QPoint delta, int quarterTurns, Preview* next) const {
+    const auto& original = m_original;
+    const auto& current = m_current;
+    const auto& network = m_network;
     ComponentMovePreflight result;
     const auto fail = [&](const QString& reason) {
         result.m_error = reason;
         if (!result.m_impact.declaredPads && result.m_impact.error.isEmpty()) result.m_impact.error = reason;
         return result;
     };
-    if (!current || componentLine <= 0 || !network)
+    if (!current || m_line <= 0 || !network)
         return fail(QStringLiteral("缺少板图、有效元件行或活动网表。"));
+    if (m_checkedTurns && network->sha256 != m_networkDigest)
+        return fail(QStringLiteral("连续预检的网表摘要已改变。"));
     if (quarterTurns < 0 || quarterTurns > 3 || (!quarterTurns && delta.isNull()))
         return fail(QStringLiteral("转角无效，或位移与转角同时为零。"));
     qsizetype index = 0;
-    while (index < current->components.size() && current->components[index].sourceLine != componentLine) ++index;
+    while (index < current->components.size() && current->components[index].sourceLine != m_line) ++index;
     if (index == current->components.size()) return fail(QStringLiteral("找不到该原始元件行。"));
     // 即使不在预检范围，仍保留原有的只读铜比较，不把两种结果互相替代。
     result.m_impact = compareComponentCopper(*current, index, delta, *network, {}, quarterTurns);
@@ -119,27 +160,36 @@ ComponentMovePreflight ComponentMovePreflight::check(const std::shared_ptr<const
     if (impact.uncertainPairs) return fail(QStringLiteral("原位或目标有无法确定的焊盘对。"));
     if (impact.addedCrossNet || impact.removedCrossNet || impact.lostSameNet || impact.gainedSameNet)
         return fail(QStringLiteral("变换会改变声明焊盘之间的连接。"));
-    if (const auto base = LegacyPcbWriter::prepare(*original, *current); !base.succeeded()) return fail(base.error);
+    {
+        const auto base = m_checkedTurns ? LegacyPcbWriter::prepareComponentState(*original, *current, *m_checkedTurns)
+                                         : LegacyPcbWriter::prepare(*original, *current);
+        if (!base.succeeded()) return fail(base.error);
+    }
     if (const auto reason = checkFields(*original); !reason.isEmpty()) return fail(reason);
     if (const auto reason = checkIsolation(*current, index); !reason.isEmpty()) return fail(QStringLiteral("原位：") + reason);
     BoardDocument target = *current;
     if (!transformComponentGeometry(target, index, delta, quarterTurns)) return fail(QStringLiteral("变换后坐标无效。"));
     if (const auto reason = checkIsolation(target, index); !reason.isEmpty()) return fail(QStringLiteral("目标：") + reason);
-    // 普通 prepare 已排除当前元件的净变化，只有目标实例相对原板转动。
-    QList<int> turns;
+    auto turns = m_checkedTurns.value_or(QList<int>{});
     if (quarterTurns) {
-        turns.fill(0, target.components.size());
-        turns[index] = quarterTurns;
+        if (turns.isEmpty()) turns.fill(0, target.components.size());
+        turns[index] = (turns.at(index) + quarterTurns) % 4;
     }
     const auto output = LegacyPcbWriter::prepareComponentState(*original, target, turns);
     if (!output.succeeded()) return fail(output.error);
+    if (next) {
+        next->m_current = std::make_shared<const BoardDocument>(std::move(target));
+        next->m_checkedTurns = std::move(turns);
+        next->m_networkDigest = network->sha256;
+        ++next->m_steps;
+    }
     result.m_original = original;
     result.m_current = current;
     result.m_network = network;
     result.m_boardDigest = original->sha256;
     result.m_networkDigest = network->sha256;
     result.m_revision = current->workingRevision;
-    result.m_line = componentLine;
+    result.m_line = m_line;
     result.m_delta = delta;
     result.m_quarterTurns = quarterTurns;
     return result;
@@ -154,12 +204,11 @@ bool ComponentMovePreflight::apply(BoardEditSession& session, const std::shared_
         if (error) *error = ready() ? QStringLiteral("预检的板图、网表或修订已失效。") : m_error;
         return false;
     }
-    const auto fresh = check(session.original(), session.document(), network, m_line, m_delta, m_quarterTurns);
+    const auto fresh = check(session, network, m_line, m_delta, m_quarterTurns);
     if (!fresh.ready()) {
         if (error) *error = fresh.error();
         return false;
     }
-    if (m_quarterTurns) return session.rotateComponent(m_line, m_revision, m_delta, m_quarterTurns, error);
-    return session.moveComponent(m_line, m_revision, m_delta, error);
+    return session.transformComponent(m_line, m_revision, m_delta, m_quarterTurns, error, network);
 }
 }

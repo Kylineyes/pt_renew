@@ -656,6 +656,73 @@ private slots:
         QCOMPARE(result->text(), counts);
         QVERIFY(!session.dirty() && !session.canUndo());
     }
+    void sequentialPreviewChangesOnlyItsOwnBase() {
+        const auto pcb = pt::LegacyPcbReader::parse(
+            "PCB FILE 4\nCOMP\nU1\nDIP\nV\n0 0 10 0 1 7\n10 5 10 0 1 7\n0 0 2 2 2\nCP\n0 0 60 20 2 0 1 1\n1\nENDCOMP\n"
+            "COMP\nU2\nDIP\nV\n200 0 10 0 1 7\n200 0 10 0 1 7\n200 0 2 2 2\nCP\n200 0 20 20 2 0 1 1\n1\nENDCOMP\n"
+            "FT\n-50 35 50 35 10 1\nFT\n500 0 600 0 10 1\nENDPCB\n");
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        const pt::PrimitiveId line{pt::PrimitiveKind::Track, 1};
+        QVERIFY(session.moveTrack(line, session.revision(), {10, 0}));
+        QVERIFY(session.deleteTrack(line, session.revision()) && session.undo());
+        const auto before = session.document();
+        pt::ComponentPreviewDialog dialog(session.original(), before, 0, net.netlist, nullptr);
+        auto* angle = dialog.findChild<QComboBox*>(QStringLiteral("componentRotation"));
+        auto* dy = dialog.findChild<QLineEdit*>(QStringLiteral("componentDy"));
+        auto* check = dialog.findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+        auto* advance = dialog.findChild<QPushButton*>(QStringLiteral("componentAdvance"));
+        auto* reset = dialog.findChild<QPushButton*>(QStringLiteral("componentReset"));
+        auto* base = dialog.findChild<QLabel*>(QStringLiteral("componentBase"));
+        auto* labels = dialog.findChild<QLabel*>(QStringLiteral("componentTargetLabels"));
+        auto* policy = dialog.findChild<QLabel*>(QStringLiteral("componentMoveConditions"));
+        auto* limits = dialog.findChild<QLabel*>(QStringLiteral("componentLimits"));
+        QVERIFY(angle && dy && check && advance && reset && base && labels && policy && limits);
+        const auto initial = base->text(), range = limits->text();
+        QVERIFY(!advance->isEnabled());
+        angle->setCurrentIndex(1);
+        dy->setText(QStringLiteral("-1"));
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        dy->clear();
+        dy->setText(QStringLiteral("-1"));
+        QVERIFY(!advance->isEnabled());
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+        QVERIFY(!advance->isEnabled() && !check->isEnabled());
+        QCOMPARE(angle->currentIndex(), 0);
+        QCOMPARE(dy->text(), QStringLiteral("0"));
+        QVERIFY(base->text().contains(QStringLiteral("已试摆 1 步")) && base->text().contains(QStringLiteral("(0, -1)")));
+        QVERIFY(base->text().contains(QStringLiteral("累计位移 (0, -1) mil，逆时针 90°")));
+        QVERIFY(labels->text().contains(QStringLiteral("(-5, 9) 1→1")));
+        QVERIFY(limits->text() != range);
+        dy->setText(QStringLiteral("1"));
+        check->click();
+        QTRY_VERIFY(policy->text().contains(QStringLiteral("目标：")));
+        QVERIFY(!advance->isEnabled());
+        angle->setCurrentIndex(1);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+        QVERIFY(base->text().contains(QStringLiteral("已试摆 2 步")));
+        QVERIFY(base->text().contains(QStringLiteral("累计位移 (0, 0) mil，逆时针 180°")));
+        QVERIFY(labels->text().contains(QStringLiteral("(-10, -5) 2→2")));
+        angle->setCurrentIndex(2);
+        check->click();
+        reset->click();
+        QCOMPARE(base->text(), initial);
+        QCOMPARE(limits->text(), range);
+        angle->setCurrentIndex(2);
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY(!advance->isEnabled() && !policy->text().contains(QStringLiteral("符合")));
+        QVERIFY(labels->text().contains(QStringLiteral("(-10, -5) 0→2")));
+        QCOMPARE(session.document(), before);
+        QCOMPARE(session.revision(), before->workingRevision);
+        QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
+    }
     void emptyBoardAndTextFocus() {
         pt::MainWindow window; expose(window);
         auto* canvas=window.findChild<pt::BoardCanvas*>(); canvas->setDocument(board());

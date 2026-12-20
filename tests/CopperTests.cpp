@@ -63,6 +63,20 @@ QByteArray crossNetBoard(int dx,int dy,int secondLayer=1) {
     addPad(3,0,0,1); addPad(4,dx+100,dy,secondLayer);
     return data+"NETDEF\nZ\n(\nU1-1\nU3-1\n)\nNETDEF\nA\n(\nU2-1\nU4-1\n)\nENDPCB\n";
 }
+void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::shared_ptr<const pt::Netlist>& network,
+                                   const pt::ComponentMovePreflight& plan) {
+    const auto before = session.document();
+    const auto revision = session.revision();
+    const bool canUndo = session.canUndo(), canRedo = session.canRedo(), dirty = session.dirty();
+    QString error;
+    QVERIFY(!plan.apply(session, network, &error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(session.document() == before);
+    QCOMPARE(session.revision(), revision);
+    QCOMPARE(session.canUndo(), canUndo);
+    QCOMPARE(session.canRedo(), canRedo);
+    QCOMPARE(session.dirty(), dirty);
+}
 }
 class CopperTests final:public QObject {
     Q_OBJECT
@@ -619,6 +633,104 @@ private slots:
         QCOMPARE(impact.lostSameNet, 0);
         QCOMPARE(impact.gainedSameNet, 0);
         QCOMPARE(impact.uncertainPairs, 0);
+    }
+    void componentSequenceUsesCurrentPoseForIsolation() {
+        auto bytes = rotationPreflightPcb(500);
+        bytes.replace("ENDPCB", "FT\n405 225 405 235 10 1\nENDPCB");
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        const auto net = pt::LegacyNetlistReader::parse(netBytes());
+        QVERIFY(input.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto line = input.document->components[1].sourceLine;
+        const auto check = [&](QPoint delta, int turns) {
+            return pt::ComponentMovePreflight::check(session, net.netlist, line, delta, turns);
+        };
+        QString error;
+        const auto first = check({300, 200}, 1);
+        QVERIFY2(first.ready(), qPrintable(first.error()));
+        QVERIFY2(first.apply(session, net.netlist, &error), qPrintable(error));
+        QCOMPARE(session.document()->components[1].origin, QPointF(500, 200));
+        QCOMPARE(session.document()->pads[1].center, QPointF(500, 260));
+        QCOMPARE(session.document()->pads[1].width, 20);
+
+        // 再转 90° 并平移后，横盘左缘恰好碰到 FT 外框；横移多 1 mil 即隔离。
+        const auto blocked = check({10, 30}, 1);
+        QVERIFY(!blocked.ready());
+        QVERIFY2(blocked.error().startsWith(QStringLiteral("目标：")), qPrintable(blocked.error()));
+        QVERIFY(blocked.impact().error.isEmpty());
+        QCOMPARE(blocked.impact().gainedSameNet, 0);
+        verifyComponentPlanNotApplied(session, net.netlist, blocked);
+        const auto second = check({11, 30}, 1);
+        QVERIFY2(second.ready(), qPrintable(second.error()));
+        QVERIFY2(second.apply(session, net.netlist, &error), qPrintable(error));
+        QCOMPARE(session.document()->components[1].origin, QPointF(511, 230));
+        QCOMPARE(session.document()->pads[1].center, QPointF(451, 230));
+        QCOMPARE(session.document()->pads[1].width, 80);
+        QCOMPARE(session.document()->pads[1].height, 20);
+
+        const auto back = check({-311, -230}, 2);
+        QVERIFY2(back.ready(), qPrintable(back.error()));
+        QVERIFY2(back.apply(session, net.netlist, &error), qPrintable(error));
+        QCOMPARE(session.document()->components[1].origin, QPointF(200, 0));
+        QCOMPARE(session.document()->pads[1].center, QPointF(260, 0));
+        QVERIFY(check({300, 200}, 1).ready());
+    }
+    void componentSequenceUsesOtherMovedComponentForCopper() {
+        const auto input = pt::LegacyPcbReader::parse(rotationPreflightPcb());
+        const auto net = pt::LegacyNetlistReader::parse(netBytes());
+        QVERIFY(input.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto u1 = input.document->components[0].sourceLine;
+        const auto u2 = input.document->components[1].sourceLine;
+        QString error;
+        const auto first = pt::ComponentMovePreflight::check(session, net.netlist, u1, {0, 200});
+        QVERIFY2(first.ready(), qPrintable(first.error()));
+        QVERIFY2(first.apply(session, net.netlist, &error), qPrintable(error));
+        QCOMPARE(session.document()->pads[0].center, QPointF(200, 309));
+
+        // U2 转后盘心在 (200,260)，只与 U1 的新位置重叠；不平移则与 U1 的旧位置重叠。
+        const auto blocked = pt::ComponentMovePreflight::check(session, net.netlist, u2, {0, 200}, 1);
+        QVERIFY(!blocked.ready());
+        QVERIFY2(blocked.impact().error.isEmpty(), qPrintable(blocked.impact().error));
+        QCOMPARE(blocked.impact().gainedSameNet, 1);
+        QCOMPARE(blocked.impact().lostSameNet, 0);
+        verifyComponentPlanNotApplied(session, net.netlist, blocked);
+        const auto old = pt::ComponentMovePreflight::check(session.original(), session.document(), net.netlist, u2, {}, 1);
+        QVERIFY(!old.ready());
+        const auto second = pt::ComponentMovePreflight::check(session, net.netlist, u2, {}, 1);
+        QVERIFY2(second.ready(), qPrintable(second.error()));
+        QCOMPARE(second.impact().gainedSameNet, 0);
+        QVERIFY2(second.apply(session, net.netlist, &error), qPrintable(error));
+        QCOMPARE(session.document()->pads[1].center, QPointF(200, 60));
+        QCOMPARE(session.document()->pads[0].center, QPointF(200, 309));
+    }
+    void componentSequenceUsesOnlySurvivingTracks() {
+        auto bytes = pcbBytes();
+        bytes.replace("ENDPCB", "FT\n190 200 210 200 10 1\nENDPCB");
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        const auto net = pt::LegacyNetlistReader::parse(netBytes());
+        QVERIFY(input.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto line = input.document->components[1].sourceLine;
+        const pt::PrimitiveId track{pt::PrimitiveKind::Track, 0};
+        QVERIFY(session.moveTrack(track, session.revision(), {0, 600}));
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 1}, session.revision()));
+        const auto check = [&](int dy) {
+            return pt::ComponentMovePreflight::check(session, net.netlist, line, {0, dy});
+        };
+        const auto first = check(200);
+        QVERIFY2(first.ready(), qPrintable(first.error()));
+        QVERIFY(first.apply(session, net.netlist));
+        const auto blocked = check(400);
+        QVERIFY(blocked.error().startsWith(QStringLiteral("目标：")));
+        verifyComponentPlanNotApplied(session, net.netlist, blocked);
+        const auto back = check(-200);
+        QVERIFY2(back.ready(), qPrintable(back.error()));
+        QVERIFY(back.apply(session, net.netlist));
+        QCOMPARE(session.document()->tracks.first().start, QPointF(0, 600));
     }
     void separatedPadsDoNotBecomeConnectedFromMappingAlone() {
         const auto result=pt::analyzeCopper(board(),netlist());

@@ -93,7 +93,8 @@ bool BoardEditSession::rotateComponent(qsizetype componentLine, quint64 revision
 }
 
 bool BoardEditSession::transformComponent(qsizetype componentLine, quint64 revision, QPointF delta,
-                                          int quarterTurns, QString* error) {
+                                          int quarterTurns, QString* error,
+                                          const std::shared_ptr<const Netlist>& checkedNetwork) {
     if (error) error->clear();
     const auto fail = [error](const QString& message) { if (error) *error = message; return false; };
     if (!m_current || revision != m_revision || !m_identitiesValid || componentLine <= 0)
@@ -104,7 +105,8 @@ bool BoardEditSession::transformComponent(qsizetype componentLine, quint64 revis
     for (qsizetype i = 0; i < components.size(); ++i) {
         const auto& c = components[i];
         if (c.sourceLine == componentLine)
-            return record(ComponentMove{i, componentLine, c.origin, delta, quarterTurns}, error);
+            return record(ComponentMove{i, componentLine, c.origin, delta, quarterTurns, checkedNetwork,
+                                        checkedNetwork ? checkedNetwork->sha256 : QString{}}, error);
     }
     return fail(QStringLiteral("当前板图中没有对应原始行的元件。"));
 }
