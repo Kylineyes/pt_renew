@@ -45,7 +45,7 @@ namespace pt {
 
 static QString trackCreationDescription() {
     return trackPlacementUserEntryAvailable()
-        ? QStringLiteral("Ctrl+N 新建空白板图。仅规范 CRLF 简单板可按 F3 放置 12 mil 自由走线，须明确选择可见顶层或底层。选中后按 Ctrl+E 修改单个端点或换层；按住 Shift 可拖动端点，松开后确认。")
+        ? QStringLiteral("Ctrl+N 新建空白板图。仅规范 CRLF 简单板可按 F3 放置 12 mil 自由走线，须明确选择可见顶层或底层。选中后按 Ctrl+E 修改单个端点或换层，Ctrl+B 分成两段；按住 Shift 可拖动端点，松开后确认。")
         : QStringLiteral("本版不能新增走线。");
 }
 
@@ -510,7 +510,8 @@ void MainWindow::createMenus() {
                     || command.id == QStringLiteral("measure.toggle") || command.id == QStringLiteral("measure.snap")
                     || command.id == QStringLiteral("jump.origin") || command.id == QStringLiteral("delete.track")
                     || command.id == QStringLiteral("edit.undo") || command.id == QStringLiteral("edit.redo")
-                    || command.id == QStringLiteral("edit.track") || command.id == QStringLiteral("place.track");
+                    || command.id == QStringLiteral("edit.track") || command.id == QStringLiteral("place.track")
+                    || command.id == QStringLiteral("move.break");
                 if (canvasShortcut) {
                     action->setShortcutContext(Qt::WidgetShortcut);
                     m_canvas->addAction(action);
@@ -556,7 +557,8 @@ void MainWindow::executeCommand(const QString& id) {
     const auto selection = m_canvas->selection();
     emit commandInvoked(id);
     // 命令通知可以同步换选或重开同一路径；旧命令不能转而编辑新的目标。
-    if (id == QStringLiteral("edit.track") && (!isCurrent(before) || selection != m_canvas->selection())) return;
+    if ((id == QStringLiteral("edit.track") || id == QStringLiteral("move.break"))
+        && (!isCurrent(before) || selection != m_canvas->selection())) return;
     if ((id == QStringLiteral("move.track") || id == QStringLiteral("delete.track"))
         && (before.revision != m_editSession.revision() || selection != m_canvas->selection())) return;
     if (fileCommand && !isCurrent(before)) return;
@@ -592,6 +594,9 @@ void MainWindow::executeCommand(const QString& id) {
         if (confirmDiscard()) clearFileInfo();
     } else if (id == QStringLiteral("edit.track")) {
         editTrackDialog();
+        return;
+    } else if (id == QStringLiteral("move.break")) {
+        splitTrackDialog();
         return;
     } else if (id == QStringLiteral("move.track")) {
         moveTrackDialog();
@@ -891,6 +896,10 @@ void MainWindow::updateEditingActions() {
     m_canvas->setEndpointDragEnabled(simple);
     m_actions.value(QStringLiteral("edit.track"))->setEnabled(simple);
     if (generation != m_editActionsGeneration) return;
+    const bool canSplit = simple && rejection.isEmpty()
+        && BoardEditSession::suggestedSplitPoint(m_editSession.document()->tracks[m_canvas->selection()->index]).has_value();
+    m_actions.value(QStringLiteral("move.break"))->setEnabled(canSplit);
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("move.track"))->setEnabled(editable);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("delete.track"))->setEnabled(editable);
@@ -1104,6 +1113,73 @@ void MainWindow::editTrackDialog(std::optional<TrackEndpoint> dragged, QPointF p
     if (before.original == m_editSession.original() && !m_loading) m_canvas->setFocus(Qt::ShortcutFocusReason);
 }
 
+void MainWindow::splitTrackDialog() {
+    if (!selectedSimpleTrackEditable() || m_confirmingDiscard || !trackPlacementEntryRejection().isEmpty()) return;
+    m_canvas->cancelEndpointDrag();
+    const auto before = fileState();
+    const auto id = *m_canvas->selection();
+    const auto& track = before.document->tracks[id.index];
+    const auto suggested = BoardEditSession::suggestedSplitPoint(track);
+    if (!suggested) return;
+
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("splitTrackDialog"));
+    dialog.setWindowTitle(QStringLiteral("打断自由走线 · %1 · %2 mil").arg(layerName(track.layer)).arg(track.width));
+    auto* layout = new QFormLayout(&dialog);
+    const auto format = [](QPointF p) { return QStringLiteral("(%1, %2)").arg(int(p.x())).arg(int(p.y())); };
+    layout->addRow(new QLabel(QStringLiteral("原走线：%1 → %2 mil").arg(format(track.start), format(track.end)), &dialog));
+    layout->addRow(new QLabel(QStringLiteral("选择线内整数点。两段在此相接，不留缺口。"), &dialog));
+    auto* x = new QLineEdit(QString::number(int(suggested->x())), &dialog);
+    auto* y = new QLineEdit(QString::number(int(suggested->y())), &dialog);
+    x->setObjectName(QStringLiteral("splitX"));
+    y->setObjectName(QStringLiteral("splitY"));
+    layout->addRow(QStringLiteral("分点 X（mil）："), x);
+    layout->addRow(QStringLiteral("分点 Y（mil）："), y);
+    auto* message = new QLabel(&dialog);
+    message->setObjectName(QStringLiteral("splitMessage"));
+    message->setMinimumHeight(message->fontMetrics().lineSpacing() * 2);
+    layout->addRow(message);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    auto* ok = buttons->button(QDialogButtonBox::Ok);
+    ok->setText(QStringLiteral("分成两段"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    layout->addRow(buttons);
+    const auto input = [&]() -> std::optional<QPointF> {
+        bool xOk = false, yOk = false;
+        const QPointF point(x->text().toInt(&xOk), y->text().toInt(&yOk));
+        if (!xOk || !yOk || !BoardEditSession::isSplitPoint(track, point)) return {};
+        return point;
+    };
+    const auto preview = [&] {
+        const auto point = input();
+        ok->setEnabled(point.has_value());
+        message->setText(point ? QStringLiteral("前段：%1 → %2\n后段：%2 → %3").arg(format(track.start), format(*point), format(track.end))
+                               : QStringLiteral("请输入原线段内部的整数坐标，不能选两端。"));
+    };
+    connect(x, &QLineEdit::textChanged, &dialog, preview);
+    connect(y, &QLineEdit::textChanged, &dialog, preview);
+    preview();
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        if (!isCurrent(before) || m_canvas->selection() != id || !selectedSimpleTrackEditable()) {
+            dialog.reject();
+            if (!m_loading) statusBar()->showMessage(QStringLiteral("板图或选择已变化，走线未分段。"), 10000);
+            return;
+        }
+        const auto point = input();
+        if (!point) return;
+        QString error;
+        if (!m_editSession.splitTrack(id, before.revision, *point, &error)) {
+            message->setText(error);
+            return;
+        }
+        publishWorkingDocument();
+        dialog.accept();
+    });
+    dialog.exec();
+    if (before.original == m_editSession.original() && !m_loading) m_canvas->setFocus(Qt::ShortcutFocusReason);
+}
+
 void MainWindow::moveTrackDialog() {
     const auto revision = m_editSession.revision();
     const auto selection = m_canvas->selection();
@@ -1203,8 +1279,13 @@ void MainWindow::updateSelectionInfo() {
             .arg(m_canvas->overlapPosition()>=0?m_canvas->overlapPosition()+1:1)
             .arg(qMax<qsizetype>(1,m_canvas->overlapCount()))
             .arg(layerName(primitiveLayer(*m_canvas->document(),*id))));
-        if (selectedSimpleTrackEditable())
+        if (selectedSimpleTrackEditable()) {
             info += QStringLiteral("\n\nCtrl+E 编辑端点或换层。按住 Shift 拖动单个端点，松开后确认；建议开启网格吸附。");
+            if (m_actions.value(QStringLiteral("move.break"))->isEnabled())
+                info += QStringLiteral("\nCtrl+B 在整数坐标处分成相接的两段。");
+            else if (id == m_canvas->selection() && !BoardEditSession::suggestedSplitPoint(m_canvas->document()->tracks[id->index]))
+                info += QStringLiteral("\n线内没有整数坐标，不能分段。");
+        }
         m_selectionText->setPlainText(info);
         m_selectionDock->show(); m_selectionDock->raise();
     }

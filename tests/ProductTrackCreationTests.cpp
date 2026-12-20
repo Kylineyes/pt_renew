@@ -294,6 +294,73 @@ private slots:
         }
     }
 
+    void splitDialogBindsSelectionAndRevision() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("split.pcb"));
+        const QByteArray other = "FT\r\n0 0 4 3 12 1 1\r\n";
+        const auto raw = header + "FT\r\n15 10 0 0 12 6 1\r\n" + other + endTag;
+        QVERIFY(writeFile(path,raw));
+        pt::MainWindow w; QVERIFY(w.inspectFile(path)); expose(w);
+        auto* c = canvas(w);
+        auto* split = action(w,"move.break");
+        QCOMPARE(split->shortcutContext(),Qt::WidgetShortcut);
+        QVERIFY(c->actions().contains(split)); QVERIFY(!split->isEnabled());
+        const pt::PrimitiveId first{pt::PrimitiveKind::Track,0}, second{pt::PrimitiveKind::Track,1};
+        QVERIFY(c->focusPrimitive(second)); QVERIFY(!split->isEnabled());
+        QVERIFY(c->focusPrimitive(first)); QVERIFY(split->isEnabled());
+        const auto initial = w.editSession().revision();
+        QTimer guard;
+        connect(&guard,&QTimer::timeout,&w,[]{ if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->reject(); });
+        guard.start(1500);
+        const auto reenter = connect(&w, &pt::MainWindow::commandInvoked, &w, [&](const QString& id) {
+            if (id == QStringLiteral("move.break")) c->focusPrimitive(second);
+        });
+        split->trigger(); disconnect(reenter);
+        QCOMPARE(c->selection(),std::optional<pt::PrimitiveId>(second));
+        for (int pass : {0,1,2,3,4}) {
+            QVERIFY(c->focusPrimitive(first)); QVERIFY(split->isEnabled());
+            bool seen = false;
+            QTimer::singleShot(0,&w,[&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != QStringLiteral("splitTrackDialog")) return;
+                seen = true;
+                auto* x = dialog->findChild<QLineEdit*>(QStringLiteral("splitX"));
+                auto* y = dialog->findChild<QLineEdit*>(QStringLiteral("splitY"));
+                auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                QCOMPARE(x->text(),QStringLiteral("9")); QCOMPARE(y->text(),QStringLiteral("6"));
+                QVERIFY(ok->isEnabled());
+                x->setText(QStringLiteral("6.25")); QVERIFY(!ok->isEnabled());
+                x->setText(QStringLiteral("6")); QVERIFY(!ok->isEnabled());
+                y->setText(QStringLiteral("4")); QVERIFY(ok->isEnabled());
+                const auto message = dialog->findChild<QLabel*>(QStringLiteral("splitMessage"))->text();
+                QVERIFY(message.contains(QStringLiteral("(15, 10) → (6, 4)")));
+                QVERIFY(message.contains(QStringLiteral("(6, 4) → (0, 0)")));
+                if (pass == 0) { dialog->reject(); return; }
+                if (pass == 1) QVERIFY(c->focusPrimitive(second));
+                if (pass == 2) c->setLayerVisible(6,false);
+                if (pass == 3) QVERIFY(w.saveAsFile(dir.filePath(QStringLiteral("during.pcb"))));
+                ok->click();
+            });
+            if (pass == 0) QTest::keyClick(c,Qt::Key_B,Qt::ControlModifier);
+            else split->trigger();
+            QApplication::processEvents(); QVERIFY(seen);
+            if (pass == 2) c->setLayerVisible(6,true);
+            if (pass != 4) { QCOMPARE(w.editSession().revision(),initial); QVERIFY(!w.editSession().dirty()); }
+        }
+        QCOMPARE(w.editSession().revision(),initial+1);
+        QCOMPARE(w.editSession().document()->tracks.size(),3);
+        QVERIFY(!c->selection()); QVERIFY(!split->isEnabled());
+        QVERIFY(!w.saveAsFile(path)); QVERIFY(w.editSession().dirty());
+        const auto output = dir.filePath(QStringLiteral("out.pcb"));
+        QVERIFY(w.saveAsFile(output));
+        QCOMPARE(readFile(output),header + "FT\r\n15 10 6 4 12 6 1\r\n" + other + "FT\r\n6 4 0 0 12 6 1\r\n" + endTag);
+        QCOMPARE(readFile(path),raw);
+        action(w,"edit.undo")->trigger(); QCOMPARE(w.editSession().document()->tracks.size(),2);
+        QVERIFY(!w.editSession().canUndo()); QVERIFY(w.editSession().dirty());
+        action(w,"edit.redo")->trigger(); QVERIFY(!w.editSession().dirty());
+        QVERIFY(w.inspectFile(output)); QVERIFY(c->focusPrimitive(first)); QVERIFY(split->isEnabled());
+    }
+
     void newDrawSaveReopen() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         pt::MainWindow w; expose(w);
@@ -815,7 +882,16 @@ private slots:
         pt::MainWindow w; QVERIFY(w.inspectFile(path));
         checkUnavailable(w, QStringLiteral("200000"));
         QVERIFY(canvas(w)->focusPrimitive({pt::PrimitiveKind::Track, 0}));
+        auto* split = action(w, "move.break");
+        QVERIFY(!split->isEnabled());
+        pt::BoardEditSession session;
+        session.reset(w.editSession().original());
+        const auto full = session.document();
+        QVERIFY(!session.splitTrack({pt::PrimitiveKind::Track,0},session.revision(),{1000,1010}));
+        QCOMPARE(session.document(),full); QVERIFY(!session.canUndo());
         QVERIFY(w.deleteSelectedTrack());
+        QVERIFY(canvas(w)->focusPrimitive({pt::PrimitiveKind::Track, 0}));
+        QVERIFY(split->isEnabled());
         auto* place = action(w, "place.track");
         QVERIFY(place->isEnabled());
         action(w, "edit.undo")->trigger();

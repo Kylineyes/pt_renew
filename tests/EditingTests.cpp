@@ -419,6 +419,197 @@ private slots:
         compareTrack(session.document()->tracks[1],input.document->tracks[1]);
     }
 
+    void trackSplitPreservesIdentityAndAtomicHistory_data() {
+        QTest::addColumn<int>("layer");
+        QTest::newRow("顶层") << 1;
+        QTest::newRow("底层") << 6;
+    }
+    void trackSplitPreservesIdentityAndAtomicHistory() {
+        QFETCH(int,layer);
+        auto bytes=endpointBoardBytes();
+        if (layer==6) bytes.replace("12 1 1\r\n","12 6 1\r\n");
+        const auto input=pt::LegacyPcbReader::parse(bytes); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        const auto original=session.original()->tracks;
+        QCOMPARE(original.size(),2);
+        const auto& neighbor=original[0];
+        const auto& loaded=original[1];
+        QCOMPARE(loaded.identity.kind,pt::TrackIdentity::Kind::Loaded);
+        QCOMPARE(neighbor.start,loaded.start); QCOMPARE(neighbor.end,loaded.end);
+        QVERIFY(neighbor.identity!=loaded.identity);
+        const auto compareWorking=[&](const QList<pt::Track>& expected) {
+            const auto& working=session.document()->tracks;
+            QCOMPARE(working.size(),expected.size());
+            QCOMPARE(session.document()->workingRevision,session.revision());
+            for (qsizetype i=0; i<expected.size(); ++i) compareTrack(working[i],expected[i]);
+        };
+
+        const QPointF firstPoint(220,260), secondPoint(310,380);
+        const auto initialRevision=session.revision();
+        QVERIFY(session.splitTrack({pt::PrimitiveKind::Track,1},initialRevision,firstPoint));
+        QCOMPARE(session.revision(),initialRevision+1);
+        QCOMPARE(session.document()->tracks.size(),3);
+        const auto firstId=session.document()->tracks[2].identity;
+        QCOMPARE(firstId.kind,pt::TrackIdentity::Kind::Created);
+        QVERIFY(firstId.valid());
+        auto first=original;
+        first[1].end=firstPoint;
+        first.append(pt::Track{firstPoint,loaded.end,12,layer,{}, {},firstId});
+        compareWorking(first);
+        QVERIFY(session.dirty() && session.canUndo() && !session.canRedo());
+        QVERIFY(session.undo());
+        QCOMPARE(session.revision(),initialRevision+2);
+        QVERIFY(!session.dirty() && !session.canUndo() && session.canRedo());
+        compareWorking(original);
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(),initialRevision+3);
+        compareWorking(first);
+        session.markSaved();
+        QVERIFY(!session.dirty());
+
+        const pt::PrimitiveId firstTail{pt::PrimitiveKind::Track,2};
+        const auto firstRevision=session.revision();
+        QVERIFY(session.splitTrack(firstTail,firstRevision,secondPoint));
+        QCOMPARE(session.revision(),firstRevision+1);
+        QCOMPARE(session.document()->tracks.size(),4);
+        const auto secondId=session.document()->tracks[3].identity;
+        QCOMPARE(secondId.kind,pt::TrackIdentity::Kind::Created);
+        QVERIFY(secondId.valid() && secondId!=firstId);
+        auto second=first;
+        second[2].end=secondPoint;
+        second.append(pt::Track{secondPoint,loaded.end,12,layer,{}, {},secondId});
+        compareWorking(second);
+        QVERIFY(session.dirty());
+        QVERIFY(session.undo());
+        QCOMPARE(session.revision(),firstRevision+2);
+        QVERIFY(!session.dirty() && session.canRedo());
+        compareWorking(first);
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(),firstRevision+3);
+        QVERIFY(session.dirty() && !session.canRedo());
+        compareWorking(second);
+
+        session.markSaved();
+        QVERIFY(!session.dirty());
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && session.canRedo());
+        // 重做分支被同一几何操作替换时，旧序号与旧保存点仍不可复用。
+        const auto branchRevision=session.revision();
+        QVERIFY(session.splitTrack(firstTail,branchRevision,secondPoint));
+        QCOMPARE(session.revision(),branchRevision+1);
+        QVERIFY(session.dirty() && !session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),4);
+        const auto branchId=session.document()->tracks[3].identity;
+        QCOMPARE(branchId.kind,pt::TrackIdentity::Kind::Created);
+        QVERIFY(branchId.valid() && branchId!=firstId && branchId!=secondId);
+        second[3].identity=branchId;
+        compareWorking(second);
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && session.canRedo());
+        compareWorking(first);
+        QVERIFY(session.redo());
+        QVERIFY(session.dirty() && !session.canRedo());
+        compareWorking(second);
+        QCOMPARE(session.original()->tracks.size(),2);
+        for (qsizetype i=0; i<original.size(); ++i) compareTrack(session.original()->tracks[i],original[i]);
+    }
+
+    void splitPointMatchesEnumeratedLattice() {
+        for (int dx = -8; dx <= 8; ++dx) for (int dy = -8; dy <= 8; ++dy) {
+            pt::Track track;
+            track.start = {-13,9};
+            track.end = track.start + QPointF(dx,dy);
+            QList<QPointF> interior;
+            // 分母取非零主轴长度，逐格枚举另一轴也能整除的点。
+            const auto steps = qMax(qAbs(dx),qAbs(dy));
+            for (int i = 1; i < steps; ++i) {
+                if ((dx*i) % steps || (dy*i) % steps) continue;
+                interior.append(track.start + QPointF(dx*i / steps,dy*i / steps));
+            }
+            const auto suggestion = pt::BoardEditSession::suggestedSplitPoint(track);
+            QCOMPARE(suggestion.has_value(),!interior.isEmpty());
+            if (suggestion) QCOMPARE(*suggestion,interior[(interior.size()-1)/2]);
+            for (int x = -8; x <= 8; ++x) for (int y = -8; y <= 8; ++y) {
+                const auto point = track.start + QPointF(x,y);
+                QCOMPARE(pt::BoardEditSession::isSplitPoint(track,point),interior.contains(point));
+            }
+        }
+    }
+
+    void trackSplitAcceptsLargeCoordinateDifferences() {
+        const auto input=pt::LegacyPcbReader::parse(
+            "PCB FILE 4\r\nFT\r\n1000000 -1000000 -1000000 999998 12 6 1\r\nENDPCB\r\n");
+        QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        const QPointF point(0,-1);
+        const auto revision=session.revision();
+        QVERIFY(session.splitTrack({pt::PrimitiveKind::Track,0},revision,point));
+        QCOMPARE(session.revision(),revision+1);
+        QCOMPARE(session.document()->tracks.size(),2);
+        QCOMPARE(session.document()->tracks[0].start,QPointF(1000000,-1000000));
+        QCOMPARE(session.document()->tracks[0].end,point);
+        QCOMPARE(session.document()->tracks[1].start,point);
+        QCOMPARE(session.document()->tracks[1].end,QPointF(-1000000,999998));
+    }
+
+    void rejectedTrackSplitPreservesRedo_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QPointF>("point");
+        QTest::addColumn<bool>("stale");
+        const auto canonical=endpointBoardBytes();
+        const auto withSecondRecord=[](const QByteArray& fields) {
+            return QByteArrayLiteral("PCB FILE 4\r\nFT\r\n100 100 400 500 12 1 1\r\nFT\r\n")
+                + fields + "\r\nENDPCB\r\n";
+        };
+        const QPointF interior(250,300);
+        QTest::newRow("起点") << canonical << QPointF(100,100) << false;
+        QTest::newRow("终点") << canonical << QPointF(400,500) << false;
+        QTest::newRow("线外") << canonical << QPointF(250,301) << false;
+        QTest::newRow("共线非整数横坐标") << canonical << QPointF(250.75,301) << false;
+        QTest::newRow("共线非整数纵坐标") << withSecondRecord("100 100 500 400 12 1 1") << QPointF(301,250.75) << false;
+        QTest::newRow("越界") << canonical << QPointF(750100,1000100) << false;
+        QTest::newRow("反向延长") << canonical << QPointF(25,0) << false;
+        QTest::newRow("正向延长") << canonical << QPointF(475,600) << false;
+        QTest::newRow("旧修订") << canonical << interior << true;
+        // 分点在包围盒内，但与原线的整数叉积绝对值为 1。
+        QTest::newRow("叉积绝对值为一") << withSecondRecord("-1000000 -1000000 999999 999998 12 6 1")
+            << QPointF(999998,999997) << false;
+        auto lf=canonical; lf.replace("\r\n","\n");
+        QTest::newRow("非规范换行") << lf << interior << false;
+        QTest::newRow("非规范空格") << withSecondRecord("100  100 400 500 12 1 1") << interior << false;
+        QTest::newRow("六字段") << withSecondRecord("100 100 400 500 12 1") << interior << false;
+        QTest::newRow("非规范附加值") << withSecondRecord("100 100 400 500 12 1 42") << interior << false;
+        QTest::newRow("非规范线宽") << withSecondRecord("100 100 400 500 10 1 1") << interior << false;
+        QTest::newRow("非规范层") << withSecondRecord("100 100 400 500 12 2 1") << interior << false;
+    }
+    void rejectedTrackSplitPreservesRedo() {
+        QFETCH(QByteArray,bytes);
+        QFETCH(QPointF,point);
+        QFETCH(bool,stale);
+        const auto input=pt::LegacyPcbReader::parse(bytes); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        QCOMPARE(session.document()->tracks.size(),2);
+        // 先移动另一条线，让非规范来源也有可核对的重做与保存点。
+        QVERIFY(session.moveTrack({pt::PrimitiveKind::Track,0},session.revision(),{20,30}));
+        const auto saved=session.document();
+        const auto staleRevision=session.revision();
+        session.markSaved();
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        const auto current=session.document();
+        const auto revision=session.revision();
+        QVERIFY(revision!=staleRevision);
+        QVERIFY(!session.splitTrack({pt::PrimitiveKind::Track,1},stale ? staleRevision : revision,point));
+        QCOMPARE(session.document(),current);
+        QCOMPARE(session.revision(),revision);
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(),revision+1);
+        QVERIFY(!session.dirty() && session.canUndo() && !session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),2);
+        for (qsizetype i=0; i<saved->tracks.size(); ++i) compareTrack(session.document()->tracks[i],saved->tracks[i]);
+    }
+
     void boundaryCoordinatesAndLargeBoardHistory() {
         auto board=std::make_shared<pt::BoardDocument>();
         board->tracks.fill({{0,0},{10,10},10,1},200000);

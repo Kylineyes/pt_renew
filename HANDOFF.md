@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：0.13 合并包 `14981d6b` 已验，未打标签。0.14 端点拖动与换层 `39bf2faa` 已验，043 待改宽及原版往返。未启 H2。
+[进度](PROGRESS.md)：0.13 合并包 `14981d6b` 已验，未打标签。0.14 分段 `303708f6` 已验，043 待 14/20 mil 与原版往返。未启 H2。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：`alpha13-final/` 合并包；`alpha14/` 单端、`alpha14b/` 换层拖动。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：`alpha13-final/` 合并包；`alpha14{,b,c}/` 单端、换层拖动、分段。旧回放 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 

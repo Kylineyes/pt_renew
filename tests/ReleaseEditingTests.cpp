@@ -50,6 +50,7 @@ private slots:
         if (!body.isEmpty()) {
             QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 0}));
             QVERIFY(window.findChild<QAction*>(QStringLiteral("move.track"))->isEnabled());
+            QVERIFY(!window.findChild<QAction*>(QStringLiteral("move.break"))->isEnabled());
             QVERIFY(!window.findChild<QAction*>(QStringLiteral("edit.track"))->isEnabled());
             QSignalSpy drops(canvas, &pt::BoardCanvas::endpointDropped);
             QTest::mousePress(canvas, Qt::LeftButton, Qt::ShiftModifier, canvas->boardToScreen({1000,1000}).toPoint());
