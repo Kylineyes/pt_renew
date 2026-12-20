@@ -44,7 +44,7 @@ class PackageTests(unittest.TestCase):
         self.exe = image(dll=False)
         self.digest = hashlib.sha256(self.exe).hexdigest()
         info = dict(build_commit='b' * 40, build_tree='c' * 40, version=release.VERSION, architecture='windows-x64',
-                    qt_version=release.QT_VERSION, executable_sha256=self.digest)
+                    qt_version=release.QT_VERSION, executable_sha256=self.digest, track_creation=False)
         receipt = json.dumps(dict(info, qt_core_sha256=hashlib.sha256(image()).hexdigest())).encode()
         info['build_receipt_sha256'] = hashlib.sha256(receipt).hexdigest()
         self.files = {
@@ -208,12 +208,12 @@ class PackageTests(unittest.TestCase):
         build = self.root / 'build'
         header = build / 'generated/application/Version.h'
         header.parent.mkdir(parents=True)
-        header.write_text(f'inline constexpr char ApplicationVersion[] = "{release.VERSION}";', encoding='utf-8')
+        header.write_text(f'#define PT_RENEW_TRACK_CREATION 0\ninline constexpr char ApplicationVersion[] = "{release.VERSION}";', encoding='utf-8')
         (build / 'pt-renew.exe').write_bytes(self.exe)
         (self.root / 'bin').mkdir()
         (self.root / 'bin/Qt6Core.dll').write_bytes(self.files['Qt6Core.dll'])
         (build / 'generated/release-config.txt').write_text(
-            f'version={release.VERSION}\nconfiguration=Release\nqt_version={release.QT_VERSION}\n'
+            f'version={release.VERSION}\nconfiguration=Release\ntrack_creation=OFF\nqt_version={release.QT_VERSION}\n'
             f'qt_dir={self.root / "lib/cmake/Qt6"}\ncompiler=MSVC\ncompiler_version=19.44.35230.0\n'
             'toolset=14.44.35207\nwindows_sdk=10.0.26100.0\\\n', encoding='utf-8')
         with patch.object(release, 'git', return_value='c' * 40):
@@ -259,6 +259,24 @@ class PackageTests(unittest.TestCase):
                     rejected(expected=release.sha256(receipt))
             receipt.unlink()
             rejected()
+
+    def test_rejects_track_creation_in_archive(self):
+        info = json.loads(self.files['release-info.json'])
+        self.files['release-info.json'] = json.dumps({**info, 'track_creation': True}).encode()
+        with self.assertRaisesRegex(ValueError, '元数据'):
+            self.build()
+
+    def test_rejects_track_creation_in_configuration_or_header(self):
+        build, _ = self.candidate()
+        for name, field, changed in [('release-config.txt', 'track_creation=OFF', 'track_creation=ON'),
+                                     ('application/Version.h', 'TRACK_CREATION 0', 'TRACK_CREATION 1')]:
+            path = build / 'generated' / name
+            original = path.read_text(encoding='utf-8')
+            path.write_text(original.replace(field, changed), encoding='utf-8')
+            with self.subTest(name=name), patch.object(release, 'git', return_value='c' * 40), \
+                    self.assertRaisesRegex(ValueError, '禁用新增走线'):
+                release.build_facts(build, self.root.resolve(), 'b' * 40)
+            path.write_text(original, encoding='utf-8')
 
     def test_failed_or_reused_build_never_issues_receipt(self):
         build = self.root / 'new'

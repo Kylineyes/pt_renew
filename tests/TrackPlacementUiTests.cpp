@@ -54,11 +54,12 @@ private slots:
         QVERIFY(writeBoard(m_path));
     }
     void unsupportedBoardKeepsProductEntryClosed() {
-        QVERIFY(pt::trackPlacementUserEntryAvailable());
         pt::MainWindow window; QVERIFY(window.inspectFile(m_path)); expose(window);
         auto* canvas = window.findChild<pt::BoardCanvas*>();
         auto* place = action(window,"place.track");
-        QVERIFY(!place->isEnabled()); QVERIFY(place->toolTip().contains(QStringLiteral("规范 CRLF")));
+        QVERIFY(!place->isEnabled());
+        QVERIFY(place->toolTip().contains(pt::trackPlacementUserEntryAvailable()
+            ? QStringLiteral("规范 CRLF") : QStringLiteral("未开放")));
         QCOMPARE(place->shortcutContext(), Qt::WidgetShortcut);
         QVERIFY(place->shortcuts().contains(QKeySequence(QStringLiteral("F3"))));
         QSignalSpy invoked(&window, &pt::MainWindow::commandInvoked);

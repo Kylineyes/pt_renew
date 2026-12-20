@@ -40,6 +40,12 @@
 
 namespace pt {
 
+static QString trackCreationDescription() {
+    return trackPlacementUserEntryAvailable()
+        ? QStringLiteral("仅规范 CRLF 简单板可放置 12 mil 自由走线，须明确选择可见顶层或底层。")
+        : QStringLiteral("本版不能新增走线。");
+}
+
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setObjectName(QStringLiteral("mainWindow"));
     setWindowTitle(QStringLiteral("PT Renew · 工作副本编辑 · 另存为新文件"));
@@ -556,10 +562,9 @@ void MainWindow::executeCommand(const QString& id) {
         QMessageBox::information(this, QStringLiteral("关于当前阶段"),
             QStringLiteral("PT Renew %1 · 开发中的工作副本编辑\n"
                            "支持自由走线移动、删除及撤销重做；原输入只读，另存仅创建新 PCB。\n"
-                           "仅规范 CRLF 简单板可放置 12 mil 自由走线，须明确选择可见顶层或底层。\n"
-                           "库/网表只读，铜层分析受限，不是完整 DRC。\n"
+                           "%2\n库/网表只读，铜层分析受限，不是完整 DRC。\n"
                            "文字与部分轮廓为近似显示；不支持其它图元新增、自动布线或生产输出。")
-                .arg(QString::fromLatin1(ApplicationVersion)));
+                .arg(QString::fromLatin1(ApplicationVersion), trackCreationDescription()));
     }
     // 读取失败不会换板或改变修订，但其提示可能已在命令的模态框内交付。
     if (!startedDuringLoad && !m_loading && isCurrent(before))
@@ -822,7 +827,9 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
     if (!options && std::any_of(current.tracks.cbegin(), current.tracks.cend(), [](const Track& track) {
             return track.identity.kind == TrackIdentity::Kind::Created;
         })) {
-        const auto reason = TrackCreationPolicy::saveRejection(*original, current);
+        const auto reason = trackPlacementUserEntryAvailable()
+            ? TrackCreationPolicy::saveRejection(*original, current)
+            : QStringLiteral("本版不能另存含新增走线的工作副本。");
         if (!reason.isEmpty()) {
             if (error) *error = reason;
             statusBar()->showMessage(QStringLiteral("另存为失败：%1；工作副本和历史已保留。").arg(reason), 15000);
@@ -909,20 +916,20 @@ void MainWindow::updateFileInfo() {
         m_infoText->setPlainText(QStringLiteral("尚未打开文件。\n\n"
             "Ctrl+O：只读载入原件并建立工作副本。\n"
             "画布内按 F，再按 L：同一命令的旧式入口。\n\n"
-            "支持自由走线移动、删除及撤销重做；规范简单板可受限新增 12 mil 自由走线。\n"
-            "可另存为全新 PCB 文件，不能覆盖原件。"));
+            "支持自由走线移动、删除及撤销重做。%1\n"
+            "可另存为全新 PCB 文件，不能覆盖原件。").arg(trackCreationDescription()));
         if (!m_editSession.original()) setWindowTitle(QStringLiteral("PT Renew · 工作副本编辑 · 另存为新文件"));
         return;
     }
     const auto& original = *m_editSession.original();
     const auto& current = *m_editSession.document();
     QString text = QStringLiteral("当前工作副本：%1\n工作修订：%2\n当前图元：%3；走线：%4\n"
-        "走线可移动、删除；规范简单板可受限新增 12 mil 自由走线。另存为仅创建新文件，不覆盖任何已有文件。\n\n"
+        "走线可移动、删除。%8另存为仅创建新文件，不覆盖任何已有文件。\n\n"
         "原输入（始终只读，以下不是工作副本的文件摘要）：\n文件：%5\n格式：PCB FILE 4\n原输入大小：%6 字节\n"
         "原输入 SHA-256：\n%7\n\n原输入记录数：\n")
         .arg(m_editSession.dirty()?QStringLiteral("有未另存为的更改"):QStringLiteral("未修改或与最近另存为一致"))
         .arg(m_editSession.revision()).arg(current.primitiveCount()).arg(current.tracks.size())
-        .arg(original.filePath,QString::number(original.byteSize),original.sha256);
+        .arg(original.filePath,QString::number(original.byteSize),original.sha256,trackCreationDescription());
     for (auto it = original.recordCounts.cbegin(); it != original.recordCounts.cend(); ++it)
         text += QStringLiteral("%1：%2\n").arg(it.key()).arg(it.value());
     text += QStringLiteral("\n单位：mil（1 mil = 0.0254 mm）\n文字与部分轮廓近似，不可用于生产输出。\n");

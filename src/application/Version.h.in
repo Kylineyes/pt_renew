@@ -1,5 +1,7 @@
 #pragma once
 
+#cmakedefine01 PT_RENEW_TRACK_CREATION
+
 namespace pt {
 // 构建版本与程序内显示共用同一份发布标识。
 inline constexpr char ApplicationVersion[] = "@PT_RENEW_VERSION@";
