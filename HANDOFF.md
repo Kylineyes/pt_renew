@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：dev 元件混合历史 `82d66e18` 仅内存，界面只读；0.14 RC1 `04280b2f` 未发。043 待网络与原版往返。H2 未启。
+[进度](PROGRESS.md)：dev 元件位移铜比较 `ca3e3bbb` 只读；0.14 RC1 `04280b2f` 未发。043 待提交约束与原版往返。H2 未启。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：`layout3/` 元件；`alpha14d/` 线宽；`alpha14h/` RC1。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：`layout4/` 元件；`alpha14d/` 线宽；`alpha14h/` RC1。旧回放 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 
