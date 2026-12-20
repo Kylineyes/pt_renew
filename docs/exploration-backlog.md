@@ -235,7 +235,7 @@
 
 ### EX-021 真实 NETDEF、元数据和其他网表语法
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：v70-net；分支：feat/v70-net-declarations；会话／证据：Pi 01a2933c-b420-7432-a7c6-840a39f8614a，.local-analysis/priority-one/v70/pi/net/。
 - 类型：格式语义。依赖：无，可先独立研究。
 - 原文细节：[网表语法](reference/board/netlist-compatibility.md#explore-ex-021)；[引脚映射](topics/connectivity.md#explore-ex-021)。
 - 已知：仅有公开结构与合成对照。[元数据原字节与块位置](reference/board/netlist-compatibility.md#netdef-blocks-v61)在前方删线后仍保真；失败不返回局部网络。列表内的位置不证明节点归属或电气属性。
@@ -246,7 +246,7 @@
 
 ### EX-022 铜层、负片平面、孔与镀通的实际连接规则
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：v70-plane；分支：feat/v70-plane-flags；会话／证据：Pi 01a2933c-b45a-73bf-b7d0-fb615972bd2a，.local-analysis/priority-one/v70/pi/plane/。
 - 类型：电气语义。依赖：[EX-008](#ex-008)、[EX-018](#ex-018)。
 - 原文细节：[铜层模型](reference/board/copper-analysis.md#explore-ex-022)；[网络边界](topics/connectivity.md#explore-ex-022)。
 - 已知：[孔环与跨层内缘对照](reference/board/copper-analysis.md#annulus-v61)仅验证理想镀通模型。包络不能确认孔环连续时不入图。孔只扣所属图元；9／10 平面、部分 13 层几何、零孔多层焊盘仍不完整。
