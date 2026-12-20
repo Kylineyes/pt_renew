@@ -37,10 +37,55 @@ class ReplayTests(unittest.TestCase):
         group=report['stale_heartbeat_intervals'][0]
         self.assertEqual(group['stale_samples'],2)
         self.assertAlmostEqual(group['measured_phase_union_seconds'],1.1)
-        self.assertAlmostEqual(group['first_stale_visible_phase_union_seconds'],1.)
+        self.assertAlmostEqual(group['first_stale_visible_phase_union_seconds'],.5)
+        self.assertAlmostEqual(group['first_stale_measured_phase_union_seconds'],1.)
+        self.assertEqual(group['observations'][0]['phase'],first['phase'])
         self.assertEqual(group['hook_events'],0)
         self.assertEqual(report['event_counts']['hook-event'],1)
         self.assertAlmostEqual(group['next_healthy_sample']['heartbeat'],1.35)
+
+    def test_late_phase_is_hindsight_even_when_finished_before_sample(self):
+        for emitted,visible in [(1.05,.25),(1.10,.25),(1.15,0.)]:
+            with self.subTest(emitted=emitted):
+                first=dict(sample(1.1,0.,False),monotonic=1.2)
+                late=dict(phase(.8,1.05),monotonic=emitted)
+                group=replay([late,first,closed()])['stale_heartbeat_intervals'][0]
+                self.assertAlmostEqual(group['first_stale_visible_phase_union_seconds'],visible)
+                self.assertAlmostEqual(group['first_stale_visible_coverage_fraction'],visible/1.1)
+                self.assertAlmostEqual(group['first_stale_measured_phase_union_seconds'],.25)
+                self.assertAlmostEqual(group['measured_phase_union_seconds'],.25)
+
+    def test_sampled_phase_is_not_a_completion_record(self):
+        for start in (.5,1.15):
+            first=dict(sample(1.1,0.,False),monotonic=1.2,phase=dict(name='透明度',started=start))
+            group=replay([first,closed()])['stale_heartbeat_intervals'][0]
+            self.assertEqual(group['first_stale_visible_phase_union_seconds'],0.)
+            self.assertEqual(group['first_stale_measured_phase_union_seconds'],0.)
+            self.assertEqual(group['observations'][0]['phase'],first['phase'])
+
+    def test_phase_emission_cannot_precede_finish_or_sample_clock(self):
+        for rows in ([dict(phase(.2,.9),monotonic=.8),sample(1.1,0.,False),closed()],
+                     [dict(sample(1.1,0.,False),monotonic=1.),closed()]):
+            with self.subTest(rows=rows),self.assertRaises(ValueError): replay(rows)
+
+    def test_sample_snapshot_must_precede_its_own_log_not_the_clock_read(self):
+        for invalid in ([],{},dict(started=float('nan')),dict(started=1.3)):
+            first=dict(sample(1.1,0.,False),monotonic=1.2,phase=invalid)
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError): replay([first,closed()])
+
+    def test_emission_order_not_line_order_controls_cutoff(self):
+        first=sample(1.1,0.,False)
+        group=replay([first,phase(.2,.8),closed()])['stale_heartbeat_intervals'][0]
+        self.assertAlmostEqual(group['first_stale_visible_phase_union_seconds'],.6)
+        self.assertAlmostEqual(group['phases'][0]['monotonic'],.8)
+
+    def test_by_name_overlap_is_not_added_to_elapsed_time(self):
+        rows=[phase(0.,.5,'枚举'),phase(.3,.6,'枚举'),phase(.4,1.5,'泵'),sample(1.3,.2,False),closed()]
+        group=replay(rows)['stale_heartbeat_intervals'][0]
+        self.assertAlmostEqual(group['measured_phase_union_seconds'],1.1)
+        self.assertAlmostEqual(group['measured_phase_union_by_name_seconds']['枚举'],.4)
+        self.assertAlmostEqual(group['measured_phase_union_by_name_seconds']['泵'],.9)
+        self.assertAlmostEqual(group['first_stale_visible_phase_union_seconds'],.4)
 
     def test_completed_parent_and_child_not_double_counted(self):
         rows=[phase(.1,.9),phase(.2,.8,parent='阶段'),sample(1.1,0.,False),closed()]

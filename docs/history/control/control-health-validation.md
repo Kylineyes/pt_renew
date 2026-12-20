@@ -18,6 +18,8 @@ trace有且仅一次`indicator-health-installed`，`heartbeat_first=true, phases
 | 853268.5084374 | 1.0781844 | windows-mcp-input | pump-messages / 0.0000357 |
 | 853589.2920167 | 1.0193396 | windows-mcp-input-watch | layer.set_opacity / 0.1105856 |
 
+表中阶段在健康判定后另读，`phase_age` 以采样结束而非判定 `now` 计算，详见[首次判定与日志打点](../../verification/control/control-diagnostics-tools.md#phase-cutoff)。
+
 第一/第三条同线程后续分别在853268.4824420、853589.2925376记录`control.py:_watch:554`的fail-open，原已求值`indicator_ok=false,desktop_ok=true`，活控制线程及指示层仍alive。这个链证明本次真实过期导致原健康拒绝路径可达，不是伪负年龄；第二条输入线程false不另推断一个_watch事件。两成功Snapshot与随后fail-open的时间邻近不证明截图因果，更不能证明所有历史CONTROL_UNAVAILABLE来源。
 
 32条慢阶段（>=0.05秒或异常时记录）：_build_layers1、change-and-acknowledge5、_monitor_rects2、layer.set_opacity9、layer.hide2、pump-messages13；均无异常。最长pump-messages约0.4996500秒，最长_monitor_rects约0.4354969秒。健康采样有597次观察到阶段，包含健康时的_build_layers/_monitor_rects/layer/pump等；4847次阶段为空，标为阶段unknown。可见阶段及phase_age只是采样时的关联，不足以将整个超过1秒间隙归因于透明度API、单个阶段、累积工作或系统调度中的某一项。
