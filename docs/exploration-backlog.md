@@ -151,7 +151,7 @@
 
 ### EX-010 含 NETDEF 时新增图元的合法布局与网络关系
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（删线后布局与新增预检）；分支：test/v62-insertion；会话／证据：Pi `01a2929d-46be-765d-b83c-73165d2e5cb0`，`.local-analysis/priority-one/v62/pi/insertion/`；仅合成输入。
 - 类型：格式语义。依赖：[原生单线结论](verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)、[EX-021](#ex-021)。
 - 原文细节：[插入预检](reference/editing/track-insertion-plan.md#explore-ex-010)；[语法布局](reference/board/pcb-layout-analysis.md#explore-ex-010)。
 - 已知：解析器能识别尾部及交错 NETDEF；有新增时两种布局都拒绝，候选偏移不是原软件兼容证明。
@@ -305,7 +305,7 @@
 
 ### EX-024 跨网候选的地面真值与完整 DRC 规则
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（跨网候选与归属冲突）；分支：test/v62-contacts；会话／证据：Pi `01a2929d-4703-7051-a01c-c081cc45a3d2`，`.local-analysis/priority-one/v62/pi/contacts/`；仅合成输入。
 - 类型：电气验证。依赖：[EX-008](#ex-008)、[EX-016](#ex-016)、[EX-021](#ex-021)、[EX-022](#ex-022)、[EX-023](#ex-023)。
 - 原文细节：[跨网候选](reference/board/copper-analysis.md#explore-ex-024)；[检查范围](topics/connectivity.md#explore-ex-024)。
 - 已知：真实样例的 21 组跨网接触只是候选，88 网络保持无法确定；完整 DRC 尚未实现。
