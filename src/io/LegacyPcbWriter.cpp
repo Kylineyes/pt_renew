@@ -81,15 +81,26 @@ struct Replacement { qsizetype begin, end; QByteArray bytes; };
 bool coordinate(qreal value) { return std::isfinite(value) && std::trunc(value) == value && std::abs(value) <= 1000000; }
 // expectedTracks 的行来源与 Loaded 身份由替换范围或插入位置独立推导，不能从重解析结果反填。
 BoardWriteResult verifyOutput(const QByteArray& output, const BoardDocument& current,
-    const QList<Track>& expectedTracks, const QMap<QString, qsizetype>& expectedCounts) {
+    const QList<Track>& expectedTracks, const QMap<QString, qsizetype>& expectedCounts,
+    const LegacyPcbLayout& baseLayout, QByteArrayView baseBytes) {
     const auto fail = [](const QString& error) { return BoardWriteResult{{}, {}, {}, error}; };
     if (output.size() > maximumBytes) return fail(QStringLiteral("写出内容超过 64 MiB 安全限制。"));
-    const auto reopened = LegacyPcbReader::parse(output, current.filePath);
+    const auto reopened = LegacyPcbReader::parseWithLayout(output, current.filePath);
     if (!reopened.succeeded() || !sameList(reopened.document->tracks, expectedTracks, true)
         || reopened.document->recordCounts != expectedCounts
         || !sameOtherGeometry(*reopened.document, current, false)
         || !sameNetlist(reopened.document->embeddedNetlist, current.embeddedNetlist, false))
         return fail(QStringLiteral("写出内容严格重解析后的对象、重载身份或 NETDEF 与预期不一致，未创建目标文件。"));
+    // 隐藏标签几何、原始角点顺序和高位字节不能从重读后的显示对象还原。
+    if (reopened.layout.components.size() != baseLayout.components.size())
+        return fail(QStringLiteral("写出后元件区间数量改变，未创建目标文件。"));
+    for (qsizetype i = 0; i < baseLayout.components.size(); ++i) {
+        const auto& before = baseLayout.topLevelRecords.at(baseLayout.components.at(i).topLevelIndex);
+        const auto& after = reopened.layout.topLevelRecords.at(reopened.layout.components.at(i).topLevelIndex);
+        if (baseBytes.sliced(before.beginOffset, before.endOffset - before.beginOffset)
+            != QByteArrayView(output).sliced(after.beginOffset, after.endOffset - after.beginOffset))
+            return fail(QStringLiteral("写出后第 %1 个元件的原始字节改变，未创建目标文件。").arg(i + 1));
+    }
     return {output, {}, QString::fromLatin1(QCryptographicHash::hash(output, QCryptographicHash::Sha256).toHex()), {}};
 }
 
@@ -213,7 +224,7 @@ BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const B
         expectedCounts[QStringLiteral("FT")] -= removed;
         if (expectedCounts[QStringLiteral("FT")] == 0) expectedCounts.remove(QStringLiteral("FT"));
     }
-    return verifyOutput(output, current, expectedTracks, expectedCounts);
+    return verifyOutput(output, current, expectedTracks, expectedCounts, baseline.layout, raw);
 }
 
 BoardWriteResult LegacyPcbWriter::prepareWithCreated(const BoardDocument& original, const BoardDocument& current,
@@ -251,7 +262,7 @@ BoardWriteResult LegacyPcbWriter::prepareWithCreated(const BoardDocument& origin
     output.append(plan.baseBytes.constData() + offset, plan.baseBytes.size() - offset);
     auto expectedCounts = base.document->recordCounts;
     expectedCounts[QStringLiteral("FT")] += plan.createdTracks.size();
-    return verifyOutput(output, current, expectedTracks, expectedCounts);
+    return verifyOutput(output, current, expectedTracks, expectedCounts, plan.baseLayout, plan.baseBytes);
 }
 
 BoardWriteResult LegacyPcbWriter::saveAs(const QString& path, const BoardDocument& original, const BoardDocument& current) {
