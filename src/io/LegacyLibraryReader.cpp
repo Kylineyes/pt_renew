@@ -7,7 +7,7 @@
 
 namespace pt {
 namespace {
-constexpr qsizetype recordSize=16, directorySlots=200, firstDataRecord=401;
+constexpr auto recordSize=LegacyLibraryReader::recordSize;
 constexpr qsizetype maximumBytes=8*1024*1024, maximumTotalPrimitives=200000, maximumEntryPrimitives=20000;
 struct LibraryError { QString message; };
 [[noreturn]] void fail(const QString& message) { throw LibraryError{message}; }
@@ -134,7 +134,11 @@ LibraryReadResult LegacyLibraryReader::parse(const QByteArray& bytes,const QStri
             const auto count=word(row,18),start=word(row,20);
             if (start==65535) {
                 ++library->unallocatedSlots;
-                if (count!=65535 && byte(row,2)>0) ++library->retainedNameSlots;
+                if (count!=65535) {
+                    const auto length=byte(row,2);
+                    if (length>15) ++library->invalidUnallocatedNameLengths;
+                    else if (length>0) ++library->retainedNameSlots;
+                }
                 continue;
             }
             const auto name=shortString(row,15,nonAscii);
@@ -157,7 +161,7 @@ LibraryReadResult LegacyLibraryReader::parse(const QByteArray& bytes,const QStri
             if (!entry.error.isEmpty()) continue;
             try { entry.preview=decode(*library,entry); }
             catch (const LibraryError& error) {
-                entry.error=QStringLiteral("封装 %1（起始记录 %2）：%3").arg(entry.name).arg(entry.firstRecord).arg(error.message);
+                entry.error=QStringLiteral("封装 %1（起始记录 %2）：%3").arg(entry.name,QString::number(entry.firstRecord),error.message);
             }
         }
         if (nonAscii) library->warnings.append(QStringLiteral("目录名称包含非 ASCII 字节，旧代码页未确认。"));

@@ -8,6 +8,7 @@
 #include "ui/BoardCanvas.h"
 #include "geometry/BoardGeometry.h"
 #include <QAction>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -230,6 +231,63 @@ private slots:
         const auto single=pt::LegacyLibraryReader::parse(library({{0,"A",20001,track()}}));
         QVERIFY(single.succeeded()); QVERIFY(!single.library->entries[0].preview); QVERIFY(single.library->entries[0].error.contains(QStringLiteral("20000")));
     }
+    void unallocatedInvalidLengthsAreNotNames_data() {
+        QTest::addColumn<int>("length"); QTest::addColumn<int>("retained");
+        QTest::newRow("empty") << 0 << 0;
+        QTest::newRow("last-valid") << 15 << 1;
+        QTest::newRow("over-capacity") << 16 << 0;
+        QTest::newRow("byte-max") << 255 << 0;
+    }
+    void unallocatedInvalidLengthsAreNotNames() {
+        QFETCH(int,length); QFETCH(int,retained);
+        auto bytes=library({});
+        bytes[18]=char(length); bytes.replace(19,15,"ABCDEFGHIJKLMNO"); putWord(bytes,34,3);
+        const auto lib=pt::LegacyLibraryReader::parse(bytes).library; QVERIFY(lib);
+        QCOMPARE(lib->unallocatedSlots,200); QVERIFY(lib->entries.isEmpty());
+        QCOMPARE(lib->retainedNameSlots,retained); QCOMPARE(lib->sourceBytes,bytes);
+        QCOMPARE(lib->invalidUnallocatedNameLengths,length>15?1:0);
+    }
+    void cliAccountsForContinuationsAndUnclaimedRecords() {
+        auto body=allPrimitives(); body[3*16+15]='\x82'; body[6*16+15]='\x83';
+        const QByteArray gap(16,'\xa5');
+        auto bytes=library({{5,"SAME",6,body+gap},{0,"SAME",1,track()+gap}});
+        bytes.insert(6416,gap); putWord(bytes,16+5*32+20,402); putWord(bytes,16+20,411);
+        bytes[16+17]='\x84';
+        QTemporaryDir dir; QVERIFY(dir.isValid()); QFile file(dir.filePath(QStringLiteral("ranges.lib")));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        const auto executable=QStandardPaths::findExecutable(QStringLiteral("pt-library-check"),{QCoreApplication::applicationDirPath()});
+        QVERIFY(!executable.isEmpty()); QProcess process; process.start(executable,{file.fileName()});
+        QVERIFY(process.waitForFinished(10000)); QCOMPARE(process.exitCode(),0);
+        const auto reports=QJsonDocument::fromJson(process.readAllStandardOutput()).array(); QCOMPARE(reports.size(),1);
+        const auto report=reports.first().toObject(); QCOMPARE(report["primitives"].toInt(),7);
+        const auto ranges=report["data_record_ranges"].toArray(); QCOMPARE(ranges.size(),5);
+        const int boundaries[]={401,402,410,411,412,413}, slots1[]={0,6,0,1,0};
+        for (int i=0;i<5;++i) {
+            const auto range=ranges[i].toObject();
+            QCOMPARE(range["first_record"].toInt(),boundaries[i]);
+            QCOMPARE(range["end_record"].toInt(),boundaries[i+1]);
+            QCOMPARE(range["slot"].toInt(-1),slots1[i]);
+            const auto slice=bytes.mid(boundaries[i]*16,(boundaries[i+1]-boundaries[i])*16);
+            QCOMPARE(range["sha256"].toString().toLatin1(),QCryptographicHash::hash(slice,QCryptographicHash::Sha256).toHex());
+        }
+        QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),bytes);
+    }
+    void literalSlotNameAndPathAreNotFormatStrings() {
+        const auto bytes=library({{5,"P%1%2",1,track()}});
+        QTemporaryDir dir; QVERIFY(dir.isValid()); QFile file(dir.filePath(QStringLiteral("test%1.lib")));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        pt::LibraryBrowser browser; QVERIFY(browser.loadLibrary(file.fileName()));
+        auto* list=browser.findChild<QListWidget*>(QStringLiteral("libraryEntries"));
+        auto* details=browser.findChild<QPlainTextEdit*>(QStringLiteral("libraryDetails"));
+        auto* status=browser.findChild<QLabel*>(QStringLiteral("libraryStatus"));
+        QVERIFY(list && details && status); QCOMPARE(list->count(),1);
+        QCOMPARE(list->item(0)->text(),QStringLiteral("P%1%2  [槽 6]"));
+        QVERIFY(details->toPlainText().contains(QStringLiteral("封装：P%1%2\n目录槽：6\n起始记录：401")));
+        QVERIFY(status->text().contains(QStringLiteral("test%1.lib")));
+        const auto broken=pt::LegacyLibraryReader::parse(library({{5,"P%1%2",1,record(1,99)}}));
+        QVERIFY(broken.succeeded());
+        QVERIFY(broken.library->entries.first().error.startsWith(QStringLiteral("封装 P%1%2（起始记录 401）")));
+    }
     void diagnosticToolDistinguishesPartialAndInvalidLibraries() {
         QTemporaryDir directory; const auto path=directory.filePath(QStringLiteral("fixture.lib"));
         QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); file.write(library({{0,"BAD",1,record(1,99)},{1,"GOOD",1,track()}})); file.close();
@@ -239,6 +297,7 @@ private slots:
         const auto output=QJsonDocument::fromJson(process.readAllStandardOutput()); QVERIFY(output.isArray()); QVERIFY(!output.array().isEmpty());
         const auto report=output.array().first().toObject();
         QCOMPARE(report.value(QStringLiteral("previewable")).toInt(),1); QCOMPARE(report.value(QStringLiteral("problems")).toArray().size(),1);
+        QVERIFY(report["data_record_ranges"].isNull());
         QVERIFY(file.open(QIODevice::WriteOnly)); file.write("invalid"); file.close();
         process.start(executable,{path});
         QVERIFY(process.waitForFinished(10000)); QCOMPARE(process.exitCode(),1);

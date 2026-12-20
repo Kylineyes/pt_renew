@@ -8,7 +8,7 @@
 
 LIB 可以在独立窗口只读浏览、筛选、缩放并查看图元字节来源；PCB 内元件可以检索定位。封装放置、替换、库写入／合并／压缩及元件编辑尚未实现。
 
-[探索 EX-020](../exploration-backlog.md#ex-020)。
+[只读区间核验](../reference/board/library-analysis.md#library-record-ranges)能区分已消费的记录、续记录和未引用数据，不能证明空洞可删除。[写出设计](../reference/board/library-analysis.md#library-output-contract)限定全新目标、逐槽差分、整批失败保护和原软件重开条件。[探索 EX-020](../exploration-backlog.md#ex-020)。
 
 ## 第一层分析：库定义和板上实例
 

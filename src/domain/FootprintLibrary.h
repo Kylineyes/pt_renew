@@ -18,7 +18,7 @@ struct FootprintLibrary {
     QString filePath, sha256;
     QByteArray sourceBytes;
     QList<LibraryEntry> entries;
-    int unallocatedSlots=0, retainedNameSlots=0;
+    int unallocatedSlots=0, retainedNameSlots=0, invalidUnallocatedNameLengths=0;
     QStringList warnings;
 };
 
