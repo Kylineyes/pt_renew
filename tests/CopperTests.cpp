@@ -73,6 +73,36 @@ private slots:
         b=board();b.tracks.append({{15,0},{185,0},20,1});
         QCOMPARE(pt::analyzeCopper(b,netlist()).nets[0].state,pt::CopperNetState::Connected);
     }
+    void twoBendsDoNotEstablishRoutingClearance_data() {
+        QTest::addColumn<int>("layer"); QTest::addColumn<int>("separation");
+        QTest::addColumn<bool>("assigned");
+        for (int layer:{1,6}) for (int separation:{11,12,13}) for (bool assigned:{false,true})
+            QTest::newRow(qPrintable(QStringLiteral("layer-%1-spacing-%2-assigned-%3").arg(layer).arg(separation).arg(assigned)))
+                << layer << separation << assigned;
+    }
+    void twoBendsDoNotEstablishRoutingClearance() {
+        QFETCH(int,layer); QFETCH(int,separation); QFETCH(bool,assigned);
+        auto b=board(layer);
+        b.pads[1].center={100,100};
+        b.tracks.append({{0,0},{100,0},12,layer});
+        b.tracks.append({{100,0},{100,100},12,layer});
+        b.components.append({QStringLiteral("U3"),{},{},{},0});
+        b.components.append({QStringLiteral("U4"),{},{},{},0});
+        b.pads.append({{30,-70},20,20,2,0,1,layer,QStringLiteral("1"),{0,2}});
+        b.pads.append({{70,-70},20,20,2,0,1,layer,QStringLiteral("1"),{0,3}});
+        const qreal y=-separation;
+        b.tracks.append({{30,-70},{30,y},12,layer});
+        b.tracks.append({{30,y},{70,y},12,layer});
+        b.tracks.append({{70,y},{70,-70},12,layer});
+        auto n=netlist();
+        if (assigned) n.nets.append({QStringLiteral("B"),{{QStringLiteral("U3-1"),3},{QStringLiteral("U4-1"),4}},2,{}});
+        const auto result=pt::analyzeCopper(b,n);
+        QVERIFY(result.coverageComplete); QCOMPARE(result.copperElements,9);
+        QCOMPARE(result.nets.size(),assigned?2:1);
+        for (const auto& net:result.nets) QCOMPARE(net.state,pt::CopperNetState::Connected);
+        QCOMPARE(result.crossNetContacts.size(),assigned && separation==11 ? 1 : 0);
+        QCOMPARE(result.uncertainCrossNetContacts.size(),assigned && separation==12 ? 1 : 0);
+    }
     void differentLayersDoNotJoinAtCrossings() {
         auto b=board();b.pads[1].layer=6;
         b.tracks.append({{0,0},{100,0},20,1});b.tracks.append({{100,0},{200,0},20,6});
