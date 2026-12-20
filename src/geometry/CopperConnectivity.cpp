@@ -134,9 +134,13 @@ QString stateText(CopperNetState state) {
     }
     return {};
 }
-}
 
-CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,const CopperAnalysisLimits& limits) {
+struct PinGroup {
+    qsizetype pad, net, definite, possible;
+};
+
+CopperAnalysis analyzeCopperImpl(const BoardDocument& board, const Netlist& netlist,
+                                 const CopperAnalysisLimits& limits, QList<PinGroup>* pins) {
     CopperAnalysis result;QElapsedTimer timer;timer.start();
     QList<Element> elements;QHash<qsizetype,qsizetype> padElements;
     QSet<QString> unsupported;
@@ -301,6 +305,7 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
             if (!padElements.contains(pad)) { mappedAll=false;continue; }
             const auto element=padElements.value(pad),root=definite.find(element),outer=possible.find(element);
             definiteRoots.insert(root);possibleRoots.insert(outer);
+            if (pins) pins->append({pad, i, root, outer});
             const AssignedPad assigned{pad,root,net.name};
             definitePads[root].append(assigned);possiblePads[outer].append(assigned);
         }
@@ -346,6 +351,84 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
     result.limitations=unsupported.values();std::sort(result.limitations.begin(),result.limitations.end());
     result.limitations.prepend(QStringLiteral("按六个铜层及理想镀通孔筒建模；多层有孔焊盘和有效过孔假设为镀通，不验证实际镀层、盲埋孔或负片平面。"));
     result.limitations.append(QStringLiteral("圆/长圆、钻孔及圆弧用 64 边内接/外接包络；圆弧按象限拆分并假设圆头端帽；仅明确正面积接触确认为连接。0.0001 mil 数值带用于可能接触图及孔环、圆弧的连续性保护。钻孔只从所属图元扣除，不模拟贯穿其他图元的钻削。未做生产精度或完整 DRC 验收。"));
+    return result;
+}
+
+QString collectPins(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits,
+                    QList<PinGroup>& pins) {
+    const auto analysis = analyzeCopperImpl(board, netlist, limits, &pins);
+    if (analysis.limitReached) return QStringLiteral("铜分析超出预算。");
+    if (!analysis.coverageComplete)
+        return QStringLiteral("铜模型覆盖不完整：") + analysis.coverageIssues.constFirst().reason;
+    qsizetype nodes = 0;
+    for (const auto& net : netlist.nets) {
+        if (net.nodes.isEmpty() || !net.metadata.isEmpty() || !net.metadataBlocks.isEmpty())
+            return QStringLiteral("存在空网络或未解释的网络元数据。");
+        nodes += net.nodes.size();
+    }
+    // uniquePads 按网去重且排除缺失、歧义与冲突；每个节点必须恰好贡献一个已建模焊盘。
+    if (nodes != pins.size()) return QStringLiteral("节点缺失、重复、歧义、跨网冲突或焊盘未建模。");
+    if (nodes < 2) return QStringLiteral("至少需要两个已声明焊盘。");
+    if (nodes > 4000) return QStringLiteral("声明焊盘超过对照上限。");
+    return {};
+}
+
+CopperNetState relation(const PinGroup& a, const PinGroup& b) {
+    if (a.definite == b.definite) return CopperNetState::Connected;
+    if (a.possible != b.possible) return CopperNetState::Separated;
+    return CopperNetState::Indeterminate;
+}
+}
+
+CopperAnalysis analyzeCopper(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits) {
+    return analyzeCopperImpl(board, netlist, limits, nullptr);
+}
+
+ComponentCopperImpact compareComponentCopper(const BoardDocument& board, qsizetype index, QPoint delta,
+                                             const Netlist& netlist, const CopperAnalysisLimits& limits) {
+    BoardDocument target = board;
+    if (!translateComponentGeometry(target, index, delta))
+        return {QStringLiteral("元件或位移无效。")};
+    QList<PinGroup> before, after;
+    if (const auto error = collectPins(board, netlist, limits, before); !error.isEmpty())
+        return {QStringLiteral("原位：") + error};
+    if (const auto error = collectPins(target, netlist, limits, after); !error.isEmpty())
+        return {QStringLiteral("目标：") + error};
+    // 同一网表的网序和每网焊盘序固定，两个接触图的根编号则不能跨图比较。
+    for (qsizetype i = 0; i < before.size(); ++i)
+        if (before.at(i).pad != after.at(i).pad || before.at(i).net != after.at(i).net)
+            return {QStringLiteral("前后焊盘映射不一致。")};
+
+    ComponentCopperImpact result;
+    result.declaredPads = before.size();
+    auto pin = [&](const PinGroup& item) {
+        const auto& pad = board.pads[item.pad];
+        return board.components[pad.source.component].designator + QLatin1Char('-') + pad.name;
+    };
+    for (qsizetype i = 0; i < before.size(); ++i) {
+        for (qsizetype j = i + 1; j < before.size(); ++j) {
+            const auto& a = before.at(i);
+            const auto& b = before.at(j);
+            const auto from = relation(a, b);
+            const auto to = relation(after.at(i), after.at(j));
+            if (from == CopperNetState::Indeterminate || to == CopperNetState::Indeterminate) {
+                ++result.uncertainPairs;
+                continue;
+            }
+            if (from == to) continue;
+            const bool lost = from == CopperNetState::Connected;
+            if (a.net == b.net) {
+                if (lost) ++result.lostSameNet;
+                else ++result.gainedSameNet;
+            } else {
+                if (lost) ++result.removedCrossNet;
+                else ++result.addedCrossNet;
+            }
+            if (result.example.isEmpty())
+                result.example = QStringLiteral("%1 / %2：%3").arg(pin(a), pin(b),
+                    lost ? QStringLiteral("连接变分离") : QStringLiteral("分离变连接"));
+        }
+    }
     return result;
 }
 

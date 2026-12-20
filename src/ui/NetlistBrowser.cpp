@@ -290,10 +290,13 @@ void NetlistBrowser::rebuild(bool samePins) {
     // 在任何模型或高亮信号之前同步来源和映射，避免重入时将旧映射当作新板的结果。
     const bool reuseRows=m_rowsReady && samePins && active==m_active;
     m_rowsReady=false;
-    if (!samePins || active!=m_active) {
+    const bool changed = active != m_active;
+    if (!samePins || changed) {
         m_active=active;
         m_mapping=m_active?mapNetlist(*m_active,m_board.get()):NetlistMapping();
     }
+    if (changed) emit activeNetlistChanged();
+    if (generation!=m_viewGeneration) return;
     if (m_nodes->rowCount()) m_nodes->setNodes({});
     if (generation!=m_viewGeneration) return;
     clearCoverage();

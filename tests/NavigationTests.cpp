@@ -548,6 +548,13 @@ private slots:
                 QVERIFY(check->isEnabled());
 
                 const auto summary = QStringLiteral("同网断开 1");
+                check->click();
+                QVERIFY(!check->isEnabled());
+                dy->setText(QStringLiteral("-120"));
+                dy->setText(QStringLiteral("-100"));
+                QTRY_VERIFY(check->isEnabled());
+                QVERIFY(result->text().contains(QStringLiteral("尚未比较")));
+                QVERIFY(result->toolTip().isEmpty());
                 QTest::mouseClick(check, Qt::LeftButton);
                 QTRY_VERIFY(live && live->isVisible() && result && result->text().contains(summary));
                 dy->setText(QStringLiteral("-120"));

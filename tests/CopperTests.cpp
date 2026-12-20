@@ -24,6 +24,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QtTest/QTest>
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace {
@@ -144,6 +146,84 @@ private slots:
         QCOMPARE(impact.addedCrossNet, 0);
         QCOMPARE(impact.removedCrossNet, 0);
         QCOMPARE(impact.uncertainPairs, 0);
+    }
+    void componentImpactMatchesIntervalReachability() {
+        // 同层 40 mil 方盘共用一条水平中线。沿相邻中心间距求可达性，不依赖轮廓或铜分析器。
+        using Centers = std::array<int, 4>;
+        const Centers start{0, 30, 120, 150};
+        auto relation = [](const Centers& x, int a, int b) {
+            auto ordered = x;
+            std::sort(ordered.begin(), ordered.end());
+            const auto low = std::min(x[a], x[b]);
+            const auto high = std::max(x[a], x[b]);
+            int gap = 0;
+            for (int i = 1; i < 4; ++i)
+                if (ordered[i-1] >= low && ordered[i] <= high)
+                    gap = std::max(gap, ordered[i] - ordered[i-1]);
+            return gap < 40 ? 1 : gap > 40 ? -1 : 0;
+        };
+        pt::BoardDocument source;
+        for (int i = 0; i < 4; ++i) {
+            source.components.append({QStringLiteral("U%1").arg(i), {}, {}, QPoint(start[i], 0)});
+            source.pads.append({QPoint(start[i], 0), 40, 40, 2, 0, 1, 1, QStringLiteral("1"), {0, i}});
+        }
+        int checked = 0;
+        for (int mask = 0; mask < 16; mask += 2) {
+            pt::Netlist nets;
+            nets.nets.append({QStringLiteral("A")});
+            if (mask) nets.nets.append({QStringLiteral("B")});
+            auto net = [mask](int i) { return (mask >> i) & 1; };
+            for (int i = 0; i < 4; ++i)
+                nets.nets[net(i)].nodes.append({QStringLiteral("U%1-1").arg(i)});
+            for (int x = -60; x <= 210; x += 10) {
+                if (x == start[1]) continue;
+                auto target = start;
+                target[1] = x;
+                int lost = 0, gained = 0, added = 0, removed = 0, uncertain = 0;
+                for (int i = 0; i < 4; ++i) for (int j = i + 1; j < 4; ++j) {
+                    const auto a = relation(start, i, j), b = relation(target, i, j);
+                    if (!a || !b) ++uncertain;
+                    else if (a != b && net(i) == net(j)) a > b ? ++lost : ++gained;
+                    else if (a != b) a > b ? ++removed : ++added;
+                }
+                const auto impact = pt::compareComponentCopper(source, 1, QPoint(x - start[1], 0), nets);
+                QVERIFY2(impact.error.isEmpty(), qPrintable(impact.error));
+                QCOMPARE(impact.declaredPads, 4);
+                QCOMPARE(impact.lostSameNet, lost);
+                QCOMPARE(impact.gainedSameNet, gained);
+                QCOMPARE(impact.addedCrossNet, added);
+                QCOMPARE(impact.removedCrossNet, removed);
+                QCOMPARE(impact.uncertainPairs, uncertain);
+                ++checked;
+            }
+        }
+        QCOMPARE(checked, 216);
+    }
+    void componentImpactIncludesBridgeWithoutDeclaredPins() {
+        auto source = board();
+        source.components.append({QStringLiteral("J")});
+        source.tracks.append({{0,0}, {200,0}, 10, 1, {}, {0,2}});
+        const auto impact = pt::compareComponentCopper(source, 2, {0,100}, netlist());
+        QVERIFY2(impact.error.isEmpty(), qPrintable(impact.error));
+        QCOMPARE(impact.lostSameNet, 1);
+        QVERIFY(impact.example.contains(QStringLiteral("U1-1")) && impact.example.contains(QStringLiteral("U2-1")));
+        QCOMPARE(source.tracks.first().start, QPointF());
+        auto nets = netlist();
+        nets.nets[0].metadata = "?";
+        QVERIFY(!pt::compareComponentCopper(source, 2, {0,100}, nets).error.isEmpty());
+        nets = netlist();
+        nets.nets[0].nodes.append({QStringLiteral("U1-1"), 3});
+        QVERIFY(!pt::compareComponentCopper(source, 2, {0,100}, nets).error.isEmpty());
+    }
+    void componentImpactRejectsTargetOnlyBudgetFailure() {
+        auto source = board();
+        pt::CopperAnalysisLimits limits;
+        limits.maximumPairChecks = 0;
+        const auto result = pt::compareComponentCopper(source, 1, {-180,0}, netlist(), limits);
+        QVERIFY(result.error.startsWith(QStringLiteral("目标")));
+        QCOMPARE(result.declaredPads, 0);
+        QCOMPARE(result.gainedSameNet, 0);
+        QVERIFY(result.example.isEmpty());
     }
     void componentMoveKeepsExternalMappingButChangesCopper() {
         const auto original = pt::LegacyPcbReader::parse(pcbBytes());
