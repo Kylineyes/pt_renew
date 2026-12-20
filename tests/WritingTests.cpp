@@ -23,6 +23,7 @@
 #include <QTimer>
 #include <QtTest/QTest>
 #include <limits>
+#include <algorithm>
 #include <array>
 #include <condition_variable>
 #include <mutex>
@@ -1219,6 +1220,85 @@ private slots:
         QVERIFY2(zero.succeeded(), qPrintable(zero.error));
         QCOMPARE(zero.bytes, head + movedFree + first + second + tail);
         QCOMPARE(original.sourceBytes, raw);
+    }
+
+    void componentMoveRejectsUntrustedOriginalAndStaleOutput() {
+        using Writer = pt::LegacyPcbWriter;
+        const auto input = pt::LegacyPcbReader::parse("PCB FILE 4\nCOMP\nU1\nDIP\nA\n"
+            "0 0 10 0 1 7\n1 0 10 0 1 7\n0 0 1 2 2\nCV\n0 0 40 20\nENDCOMP\nENDPCB\n");
+        QVERIFY(input.succeeded());
+        pt::BoardEditSession session;
+        QVERIFY(!Writer::prepareComponentEdits(session, session.revision()).succeeded());
+        const auto reject = [&](auto alter) {
+            auto doc = std::make_shared<pt::BoardDocument>(*input.document);
+            alter(*doc);
+            session.reset(doc);
+            const auto before = session.document();
+            QVERIFY(!session.moveComponent(doc->components[0].sourceLine, session.revision(), {1, 0}));
+            QCOMPARE(session.document(), before);
+            QVERIFY(!session.canUndo() && !session.dirty());
+            const auto output = Writer::prepareComponentEdits(session, session.revision());
+            QVERIFY(!output.succeeded() && output.bytes.isEmpty() && output.sha256.isEmpty());
+        };
+        reject([](auto& doc) { doc.components[0].sourceLine = 3; });
+        reject([](auto& doc) { doc.components[0].commentLabel.position.rx() += 0.5; });
+        reject([](auto& doc) { doc.vias[0].source.component = -1; });
+        reject([](auto& doc) { doc.sourceContext = QStringLiteral("LIB"); });
+        reject([](auto& doc) { doc.workingRevision = 9; });
+        reject([](auto& doc) { doc.sourceBytes.replace("DIP", "SIP"); });
+        session.reset(input.document);
+        QVERIFY(session.moveComponent(2, session.revision(), {1, 0}));
+        const auto old = session.revision();
+        const auto held = session.document();
+        QVERIFY(!Writer::prepareWithCreated(*input.document, *held, {}, session.trackEdits()).succeeded());
+        session.reset(input.document);
+        QVERIFY(!Writer::prepareComponentEdits(session, old).succeeded());
+        QCOMPARE(held->components[0].origin, QPointF(1, 0));
+        QCOMPARE(Writer::prepareComponentEdits(session, session.revision()).bytes, input.document->sourceBytes);
+    }
+
+    void componentHistoryMatchesAllInterleavings() {
+        const QByteArray header = "PCB FILE 4\n", end = "ENDPCB\n";
+        const QByteArray free = "FT\n0 0 10 0 12 1\n";
+        const QByteArray block = "COMP\nU1\nDIP\nA\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 1 2 2\nCT\n0 0 10 0 12 1\nENDCOMP\n";
+        const QByteArray left = "COMP\nU1\nDIP\nA\n-4 0 10 0 1 7\n-4 0 10 0 1 7\n-4 0 1 2 2\nCT\n-4 0 6 0 12 1\nENDCOMP\n";
+        const QByteArray up = "COMP\nU1\nDIP\nA\n0 7 10 0 1 7\n0 7 10 0 1 7\n0 7 1 2 2\nCT\n0 7 10 7 12 1\nENDCOMP\n";
+        const auto source = pt::LegacyPcbReader::parse(header + free + block + free + block + end);
+        QVERIFY(source.succeeded());
+        std::array<int, 4> order{0, 1, 2, 3};
+        do {
+            pt::BoardEditSession session;
+            session.reset(source.document);
+            std::array<bool, 4> done{};
+            auto check = [&] {
+                const auto expected = header + (done[0] ? QByteArray() : free) + (done[1] ? left : block)
+                    + (done[2] ? QByteArray() : free) + (done[3] ? up : block) + end;
+                const auto output = pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision());
+                QVERIFY2(output.succeeded(), qPrintable(output.error));
+                QCOMPARE(output.bytes, expected);
+            };
+            for (int step : order) {
+                if (step == 1 || step == 3) {
+                    QVERIFY(session.moveComponent(step == 1 ? 4 : 16, session.revision(),
+                                                  step == 1 ? QPointF(-4, 0) : QPointF(0, 7)));
+                } else {
+                    const qsizetype index = step == 0 ? 0 : (done[0] ? 1 : 2);
+                    QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, index}, session.revision()));
+                }
+                done[step] = true;
+                check();
+            }
+            for (auto it = order.rbegin(); it != order.rend(); ++it) {
+                QVERIFY(session.undo());
+                done[*it] = false;
+                check();
+            }
+            for (int step : order) {
+                QVERIFY(session.redo());
+                done[step] = true;
+                check();
+            }
+        } while (std::next_permutation(order.begin(), order.end()));
     }
 
     void componentTranslationMatchesIndependentFields() {

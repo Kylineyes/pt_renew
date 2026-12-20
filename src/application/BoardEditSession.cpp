@@ -1,5 +1,6 @@
 #include "application/BoardEditSession.h"
 #include "application/TrackCreationPolicy.h"
+#include "io/LegacyPcbWriter.h"
 #include <QSet>
 #include <algorithm>
 #include <cmath>
@@ -52,6 +53,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     // 深历史的容量不跨板保留；clear 只销毁操作，不释放存储。
     std::vector<HistoryEntry>().swap(m_history);
     m_position = 0; m_savedPosition = 0; ++m_revision;
+    m_componentMoves = 0;
     m_nextTrackSequence = 1;
     m_identitiesValid = m_original != nullptr;
     QSet<quint64> loadedLines;
@@ -76,6 +78,45 @@ bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
         && m_current->tracks[id.index].source.component < 0;
 }
 
+bool BoardEditSession::moveComponent(qsizetype componentLine, quint64 revision, QPointF delta, QString* error) {
+    if (error) error->clear();
+    const auto fail = [error](const QString& message) { if (error) *error = message; return false; };
+    if (!m_current || revision != m_revision || !m_identitiesValid || componentLine <= 0)
+        return fail(QStringLiteral("元件来源或修订已失效。"));
+    if (!validDelta(delta) || delta.isNull()) return fail(QStringLiteral("元件位移须为非零的整数 mil 向量。"));
+    const auto& components = m_current->components;
+    for (qsizetype i = 0; i < components.size(); ++i) {
+        const auto& c = components[i];
+        if (c.sourceLine == componentLine) return record(ComponentMove{i, componentLine, c.origin, delta}, error);
+    }
+    return fail(QStringLiteral("当前板图中没有对应原始行的元件。"));
+}
+
+bool BoardEditSession::ComponentMove::replay(BoardDocument& next, bool forward) const {
+    if (index < 0 || index >= next.components.size()) return false;
+    auto& component = next.components[index];
+    const auto expected = forward ? origin : origin + delta;
+    if (component.sourceLine != sourceLine || component.origin.x() != expected.x() || component.origin.y() != expected.y())
+        return false;
+    const auto shift = forward ? delta : -delta;
+    component.origin += shift;
+    component.commentLabel.position += shift;
+    component.designatorLabel.position += shift;
+    // 前方自由走线可能已经删除，不能复用原板的走线数组下标。
+    auto move = [&](auto& items, auto translate) {
+        for (qsizetype i = 0; i < items.size(); ++i)
+            if (items.at(i).source.component == index) translate(items[i]);
+    };
+    move(next.tracks, [&](Track& t) { t.start += shift; t.end += shift; });
+    auto center = [&](auto& item) { item.center += shift; };
+    move(next.pads, center);
+    move(next.vias, center);
+    move(next.arcs, center);
+    move(next.fills, [&](Fill& f) { f.rectangle.translate(shift); });
+    move(next.texts, [&](BoardText& t) { t.position += shift; });
+    return true;
+}
+
 bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error) {
     if (error) error->clear();
     if (!editable(id, revision)) return false;
@@ -85,7 +126,7 @@ bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta
     const auto& before = m_current->tracks[id.index];
     const auto after = translated(before, delta);
     if (!validEndpoints(after)) return fail();
-    return record(Operation{id.index, before, after});
+    return record(Operation{id.index, before, after}, error);
 }
 
 bool BoardEditSession::moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error) {
@@ -264,6 +305,7 @@ bool BoardEditSession::addTrack(QPointF start, QPointF end, int width, int layer
     auto fail = [&](const QString& message) { if (error) *error = message; return false; };
     if (!m_current || !m_identitiesValid || !m_original->sourceContext.isEmpty())
         return fail(QStringLiteral("只能在具有唯一载入走线身份的 PCB 工作副本中新增自由走线。"));
+    if (m_componentMoves) return fail(QStringLiteral("元件位移事务不支持混入新增走线。"));
     if (revision != m_revision) return fail(QStringLiteral("板图已变化，请基于当前修订重新确认走线。"));
     for (const auto value : {start.x(), start.y(), end.x(), end.y()})
         if (!coordinate(value)) return fail(QStringLiteral("走线端点须为 ±1000000 mil 内的整数。"));
@@ -306,9 +348,9 @@ bool BoardEditSession::addPolyline(const QList<QPointF>& points, int layer, quin
     return true;
 }
 
-bool BoardEditSession::record(HistoryEntry operation) {
+bool BoardEditSession::record(HistoryEntry operation, QString* error) {
     // 先验证并应用，再截断重做分支；失败不能丢失历史或保存点。
-    if (!apply(operation, true)) return false;
+    if (!apply(operation, HistoryAction::Commit, error)) return false;
     if (m_savedPosition && *m_savedPosition > m_position) m_savedPosition.reset();
     m_history.resize(m_position);
     m_history.push_back(std::move(operation)); ++m_position;
@@ -400,17 +442,37 @@ bool BoardEditSession::PolylineAddition::replay(const QList<Track>& current, QLi
     return true;
 }
 
-bool BoardEditSession::apply(const HistoryEntry& entry, bool forward) {
+bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QString* error) {
     if (!m_current) return false;
-    if (!std::holds_alternative<Operation>(entry)) {
-        auto next = std::make_shared<BoardDocument>(*m_current);
-        const auto* block = std::get_if<BlockEdit>(&entry);
-        const bool ok = block ? block->replay(m_current->tracks, next->tracks, forward)
-                              : std::get<PolylineAddition>(entry).replay(m_current->tracks, next->tracks, forward);
-        if (!ok) return false;
+    const bool forward = action != HistoryAction::Undo;
+    const auto* component = std::get_if<ComponentMove>(&entry);
+    auto publish = [&](std::shared_ptr<BoardDocument> next) {
+        // 混合历史的每个新状态都必须能完整重读。回放仅重建已经核实过的状态。
+        if (action == HistoryAction::Commit && (component || m_componentMoves)) {
+            const auto check = LegacyPcbWriter::prepareComponentState(*m_original, *next);
+            if (!check.succeeded()) {
+                if (error) *error = check.error;
+                return false;
+            }
+        }
+        if (component) {
+            if (forward) ++m_componentMoves;
+            else --m_componentMoves;
+        }
         next->workingRevision = ++m_revision;
         m_current = std::move(next);
         return true;
+    };
+    if (!std::holds_alternative<Operation>(entry)) {
+        auto next = std::make_shared<BoardDocument>(*m_current);
+        if (component) {
+            if (!component->replay(*next, forward)) return false;
+        } else if (const auto* block = std::get_if<BlockEdit>(&entry)) {
+            if (!block->replay(m_current->tracks, next->tracks, forward)) return false;
+        } else if (!std::get<PolylineAddition>(entry).replay(m_current->tracks, next->tracks, forward)) {
+            return false;
+        }
+        return publish(std::move(next));
     }
     const auto& operation = std::get<Operation>(entry);
     if (!operation.before && !operation.after) return false;
@@ -448,17 +510,15 @@ bool BoardEditSession::apply(const HistoryEntry& entry, bool forward) {
     if (expected && replacement) next->tracks[index] = *replacement;
     else if (expected) next->tracks.removeAt(index);
     else next->tracks.insert(index, *replacement);
-    next->workingRevision = ++m_revision;
-    m_current = std::move(next);
-    return true;
+    return publish(std::move(next));
 }
 
 bool BoardEditSession::undo() {
-    if (!canUndo() || !apply(m_history[m_position - 1], false)) return false;
+    if (!canUndo() || !apply(m_history[m_position - 1], HistoryAction::Undo)) return false;
     --m_position; return true;
 }
 bool BoardEditSession::redo() {
-    if (!canRedo() || !apply(m_history[m_position], true)) return false;
+    if (!canRedo() || !apply(m_history[m_position], HistoryAction::Redo)) return false;
     ++m_position; return true;
 }
 

@@ -299,6 +299,41 @@ private slots:
         rejectComponentMove(session, line, session.revision(), {5, 0});
     }
 
+    void mixedHistoryFailureDoesNotPublishOrConsumeSequence() {
+        auto bytes = componentHistoryBytes();
+        const QByteArray values = "100 100 200 200 12 1";
+        bytes.replace(values, values.leftJustified(65536, ' '));
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        QVERIFY(input.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto line = input.document->components.first().sourceLine;
+        const pt::PrimitiveId track{pt::PrimitiveKind::Track, 0};
+        QVERIFY(session.moveComponent(line, session.revision(), {20, 0}));
+        QVERIFY(session.deleteTrack(track, session.revision()));
+        session.markSaved();
+        QVERIFY(session.undo());
+        const auto snapshot = session.document();
+        QString reason;
+        QVERIFY(!session.moveTrack(track, session.revision(), {900, 0}, &reason));
+        QVERIFY(!reason.isEmpty());
+        const auto add = [&] { return session.addTrack({1, 1}, {2, 1}, 12, 1, session.revision()); };
+        QVERIFY(!add());
+        QCOMPARE(session.document(), snapshot);
+        QCOMPARE(session.revision(), snapshot->workingRevision);
+        QVERIFY(session.dirty() && session.canRedo());
+        QVERIFY(session.redo());
+        QVERIFY(!session.dirty());
+        QVERIFY(session.undo() && session.undo());
+        QVERIFY(add());
+        QCOMPARE(session.document()->tracks.constLast().identity, pt::TrackIdentity::created(1));
+        QVERIFY(!session.canRedo() && session.dirty());
+        QVERIFY(session.undo());
+        QVERIFY(session.moveComponent(line, session.revision(), {30, 0}));
+        session.reset(input.document);
+        QVERIFY(add());
+    }
+
     void rejectsForeignScopeAndStaleIdentifiers() {
         const auto input=pt::LegacyPcbReader::parse(boardBytes());
         pt::BoardEditSession session; session.reset(input.document);

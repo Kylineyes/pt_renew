@@ -1,4 +1,6 @@
 #include "geometry/CopperConnectivity.h"
+#include "application/BoardEditSession.h"
+#include "io/LegacyPcbWriter.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyNetlistReader.h"
 #include "ui/MainWindow.h"
@@ -55,6 +57,38 @@ QByteArray crossNetBoard(int dx,int dy,int secondLayer=1) {
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void componentMoveKeepsExternalMappingButChangesCopper() {
+        const auto original = pt::LegacyPcbReader::parse(pcbBytes());
+        QVERIFY(original.succeeded());
+        const auto nets = netlist();
+        pt::BoardEditSession session;
+        session.reset(original.document);
+        auto verify = [&](pt::CopperNetState expected) {
+            const auto result = pt::LegacyPcbWriter::prepareComponentEdits(session, session.revision());
+            QVERIFY2(result.succeeded(), qPrintable(result.error));
+            const auto reopened = pt::LegacyPcbReader::parse(result.bytes);
+            QVERIFY(reopened.succeeded());
+            for (auto* doc : {session.document().get(), reopened.document.get()}) {
+                QVERIFY(!doc->embeddedNetlist);
+                QCOMPARE(doc->tracks[0].start, QPointF(0, 0));
+                const auto mapping = pt::mapNetlist(nets, doc);
+                QCOMPARE(mapping.resolved, 2);
+                QCOMPARE(mapping.nets[0].nodes[0].pads, QList<qsizetype>{0});
+                QCOMPARE(mapping.nets[0].nodes[1].pads, QList<qsizetype>{1});
+                const auto copper = pt::analyzeCopper(*doc, nets);
+                QVERIFY(copper.coverageComplete);
+                QCOMPARE(copper.nets[0].state, expected);
+            }
+        };
+        verify(pt::CopperNetState::Connected);
+        QVERIFY(session.moveComponent(2, session.revision(), {0, 100}));
+        verify(pt::CopperNetState::Separated);
+        QVERIFY(session.undo());
+        verify(pt::CopperNetState::Connected);
+        QVERIFY(session.redo());
+        verify(pt::CopperNetState::Separated);
+        QCOMPARE(original.document->pads[0].center, QPointF());
+    }
     void separatedPadsDoNotBecomeConnectedFromMappingAlone() {
         const auto result=pt::analyzeCopper(board(),netlist());
         QVERIFY(result.coverageComplete);QCOMPARE(result.nets[0].state,pt::CopperNetState::Separated);
