@@ -90,9 +90,12 @@ public:
                 coordinate(v[0]); coordinate(v[1]);
                 if ((v[2] != 1 && v[2] != 2) || (v[3] != 1 && v[3] != 2)) fail(QStringLiteral("不支持的元件文字显隐状态。"));
                 c.origin = {qreal(v[0]), qreal(v[1])}; c.placement = v[4];
-                // 元件图元和标签在板图文件中已是绝对坐标，不再次叠加元件原点。
-                if (v[2] == 1 && !designator.value.isEmpty()) m_board->texts.append(designator);
-                if (v[3] == 1 && !comment.value.isEmpty()) m_board->texts.append(comment);
+                c.sourceLine = recordLine;
+                // 标签坐标是绝对值。几何行先备注后标号，显隐字段的次序相反。
+                c.commentLabel = {comment.position, v[3] == 1};
+                c.designatorLabel = {designator.position, v[2] == 1};
+                if (c.designatorLabel.visible && !designator.value.isEmpty()) m_board->texts.append(designator);
+                if (c.commentLabel.visible && !comment.value.isEmpty()) m_board->texts.append(comment);
                 m_board->components.append(c);
                 inComponent = true;
                 continue;

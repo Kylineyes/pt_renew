@@ -1003,7 +1003,8 @@ private slots:
     }
     void componentBlocksStayExactAcrossRebase_data() {
         QTest::addColumn<QByteArray>("change");
-        for (const auto* key:{"control","pin-byte","hidden-style","corner-order","owner","member-line","mirror","placement"})
+        for (const auto* key:{"control","pin-byte","hidden-style","corner-order","owner","member-line","mirror","placement",
+                              "component-line","hidden-position","hidden-flag"})
             QTest::newRow(key) << QByteArray(key);
     }
     void componentBlocksStayExactAcrossRebase() {
@@ -1023,6 +1024,9 @@ private slots:
         if (change=="member-line") current.pads[0].source.line=current.pads[1].source.line;
         if (change=="mirror") current.texts[0].mirrored=false;
         if (change=="placement") ++current.components[1].placement;
+        if (change=="component-line") current.components[1].sourceLine=current.components[0].sourceLine;
+        if (change=="hidden-position") current.components[1].commentLabel.position.ry()+=1e-13;
+        if (change=="hidden-flag") current.components[0].designatorLabel.visible=true;
         QTemporaryDir dir; QVERIFY(dir.isValid()); const auto target=dir.filePath("test.pcb");
         const auto result=pt::LegacyPcbWriter::saveAs(target,*original,current);
         if (change=="control") {
@@ -1031,6 +1035,10 @@ private slots:
             const auto parsed=pt::LegacyPcbReader::readFileWithLayout(target); QVERIFY(parsed.succeeded());
             QCOMPARE(parsed.layout.components.size(),2); QCOMPARE(parsed.layout.components[1].topLevelIndex,2);
             QCOMPARE(parsed.document->pads[0].name,parsed.document->pads[1].name);
+            for (qsizetype i = 0; i < 2; ++i) {
+                QCOMPARE(current.components[i].sourceLine, original->components[i].sourceLine);
+                QCOMPARE(parsed.document->components[i].sourceLine, original->components[i].sourceLine - 2);
+            }
         } else {
             QVERIFY(!result.succeeded()); QVERIFY(result.bytes.isEmpty()); QVERIFY(result.sha256.isEmpty());
             QVERIFY(!QFile::exists(target));
@@ -1098,6 +1106,51 @@ private slots:
         QVERIFY2(networked.succeeded(), qPrintable(networked.error));
         QVERIFY(rejected(*networked.document, 5, delta));
         QCOMPARE(original.sourceBytes, raw);
+    }
+
+    void componentTranslationMatchesIndependentFields() {
+        const auto fixtureBytes = [](int flags, QPoint offset) {
+            const auto x = [&](int n) { return QByteArray::number(n + offset.x()); };
+            const auto y = [&](int n) { return QByteArray::number(n + offset.y()); };
+            const auto point = [&](int a, int b) { return x(a) + '\t' + y(b); };
+            const QByteArray designator = flags & 1 ? "" : "ENDCOMP";
+            const QByteArray comment = flags & 2 ? "" : "COMP";
+            return "PCB FILE 4\nCOMP\n" + designator + "\nDIP\n" + comment + '\n'
+                + point(4, -10) + " 12 17 1 7\n" + point(9, 12) + " 12 2 1 6\n"
+                + point(1, 0) + (flags & 4 ? " 1" : " 2") + (flags & 8 ? " 1" : " 2") + " 77\n"
+                + " CT \n" + point(1, 0) + "  " + point(-3, 6) + " +12 1 -0042\n"
+                + "CF\n" + point(12, 32) + "  " + point(-4, 3) + " 6\n"
+                + "CP\n" + point(7, 3) + " 20 30 2 10 255 13\nENDPCB\n"
+                + "CV\n" + point(-1, 2) + " 30 10\nCA\n" + point(4, 2) + " 40 3 8 7\n"
+                + "CS\n" + point(1, 8) + " 15 16 2 7\n\x82\nENDCOMP\nFT\n1 0 2 3 12 1\nENDPCB";
+        };
+        for (int flags = 0; flags < 16; ++flags) {
+            const auto source = pt::LegacyPcbReader::parse(fixtureBytes(flags, {}));
+            QVERIFY2(source.succeeded(), qPrintable(source.error));
+            for (int x : {-120, 0, 93}) for (int y : {-80, 0, 5}) {
+                const QPoint delta(x, y);
+                if (delta.isNull()) continue;
+                const auto result = pt::LegacyPcbWriter::prepareComponentTranslation(*source.document, 2, delta);
+                QVERIFY2(result.succeeded(), qPrintable(result.error));
+                QCOMPARE(result.bytes, fixtureBytes(flags, delta));
+                QCOMPARE(result.sha256, QString::fromLatin1(QCryptographicHash::hash(result.bytes, QCryptographicHash::Sha256).toHex()));
+                QVERIFY(result.filePath.isEmpty());
+            }
+        }
+    }
+
+    void componentTranslationRejectsLateOverflowAndExpandedLine() {
+        const QByteArray head = "PCB FILE 4\nCOMP\nR1\nR\n\n0 0 20 0 1 7\n0 0 20 0 1 7\n0 0 1 1 2\n";
+        const QByteArray tail = "\nENDCOMP\nENDPCB\n";
+        const QByteArray line = "0 0 9 1 6";
+        for (const auto& member : {QByteArray("CT\n0 0 0 1000000 10 1"), QByteArray("CF\n0 0 1000000 1 6"),
+                                   QByteArray("CF\n") + line.leftJustified(65536, ' ')}) {
+            const auto source = pt::LegacyPcbReader::parse(head + member + tail);
+            QVERIFY2(source.succeeded(), qPrintable(source.error));
+            const auto result = pt::LegacyPcbWriter::prepareComponentTranslation(*source.document, 2, {1, 1});
+            QVERIFY(!result.succeeded() && !result.error.isEmpty());
+            QVERIFY(result.bytes.isEmpty() && result.sha256.isEmpty() && result.filePath.isEmpty());
+        }
     }
 
     void rejectsUnsupportedOrForgedEdits_data() {

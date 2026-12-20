@@ -25,7 +25,7 @@ public:
         m_target = xOk && yOk ? m_projection.targetOrigin(delta) : std::nullopt;
         update();
         if (!xOk || !yOk) return QStringLiteral("请输入 X 和 Y 的整数位移。");
-        if (!m_target) return QStringLiteral("元件原点或成员坐标超出 ±1000000 mil，未显示目标。");
+        if (!m_target) return QStringLiteral("坐标超出 ±1000000 mil（含标签、原点及成员），未显示目标。");
         return QStringLiteral("目标原点：(%1, %2) mil").arg(int(m_target->x())).arg(int(m_target->y()));
     }
 
@@ -85,6 +85,25 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     layout->addWidget(name);
     layout->addWidget(new QLabel(QStringLiteral("原点：(%1, %2) mil  ·  %3 个模型图元  ·  X 向右，Y 向上")
         .arg(int(component.origin.x())).arg(int(component.origin.y())).arg(projection->members.size()), this));
+    if (component.sourceLine > 0) {
+        auto label = [](const ComponentLabel& anchor, const QString& text) {
+            const auto state = anchor.visible ? QStringLiteral("显示") : QStringLiteral("隐藏");
+            return QStringLiteral("(%1, %2) %3%4").arg(int(anchor.position.x())).arg(int(anchor.position.y()))
+                .arg(state, text.isEmpty() ? QStringLiteral("、空文本") : QString());
+        };
+        auto* anchors = new QLabel(QStringLiteral("原板第 %1 行 · 标号 %2 · 备注 %3")
+            .arg(component.sourceLine).arg(label(component.designatorLabel, component.designator),
+                                          label(component.commentLabel, component.comment)), this);
+        anchors->setObjectName(QStringLiteral("componentAnchors"));
+        anchors->setWordWrap(true);
+        layout->addWidget(anchors);
+        const auto low = projection->minimumDelta(), high = projection->maximumDelta();
+        auto* limits = new QLabel(QStringLiteral("位移范围（含隐藏和空标签）：X [%1, %2]，Y [%3, %4] mil")
+            .arg(int(low.x())).arg(int(high.x())).arg(int(low.y())).arg(int(high.y())), this);
+        limits->setObjectName(QStringLiteral("componentLimits"));
+        limits->setWordWrap(true);
+        layout->addWidget(limits);
+    }
     auto* row = new QHBoxLayout;
     layout->addLayout(row);
     auto field = [&](const QString& label, const QString& id) {

@@ -295,8 +295,8 @@ QString primitiveDescription(const BoardDocument& board, PrimitiveId id) {
 }
 
 std::optional<QPointF> ComponentProjection::targetOrigin(QPoint delta) const {
-    const auto low = minimum + delta, high = maximum + delta;
-    if (low.x() < -1000000 || low.y() < -1000000 || high.x() > 1000000 || high.y() > 1000000) return {};
+    const auto low = minimumDelta(), high = maximumDelta();
+    if (delta.x() < low.x() || delta.y() < low.y() || delta.x() > high.x() || delta.y() > high.y()) return {};
     return origin + delta;
 }
 
@@ -309,6 +309,11 @@ std::optional<ComponentProjection> componentProjection(const BoardDocument& boar
         result.minimum = {qMin(result.minimum.x(), p.x()), qMin(result.minimum.y(), p.y())};
         result.maximum = {qMax(result.maximum.x(), p.x()), qMax(result.maximum.y(), p.y())};
     };
+    const auto& component = board.components[index];
+    if (component.sourceLine > 0) {
+        point(component.commentLabel.position);
+        point(component.designatorLabel.position);
+    }
     auto include = [&](PrimitiveKind kind, const auto& items, auto coordinates) {
         for (qsizetype i = 0; i < items.size(); ++i) {
             if (items[i].source.component != index) continue;
