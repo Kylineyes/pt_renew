@@ -159,7 +159,8 @@ def verify_zip(archive, root, expected):
         info = json.loads(zipped.read(root + '/release-info.json'))
         receipt = json.loads(zipped.read(root + '/' + RECEIPT))
         shared = ('build_commit', 'build_tree', 'version', 'architecture', 'qt_version', 'executable_sha256')
-        if (info.get('build_receipt_sha256') != expected[RECEIPT]
+        if (info.get('track_creation') is not False or receipt.get('track_creation') is not False
+                or info.get('build_receipt_sha256') != expected[RECEIPT]
                 or receipt.get('executable_sha256') != expected['pt-renew.exe']
                 or receipt.get('qt_core_sha256') != expected['Qt6Core.dll']
                 or any(not receipt.get(key) or receipt[key] != info.get(key) for key in shared)):
@@ -230,6 +231,10 @@ def build_facts(build, qt, commit):
     if (facts['version'] != VERSION or facts['configuration'] != 'Release' or facts['compiler'] != 'MSVC'
             or facts['qt_version'] != QT_VERSION or Path(facts.pop('qt_dir')).resolve() != qt / 'lib/cmake/Qt6'):
         raise ValueError('构建版本、配置、编译器或 Qt 与发行要求不一致')
+    header = (build / 'generated/application/Version.h').read_text(encoding='utf-8')
+    if facts.get('track_creation') != 'OFF' or '#define PT_RENEW_TRACK_CREATION 0' not in header.splitlines():
+        raise ValueError('0.12 发行必须禁用新增走线')
+    facts['track_creation'] = False
     facts['windows_sdk'] = facts['windows_sdk'].rstrip('\\/')
     for key in ('compiler_version', 'toolset', 'windows_sdk'):
         if not re.fullmatch(r'\d+(?:\.\d+){2,3}', facts[key]):
@@ -299,7 +304,9 @@ def package(build, output, qt, sources, expected_commit, receipt_sha256):
         subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
     (stage / 'qt.conf').write_text('[Paths]\nPrefix=.\nPlugins=.\n', encoding='utf-8')
     shutil.copyfile(ROOT / 'LICENSE', stage / 'LICENSE.txt')
-    shutil.copyfile(ROOT / f'docs/releases/v{VERSION}.md', stage / 'README.md')
+    notes = (ROOT / f'docs/releases/v{VERSION}.md').read_text(encoding='utf-8')
+    guide, _ = notes.split('<!-- 发行包说明结束 -->')
+    (stage / 'README.md').write_text(guide.rstrip() + '\n', encoding='utf-8')
     (stage / 'examples').mkdir()
     shutil.copyfile(ROOT / 'examples/preview.pcb', stage / 'examples/preview.pcb')
     licenses = stage / 'licenses'
@@ -348,7 +355,7 @@ windeployqt收集的vc_redist.x64.exe是Microsoft Visual C++运行库安装器�
                     source_commit=packaging_commit, build_commit=facts['build_commit'], build_tree=facts['build_tree'],
                     build_receipt_sha256=receipt_sha256, qt_version=QT_VERSION,
                     readonly=False, editing=True, saving=True, clean_windows_verified=False,
-                    overwrite_saving=False, track_creation=False, original_autotrax_roundtrip_verified=False,
+                    overwrite_saving=False, track_creation=facts['track_creation'], original_autotrax_roundtrip_verified=False,
                     qt_source_sha256=QT_SOURCE_HASHES, executable_sha256=input_digest, license_files=counts)
     (stage / 'release-info.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding='utf-8')
     archive = output / (stage.name + '.zip')

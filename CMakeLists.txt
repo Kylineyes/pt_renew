@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 project(PtRenew VERSION 0.12.0 LANGUAGES CXX)
 set(PT_RENEW_VERSION "${PROJECT_VERSION}-alpha")
+option(PT_RENEW_TRACK_CREATION "开放受限的自由走线新增入口" ON)
+if(PT_RENEW_RELEASE_BUILD)
+    # 0.12 发行范围固定，不沿用开发构建缓存中的开放状态。
+    set(PT_RENEW_TRACK_CREATION OFF)
+endif()
 configure_file(src/application/Version.h.in generated/application/Version.h @ONLY)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -15,7 +20,7 @@ if(PT_RENEW_RELEASE_BUILD)
     endif()
     file(WRITE "${CMAKE_BINARY_DIR}/generated/release-config.txt"
         "version=${PT_RENEW_VERSION}\nconfiguration=${CMAKE_BUILD_TYPE}\n"
-        "qt_version=${Qt6_VERSION}\nqt_dir=${Qt6_DIR}\n"
+        "qt_version=${Qt6_VERSION}\nqt_dir=${Qt6_DIR}\ntrack_creation=${PT_RENEW_TRACK_CREATION}\n"
         "compiler=${CMAKE_CXX_COMPILER_ID}\ncompiler_version=${CMAKE_CXX_COMPILER_VERSION}\n"
         "toolset=$ENV{VCToolsVersion}\nwindows_sdk=$ENV{WindowsSDKVersion}\n")
 endif()
@@ -185,7 +190,11 @@ if(BUILD_TESTING)
             set(test_source tests/MainWindowReentryTests.cpp)
             set(test_library pt_ui)
         elseif(test_name STREQUAL "product-track-creation")
-            set(test_source tests/ProductTrackCreationTests.cpp)
+            if(PT_RENEW_TRACK_CREATION)
+                set(test_source tests/ProductTrackCreationTests.cpp)
+            else()
+                set(test_source tests/ReleaseEditingTests.cpp)
+            endif()
             set(test_library pt_ui)
         else()
             set(test_source tests/TrackCreatedWorkflowTests.cpp)

@@ -12,7 +12,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | [main 的 v0.12.0-alpha 源码](docs/releases/v0.12.0-alpha.md) | 有 | 有 | 用户入口禁用 |
 | dev 源码 | 有 | 有 | 仅规范简单板，固定 12 mil，层 1 或 6 |
 
-核对基线：main `61bddbd`，dev 产品合并基线 `4aa94be4`。远端标签及公开发行页仅见 v0.11.0-alpha。main 的[固定候选 48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)不覆盖 dev 后续变更。两个源码版本均需[自行构建](docs/qt-development.md#build-presets)。
+核对基线：main `61bddbd`，dev 发行范围控制 `f85e0b22`。[修订候选](docs/releases/v0.12.0-alpha-verification.md#rc2) `864262ba` 是另行选择的轻量编辑版，不含新增入口。远端标签及公开发行页仅见 v0.11.0-alpha。main 的[固定候选 48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)不覆盖后续版本。两个源码版本均需[自行构建](docs/qt-development.md#build-presets)。
 
 <a id="implemented"></a>
 

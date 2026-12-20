@@ -1,6 +1,6 @@
 # PT Renew
 
-**公开下载的是 v0.11.0-alpha 只读版。** 要移动、删除自由走线并另存新文件，请构建 `main` 或 `dev`；要在规范简单板上新增走线，请构建 `dev`。`main` 已合入 [v0.12.0-alpha 轻量编辑源码](docs/releases/v0.12.0-alpha.md)，尚未发布对应标签和下载包。
+**公开下载的是 v0.11.0-alpha 只读版。** 要移动、删除自由走线并另存新文件，请构建 `main` 或 `dev`；要在规范简单板上新增走线，请构建 `dev`。`main` 已合入原 [v0.12.0-alpha 轻量编辑源码](docs/releases/v0.12.0-alpha.md)，[修订候选的同包核验](docs/releases/v0.12.0-alpha-verification.md#rc2)另列，尚未发布对应标签和下载包。
 
 使用 **C++ + Qt 6** 重建 DOS 版 Protel AUTOTRAX 的 Windows 桌面工作流。支持 PCB、LIB、NET 查看和测量；开发分支还支持自由走线编辑、受限新增和保留原件的另存为。
 

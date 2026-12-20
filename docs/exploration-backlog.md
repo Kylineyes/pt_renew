@@ -400,10 +400,10 @@
 
 ### EX-040 干净 Windows、平台版本与发行依赖矩阵
 
-- 状态：受阻；负责人：主会话与 Pi（部署导入核验）；分支：build/v60-imports；会话／证据：Pi `01a28fe9-55f8-701f-b379-fe212de4bad7`，`.local-analysis/priority-one/v60/`；缺正式包及干净 Windows 动态加载验收。
+- 状态：受阻；负责人：主会话与 Pi（部署导入核验）；分支：build/v60-imports；会话／证据：Pi `01a28fe9-55f8-701f-b379-fe212de4bad7`，`.local-analysis/priority-one/v60/`；已另备 0.12 修订候选，仍缺独立干净 Windows 验收。
 - 类型：平台验证。依赖：无，可先独立研究。
 - 原文细节：[开发环境](qt-development.md#explore-ex-040)；[发布包](releases/v0.11.0-alpha.md#explore-ex-040)；[大板前景输入与 DPI](verification/product/editing-stability-windows.md#scale-results)。
-- 已知：[平台矩阵](qt-development.md#platform-matrix-v56)区分本机冒烟和发行验收。[构建回执](qt-development.md#release-receipt-v59)绑定指定提交、tree、配置、EXE 和 QtCore；[成品读回](qt-development.md#package-verification-v58)核 ZIP 摘要与 PE 架构。[静态导入核验](qt-development.md#release-imports-v60)在合并版诊断包中核 17 个映像、237 条直接导入，外部依赖仍待目标机确认。缺正式包动态加载路径、干净 Windows 10／11、运行库初态、真实 DPI／IME／原生框及自然前景大板验证。
+- 已知：[平台矩阵](qt-development.md#platform-matrix-v56)区分本机冒烟和发行验收。[构建回执](qt-development.md#release-receipt-v59)绑定指定提交、tree、配置、EXE 和 QtCore；[成品读回](qt-development.md#package-verification-v58)核 ZIP 摘要与 PE 架构。[静态导入核验](qt-development.md#release-imports-v60)在合并版诊断包中核 17 个映像、237 条直接导入，外部依赖仍待目标机确认。[0.12 修订候选](releases/v0.12.0-alpha-verification.md#rc2)已记录本机 CLI 的 Windows 插件及离屏窗口的三份 Qt 核心库加载路径；仍缺干净 Windows 10／11、运行库初态、真实 DPI／IME／原生框及自然前景大板验证。
 - 要回答：锁定 Qt／MSVC 后哪些 Windows 版本、DPI／IME、原生文件框和运行库部署可支持；发布包实际包含哪些已验能力？
 - 完成条件：用可追溯包摘要和独立干净环境验证平台／依赖／入口矩阵，明确支持与不支持；更新环境及发布说明，功能与包版本不混同。
 

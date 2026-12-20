@@ -161,7 +161,7 @@
 - [PT Renew v0.11.0-alpha](releases/v0.11.0-alpha.md)
 - [v0.12.0-alpha 真实窗口验收清单](releases/v0.12.0-alpha-gui-plan.md)
 - [v0.12.0-alpha 真实窗口验收记录](releases/v0.12.0-alpha-verification.md)
-- [PT Renew v0.12.0-alpha：轻量编辑测试版（已合并，待发布）](releases/v0.12.0-alpha.md)
+- [PT Renew v0.12.0-alpha：轻量编辑测试版](releases/v0.12.0-alpha.md)
 
 <a id="history-editing"></a>
 
