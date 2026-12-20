@@ -914,14 +914,14 @@ void MainWindow::updateFileInfo() {
         "原输入 SHA-256：\n%7\n\n原输入记录数：\n")
         .arg(m_editSession.dirty()?QStringLiteral("有未另存为的更改"):QStringLiteral("未修改或与最近另存为一致"))
         .arg(m_editSession.revision()).arg(current.primitiveCount()).arg(current.tracks.size())
-        .arg(original.filePath).arg(original.byteSize).arg(original.sha256);
+        .arg(original.filePath,QString::number(original.byteSize),original.sha256);
     for (auto it = original.recordCounts.cbegin(); it != original.recordCounts.cend(); ++it)
         text += QStringLiteral("%1：%2\n").arg(it.key()).arg(it.value());
     text += QStringLiteral("\n单位：mil（1 mil = 0.0254 mm）\n文字与部分轮廓近似，不可用于生产输出。\n");
     for (const auto& warning : original.warnings) text += warning + QLatin1Char('\n');
     if (!m_savedPath.isEmpty())
         text += QStringLiteral("\n最近另存为：%1\n已写出大小：%2 字节\n已写出 SHA-256：\n%3\n外部 NET 仍独立载入，不会写入 PCB。\n")
-            .arg(m_savedPath).arg(m_savedBytes).arg(m_savedSha256);
+            .arg(m_savedPath,QString::number(m_savedBytes),m_savedSha256);
     m_infoText->setPlainText(text);
     // textChanged 可以使旧来源失效；标题只能从回调返回后的实际来源读取。
     if (const auto& active = m_editSession.original())

@@ -5,6 +5,8 @@
 #include <QAction>
 #include <QDockWidget>
 #include <QFile>
+#include <QFontMetricsF>
+#include <QPainter>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPlainTextEdit>
@@ -107,6 +109,72 @@ private slots:
         QCOMPARE(tester.hitTest(bounds.center(),0,{7}).first().kind,pt::PrimitiveKind::Text);
         QVERIFY(pt::primitiveOutline(*board,{pt::PrimitiveKind::Pad,99}).isEmpty());
         QCOMPARE(pt::primitiveLayer(*board,{pt::PrimitiveKind::Via,-1}),0);
+    }
+    void emptyTextDoesNotDistortFit() {
+        const auto doc=pt::LegacyPcbReader::parse("PCB FILE 4\nFT\n0 0 200 0 10 1\nFS\n1000000 1000000 1000000 18 5 1\n\nENDPCB\n").document;
+        QVERIFY(doc); QCOMPARE(doc->texts.size(),1); QVERIFY(doc->texts.first().value.isEmpty());
+        const pt::PrimitiveId id{pt::PrimitiveKind::Text,0};
+        QVERIFY(pt::primitiveBounds(*doc,id).isEmpty());
+        pt::BoardCanvas view; view.resize(800,600); view.setDocument(doc);
+        QVERIFY(!view.focusPrimitive(id));
+        QCOMPARE(doc->bounds(),QRectF(-5,-5,210,10));
+        QVERIFY(view.boardToScreen({200,0}).x()-view.boardToScreen({0,0}).x()>600);
+    }
+    void literalPercentTokensInTextProperties() {
+        const auto doc=pt::LegacyPcbReader::parse("PCB FILE 4\nFS\n100 200 60 17 5 1\nF%1 %2 %3\nENDPCB\n").document;
+        QVERIFY(doc);
+        const auto info=pt::primitiveDescription(*doc,{pt::PrimitiveKind::Text,0});
+        QVERIFY2(info.contains(QStringLiteral("内容：F%1 %2 %3\n")),qPrintable(info));
+        QVERIFY(info.contains(QStringLiteral("方向：90°\n镜像：是\n原始笔画宽：5 mil")));
+        QCOMPARE(info.contains(QStringLiteral("仅显示虚框")),!pt::boardTextFontAvailable());
+    }
+    void textPreviewHitAndRotation_data() {
+        QTest::addColumn<int>("direction");
+        for (int code:{0,1,2,3,16,17,18,19}) QTest::newRow(QByteArray::number(code).constData()) << code;
+    }
+    void textPreviewHitAndRotation() {
+        QFETCH(int,direction);
+        const auto pcb="PCB FILE 4\nFS\n37 -29 50 "+QByteArray::number(direction)+" 7 7\nF A\nENDPCB\n";
+        const auto doc=pt::LegacyPcbReader::parse(pcb).document; QVERIFY(doc);
+        const auto& text=doc->texts.first();
+        const QFontMetricsF metrics(pt::boardTextFont());
+        const QRectF local(0,-metrics.ascent(),metrics.horizontalAdvance(text.value),metrics.height());
+        const auto place=[&](QPointF p) {
+            p={p.x()/2,-p.y()/2};
+            for (int i=0;i<(direction&3);++i) p={-p.y(),p.x()};
+            if (direction&16) p.rx()=-p.x();
+            return QPointF(37,-29)+p;
+        };
+        const auto expected=QRectF(place(local.topLeft()),place(local.bottomRight())).normalized();
+        const auto bounds=pt::primitiveBounds(*doc,{pt::PrimitiveKind::Text,0});
+        QVERIFY(bounds.contains(expected));
+        QVERIFY(doc->bounds().contains(bounds));
+        pt::BoardHitTester tester; tester.setDocument(doc);
+        QCOMPARE(tester.hitTest(expected.center(),0,{7}).size(),1);
+        QVERIFY(tester.hitTest(expected.center(),0,{1}).isEmpty());
+        QVERIFY(tester.hitTest(bounds.bottomRight()+QPointF(4,4),0,{7}).isEmpty());
+        QImage image(640,640,QImage::Format_ARGB32_Premultiplied); image.fill(Qt::transparent);
+        QPainter painter(&image); painter.translate(300,280); painter.scale(1.5,-1.5);
+        const auto screen=painter.worldTransform().mapRect(bounds).adjusted(-3,-3,3,3);
+        pt::drawBoard(painter,*doc,{1});
+        const auto hidden=image.copy();
+        pt::drawBoard(painter,*doc,{7}); painter.end();
+        QRect raster;
+        for (int y=0;y<image.height();++y) for (int x=0;x<image.width();++x) {
+            if (qAlpha(hidden.pixel(x,y))) QFAIL("隐藏层仍绘制文字");
+            if (qAlpha(image.pixel(x,y))) raster=raster.united(QRect(x,y,1,1));
+        }
+        QVERIFY(!raster.isEmpty());
+        QVERIFY2(screen.contains(raster),qPrintable(QStringLiteral("像素区域偏离命中框，方向 %1").arg(direction)));
+    }
+    void literalComponentAndPadLabels() {
+        const auto doc=pt::LegacyPcbReader::parse("PCB FILE 4\nCOMP\nU%1\nDIP\nV%2\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 77\nCP\n0 0 40 40 2 0 1 1\nP%1\nENDCOMP\nENDPCB\n").document;
+        QVERIFY(doc);
+        const auto info=pt::componentDescription(*doc,0);
+        QVERIFY(info.contains(QStringLiteral("标号：U%1\n")) && info.contains(QStringLiteral("注释：V%2\n")));
+        QVERIFY(info.contains(QStringLiteral("放置属性：77")));
+        const auto pad=pt::primitiveDescription(*doc,{pt::PrimitiveKind::Pad,0});
+        QVERIFY(pad.contains(QStringLiteral("名称：P%1\n")) && pad.contains(QStringLiteral("形状编号：2\n平面标志：1")));
     }
     void layeringAndInputValidation() {
         const auto board=overlapBoard();

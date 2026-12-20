@@ -361,8 +361,9 @@ void NetlistBrowser::updateStatus() {
     const auto count=m_matchCount;
     QString text;
     if (m_active) text=QStringLiteral("%1：%2\n网络匹配 %3 / %4；唯一映射 %5，缺失 %6，歧义 %7，冲突节点 %8。\n仅引脚归属映射，不是铜线连通性检查。")
-        .arg(m_active->embedded?QStringLiteral("内嵌 NETDEF"):QStringLiteral("外部 NET"),m_active->filePath).arg(count).arg(m_mapping.nets.size())
-        .arg(m_mapping.resolved).arg(m_mapping.missing).arg(m_mapping.ambiguous).arg(m_mapping.conflicting);
+        .arg(m_active->embedded?QStringLiteral("内嵌 NETDEF"):QStringLiteral("外部 NET"),m_active->filePath,
+             QString::number(count),QString::number(m_mapping.nets.size()),QString::number(m_mapping.resolved),
+             QString::number(m_mapping.missing),QString::number(m_mapping.ambiguous),QString::number(m_mapping.conflicting));
     else text=QStringLiteral("尚无网表。可打开外部 NET；载入含 NETDEF 的板图后自动查看内嵌网络。");
     if (!m_board && m_active) text.prepend(QStringLiteral("未载入板图：仅查看声明，未执行焊盘映射。\n"));
     if (!m_error.isEmpty()) text.prepend(QStringLiteral("载入失败：%1\n").arg(m_error));
@@ -385,7 +386,7 @@ void NetlistBrowser::showCurrent() {
         const auto index=item->data(Qt::UserRole).toLongLong();
         const auto& net=m_mapping.nets.at(index);
         const auto pads=net.uniquePads;
-        nodesText=QStringLiteral("网络：%1\n源行：%2\n\n").arg(net.name).arg(m_active->nets[index].sourceLine);
+        nodesText=QStringLiteral("网络：%1\n源行：%2\n\n").arg(net.name,QString::number(m_active->nets[index].sourceLine));
         if (!m_active->nets[index].metadata.isEmpty()) nodesText+=QStringLiteral("附加元数据 %1 字节已保留但未解释。\n").arg(m_active->nets[index].metadata.size());
         m_nodes->setNodes(net.nodes);
         nodesText+=QStringLiteral("激活唯一匹配节点可居中查看，隐藏图层不会自动开启；高亮只标识焊盘，不绘制代表实际布线的连线。\n\n");

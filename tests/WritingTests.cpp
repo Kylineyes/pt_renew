@@ -303,6 +303,31 @@ private slots:
         QVERIFY(session.undo()); QVERIFY(session.dirty());
         session.markSaved(); QVERIFY(!session.dirty());
     }
+    void literalPathsKeepBothSizesAndDigests_data() {
+        QTest::addColumn<bool>("source");
+        QTest::newRow("input") << true;
+        QTest::newRow("output") << false;
+    }
+    void literalPathsKeepBothSizesAndDigests() {
+        QFETCH(bool,source);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto input=dir.filePath(source?"in%1%2.pcb":"in.pcb");
+        const auto output=dir.filePath(source?"out.pcb":"out%1%2.pcb");
+        QVERIFY(write(input,fixture()));
+        pt::MainWindow window; QVERIFY(window.inspectFile(input));
+        auto* canvas=window.findChild<pt::BoardCanvas*>(QStringLiteral("boardCanvas"));
+        QVERIFY(canvas && canvas->focusPrimitive({pt::PrimitiveKind::Track,0}));
+        QVERIFY(window.deleteSelectedTrack()); QVERIFY(window.saveAsFile(output));
+        const auto bytes=read(output); QVERIFY(!bytes.isEmpty() && bytes.size()<fixture().size());
+        const auto digest=[](const QByteArray& raw) { return QString::fromLatin1(QCryptographicHash::hash(raw,QCryptographicHash::Sha256).toHex()); };
+        const auto* info=window.findChild<QPlainTextEdit*>(QStringLiteral("fileInfoText")); QVERIFY(info);
+        const auto text=info->toPlainText();
+        QVERIFY(text.contains(QStringLiteral("文件：")+input+QLatin1Char('\n')));
+        QVERIFY(text.contains(QStringLiteral("原输入大小：%1 字节\n原输入 SHA-256：\n%2").arg(fixture().size()).arg(digest(fixture()))));
+        QVERIFY(text.contains(QStringLiteral("最近另存为：")+output+QLatin1Char('\n')));
+        QVERIFY(text.contains(QStringLiteral("已写出大小：%1 字节\n已写出 SHA-256：\n%2").arg(bytes.size()).arg(digest(bytes))));
+        QCOMPARE(read(input),fixture());
+    }
     void windowSaveKeepsHistoryAndFailedSaveKeepsDirty() {
         QTemporaryDir directory; const auto input=directory.filePath("input.pcb"); QVERIFY(write(input,fixture()));
         pt::MainWindow window; QVERIFY(window.inspectFile(input)); auto* canvas=window.findChild<pt::BoardCanvas*>();
