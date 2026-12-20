@@ -7,6 +7,7 @@ namespace pt {
 
 struct LibraryEntry {
     QString name;
+    QByteArray nameBytes;
     int slot=0;
     quint16 primitiveCount=0;
     quint32 firstRecord=0, limitRecord=0, endRecord=0;

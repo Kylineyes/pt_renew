@@ -148,7 +148,8 @@ LibraryReadResult LegacyLibraryReader::parse(const QByteArray& bytes,const QStri
                 fail(QStringLiteral("目录槽 %1 的数据指针超出库数据区。").arg(slot+1));
             total+=count;
             if (total>maximumTotalPrimitives) fail(QStringLiteral("目录累计声明超过 200000 个图元。"));
-            LibraryEntry entry; entry.name=name; entry.slot=slot; entry.primitiveCount=count; entry.firstRecord=start;
+            LibraryEntry entry; entry.name=name; entry.nameBytes=row.mid(3,byte(row,2));
+            entry.slot=slot; entry.primitiveCount=count; entry.firstRecord=start;
             if (!zero(row,0,2) || !zero(row,22,10)) entry.error=QStringLiteral("目录存在未知标志字段，禁止该条目预览。");
             library->entries.append(entry);
         }

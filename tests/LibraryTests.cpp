@@ -165,6 +165,8 @@ private slots:
         const QString replacement(1, QChar::ReplacementCharacter);
         QCOMPARE(lib.entries[0].name, replacement); QCOMPARE(lib.entries[1].name, replacement);
         QCOMPARE(lib.entries[0].slot, 0); QCOMPARE(lib.entries[1].slot, 5);
+        QCOMPARE(lib.entries[0].nameBytes,QByteArray::fromHex("83"));
+        QCOMPARE(lib.entries[1].nameBytes,QByteArray::fromHex("82"));
         QVERIFY(lib.entries[0].preview); QVERIFY(lib.entries[1].preview);
         QCOMPARE(lib.entries[0].preview->primitiveCount(), 1);
         QCOMPARE(lib.entries[1].preview->primitiveCount(), 6);
@@ -348,6 +350,41 @@ private slots:
         QVERIFY(broken.succeeded());
         QVERIFY(broken.library->entries.first().error.startsWith(QStringLiteral("封装 P%1%2（起始记录 401）")));
     }
+    void encodingSummary_data() {
+        QTest::addColumn<QByteArray>("a"); QTest::addColumn<QByteArray>("b");
+        QTest::addColumn<int>("high"); QTest::addColumn<int>("collisions");
+        QTest::newRow("ascii-duplicate") << QByteArray("ABC") << QByteArray("ABC") << 0 << 0;
+        QTest::newRow("same-high") << QByteArray::fromHex("82") << QByteArray::fromHex("82") << 2 << 0;
+        QTest::newRow("distinct-high") << QByteArray::fromHex("82") << QByteArray::fromHex("83") << 2 << 1;
+        QTest::newRow("different-length") << QByteArray::fromHex("82") << QByteArray::fromHex("c3a9") << 3 << 0;
+        QTest::newRow("mixed") << QByteArray::fromHex("41c3a9") << QByteArray::fromHex("41e981") << 4 << 1;
+        QTest::newRow("different-prefix") << QByteArray::fromHex("4182") << QByteArray::fromHex("6183") << 2 << 0;
+        QTest::newRow("full") << QByteArray(15,'\x80') << QByteArray(15,'\xff') << 30 << 1;
+    }
+    void encodingSummary() {
+        QFETCH(QByteArray,a); QFETCH(QByteArray,b); QFETCH(int,high); QFETCH(int,collisions);
+        auto body=allPrimitives();
+        body.replace(48,16,stringRecord(4,QByteArray::fromHex("c3a9")));
+        body.replace(96,16,stringRecord(7,QByteArray(13,'\xff')));
+        body[63]='\xff';
+        auto bytes=library({{199,a,6,body},{0,b,1,track()}});
+        // 无指针目录残留、Pascal 尾部和未引用的数据都不是有效字符串。
+        bytes[50]=1; bytes[51]='\x80'; putWord(bytes,66,1);
+        bytes+=stringRecord(7,QByteArray(13,'\xff'));
+        QTemporaryDir dir; QVERIFY(dir.isValid()); QFile file(dir.filePath(QStringLiteral("混合%1.lib")));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        const auto exe=QStandardPaths::findExecutable(QStringLiteral("pt-library-check"),{QCoreApplication::applicationDirPath()});
+        QVERIFY(!exe.isEmpty()); QProcess process; process.start(exe,{file.fileName()});
+        QVERIFY(process.waitForFinished(10000)); QCOMPARE(process.exitCode(),0);
+        const auto reports=QJsonDocument::fromJson(process.readAllStandardOutput()).array(); QCOMPARE(reports.size(),1);
+        const auto summary=reports.first().toObject()["encoding_summary"].toObject();
+        QCOMPARE(summary["directory_high_bytes"].toInt(-1),high);
+        QCOMPARE(summary["display_collision_groups"].toInt(-1),collisions);
+        QCOMPARE(summary["pad_name_high_bytes"].toInt(-1),2);
+        QCOMPARE(summary["text_high_bytes"].toInt(-1),13);
+        QCOMPARE(summary.size(),4);
+        QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),bytes);
+    }
     void diagnosticToolDistinguishesPartialAndInvalidLibraries() {
         QTemporaryDir directory; const auto path=directory.filePath(QStringLiteral("fixture.lib"));
         QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); file.write(library({{0,"BAD",1,record(1,99)},{1,"GOOD",1,track()}})); file.close();
@@ -358,11 +395,15 @@ private slots:
         const auto report=output.array().first().toObject();
         QCOMPARE(report.value(QStringLiteral("previewable")).toInt(),1); QCOMPARE(report.value(QStringLiteral("problems")).toArray().size(),1);
         QVERIFY(report["data_record_ranges"].isNull());
+        const auto summary=report["encoding_summary"].toObject();
+        QCOMPARE(summary["directory_high_bytes"].toInt(-1),0);
+        QVERIFY(summary["pad_name_high_bytes"].isNull()); QVERIFY(summary["text_high_bytes"].isNull());
         QVERIFY(file.open(QIODevice::WriteOnly)); file.write("invalid"); file.close();
         process.start(executable,{path});
         QVERIFY(process.waitForFinished(10000)); QCOMPARE(process.exitCode(),1);
         const auto invalidOutput=QJsonDocument::fromJson(process.readAllStandardOutput()); QVERIFY(invalidOutput.isArray()); QVERIFY(!invalidOutput.array().isEmpty());
         QVERIFY(invalidOutput.array().first().toObject().contains(QStringLiteral("error")));
+        QVERIFY(!invalidOutput.array().first().toObject().contains("encoding_summary"));
     }
 
     void browserFiltersAndClearsStalePreview() {
