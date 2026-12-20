@@ -190,6 +190,8 @@ cmake --build --preset release
 
 [Qt 回归](../../../tests/LibraryTests.cpp)与[独立结构脚本](../../../tools/inspect_library_directory.py)对照的同名合成库：槽 6 占 `[402,406)`（两图元、两续记录），槽 1 占 `[407,408)`，另有首、中、尾三个单记录空洞。只改续记录尾字节或空洞时，只有对应区间摘要变化；只改目录名称尾部时，整库摘要变而所有数据区摘要不变。15 份样例还覆盖空库、零图元、末端指针 65534、失效指针、别名、异常长度、错误续记录、非零保留位及非法图层。后两种结构脚本可遍历，产品拒绝对应预览，不输出完整区间。两工具均未改写输入。生成脚本和回执在同目录 `checks.py`、`checks-branches.jsonl`；没有原库写入或原软件重开。
 
+实际主入口离屏载入 `probe%1.lib` 并筛选后，两个 `P%1%2` 仍按槽区分。选槽 6 可见起始记录 402、读至 406，预览一个焊盘和一段文字；异常长度 1，普通残留 0。截图见 `.local-analysis/priority-one/v64/library.png`，合并版 `93472b34` 的同一对照见 `combined-library.png` 和 `checks-combined.jsonl`，仅核本程序只读交互。
+
 <a id="failed-replacement-preserves-preview"></a>
 
 ## 后续修复：候选库失败时保留当前预览

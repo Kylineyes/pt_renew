@@ -81,7 +81,7 @@ python tools/check_exploration_docs.py
 | 旧阶段说法 | 后续依据及仍需研究的边界 |
 | --- | --- |
 | NETDEF 无读取、铜圆弧完全未知 | [NETDEF](reference/board/netlist-compatibility.md)、[圆弧包络](reference/board/copper-arcs.md)已实现有限范围；剩余见 [EX-021](exploration-backlog.md#ex-021)、[EX-023](exploration-backlog.md#ex-023)。 |
-| 字形表、复制或边界函数尚无证据 | [静态路径](research/legacy/legacy-text.md)、[机器码](verification/legacy/legacy-text-machine-verification.md)、[复制](verification/legacy/legacy-text-copy-verification.md)、[边界](verification/legacy/legacy-text-boundary-verification.md)已有；完整运行与消费者仍见 [EX-013](exploration-backlog.md#ex-013)～[EX-016](exploration-backlog.md#ex-016)。 |
+| 字形表、复制或边界函数尚无证据 | [静态路径](research/legacy/legacy-text.md)、[机器码](verification/legacy/legacy-text-machine-verification.md)、[复制](verification/legacy/legacy-text-copy-verification.md)、[边界](verification/legacy/legacy-text-boundary-verification.md)已有；完整运行仍见 [EX-013](exploration-backlog.md#ex-013)～[EX-015](exploration-backlog.md#ex-015)，[消费者契约](reference/board/copper-coverage.md#text-consumers)另列。 |
 | C21 文件名／属性未见，A240 显隐恢复未做 | [C21 属性](history/legacy/legacy-text-object-verification.md)和[A240 后续](history/legacy/legacy-text-screen-next.md)已有局部事实；不能外推到新槽状态或完整变体。 |
 | 端点吸附、另存或 Created 核心未实现 | [端点捕捉](reference/board/measurement-snap.md)、[受限另存](reference/editing/pcb-save-as.md)、[显式主窗另存](reference/editing/mainwindow-created-save.md)已有；默认策略和正式开放仍见 [原生单线基准](verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)、[EX-029](exploration-backlog.md#ex-029)。 |
 | 需要从头建冷探针、文件框或创建者运行器 | [阶段截止与运行器](verification/async/async-product-deadlines.md)、[探针](verification/async/async-product-probe-runtime.md)、[文件框](verification/async/async-product-file-dialog.md)已有；[EX-035](exploration-backlog.md#ex-035)研究真实全流程兼容与预算。 |

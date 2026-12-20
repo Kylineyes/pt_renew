@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：无人值守 GUI 完成。v63 单轴平移保留未变原词；封装实例仅完成设计。1137 项通过，余 35 项。未发行，H2 未启动，无桌面输入。
+[进度](PROGRESS.md)：无人值守 GUI 完成。v64 修复文字定位与原文显示，新增库区间摘要。1179 项通过，余 33 项。未写库、未发行，H2 未启动，无桌面输入。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v63、v56、h2。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：v64、v63、v56、h2。旧回放 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 
