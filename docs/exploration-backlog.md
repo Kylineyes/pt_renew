@@ -225,7 +225,7 @@
 
 ### EX-018 LIB 图元附加标志、电气意义与原软件预览
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：v67 库字段；分支：test/v67-library-fields；会话／证据：Pi 01a29306-8feb-739f-8c9b-1575fe4ccc14，`.local-analysis/priority-one/v67/pi/library/`。
 - 类型：格式语义。依赖：无，可先独立研究。
 - 原文细节：[库布局](reference/board/library-analysis.md#explore-ex-018)；[库主题](topics/library.md#explore-ex-018)。
 - 已知：类型 1–8 和续记录已解释有限布局；类型 8 附加位、平面连接与逐项原软件对照未完成。
@@ -390,7 +390,7 @@
 
 ### EX-038 持续 user 输入事件与非目标前景的来源边界
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：v67 历史来源；分支：research/v67-source-boundary；会话／证据：Pi 01a29306-9023-7220-9a86-cd49920aefc3，`.local-analysis/priority-one/v67/pi/source/`。
 - 类型：行为根因。依赖：无，可先独立研究。
 - 原文细节：[用户事件](history/control/control-user-timeline.md#explore-ex-038)；[编辑现场](history/editing/basic-editing-remaining-acceptance.md#explore-ex-038)；[恢复记录](history/control/desktop-control-recovery.md#explore-ex-038)；[点击审计](verification/legacy/native-menu-click-audit.md#foreground-source-boundary)。
 - 已知：user 的最近事件续期和曾恢复 ready 已证；injected=false 不标识操作者、设备或来源进程。多个旧文件框／前景异常来源未证；新槽一次稳定前景及真实菜单后验已取得，但不能恢复旧第二槽终端激活者，外部命中预测也不标识真实接收者或激活来源。
