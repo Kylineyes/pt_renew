@@ -925,6 +925,38 @@ private slots:
         QCOMPARE(finished.size(),3);QVERIFY(!text->toPlainText().contains(QStringLiteral("支持模型内已连接")));
         QVERIFY(pcb.open(QIODevice::ReadOnly));QCOMPARE(pcb.readAll(),input);
     }
+    void longPadsBridgeWithoutNetAssignment_data() {
+        QTest::addColumn<int>("height"); QTest::addColumn<int>("middle"); QTest::addColumn<bool>("text");
+        for (int height:{99,100,101,120}) for (int middle:{0,1,2}) for (bool text:{false,true})
+            QTest::newRow(qPrintable(QStringLiteral("h%1-mid%2-text%3").arg(height).arg(middle).arg(text))) << height << middle << text;
+    }
+    void longPadsBridgeWithoutNetAssignment() {
+        QFETCH(int,height); QFETCH(int,middle); QFETCH(bool,text);
+        QByteArray pcb="PCB FILE 4\nCOMP\nU1\nTEST\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n";
+        for (int pin:{1,2,3}) {
+            if (pin==2 && middle==0) continue;
+            pcb+="CP\n0 "+QByteArray::number((pin-2)*100)+" 62 "+QByteArray::number(height)+" 1 30 1 13\n"+QByteArray::number(pin)+'\n';
+        }
+        pcb+="ENDCOMP\n";
+        if (text) pcb+="FS\n900 900 10 0 1 1\nX\n";
+        const QByteArray shared=middle==2 ? "U1-2\n" : "";
+        pcb+="NETDEF\nA\n(\nU1-1\n"+shared+")\nNETDEF\nB\n(\nU1-3\n"+shared+")\nENDPCB\n";
+        const auto parsed=pt::LegacyPcbReader::parse(pcb); QVERIFY2(parsed.succeeded(),qPrintable(parsed.error));
+        const auto analysis=pt::analyzeCopper(*parsed.document,*parsed.document->embeddedNetlist);
+        QCOMPARE(analysis.coverageComplete,!text); QVERIFY(!analysis.limitReached);
+        QCOMPARE(analysis.copperElements,middle ? 3 : 2);
+        for (const auto& net:analysis.nets) {
+            QCOMPARE(net.padCount,1); QCOMPARE(net.state,pt::CopperNetState::Indeterminate);
+        }
+        // 两端中心相距 200，明确或可能的跨网路径都只能经过中间盘。
+        QCOMPARE(analysis.crossNetContacts.size(),middle && height>100 ? 1 : 0);
+        QCOMPARE(analysis.uncertainCrossNetContacts.size(),middle && height==100 ? 1 : 0);
+        if (middle && height>=100) {
+            const auto& group=height==100 ? analysis.uncertainCrossNetContacts.first() : analysis.crossNetContacts.first();
+            QCOMPARE(group.pads,QList<qsizetype>({0,2})); QCOMPARE(group.padNets,QStringList({"A","B"}));
+            QCOMPARE(group.identities,QStringList({"U1-1","U1-3"}));
+        }
+    }
     void mixedCrossNetGroupsKeepIndependentEvidence() {
         const auto parsed=pt::LegacyPcbReader::parse(crossNetBoard(1997,98));
         QVERIFY(parsed.document && parsed.document->embeddedNetlist);
