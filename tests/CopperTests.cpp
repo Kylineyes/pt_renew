@@ -1002,6 +1002,58 @@ private slots:
         browser->setBoard(nullptr);
         QVERIFY(!details->toPlainText().contains(QStringLiteral("跨网接触无法确定")));
     }
+    void padStackStopsAtElementLimit() {
+        const auto parsed=pt::LegacyPcbReader::parse("PCB FILE 4\nFP\n0 0 60 60 1 20 2 9\nX\n"
+            "FP\n0 0 60 60 1 20 2 13\nY\nFV\n80 0 60 20\nFV\n160 0 60 20\nENDPCB\n");
+        QVERIFY(parsed.succeeded());
+        pt::CopperAnalysisLimits limits; limits.maximumElements=2;
+        const auto result=pt::analyzeCopper(*parsed.document,pt::Netlist{},limits);
+        QVERIFY(result.limitReached); QVERIFY(!result.coverageComplete);
+        QCOMPARE(result.modeledPadsAndVias.size(),2);
+        QVERIFY((result.modeledPadsAndVias[0]==pt::PrimitiveId{pt::PrimitiveKind::Pad,1}));
+        QVERIFY((result.modeledPadsAndVias[1]==pt::PrimitiveId{pt::PrimitiveKind::Via,0}));
+    }
+    void padStackCli_data() {
+        QTest::addColumn<int>("layer"); QTest::addColumn<int>("flags"); QTest::addColumn<int>("drill");
+        QTest::addColumn<int>("modeled"); QTest::addColumn<int>("code");
+        QTest::newRow("single") << 1 << 0 << 20 << 1 << 2;
+        QTest::newRow("other-signal") << 6 << 1 << 20 << 1 << 2;
+        QTest::newRow("bridge") << 13 << 1 << 20 << 1 << 0;
+        QTest::newRow("flagged-bridge") << 13 << 2 << 20 << 1 << 3;
+        QTest::newRow("flagged-single") << 1 << 255 << 20 << 1 << 3;
+        QTest::newRow("plane-nine") << 9 << 2 << 20 << 0 << 3;
+        QTest::newRow("plane-ten") << 10 << 255 << 20 << 0 << 3;
+        QTest::newRow("overlay") << 7 << 2 << 20 << 0 << 2;
+        QTest::newRow("no-hole") << 13 << 2 << 0 << 0 << 3;
+        QTest::newRow("no-ring") << 13 << 2 << 60 << 0 << 3;
+        QTest::newRow("via") << 0 << 0 << 20 << 1 << 0;
+        QTest::newRow("solid-via") << 0 << 0 << 0 << 0 << 3;
+        QTest::newRow("via-no-ring") << 0 << 0 << 60 << 0 << 3;
+    }
+    void padStackCli() {
+        QFETCH(int,layer); QFETCH(int,flags); QFETCH(int,drill); QFETCH(int,modeled); QFETCH(int,code);
+        const QByteArray bridge=layer ? "FP\n0 0 60 60 1 "+QByteArray::number(drill)+" "+QByteArray::number(flags)+" "+QByteArray::number(layer)+"\nX\n"
+                                      : "FV\n0 0 60 "+QByteArray::number(drill)+"\n";
+        const QByteArray bytes="PCB FILE 4\nCOMP\nU1\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
+            "CP\n-20 0 6 6 1 0 1 1\n1\nCP\n20 0 6 6 1 0 1 6\n2\nENDCOMP\n"+bridge+"NETDEF\nA\n(\nU1-1\nU1-2\n)\nENDPCB\n";
+        QTemporaryDir dir; QVERIFY(dir.isValid()); QFile file(dir.filePath("stack.pcb"));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        const auto exe=QStandardPaths::findExecutable("pt-copper-check",{QCoreApplication::applicationDirPath()});
+        QVERIFY(!exe.isEmpty()); QProcess process; process.start(exe,{file.fileName()});
+        QVERIFY(process.waitForFinished(15000)); QCOMPARE(process.exitCode(),code);
+        const auto report=QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        QCOMPARE(report["modeled_copper_elements"].toInt(),2+modeled);
+        const auto nets=report["nets"].toArray(); QCOMPARE(nets.size(),1);
+        const int groups=modeled && (!layer || layer==13) ? 1 : 2;
+        QCOMPARE(nets.first().toObject()["definite_groups"].toInt(),groups);
+        QCOMPARE(nets.first().toObject()["possible_groups"].toInt(),groups);
+        const auto stacks=report["pad_stacks"].toArray(); QCOMPARE(stacks.size(),3);
+        const QJsonObject expected{{"layer",layer ? QJsonValue(layer) : QJsonValue(QJsonValue::Null)},
+            {"plane_flags",layer ? QJsonValue(flags) : QJsonValue(QJsonValue::Null)},
+            {"kind",layer ? "pad" : "via"},{"drilled",drill>0},{"input_count",1},{"modeled_count",modeled}};
+        QVERIFY(stacks.contains(expected));
+    }
+
     void crossNetEnvelopeCli_data() {
         QTest::addColumn<int>("dx"); QTest::addColumn<int>("dy"); QTest::addColumn<int>("layer");
         QTest::addColumn<int>("code"); QTest::addColumn<int>("definite"); QTest::addColumn<int>("uncertain");
