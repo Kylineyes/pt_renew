@@ -610,6 +610,138 @@ private slots:
         for (qsizetype i=0; i<saved->tracks.size(); ++i) compareTrack(session.document()->tracks[i],saved->tracks[i]);
     }
 
+    void blockMovePreservesIdentityAndAtomicHistory() {
+        const auto input=pt::LegacyPcbReader::parse(endpointBoardBytes()); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        const auto original=session.original()->tracks;
+        QCOMPARE(original.size(),2);
+        QCOMPARE(original[0].start,original[1].start);
+        QCOMPARE(original[0].end,original[1].end);
+        QCOMPARE(original[0].identity.kind,pt::TrackIdentity::Kind::Loaded);
+        QVERIFY(original[0].identity!=original[1].identity);
+        QVERIFY(session.addTrack({600,100},{900,100},12,6,session.revision()));
+        const auto before=session.document()->tracks;
+        QCOMPARE(before.size(),3);
+        QCOMPARE(before[2].identity.kind,pt::TrackIdentity::Kind::Created);
+        QVERIFY(before[2].identity.valid());
+
+        const QList<qsizetype> indices{0,2};
+        const QPointF delta(50,-25);
+        auto moved=before;
+        for (const auto index : indices) {
+            moved[index].start+=delta;
+            moved[index].end+=delta;
+        }
+        const auto compareWorking=[&](const QList<pt::Track>& expected) {
+            QCOMPARE(session.document()->workingRevision,session.revision());
+            const auto& tracks=session.document()->tracks;
+            QCOMPARE(tracks.size(),expected.size());
+            for (qsizetype i=0; i<tracks.size(); ++i) compareTrack(tracks[i],expected[i]);
+        };
+
+        const auto revision=session.revision();
+        QVERIFY(session.moveTracks(indices,revision,delta));
+        QCOMPARE(session.revision(),revision+1);
+        QVERIFY(session.dirty() && session.canUndo() && !session.canRedo());
+        compareWorking(moved);
+        session.markSaved();
+        QVERIFY(!session.dirty());
+        QVERIFY(session.undo());
+        QCOMPARE(session.revision(),revision+2);
+        QVERIFY(session.dirty() && session.canRedo());
+        compareWorking(before);
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(),revision+3);
+        QVERIFY(!session.dirty() && !session.canRedo());
+        compareWorking(moved);
+
+        // 同一组几何重建为新分支后，不能把它误认作已丢弃的保存点。
+        QVERIFY(session.undo());
+        QVERIFY(session.moveTracks(indices,session.revision(),delta));
+        QVERIFY(session.dirty() && !session.canRedo());
+        compareWorking(moved);
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && session.canRedo());
+        compareWorking(before);
+        QVERIFY(session.redo());
+        QVERIFY(session.dirty() && !session.canRedo());
+        compareWorking(moved);
+        QCOMPARE(session.original()->tracks.size(),original.size());
+        for (qsizetype i=0; i<original.size(); ++i) compareTrack(session.original()->tracks[i],original[i]);
+    }
+
+    void rejectedBlockMovePreservesRedo_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QList<qsizetype>>("indices");
+        QTest::addColumn<QPointF>("delta");
+        QTest::addColumn<bool>("stale");
+        const auto withSecondRecord=[](const QByteArray& fields) {
+            return QByteArrayLiteral("PCB FILE 4\r\nFT\r\n100 100 400 500 12 1 1\r\nFT\r\n")
+                + fields + "\r\nENDPCB\r\n";
+        };
+        const auto canonical=withSecondRecord("999990 100 999999 200 12 6 1");
+        const QList<qsizetype> both{0,1};
+        const auto reject=[&](const char* name, const QList<qsizetype>& indices, QPointF delta={1,1}, bool stale=false) {
+            QTest::newRow(name) << canonical << indices << delta << stale;
+        };
+        reject("空组",{});
+        reject("重复下标",{0,0});
+        reject("逆序下标",{1,0});
+        reject("负下标",{-1,0});
+        reject("超出下标",{0,2});
+        reject("旧修订",both,{1,1},true);
+        reject("零位移",both,{0,0});
+        reject("小数位移",both,{0,0.5});
+        reject("非数位移",both,{std::numeric_limits<qreal>::quiet_NaN(),0});
+        reject("无穷位移",both,{0,std::numeric_limits<qreal>::infinity()});
+        reject("位移超限",both,{-2000001,0});
+        // 第一条的两端及第二条的起点均有效，仅第二条的终点越界。
+        reject("仅末条越界",both,{2,0});
+
+        const auto rejectSource=[&](const char* name, const QByteArray& bytes) {
+            QTest::newRow(name) << bytes << both << QPointF(1,1) << false;
+        };
+        auto lf=canonical; lf.replace("\r\n","\n");
+        rejectSource("非规范换行",lf);
+        rejectSource("非规范空格",withSecondRecord("100  100 400 500 12 6 1"));
+        rejectSource("六字段",withSecondRecord("100 100 400 500 12 6"));
+        rejectSource("非规范附加值",withSecondRecord("100 100 400 500 12 6 42"));
+        rejectSource("非规范线宽",withSecondRecord("100 100 400 500 10 6 1"));
+        rejectSource("非规范层",withSecondRecord("100 100 400 500 12 2 1"));
+    }
+    void rejectedBlockMovePreservesRedo() {
+        QFETCH(QByteArray,bytes);
+        QFETCH(QList<qsizetype>,indices);
+        QFETCH(QPointF,delta);
+        QFETCH(bool,stale);
+        const auto input=pt::LegacyPcbReader::parse(bytes); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        QCOMPARE(session.document()->tracks.size(),2);
+        // 单线移动可在非规范来源上建立供核对的重做分支和保存点。
+        QVERIFY(session.moveTrack({pt::PrimitiveKind::Track,0},session.revision(),{20,30}));
+        const auto saved=session.document()->tracks;
+        const auto staleRevision=session.revision();
+        session.markSaved();
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        const auto current=session.document();
+        const auto before=current->tracks;
+        const auto revision=session.revision();
+        QVERIFY(revision!=staleRevision);
+        QVERIFY(!session.moveTracks(indices,stale ? staleRevision : revision,delta));
+        QCOMPARE(session.document(),current);
+        QCOMPARE(session.revision(),revision);
+        QCOMPARE(session.document()->workingRevision,revision);
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),before.size());
+        for (qsizetype i=0; i<before.size(); ++i) compareTrack(session.document()->tracks[i],before[i]);
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(),revision+1);
+        QVERIFY(!session.dirty() && session.canUndo() && !session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),saved.size());
+        for (qsizetype i=0; i<saved.size(); ++i) compareTrack(session.document()->tracks[i],saved[i]);
+    }
+
     void boundaryCoordinatesAndLargeBoardHistory() {
         auto board=std::make_shared<pt::BoardDocument>();
         board->tracks.fill({{0,0},{10,10},10,1},200000);
