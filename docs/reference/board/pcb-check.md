@@ -40,6 +40,20 @@ pt-pcb-check.exe --help
 
 `--track-limit 0` 也保留完整摘要。`PLACED.PCB` 有 36 个元件，640 个成员（422 CP、203 CT、15 CA），摘要 `3e10ba283205dee835d72c58c4b90d40a1f68b9361b884673a6383ef9006f53f`；`660A.PCB` 两项计数均为零。另见[写出保护与独立核对](../editing/pcb-save-as.md#component-preservation)。
 
+<a id="free-text-summary"></a>
+
+## 自由文字原字节与对象复制对照（dev）
+
+`layout.freeTextSummary` 只看顶层 `FS`，不含 `CS`、元件隐式标号和备注。`--track-limit 0` 不影响它。解析失败无局部摘要。这里的对象复制是[受控创建函数](../../verification/legacy/legacy-text-copy-verification.md#explore-ex-013)的**字节模型**，不是原程序实际导入或另存结果；后者仍待[探索 EX-013](../../exploration-backlog.md#ex-013)。
+
+- `count` 是 FS 条数。`over32`、`over80` 分别统计原正文超过 32、80 字节的记录，不计行终止；两者可重叠。`highByteRecords` 是含至少一个高位字节的正文条数，不是字节数。`directionCounts` 仅列出现的方向数值（十进制键），接受 0–3 和 16–19，不把 32、48 或大于 255 的方向按位截短后接受。
+- `rawSha256` 与[元件摘要](#component-summary)用相同长度分帧，按顺序包含每条 FS 的标签行、数值行和正文行的完整原字节，含行终止和缩进。正文恰为 `ENDPCB` 仍是正文。FS 外的空行和偏移不参与。空集合为空串摘要，不输出正文或逐项坐标。
+- `copyModel` 的四个计数互斥、合计为 `count`。超过 Pascal 短串 255 字节的输入记 `outsideDomain`，不推演。其余先取前 80 字节，只从尾部删除 `0x20`，不删除制表符，空则 `noObject`；非空再取前 32 字节，比原文短记 `shortened`，否则 `unchanged`。这些分类不改板图、显示、铜覆盖或实际输出。
+
+例如 79 个空格加 `Z` 在模型中会创建对象，截取后为 32 个空格；80 个空格加 `Z` 则是在去尾空格前先丢掉 `Z`，不创建对象。Qt 仍保留这两条原文。代码页或字形不可由本表确认。
+
+**实测。** [固定两板](../../research/legacy/ft-extra-static-semantics.md#scope)隔离副本中，PLACED 的 5 条 FS 方向 0／1／19 各 3／1／1 条，均无高位字节且在模型中不缩短，摘要 `a595285c6fc0ee45cdc6cf5e07d02aceb443fefd4b4fa6eec2ca4d89b92624de`。660A 无 FS。旧版新增 11 例都因缺摘要失败。另以独立原行和既有 [Python 复制模型](../../../tools/inspect_legacy_text_create.py)核对 20 种正文 × 8 种方向，含 255／256 字节、制表符、空白、替代显示、同名标签和 65535 字节加 CRLF。9 种不支持的方向及超长行、NUL、正文中间 DOS EOF 共 12 例拒绝，无局部布局。加两板与[主窗另存](../editing/pcb-save-as.md#free-text-preservation)前后 16 份，共 190 次 CLI，178 次成功、12 次预期拒绝。
+
 <a id="hole-summary"></a>
 
 ## 孔位输入摘要（dev）

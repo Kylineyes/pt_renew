@@ -66,6 +66,41 @@ QJsonObject componentSummary(const pt::LegacyPcbLayout& layout, QByteArrayView b
     return {{"count",qint64(layout.components.size())},{"memberRecords",members},
             {"rawSha256",QString::fromLatin1(hash.result().toHex())}};
 }
+QJsonObject freeTextSummary(const pt::LegacyPcbLayout& layout, const pt::BoardDocument& board) {
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    qint64 count=0,over32=0,over80=0,high=0,empty=0,shortened=0,outside=0;
+    QJsonObject directions;
+    for (const auto& text:board.texts) {
+        if (text.source.component>=0) continue;
+        const auto key=QString::number(text.direction+(text.mirrored ? 16 : 0));
+        directions.insert(key,directions.value(key).toInt()+1);
+    }
+    for (const auto& record:layout.topLevelRecords) {
+        if (record.tag!="FS") continue;
+        const auto raw=QByteArrayView(board.sourceBytes).sliced(record.beginOffset,record.endOffset-record.beginOffset);
+        hash.addData(QByteArray::number(raw.size())+':');
+        hash.addData(raw);
+        // 严格读取器已消费三行；仅去掉正文行终止，不能把制表符当成尾空格。
+        auto body=raw.sliced(raw.indexOf('\n')+1);
+        body=body.sliced(body.indexOf('\n')+1);
+        if (body.endsWith('\n')) body.chop(1);
+        if (body.endsWith('\r')) body.chop(1);
+        ++count;
+        if (body.size()>32) ++over32;
+        if (body.size()>80) ++over80;
+        if (std::any_of(body.begin(),body.end(),[](unsigned char ch){return ch>=128;})) ++high;
+        // 只模拟 Pascal 短串对象创建，不推断整程序导入或改变实际正文。
+        if (body.size()>255) { ++outside; continue; }
+        auto local=body.first(std::min<qsizetype>(body.size(),80));
+        while (local.endsWith(' ')) local.chop(1);
+        if (local.isEmpty()) ++empty;
+        else if (local.size()>32 || local.size()!=body.size()) ++shortened;
+    }
+    return {{"count",count},{"over32",over32},{"over80",over80},{"highByteRecords",high},
+            {"directionCounts",directions},{"rawSha256",QString::fromLatin1(hash.result().toHex())},
+            {"copyModel",QJsonObject{{"noObject",empty},{"shortened",shortened},{"outsideDomain",outside},
+                                     {"unchanged",count-empty-shortened-outside}}}};
+}
 QJsonObject holeSummary(const pt::BoardDocument& board) {
     QList<std::array<int,3>> holes;
     const auto collect=[&](const auto& items) {
@@ -174,6 +209,7 @@ int main(int argc, char** argv) {
             {"netdefCount", qint64(layout.netdefCount)}, {"geometryAfterNetdef", layout.geometryAfterNetdef},
             {"topLevelRecordCount", qint64(layout.topLevelRecords.size())},
             {"componentSummary", componentSummary(layout, board.sourceBytes)},
+            {"freeTextSummary", freeTextSummary(layout, board)},
             {"originalSoftwareInsertionVerified", false},
             {"unverifiedReasons", QJsonArray::fromStringList(layout.unverifiedReasons)},
             {"newlines", QJsonObject{{"lfCount", qint64(newlines.lfCount)}, {"crlfCount", qint64(newlines.crlfCount)},

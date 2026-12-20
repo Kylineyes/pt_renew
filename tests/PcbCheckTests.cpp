@@ -78,6 +78,41 @@ void checkFailure(const Run& result, int code) {
 class PcbCheckTests final : public QObject {
     Q_OBJECT
 private slots:
+    void freeTextSummary_data() {
+        QTest::addColumn<QByteArray>("body"); QTest::addColumn<QString>("category");
+        QTest::newRow("empty") << QByteArray() << QString("noObject");
+        QTest::newRow("spaces") << QByteArray(32,' ') << QString("noObject");
+        QTest::newRow("tab") << QByteArray("A\t") << QString("unchanged");
+        QTest::newRow("trailing-space") << QByteArray("A \t ") << QString("shortened");
+        QTest::newRow("tag") << QByteArray("ENDPCB") << QString("unchanged");
+        QTest::newRow("32") << QByteArray(31,'A')+"Z" << QString("unchanged");
+        QTest::newRow("33") << QByteArray(31,'A')+" Z" << QString("shortened");
+        QTest::newRow("80") << QByteArray(79,' ')+"Z" << QString("shortened");
+        QTest::newRow("81") << QByteArray(80,' ')+"Z" << QString("noObject");
+        QTest::newRow("255") << QByteArray(255,'\x82') << QString("shortened");
+        QTest::newRow("256") << QByteArray(256,'A') << QString("outsideDomain");
+    }
+    void freeTextSummary() {
+        QFETCH(QByteArray,body); QFETCH(QString,category);
+        QTemporaryDir dir; QVERIFY(dir.isValid()); const auto path=dir.filePath(QStringLiteral("文字%1.pcb"));
+        const QByteArray first=" FS \r\n-0 +000 10 19 2 7\n"+body+"\r\n";
+        const QByteArray last="FS\n0 0 10 1 2 7\nF\n";
+        const QByteArray comp="COMP\nU1\nDIP\nFS\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 1 1 2\nCS\n1 2 10 0 1 7\nFS\nENDCOMP\n";
+        const auto bytes="PCB FILE 4\n"+first+comp+last+"ENDPCB\x1a";
+        QVERIFY(writeFile(path,bytes)); const auto result=run({"--track-limit","0",path}); checkSuccess(result);
+        const auto summary=result.report["layout"].toObject()["freeTextSummary"].toObject();
+        QCOMPARE(summary["count"].toInt(-1),2); QCOMPARE(summary["over32"].toInt(-1),int(body.size()>32));
+        QCOMPARE(summary["over80"].toInt(-1),int(body.size()>80));
+        QCOMPARE(summary["highByteRecords"].toInt(-1),int(body.contains('\x82')));
+        const QJsonObject directions{{"1",1},{"19",1}};
+        QCOMPARE(summary["directionCounts"].toObject(),directions);
+        QJsonObject expected{{"noObject",0},{"shortened",0},{"unchanged",1},{"outsideDomain",0}};
+        expected[category]=expected.value(category).toInt()+1;
+        QCOMPARE(summary["copyModel"].toObject(),expected);
+        const auto framed=QByteArray::number(first.size())+':'+first+QByteArray::number(last.size())+':'+last;
+        QCOMPARE(summary["rawSha256"].toString(),QString::fromLatin1(QCryptographicHash::hash(framed,QCryptographicHash::Sha256).toHex()));
+        QCOMPARE(readFile(path),bytes);
+    }
     void componentSummary_data() {
         QTest::addColumn<QByteArray>("first"); QTest::addColumn<QByteArray>("second");
         QTest::addColumn<int>("members");
