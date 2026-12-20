@@ -57,6 +57,94 @@ QByteArray crossNetBoard(int dx,int dy,int secondLayer=1) {
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void componentCopperImpactCountsDeclaredPairs_data() {
+        QTest::addColumn<int>("startX");
+        QTest::addColumn<QPoint>("delta");
+        QTest::addColumn<int>("lost");
+        QTest::addColumn<int>("gained");
+        QTest::addColumn<int>("added");
+        QTest::addColumn<int>("removed");
+        QTest::addColumn<int>("uncertain");
+        QTest::newRow("disconnect-and-short") << 200 << QPoint(185,0) << 1 << 0 << 2 << 0 << 0;
+        QTest::newRow("reconnect-and-clear-short") << 385 << QPoint(-185,0) << 0 << 1 << 0 << 2 << 0;
+        QTest::newRow("cross-net-tangent-after") << 200 << QPoint(160,0) << 1 << 0 << 0 << 0 << 2;
+        QTest::newRow("cross-net-tangent-before") << 360 << QPoint(-160,0) << 0 << 1 << 0 << 0 << 2;
+        QTest::newRow("cross-net-tangent-both") << 360 << QPoint(0,10) << 0 << 0 << 0 << 0 << 2;
+        QTest::newRow("same-net-tangent-after") << 200 << QPoint(25,0) << 0 << 0 << 0 << 0 << 1;
+        QTest::newRow("same-net-tangent-before") << 225 << QPoint(15,0) << 0 << 0 << 0 << 0 << 1;
+    }
+    void componentCopperImpactCountsDeclaredPairs() {
+        QFETCH(int,startX); QFETCH(QPoint,delta);
+        QFETCH(int,lost); QFETCH(int,gained); QFETCH(int,added); QFETCH(int,removed); QFETCH(int,uncertain);
+        // U2 离开固定走线后可碰到 B 网；U3-1 与 U3-2 重叠，未声明的 U3-3 不计对。
+        QByteArray bytes = "PCB FILE 4\nCOMP\nU1\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
+                           "CP\n0 0 40 40 2 0 1 1\n1\nENDCOMP\n"
+                           "COMP\nU2\nDIP\nV\n@X@ 0 10 0 1 7\n@X@ 0 10 0 1 7\n@X@ 0 2 2 2\n"
+                           "CP\n@X@ 0 40 40 2 0 1 1\n1\nENDCOMP\n"
+                           "COMP\nU3\nDIP\nV\n400 0 10 0 1 7\n400 0 10 0 1 7\n400 0 2 2 2\n"
+                           "CP\n400 0 40 40 2 0 1 1\n1\nCP\n430 0 40 40 2 0 1 1\n2\n"
+                           "CP\n430 0 40 40 2 0 1 1\n3\nENDCOMP\nFT\n0 0 200 0 10 1\nENDPCB\n";
+        const auto parsed = pt::LegacyPcbReader::parse(bytes.replace("@X@", QByteArray::number(startX)));
+        QVERIFY2(parsed.succeeded(), qPrintable(parsed.error));
+        auto nets = netlist();
+        nets.nets.append({QStringLiteral("B"), {{QStringLiteral("U3-1"),3},{QStringLiteral("U3-2"),4}}, 2, {}});
+        const auto impact = pt::compareComponentCopper(*parsed.document, 1, delta, nets);
+        QVERIFY2(impact.error.isEmpty(), qPrintable(impact.error));
+        QCOMPARE(impact.lostSameNet, lost);
+        QCOMPARE(impact.gainedSameNet, gained);
+        QCOMPARE(impact.addedCrossNet, added);
+        QCOMPARE(impact.removedCrossNet, removed);
+        QCOMPARE(impact.uncertainPairs, uncertain);
+        QCOMPARE(parsed.document->components[1].origin, QPointF(startX,0));
+        QCOMPARE(parsed.document->pads[1].center, QPointF(startX,0));
+        QCOMPARE(parsed.document->tracks[0].end, QPointF(200,0));
+    }
+    void componentCopperImpactRejectsIncompleteComparisons_data() {
+        QTest::addColumn<int>("variant");
+        QTest::newRow("no-netlist-nets") << 0;
+        QTest::newRow("missing-node") << 1;
+        QTest::newRow("ambiguous-pad") << 2;
+        QTest::newRow("conflicting-node") << 3;
+        QTest::newRow("incomplete-copper-coverage") << 4;
+        QTest::newRow("element-budget") << 5;
+        QTest::newRow("pair-budget") << 6;
+        QTest::newRow("time-budget") << 7;
+        QTest::newRow("negative-index") << 8;
+        QTest::newRow("index-past-end") << 9;
+        QTest::newRow("zero-delta") << 10;
+        QTest::newRow("destination-out-of-range") << 11;
+    }
+    void componentCopperImpactRejectsIncompleteComparisons() {
+        QFETCH(int,variant);
+        auto bytes = pcbBytes();
+        if (variant == 2) bytes.replace("ENDCOMP\nFT\n", "CP\n230 0 40 40 2 0 1 1\n1\nENDCOMP\nFT\n");
+        if (variant == 4) bytes.replace("0 0 200 0 10 1\n", "0 0 200 0 10 9\n");
+        const auto parsed = pt::LegacyPcbReader::parse(bytes);
+        QVERIFY2(parsed.succeeded(), qPrintable(parsed.error));
+        auto nets = netlist();
+        pt::CopperAnalysisLimits limits;
+        qsizetype index = 1;
+        QPoint delta(0,100);
+        switch (variant) {
+        case 0: nets = {}; break;
+        case 1: nets.nets[0].nodes[1].token = QStringLiteral("U2-2"); break;
+        case 3: nets.nets.append({QStringLiteral("B"), {{QStringLiteral("U1-1"),3}}, 2, {}}); break;
+        case 5: limits.maximumElements = 1; break;
+        case 6: limits.maximumPairChecks = 0; break;
+        case 7: limits.maximumMilliseconds = 0; break;
+        case 8: index = -1; break;
+        case 9: index = parsed.document->components.size(); break;
+        case 10: delta = {}; break;
+        case 11: delta = QPoint(999900,0); break;
+        }
+        const auto impact = pt::compareComponentCopper(*parsed.document, index, delta, nets, limits);
+        QVERIFY(!impact.error.isEmpty());
+        QCOMPARE(impact.lostSameNet, 0);
+        QCOMPARE(impact.gainedSameNet, 0);
+        QCOMPARE(impact.addedCrossNet, 0);
+        QCOMPARE(impact.removedCrossNet, 0);
+        QCOMPARE(impact.uncertainPairs, 0);
+    }
     void componentMoveKeepsExternalMappingButChangesCopper() {
         const auto original = pt::LegacyPcbReader::parse(pcbBytes());
         QVERIFY(original.succeeded());
