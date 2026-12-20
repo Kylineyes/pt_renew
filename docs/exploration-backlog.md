@@ -216,7 +216,7 @@
 
 ### EX-016 经验证字形接入渲染、命中与铜层的边界
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（文字几何）；分支：test/v64-text-geometry；会话／证据：Pi `01a292b7-1b86-74d6-8d22-b8155dc695ac`，`.local-analysis/priority-one/v64/pi/text/`；仅合成与离屏对照。
 - 类型：工程设计。依赖：[EX-013](#ex-013)、[EX-014](#ex-014)、[EX-015](#ex-015)。
 - 原文细节：[字形路径](research/legacy/legacy-text.md#explore-ex-016)；[铜层覆盖](reference/board/copper-coverage.md#explore-ex-016)。
 - 已知：当前文字仍近似显示／选择，字形未接入铜模型；已有中心线与边界工具不能自动证明实际铜覆盖。
@@ -249,7 +249,7 @@
 
 ### EX-020 LIB 写入、合并和压缩的格式及保留规则
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话与 Pi（库布局与原字节）；分支：test/v64-lib-layout；会话／证据：Pi `01a292b7-1b68-762b-ab10-81989502dcb4`，`.local-analysis/priority-one/v64/pi/layout/`；仅合成输入，不开放写库。
 - 类型：工程设计。依赖：[EX-017](#ex-017)、[EX-018](#ex-018)。
 - 原文细节：[写入规则](topics/library.md#explore-ex-020)。
 - 已知：目前库只读，未引用数据、名称残留、目录和原快照不改写。
