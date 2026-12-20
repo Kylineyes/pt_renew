@@ -70,6 +70,7 @@ void checkFailure(const Run& result, int code) {
     QVERIFY(!result.report.value("succeeded").toBool(true)); QVERIFY(!result.report.value("error").toString().isEmpty());
     QVERIFY(!result.report.contains("freeTracks")); QVERIFY(!result.report.contains("recordCounts"));
     QVERIFY(!result.report.contains("layout")); QVERIFY(!result.report.contains("sha256"));
+    QVERIFY(!result.report.contains("holeSummary"));
     QVERIFY(!result.report.value("originalSoftwareCompatibilityVerified").toBool(true));
 }
 }
@@ -140,6 +141,36 @@ private slots:
         QCOMPARE(result.report.value("freeTracksOmitted").toInt(), 1002 - expected);
         if (expected) QCOMPARE(result.report.value("freeTracks").toArray()[0].toObject().value("extra").toInt(-1), 0);
         QVERIFY(result.stdoutBytes.size() < 1000000); QCOMPARE(readFile(path), input);
+    }
+    void holeSummary_data() {
+        QTest::addColumn<QByteArray>("body"); QTest::addColumn<QByteArray>("expected");
+        QTest::addColumn<int>("pads"); QTest::addColumn<int>("vias"); QTest::addColumn<int>("centers");
+        const QByteArray a="FV\n-11 77 24 12\nFP\n10 10 50 50 1 0 1 6\nCV\n";
+        const QByteArray b="COMP\nU1\nCP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n80 -20 2 2 77\n"
+            "CP\n-11 77 50 40 3 12 2 13\nFV\nCV\n9 11 60 30\nENDCOMP\n";
+        const QByteArray c="FV\n1 1 40 0\nFP\n-1000000 1000000 21 81 2 21 1 1\nCV\n";
+        const QByteArray sorted="-1000000 1000000 21\n-11 77 12\n-11 77 12\n9 11 30\n";
+        QTest::newRow("mixed") << a+b+c << sorted << 2 << 2 << 3;
+        QTest::newRow("reordered") << c+b+a << sorted << 2 << 2 << 3;
+        QTest::newRow("same-center") << QByteArray("FV\n-11 77 24 16\n")+a << QByteArray("-11 77 12\n-11 77 16\n") << 0 << 2 << 1;
+        QTest::newRow("zero") << QByteArray("FV\n1 1 40 0\n") << QByteArray() << 0 << 0 << 0;
+        QTest::newRow("many") << a.repeated(1002) << QByteArray("-11 77 12\n").repeated(1002) << 0 << 1002 << 1;
+    }
+    void holeSummary() {
+        QFETCH(QByteArray,body); QFETCH(QByteArray,expected);
+        QFETCH(int,pads); QFETCH(int,vias); QFETCH(int,centers);
+        QTemporaryDir dir; const auto path=dir.filePath(QStringLiteral("孔位.PCB"));
+        const auto input="PCB FILE 4\r\n"+body+"ENDPCB\n\x1a";
+        QVERIFY(writeFile(path,input));
+        const auto result=run({"--track-limit","0",path}); checkSuccess(result);
+        const auto summary=result.report["holeSummary"].toObject();
+        QCOMPARE(summary["padRecords"].toInt(-1),pads);
+        QCOMPARE(summary["viaRecords"].toInt(-1),vias);
+        QCOMPARE(summary["distinctCenters"].toInt(-1),centers);
+        QCOMPARE(summary["xyDrillMilSha256"].toString(),QString::fromLatin1(QCryptographicHash::hash(expected,QCryptographicHash::Sha256).toHex()));
+        QCOMPARE(summary.size(),4);
+        QVERIFY(result.report["notice"].toString().contains(QStringLiteral("钻孔")));
+        QCOMPARE(readFile(path),input);
     }
     void helpAndArgumentErrors() {
         const auto help = run({"--help"}); QVERIFY(help.finished); QCOMPARE(help.code, 0);
