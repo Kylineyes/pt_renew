@@ -41,7 +41,7 @@
 
 真实 PLACED.PCB、660A.PCB 已有解析及预览证据；合成测试覆盖结构错误、绝对坐标、图层、异步迟到结果和来源。文字采用近似字体，部分焊盘轮廓为近似，旧代码页未确认。不能用画面相似替代字段及语义核验。
 
-[探索 EX-011](../exploration-backlog.md#ex-011)。
+[探索 EX-011](../exploration-backlog.md#ex-011)：[非对称实例对照](../reference/board/library-analysis.md#instance-contract)核实了读取时不重复变换绝对坐标，未证明原软件的放置属性、旋转和翻面规则。
 
 主板和 LIB 预览在窄窗内将限制说明分行显示。原输入、网表和封装库详情均可滚动选取完整 SHA-256，主窗的原输入摘要不代表编辑后的工作副本。见[主板与库预览实测](../verification/async/async-product-file-dialog.md#canvas-notice)。
 
