@@ -169,7 +169,7 @@
 
 ### EX-012 PCB／LIB／NET 旧代码页与非 ASCII 名称
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：v68 编码；分支：feat/v68-library-encoding；会话／证据：Pi 01a2931d-e83d-71d9-bcf5-0b28c05e6091，`.local-analysis/priority-one/v68/pi/encoding/`。
 - 类型：编码语义。依赖：无，可先独立研究。
 - 原文细节：[网表编码](reference/board/netlist-compatibility.md#explore-ex-012)；[库编码](reference/board/library-analysis.md#explore-ex-012)。
 - 已知：PCB／LIB 留存完整输入快照，每个高位字节显示一个替代符；NET／NETDEF 连注释和元数据也按整行拒绝高位字节。[编码碰撞与路径实测](reference/board/netlist-compatibility.md#replacement-key-v59)已修复内存网表含替代字符时误配唯一焊盘，合成中文路径和另存字节通过。本机结果不证明旧代码页、DOS 文件名或原软件往返。
@@ -367,7 +367,7 @@
 
 ### EX-036 心跳真实滞后、位图上传与诊断开销的因果
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：v68 重放；分支：fix/v68-health-replay；会话／证据：Pi 01a2931d-e871-7154-9d3d-74d86bd9c934，`.local-analysis/priority-one/v68/pi/replay/`。
 - 类型：行为根因。依赖：无，可先独立研究。
 - 原文细节：[健康采样](history/control/control-health-validation.md#explore-ex-036)；[上传时序](history/control/control-upload-offline-analysis.md#explore-ex-036)。
 - 已知：原 1 秒阈值下真实 stale／fail-open 已记录；上传累计占时有上下界，不能当 CPU 占比或可节省量。
