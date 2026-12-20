@@ -52,6 +52,20 @@ bool observeTrack(const QByteArray& bytes, const pt::LegacyPcbRecordBoundary& re
         {"endOffset", qint64(record.endOffset)}};
     return true;
 }
+QJsonObject componentSummary(const pt::LegacyPcbLayout& layout, QByteArrayView bytes) {
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    qint64 members=0;
+    for (const auto& component:layout.components) {
+        const auto& block=layout.topLevelRecords.at(component.topLevelIndex);
+        const auto size=block.endOffset-block.beginOffset;
+        // 按长度分帧，不依赖前方自由线引起的行号或偏移变化。
+        hash.addData(QByteArray::number(size)+':');
+        hash.addData(bytes.sliced(block.beginOffset,size));
+        members+=component.members.size();
+    }
+    return {{"count",qint64(layout.components.size())},{"memberRecords",members},
+            {"rawSha256",QString::fromLatin1(hash.result().toHex())}};
+}
 QJsonObject holeSummary(const pt::BoardDocument& board) {
     QList<std::array<int,3>> holes;
     const auto collect=[&](const auto& items) {
@@ -159,6 +173,7 @@ int main(int argc, char** argv) {
             {"endPcbOffset", qint64(layout.endPcbOffset)}, {"trailingNetdefsOffset", qint64(layout.trailingNetdefsOffset)},
             {"netdefCount", qint64(layout.netdefCount)}, {"geometryAfterNetdef", layout.geometryAfterNetdef},
             {"topLevelRecordCount", qint64(layout.topLevelRecords.size())},
+            {"componentSummary", componentSummary(layout, board.sourceBytes)},
             {"originalSoftwareInsertionVerified", false},
             {"unverifiedReasons", QJsonArray::fromStringList(layout.unverifiedReasons)},
             {"newlines", QJsonObject{{"lfCount", qint64(newlines.lfCount)}, {"crlfCount", qint64(newlines.crlfCount)},

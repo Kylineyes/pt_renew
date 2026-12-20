@@ -11,6 +11,15 @@ struct LegacyPcbRecordBoundary {
     qsizetype endOffset = -1;
 };
 
+struct LegacyPcbComponentLayout {
+    qsizetype topLevelIndex = -1;
+    // 相邻起点限定一条完整原始字段行，隐藏或空标签也占位。备注几何先于标号几何。
+    qsizetype designatorOffset = -1, footprintOffset = -1, commentOffset = -1;
+    qsizetype commentStyleOffset = -1, designatorStyleOffset = -1, placementOffset = -1;
+    qsizetype headerEndOffset = -1, endTagOffset = -1;
+    QList<LegacyPcbRecordBoundary> members;
+};
+
 struct LegacyPcbNewlineFacts {
     // 仅统计 DOS EOF 前的文本，包含 NETDEF 和 ENDPCB 后的空白。
     qsizetype lfCount = 0;
@@ -42,6 +51,7 @@ struct LegacyPcbLayout {
     bool geometryAfterNetdef = false;
     // COMP 是一个完整顶层区间，内部图元与 ENDCOMP 不另列顶层记录。
     QList<LegacyPcbRecordBoundary> topLevelRecords;
+    QList<LegacyPcbComponentLayout> components;
     LegacyPcbNewlineFacts newlines;
     LegacyPcbInsertionCandidate insertion;
     // 候选只证明语法位置；当前所有布局均未通过新增写出的原软件兼容验收。

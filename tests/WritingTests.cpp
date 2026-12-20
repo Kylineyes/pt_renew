@@ -136,6 +136,42 @@ private slots:
             original.embeddedNetlist->nets.first().metadata);
         QCOMPARE(original.sourceBytes, raw);
     }
+    void componentBlocksStayExactAcrossRebase_data() {
+        QTest::addColumn<QByteArray>("change");
+        for (const auto* key:{"control","pin-byte","hidden-style","corner-order","owner","member-line","mirror","placement"})
+            QTest::newRow(key) << QByteArray(key);
+    }
+    void componentBlocksStayExactAcrossRebase() {
+        QFETCH(QByteArray,change);
+        const QByteArray first="COMP\r\nU1\nDIP\n\x82\n+000 2 10 17 1 7\n0 3 10 0 1 7\n0 0 2 2 2\n"
+            "CP\n0 0 62 120 1 30 1 13\n\x83\nCF\n4 6 2 1 1\nCS\n0 0 10 17 1 7\nCT\n\t\nENDCOMP\n";
+        const auto second=QByteArray(first).replace("+000","-000").replace('\x83','\x84');
+        const QByteArray prefix="PCB FILE 4\n", trailer="ENDPCB\x1a";
+        const auto bytes=prefix+"FT\n0 0 9 0 12 1\n"+first+"FT\n0 0 99 0 12 1\n"+second+trailer;
+        const auto original=pt::LegacyPcbReader::parse(bytes).document; QVERIFY(original);
+        auto current=*original; current.tracks.removeFirst();
+        current.tracks[0].start.rx()+=100; current.tracks[0].end.rx()+=100;
+        if (change=="pin-byte") current.sourceBytes.replace('\x83','\x84');
+        if (change=="hidden-style") current.sourceBytes.replace("+000","-000");
+        if (change=="corner-order") current.sourceBytes.replace("4 6 2 1 1","2 1 4 6 1");
+        if (change=="owner") current.pads[0].source.component=1;
+        if (change=="member-line") current.pads[0].source.line=current.pads[1].source.line;
+        if (change=="mirror") current.texts[0].mirrored=false;
+        if (change=="placement") ++current.components[1].placement;
+        QTemporaryDir dir; QVERIFY(dir.isValid()); const auto target=dir.filePath("test.pcb");
+        const auto result=pt::LegacyPcbWriter::saveAs(target,*original,current);
+        if (change=="control") {
+            QVERIFY2(result.succeeded(),qPrintable(result.error));
+            QCOMPARE(read(target),prefix+first+"FT\n100 0 199 0 12 1\n"+second+trailer);
+            const auto parsed=pt::LegacyPcbReader::readFileWithLayout(target); QVERIFY(parsed.succeeded());
+            QCOMPARE(parsed.layout.components.size(),2); QCOMPARE(parsed.layout.components[1].topLevelIndex,2);
+            QCOMPARE(parsed.document->pads[0].name,parsed.document->pads[1].name);
+        } else {
+            QVERIFY(!result.succeeded()); QVERIFY(result.bytes.isEmpty()); QVERIFY(result.sha256.isEmpty());
+            QVERIFY(!QFile::exists(target));
+        }
+        QCOMPARE(original->sourceBytes,bytes);
+    }
     void rejectsUnsupportedOrForgedEdits_data() {
         QTest::addColumn<QString>("mode");
         for (const auto* mode : {"shape", "width", "layer", "extra", "component-move", "component-delete", "source", "reorder", "duplicate", "new-track",

@@ -32,6 +32,14 @@ pt-pcb-check.exe --help
 
 仅输出受限的自由 FT 几何；不导出完整原字节、文字内容、焊盘、库或其他私有几何。摘要计数包含全部已解析对象，明细上限只影响 `freeTracks` 数组。布局输出是语法事实；例如 `BeforeTrailingNetdefs` 不表示 writer 允许新增到 NETDEF 前，本命令不改变 writer 或能力门。
 
+<a id="component-summary"></a>
+
+## 元件原字节摘要（dev）
+
+`layout.componentSummary` 仅在严格解析成功后返回。`count` 是完整 COMP 块数，`memberRecords` 是全部[内部 C 类图元](pcb-layout-analysis.md#component-layout)的条数，不含头字段、隐式标签、续行及 ENDCOMP。`rawSha256` 按板图顺序逐块输入：块的原始字节数（ASCII 十进制，不补零）、一个 ASCII 冒号、从 COMP 标签行首至 ENDCOMP 行末含换行的原字节。块之间不加分隔符，无元件时计算空串摘要。同名同形块不合并。块外插入空白或移动自由线不改变此摘要，块内的空白、隐藏标签、换行、原高位字节均参与。摘要不是整板身份或匿名化保证，不输出成员几何、名称或内容。
+
+`--track-limit 0` 也保留完整摘要。`PLACED.PCB` 有 36 个元件，640 个成员（422 CP、203 CT、15 CA），摘要 `3e10ba283205dee835d72c58c4b90d40a1f68b9361b884673a6383ef9006f53f`；`660A.PCB` 两项计数均为零。另见[写出保护与独立核对](../editing/pcb-save-as.md#component-preservation)。
+
 <a id="hole-summary"></a>
 
 ## 孔位输入摘要（dev）

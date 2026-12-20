@@ -13,7 +13,7 @@ if (result.succeeded()) {
 }
 ```
 
-`LegacyPcbLayoutReadResult` 提供 `document`、`layout`、`error` 和 `succeeded()`。元数据定义在 `src/io/LegacyPcbLayout.h`，不附加到 `BoardDocument`。原 `parse` 调用 `parseWithLayout` 后取回文档和错误；`readFile` 继续经过 `parse`，大小限制、错误消息、载入身份、字段、警告、摘要及冻结输入的行为共用同一路径。
+`LegacyPcbLayoutReadResult` 提供 `document`、`layout`、`error` 和 `succeeded()`。元数据定义在 `src/io/LegacyPcbLayout.h`，不附加到 `BoardDocument`。原 `parse` 调用 `parseWithLayout` 后取回文档和错误；`readFile` 通过 `readFileWithLayout` 共用严格解析，大小限制、错误消息、载入身份、字段、警告、摘要及冻结输入的行为共用同一路径。
 
 所有布局只在严格解析完整成功后返回。文件头、数值、范围、COMP 配对、NETDEF、结束标签或 DOS EOF 校验失败时，不返回局部文档，也不暴露先前已遇到的顶层边界或候选；`insertion.unavailableReason` 解释失败原因。
 
@@ -31,6 +31,18 @@ if (result.succeeded()) {
 | `topLevelRecords` | 按原顺序记录顶层自由图元、完整 COMP、NETDEF、ENDPCB 的标签、行号和半开字节区间 |
 
 `topLevelRecords` 的区间为 `[beginOffset, endOffset)`，包含标签行及其字段和实际行终止字节，不包含后续记录前的空白行。COMP 区间从 COMP 标签行开始，到配对 ENDCOMP 行结束；内部图元及 ENDCOMP 不另列为顶层记录。文件头和独立空白行不列为记录。
+
+<a id="component-layout"></a>
+
+### COMP 头字段和内部记录（v69）
+
+`layout.components` 与 `document->components` 按解析顺序一一对应。每个 `LegacyPcbComponentLayout::topLevelIndex` 指向唯一的顶层 COMP 完整区间。以下位置由同一严格读取器在实际消费行时记录，都是相对于完整 `sourceBytes` 的零起始字节偏移。没有增加标签扫描或第二套语法。
+
+- `designatorOffset`、`footprintOffset`、`commentOffset`、`commentStyleOffset`、`designatorStyleOffset`、`placementOffset`、`headerEndOffset` 相邻两点间的半开区间，依次是标号、封装名、备注、备注几何、标号几何、原点与两个显隐值及放置属性的整行，保留原换行。显隐值却是标号在前、备注在后。空标签或隐藏标签也占原行，不一定有显示对象。
+- `members` 按文件顺序记录 CT、CP、CV、CA、CF、CS 的类型、原标签行号及完整半开区间，CP 和 CS 包含下一行名称或正文。成员间独立空白属于元件块，不并入成员；`endTagOffset` 到顶层区间终点是配对的 ENDCOMP 行。空元件也有独立头和结束行。成员、隐式标签和结束行都不挤入顶层记录序列。
+- 只对同一冻结输入有效。成员用父 COMP、类型和成员原行及区间核对，标签用父 COMP 和字段角色核对；不以同名、同形或列表下标跨修订寻址。位移和删除会使后续的偏移或行号变化，重开重建，不写入图元 `source.byteOffset`。解析失败时连已完结组件的索引也不发布。
+
+[布局测试](../../../tests/PcbLayoutTests.cpp)逐字切片检查六个头字段、空白、两个同形 CT、全部成员类型、空元件、空名、混合换行和标签文本 `ENDCOMP`／`ENDPCB`，并核对第二个元件中途失败和坏成员不泄漏局部结果。详见[整块写出保护](../editing/pcb-save-as.md#component-preservation)和[元件摘要](pcb-check.md#component-summary)。
 
 ENDPCB 边界由原 `Reader::run` 的顶层语法分支产生。文字内容、焊盘名和元件字段可整行等于 `ENDPCB`，NETDEF 名称、节点及元数据也可能含这些字样；它们在各自字段解析路径中消费，不触发结束边界。没有增加独立搜索 ENDPCB 字符串的路径，也没有放宽原 NETDEF 对结构分隔符和名称的校验。
 

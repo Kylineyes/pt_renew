@@ -78,6 +78,34 @@ void checkFailure(const Run& result, int code) {
 class PcbCheckTests final : public QObject {
     Q_OBJECT
 private slots:
+    void componentSummary_data() {
+        QTest::addColumn<QByteArray>("first"); QTest::addColumn<QByteArray>("second");
+        QTest::addColumn<int>("members");
+        const QByteArray head=" COMP \r\nU1\nDIP\r\n\x82\n+000 2 10 16 1 7\r\n0 0 10 0 1 7\n0 0 2 2 2\n";
+        const QByteArray empty=head+" ENDCOMP \r\n";
+        const QByteArray full=head+"\nCP\n0 0 62 120 1 30 1 13\nENDCOMP\nCS\n1 2 10 0 1 7\nCOMP\nENDCOMP\n";
+        QTest::newRow("none") << QByteArray() << QByteArray() << 0;
+        QTest::newRow("empty") << empty << QByteArray() << 0;
+        QTest::newRow("mixed") << empty << full << 2;
+        QTest::newRow("reverse") << full << empty << 2;
+        QTest::newRow("duplicate") << full << full << 4;
+        QTest::newRow("hidden-style") << QByteArray(empty).replace("+000","-000") << full << 2;
+    }
+    void componentSummary() {
+        QFETCH(QByteArray,first); QFETCH(QByteArray,second); QFETCH(int,members);
+        QTemporaryDir dir; QVERIFY(dir.isValid()); const auto path=dir.filePath(QStringLiteral("元件.pcb"));
+        const auto bytes="PCB FILE 4\n"+first+"\t\nFT\n1 2 3 4 12 1\n"+second+"\r\nENDPCB\x1a";
+        QVERIFY(writeFile(path,bytes)); const auto result=run({"--track-limit","0",path}); checkSuccess(result);
+        const auto summary=result.report["layout"].toObject()["componentSummary"].toObject();
+        QByteArray framed; int count=0;
+        for (const auto& block:{first,second}) if (!block.isEmpty()) {
+            framed+=QByteArray::number(block.size())+':'+block; ++count;
+        }
+        QCOMPARE(summary.value("count").toInt(-1),count);
+        QCOMPARE(summary.value("memberRecords").toInt(-1),members);
+        QCOMPARE(summary.value("rawSha256").toString(),QString::fromLatin1(QCryptographicHash::hash(framed,QCryptographicHash::Sha256).toHex()));
+        QCOMPARE(summary.size(),3); QCOMPARE(readFile(path),bytes);
+    }
     void mixedLayoutUnicodeAndReadonly() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         const auto path = dir.filePath(QStringLiteral("板图 样例-é.PCB"));
