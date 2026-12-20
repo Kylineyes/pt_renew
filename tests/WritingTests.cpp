@@ -833,6 +833,65 @@ private slots:
         QVERIFY(!session.canUndo());
     }
 
+    void combinedTrackEditsSaveAsAndReplay() {
+        using Writer = pt::LegacyPcbWriter;
+        const QByteArray raw = "PCB FILE 4\r\nFT\r\n100 200 140 200 12 1 1\r\n"
+            "FT\r\n100 100 160 100 12 1 1\r\nENDPCB\r\n";
+        const QByteArray expected = "PCB FILE 4\r\n"
+            "FT\r\n120 100 150 100 12 6 1\r\n"
+            "FT\r\n150 100 200 100 12 6 1\r\n"
+            "FT\r\n120 300 160 300 12 1 1\r\n"
+            "FT\r\n130 150 180 150 12 6 1\r\n"
+            "FT\r\n100 350 140 350 12 1 1\r\n"
+            "FT\r\n200 200 240 200 12 1 1\r\n"
+            "FT\r\n240 200 240 230 12 1 1\r\nENDPCB\r\n";
+        const auto source = pt::LegacyPcbReader::parse(raw);
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        const auto& original = *source.document;
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        const pt::PrimitiveId edited{pt::PrimitiveKind::Track, 1};
+        QVERIFY(session.setTrackEndpoint(edited, session.revision(), pt::TrackEndpoint::End, {180, 100}));
+        QVERIFY(session.setTrackLayer(edited, session.revision(), 6));
+        QVERIFY(session.splitTrack(edited, session.revision(), {130, 100}));
+        QVERIFY(session.addTrack({100, 300}, {140, 300}, 12, 1, session.revision()));
+        const QList<qsizetype> group{1, 2, 3};
+        QVERIFY(session.copyTracks(group, session.revision(), {0, 50}));
+        QVERIFY(session.moveTracks(group, session.revision(), {20, 0}));
+        // 混合删除修改线之前的载入记录与组复制的首段，再合并折线的两段共线线段。
+        QVERIFY(session.deleteTracks({0, 4}, session.revision()));
+        QVERIFY(session.addPolyline({{200, 200}, {220, 200}, {240, 200}, {240, 230}}, 1, session.revision()));
+        QVERIFY(session.joinTracks({5, 6}, session.revision()));
+        QVERIFY(session.dirty());
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("综合编辑.pcb"));
+        const auto options = pt::TrackCreationPolicy::encoding();
+        const auto saved = Writer::saveAsWithCreated(path, original, *session.document(), options, session.trackEdits());
+        QVERIFY2(saved.succeeded(), qPrintable(saved.error));
+        session.markSaved();
+        QCOMPARE(read(path), expected);
+        const auto reopened = pt::LegacyPcbReader::readFile(path);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        QCOMPARE(reopened.document->sourceBytes, expected);
+        QCOMPARE(reopened.document->tracks.size(), 7);
+
+        const auto prepare = [&] {
+            return Writer::prepareWithCreated(original, *session.document(), options, session.trackEdits());
+        };
+        while (session.canUndo()) QVERIFY(session.undo());
+        QVERIFY(session.dirty());
+        const auto undone = prepare();
+        QVERIFY2(undone.succeeded(), qPrintable(undone.error));
+        QCOMPARE(undone.bytes, raw);
+        while (session.canRedo()) QVERIFY(session.redo());
+        QVERIFY(!session.dirty());
+        const auto redone = prepare();
+        QVERIFY2(redone.succeeded(), qPrintable(redone.error));
+        QCOMPARE(redone.bytes, expected);
+    }
+
     void untouchedBytesRoundTripExactly_data() {
         QTest::addColumn<QByteArray>("bytes");
         QTest::newRow("mixed-encoding-and-netdef") << fixture();
