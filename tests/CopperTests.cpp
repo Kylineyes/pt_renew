@@ -226,6 +226,116 @@ private slots:
         QCOMPARE(result.gainedSameNet, 0);
         QVERIFY(result.example.isEmpty());
     }
+    void componentRotationChangesCopperAgainstFixedTrack_data() {
+        QTest::addColumn<int>("k");
+        QTest::addColumn<QPoint>("delta");
+        QTest::addColumn<int>("lost");
+        QTest::addColumn<int>("added");
+        QTest::newRow("counterclockwise") << 1 << QPoint() << 1 << 1;
+        QTest::newRow("half-turn-then-translate") << 2 << QPoint(60, 60) << 1 << 1;
+        QTest::newRow("three-quarter-turn") << 3 << QPoint() << 1 << 0;
+        QTest::newRow("returns-to-fixed-track") << 1 << QPoint(60, -60) << 0 << 0;
+    }
+    void componentRotationChangesCopperAgainstFixedTrack() {
+        QFETCH(int, k); QFETCH(QPoint, delta); QFETCH(int, lost); QFETCH(int, added);
+        auto source = board();
+        source.components[0].origin = source.pads[0].center = QPointF(240, 200);
+        source.components[1].origin = QPointF(100, 200);
+        source.pads[1].center = QPointF(160, 200);
+        source.components.append({QStringLiteral("U3"), {}, {}, QPointF(100, 260)});
+        source.pads.append({{100,260}, 40, 40, 2, 0, 1, 1, QStringLiteral("1"), {0,2}});
+        source.tracks.append({{160,200}, {240,200}, 10, 1, {}, {0,-1}});
+        auto nets = netlist();
+        nets.nets.append({QStringLiteral("B"), {{QStringLiteral("U3-1"), 3}}, 2, {}});
+
+        // U2-1 原靠自由线接 U1-1；前三行目标分别为 (100,260)、(100,260)、(100,140)。
+        // 末行回到原盘中心；若自由线也转成竖线，U1-1 与 U2-1 就会断开。
+        const auto impact = pt::compareComponentCopper(source, 1, delta, nets, {}, k);
+        QVERIFY2(impact.error.isEmpty(), qPrintable(impact.error));
+        QCOMPARE(impact.declaredPads, 3);
+        QCOMPARE(impact.lostSameNet, lost);
+        QCOMPARE(impact.gainedSameNet, 0);
+        QCOMPARE(impact.addedCrossNet, added);
+        QCOMPARE(impact.removedCrossNet, 0);
+        QCOMPARE(impact.uncertainPairs, 0);
+        QCOMPARE(source.components[1].origin, QPointF(100, 200));
+        QCOMPARE(source.pads[1].center, QPointF(160, 200));
+        QCOMPARE(source.pads[2].center, QPointF(100, 260));
+        QCOMPARE(source.tracks[0].start, QPointF(160, 200));
+        QCOMPARE(source.tracks[0].end, QPointF(240, 200));
+    }
+    void componentRotationSwapsCenteredPadExtents_data() {
+        QTest::addColumn<int>("k");
+        QTest::addColumn<int>("distance");
+        QTest::addColumn<int>("gained");
+        QTest::addColumn<int>("uncertain");
+        QTest::newRow("overlap") << 1 << 49 << 1 << 0;
+        QTest::newRow("tangent") << 3 << 50 << 0 << 1;
+        QTest::newRow("gap") << 1 << 51 << 0 << 0;
+        QTest::newRow("half-turn-keeps-extents") << 2 << 49 << 0 << 0;
+    }
+    void componentRotationSwapsCenteredPadExtents() {
+        QFETCH(int, k); QFETCH(int, distance); QFETCH(int, gained); QFETCH(int, uncertain);
+        auto source = board();
+        source.components[1].origin = source.pads[1].center;
+        source.pads[1].width = 80;
+        source.pads[1].height = 20;
+        source.pads[0].center = QPointF(200, distance);
+        source.pads[0].width = source.pads[0].height = 20;
+        // 两盘中心不动，奇数转令竖向半高之和从 20 变为 50。
+        const auto impact = pt::compareComponentCopper(source, 1, {}, netlist(), {}, k);
+        QVERIFY2(impact.error.isEmpty(), qPrintable(impact.error));
+        QCOMPARE(impact.gainedSameNet, gained);
+        QCOMPARE(impact.uncertainPairs, uncertain);
+        QCOMPARE(impact.lostSameNet, 0);
+        QCOMPARE(source.pads[1].center, QPointF(200, 0));
+        QCOMPARE(source.pads[1].width, 80);
+        QCOMPARE(source.pads[1].height, 20);
+    }
+    void componentRotationConnectsThroughArcOrFill() {
+        auto source = board();
+        source.pads[0].center = QPointF(30, 30);
+        source.pads[1].center = QPointF(55, 55);
+        for (auto& pad : source.pads) pad.width = pad.height = 24;
+        source.components.append({QStringLiteral("J")});
+        const auto nets = netlist();
+        // 两个固定盘相隔 1 mil；第四象限的弧转入第一象限后跨过间隙。
+        source.arcs.append({{0,0}, 60, 8, 12, 1, {0,2}});
+        const auto arc = pt::compareComponentCopper(source, 2, {}, nets, {}, 1);
+        QVERIFY2(arc.error.isEmpty(), qPrintable(arc.error));
+        QCOMPARE(arc.gainedSameNet, 1);
+        QCOMPARE(arc.uncertainPairs, 0);
+        QCOMPARE(source.arcs[0].quadrants, 8);
+        source.arcs.clear();
+        // 填充的原对角点转到 (58,32) 与 (29,56)，需归一化才能连接两盘。
+        const QRectF fill(32, -58, 24, 29);
+        source.fills.append({fill, 1, {0,2}});
+        const auto result = pt::compareComponentCopper(source, 2, {}, nets, {}, 1);
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QCOMPARE(result.gainedSameNet, 1);
+        QCOMPARE(result.uncertainPairs, 0);
+        QCOMPARE(source.fills[0].rectangle, fill);
+    }
+    void componentRotationRejectsInvalidTransform() {
+        auto source = board();
+        source.components[1].origin = source.pads[1].center;
+        const auto nets = netlist();
+        const auto rejects = [&](QPoint delta, int k) {
+            const auto impact = pt::compareComponentCopper(source, 1, delta, nets, {}, k);
+            QVERIFY(!impact.error.isEmpty());
+            QCOMPARE(impact.declaredPads, 0);
+            QVERIFY(impact.example.isEmpty());
+        };
+        rejects({1, 0}, -1);
+        rejects({1, 0}, 4);
+        rejects({}, 0);
+        // 原点与盘中心仍合法，仅隐藏标签在旋转后越界。
+        source.components[1].commentLabel.position = QPointF(200, -1000000);
+        rejects({}, 1);
+        QCOMPARE(source.components[1].commentLabel.position, QPointF(200, -1000000));
+        QCOMPARE(source.components[1].origin, QPointF(200, 0));
+        QCOMPARE(source.pads[1].center, QPointF(200, 0));
+    }
     void componentMoveKeepsExternalMappingButChangesCopper() {
         const auto original = pt::LegacyPcbReader::parse(pcbBytes());
         QVERIFY(original.succeeded());
