@@ -14,7 +14,7 @@
 
 > 后续静态研究已定位默认笔画表和字符解释路径，见 [原文字形静态证据](../../research/legacy/legacy-text.md)。尚未完成原程序单字符行为对照，未将该结果接入渲染或铜层模型；本页第九阶段结论及铜层未知状态继续有效。
 
-[探索 EX-016](../../exploration-backlog.md#ex-016)。
+当前采用的预览、命中和未知传播规则见[文字消费者契约](#text-consumers)。
 
 <a id="text-consumers"></a>
 
@@ -44,7 +44,9 @@
 - 缺字体的离屏 Qt 曾为 `F A` 返回起始位置 `(100000,100000)` 的墨迹框，8 个方向均偏离实际预览。只修正基线后仍有 6 例替代方块偏离旋转区域，判定 `QRawFont` 对象有效也无法区分。现以相同的 8 个方向分别验证缺字体虚框和正常字体的实际像素、命中、隐藏层及适配。像素检查允许 3 个设备像素的栅格边缘差异，不是电气公差。
 - 真实 `pt-copper-check` 在有明确走线路径的合成板上交叉 13 层、10 种方向和 4 类内容（含百分号、空、纯空格、高位字节）。520 例中方向 32／48 的 104 例拒读、216 例因文字覆盖未知退出 3、其余 200 例退出 0。均核对原字节与可读样本的来源摘要。这不证明原软件电气行为。
 
-本地证据 `.local-analysis/priority-one/v64/`：`selection-before.txt`、`copper-before.txt`、`text-metrics.txt`、`text-raster.txt`、`font-fallback.txt`、`normal-preview.txt`、`checks-branches.jsonl`。缺字体时整个离屏平台的菜单文字也可能不可读，虚框对照只验证板图位置。
+以实际 `src/main.cpp` 联编的离屏驱动打开含旋转镜像文字、远处空 FS 和内嵌网表的合成板。点击字框、启动铜分析、从唯一文字诊断按 Enter 定位后，画布居中、属性原文和第 26 行来源均一致。首次截图发现主窗把文件名中的 `%1` 当占位符，另存路径也有相同问题；修复后核对输入和输出文件名、大小、摘要均正确。对照见 `text.png`、`paths-before.txt`、`text-path.png` 和 `fallback.png`。没有向桌面发送输入。
+
+本地证据 `.local-analysis/priority-one/v64/`：`selection-before.txt`、`copper-before.txt`、`text-metrics.txt`、`text-raster.txt`、`font-fallback.txt`、`normal-preview.txt`、`checks-branches.jsonl`。合并版 `93472b34` 复测见 `checks-combined.jsonl`、`combined-text.png`、`combined-fallback.png`。缺字体时整个离屏平台的菜单文字也可能不可读，虚框对照只验证板图位置。
 
 ## 原始文件范围
 
