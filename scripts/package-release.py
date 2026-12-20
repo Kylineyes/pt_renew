@@ -304,7 +304,9 @@ def package(build, output, qt, sources, expected_commit, receipt_sha256):
         subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
     (stage / 'qt.conf').write_text('[Paths]\nPrefix=.\nPlugins=.\n', encoding='utf-8')
     shutil.copyfile(ROOT / 'LICENSE', stage / 'LICENSE.txt')
-    shutil.copyfile(ROOT / f'docs/releases/v{VERSION}.md', stage / 'README.md')
+    notes = (ROOT / f'docs/releases/v{VERSION}.md').read_text(encoding='utf-8')
+    guide, _ = notes.split('<!-- 发行包说明结束 -->')
+    (stage / 'README.md').write_text(guide.rstrip() + '\n', encoding='utf-8')
     (stage / 'examples').mkdir()
     shutil.copyfile(ROOT / 'examples/preview.pcb', stage / 'examples/preview.pcb')
     licenses = stage / 'licenses'
