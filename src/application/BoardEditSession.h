@@ -8,7 +8,7 @@ namespace pt {
 
 enum class TrackEndpoint { Start, End };
 
-// 历史不持有整板快照；组移只保存目标原值及公共位移。
+// 历史不持有整板快照；块操作按原位置保存目标，复制重做沿用首次分配的序号。
 class BoardEditSession final {
 public:
     void reset(std::shared_ptr<const BoardDocument> original = {});
@@ -22,6 +22,8 @@ public:
     bool editable(PrimitiveId id, quint64 revision) const;
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr);
     bool moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
+    bool copyTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
+    bool deleteTracks(const QList<qsizetype>& indices, quint64 revision, QString* error = nullptr);
     bool setTrackEndpoint(PrimitiveId id, quint64 revision, TrackEndpoint endpoint, QPointF point, QString* error = nullptr);
     bool setTrackLayer(PrimitiveId id, quint64 revision, int layer, QString* error = nullptr);
     static std::optional<QPointF> suggestedSplitPoint(const Track& track);
@@ -40,12 +42,18 @@ private:
         // 分段的后段几何可由前后值还原；仅保留追加身份，重做不能重新分配。
         quint64 splitSequence = 0;
     };
-    struct BlockMove {
+    enum class BlockAction { Move, Copy, Delete };
+    struct BlockEdit {
         struct Target { qsizetype index; Track before; };
-        std::vector<Target> targets;
+        BlockAction action;
+        qsizetype originalCount;
         QPointF delta;
+        quint64 firstSequence = 0;
+        std::vector<Target> targets;
+        bool replay(const QList<Track>& current, QList<Track>& next, bool forward) const;
     };
-    using HistoryEntry = std::variant<Operation, BlockMove>;
+    using HistoryEntry = std::variant<Operation, BlockEdit>;
+    bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     bool apply(const HistoryEntry& entry, bool forward);
     bool record(HistoryEntry entry);

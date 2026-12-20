@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(PtRenew VERSION 0.14.0 LANGUAGES CXX)
 set(PT_RENEW_VERSION "${PROJECT_VERSION}-dev")
-option(PT_RENEW_TRACK_CREATION "开放规范简单板的新建、走线放置、端点编辑、换层、分段与框选组移" ON)
+option(PT_RENEW_TRACK_CREATION "开放规范简单板的新建、走线放置、端点编辑、换层、分段与框选编辑" ON)
 if(PT_RENEW_RELEASE_BUILD)
     # 沿用上一版的发行配置做回归，开发版身份不匹配 0.13 打包器。
     set(PT_RENEW_TRACK_CREATION ON)

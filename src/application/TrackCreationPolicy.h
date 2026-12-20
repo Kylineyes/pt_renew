@@ -20,7 +20,7 @@ CheckedBoard readForEditing(const QString& path);
 CheckedBoard newBoard();
 
 // 仅用于已通过源策略的纯自由走线板，按当前工作副本计算余量。
-QString capacityRejection(const BoardDocument& current);
+QString capacityRejection(const BoardDocument& current, qsizetype additional = 1);
 
 // 空字符串表示适用；检查冻结字节，不读取宿主路径或工作副本的派生内容。
 QString sourceRejection(const BoardDocument& original);

@@ -100,6 +100,102 @@ void setPanelPoint(pt::MainWindow& w, int x, int y) {
 class ProductTrackCreationTests final : public QObject {
     Q_OBJECT
 private slots:
+    void blockCopyAndDeleteBindConfirmation() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto input = dir.filePath("copy.pcb");
+        const auto raw = header + nativeTrack + bottomTrack + endTag;
+        QVERIFY(writeFile(input, raw));
+        pt::MainWindow w; QVERIFY(w.inspectFile(input)); expose(w);
+        auto* c = canvas(w);
+        auto* copy = action(w,"block.copy");
+        auto* remove = action(w,"block.delete");
+        QVERIFY(!copy->isEnabled() && !remove->isEnabled());
+        QCOMPARE(copy->shortcutContext(), Qt::WidgetShortcut);
+        QCOMPARE(remove->shortcutContext(), Qt::WidgetShortcut);
+        auto select = [&] {
+            action(w,"block.define")->trigger();
+            QApplication::processEvents();
+            QTest::mousePress(c, Qt::LeftButton, {}, {4,4});
+            QTest::mouseRelease(c, Qt::LeftButton, {}, c->rect().bottomRight() - QPoint(4,4));
+            QVERIFY(copy->isEnabled() && remove->isEnabled());
+            QVERIFY(!action(w,"delete.track")->isEnabled());
+        };
+        const auto original = w.editSession().document();
+        select();
+        const auto clear = connect(&w, &pt::MainWindow::commandInvoked, &w, [&](const QString& id) {
+            if (id.startsWith("block.")) c->clearSelection();
+        });
+        copy->trigger();
+        disconnect(clear);
+        QVERIFY(!copy->isEnabled());
+        for (int i = 0; i < 3; ++i) {
+            select();
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d || d->objectName() != "copyTrackDialog") return;
+                QTimer::singleShot(1000, d, &QDialog::reject);
+                auto* dx = d->findChild<QLineEdit*>("moveDeltaX");
+                auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                for (const auto* bad : {"0", "0.1", "998800"}) {
+                    dx->setText(bad); ok->click();
+                    QVERIFY(d->isVisible());
+                    QCOMPARE(w.editSession().document(), original);
+                }
+                dx->setText("-25");
+                if (i == 0) c->clearSelection();
+                if (i == 1) QVERIFY(w.saveAsFile(dir.filePath("before.pcb")));
+                ok->click();
+                seen = true;
+            });
+            copy->trigger();
+            QVERIFY(seen);
+            if (i < 2) QCOMPARE(w.editSession().document(), original);
+        }
+        const auto copied = w.editSession().document();
+        QCOMPARE(copied->workingRevision, original->workingRevision + 1);
+        QCOMPARE(copied->tracks.size(), 4);
+        QVERIFY(!copy->isEnabled() && !remove->isEnabled());
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("Ctrl+0")));
+        action(w,"view.reset")->trigger();
+        for (int i = 0; i < 4; ++i) {
+            c->setLayerVisible(6, true);
+            select();
+            QCOMPARE(c->selectedTracks(), QList<qsizetype>({0,1,2,3}));
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box || box->objectName() != "deleteBlockDialog") return;
+                QTimer::singleShot(1000, box, &QDialog::reject);
+                QCOMPARE(box->buttonRole(box->defaultButton()), QMessageBox::RejectRole);
+                QCOMPARE(box->escapeButton(), box->defaultButton());
+                QVERIFY(box->text().contains(QStringLiteral("顶层 2 条，底层 2 条")));
+                seen = true;
+                if (i == 0) { QTest::keyClick(box, Qt::Key_Return); return; }
+                if (i == 1) c->setLayerVisible(6, false);
+                if (i == 2) QVERIFY(w.saveAsFile(dir.filePath("copied.pcb")));
+                for (auto* button : box->buttons()) {
+                    if (box->buttonRole(button) == QMessageBox::DestructiveRole) { button->click(); return; }
+                }
+                QFAIL("缺少删除按钮");
+            });
+            remove->trigger();
+            QVERIFY(seen);
+            if (i < 3) QCOMPARE(w.editSession().document(), copied);
+            if (i == 0) QVERIFY(remove->isEnabled());
+        }
+        QCOMPARE(w.editSession().revision(), copied->workingRevision + 1);
+        QVERIFY(w.editSession().document()->tracks.isEmpty());
+        QVERIFY(!action(w,"block.define")->isEnabled());
+        QVERIFY(w.saveAsFile(dir.filePath("empty.pcb")));
+        QCOMPARE(readFile(dir.filePath("empty.pcb")), header + endTag);
+        action(w,"edit.undo")->trigger();
+        QCOMPARE(w.editSession().document()->tracks.size(), 4);
+        action(w,"edit.redo")->trigger();
+        QVERIFY(!w.editSession().dirty());
+        QCOMPARE(readFile(input), raw);
+    }
+
     void blockDragCancellation() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         const auto input = dir.filePath("cancel.pcb");
@@ -1004,7 +1100,36 @@ private slots:
         }
         QVERIFY(session.undo());
         QVERIFY(!session.dirty() && !session.canUndo());
+        const auto restored = session.document();
+        QVERIFY(!session.copyTracks({0}, session.revision(), {1,2}));
+        QCOMPARE(session.document(), restored);
+        QVERIFY(session.canRedo());
+        QVERIFY(session.deleteTracks({0}, session.revision()));
+        const auto oneFree = session.document();
+        QString reason;
+        QVERIFY(!session.copyTracks({0,1}, session.revision(), {1,2}, &reason));
+        QVERIFY(reason.contains(QStringLiteral("只能再新增 1 条")));
+        QCOMPARE(session.document(), oneFree);
+        QVERIFY(session.copyTracks({0}, session.revision(), {1,2}));
+        QCOMPARE(session.document()->tracks.size(), 199999);
+        QCOMPARE(session.document()->tracks.constLast().identity, pt::TrackIdentity::created(1));
+        QVERIFY(session.deleteTracks(all, session.revision()));
+        QVERIFY(session.document()->tracks.isEmpty());
+        QVERIFY(session.undo());
+        QCOMPARE(session.document()->tracks.size(), 199999);
+        for (qsizetype i = 0; i < 199998; ++i)
+            QCOMPARE(session.document()->tracks[i].identity, full->tracks[i+1].identity);
+        QVERIFY(session.undo());
+        QCOMPARE(session.document()->tracks.size(), 199998);
         QVERIFY(w.deleteSelectedTrack());
+        auto* c = canvas(w);
+        action(w,"block.define")->trigger();
+        QTest::mousePress(c, Qt::LeftButton, {}, {4,4});
+        QTest::mouseRelease(c, Qt::LeftButton, {}, c->rect().bottomRight() - QPoint(4,4));
+        QCOMPARE(c->selectedTracks().size(), 199998);
+        QVERIFY(!action(w,"block.copy")->isEnabled());
+        QVERIFY(action(w,"block.copy")->statusTip().contains(QStringLiteral("只能再新增 1 条")));
+        QVERIFY(action(w,"block.delete")->isEnabled());
         QVERIFY(canvas(w)->focusPrimitive({pt::PrimitiveKind::Track, 0}));
         QVERIFY(split->isEnabled());
         auto* place = action(w, "place.track");
@@ -1059,6 +1184,8 @@ private slots:
         checkUnavailable(w,QStringLiteral("规范 CRLF"));
         QVERIFY(!action(w,"block.define")->isEnabled());
         QVERIFY(!action(w,"block.move")->isEnabled());
+        QVERIFY(!action(w,"block.copy")->isEnabled());
+        QVERIFY(!action(w,"block.delete")->isEnabled());
         QVERIFY(QMetaObject::invokeMethod(action(w,"place.track"),"triggered",Qt::DirectConnection,Q_ARG(bool,false)));
         QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("规范 CRLF")));
         const auto output = dir.filePath(QStringLiteral("OUTPUT.PCB")); QString error;

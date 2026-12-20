@@ -559,14 +559,17 @@ void MainWindow::executeCommand(const QString& id) {
     const auto selection = m_canvas->selection();
     const auto block = m_canvas->selectedTracks();
     emit commandInvoked(id);
-    if (id == QStringLiteral("block.define") || id == QStringLiteral("block.move")) {
+    if (id == QStringLiteral("block.define") || id == QStringLiteral("block.move")
+        || id == QStringLiteral("block.copy") || id == QStringLiteral("block.delete")) {
         if (!isCurrent(before) || selection != m_canvas->selection() || block != m_canvas->selectedTracks()
             || !blockSelectionAvailable() || m_confirmingDiscard || QApplication::activeModalWidget()) return;
         if (id == QStringLiteral("block.define")) {
             m_canvas->setFocus(Qt::ShortcutFocusReason);
             if (isCurrent(before) && blockSelectionAvailable()) m_canvas->beginBlockSelection();
         } else if (!block.isEmpty()) {
-            moveTrackDialog(true);
+            if (id == QStringLiteral("block.copy")) trackActionDialog(TrackAction::CopyBlock);
+            else if (id == QStringLiteral("block.delete")) trackActionDialog(TrackAction::DeleteBlock);
+            else trackActionDialog(TrackAction::MoveBlock);
         }
         return;
     }
@@ -613,7 +616,7 @@ void MainWindow::executeCommand(const QString& id) {
         splitTrackDialog();
         return;
     } else if (id == QStringLiteral("move.track")) {
-        moveTrackDialog();
+        trackActionDialog(TrackAction::MoveSingle);
     } else if (id == QStringLiteral("delete.track")) {
         deleteSelectedTrack();
     } else if (id == QStringLiteral("edit.undo")) {
@@ -913,7 +916,17 @@ void MainWindow::updateEditingActions() {
     const bool canDefine = blockSelectionAvailable();
     m_actions.value(QStringLiteral("block.define"))->setEnabled(canDefine);
     if (generation != m_editActionsGeneration) return;
-    m_actions.value(QStringLiteral("block.move"))->setEnabled(canDefine && !m_canvas->selectedTracks().isEmpty());
+    const bool selectedBlock = canDefine && !m_canvas->selectedTracks().isEmpty();
+    m_actions.value(QStringLiteral("block.move"))->setEnabled(selectedBlock);
+    if (generation != m_editActionsGeneration) return;
+    m_actions.value(QStringLiteral("block.delete"))->setEnabled(selectedBlock);
+    if (generation != m_editActionsGeneration) return;
+    const auto copyReason = selectedBlock
+        ? TrackCreationPolicy::capacityRejection(*m_editSession.document(), m_canvas->selectedTracks().size()) : QString();
+    auto* copy = m_actions.value(QStringLiteral("block.copy"));
+    copy->setEnabled(selectedBlock && copyReason.isEmpty());
+    if (generation != m_editActionsGeneration) return;
+    copy->setStatusTip(copyReason.isEmpty() ? QStringLiteral("按整数位移复制框选的非零长度走线，原线不动。") : copyReason);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("selection.clear"))->setEnabled(placing || m_canvas->measurementMode()
         || m_canvas->definingBlock() || !m_canvas->selectedTracks().isEmpty()
@@ -956,12 +969,14 @@ bool MainWindow::deleteSelectedTrack() {
     publishWorkingDocument(); return true;
 }
 
-void MainWindow::publishWorkingDocument() {
+void MainWindow::publishWorkingDocument(const QString& notice) {
     cancelTrackPlacement();
     const auto edited = fileState();
     refreshBoardViews(true);
     if (!m_loading && isCurrent(edited))
-        statusBar()->showMessage(QStringLiteral("工作副本已更新；编辑前的选择、测量和铜层结论已失效，网表映射已同步。可另存为新 PCB。"), 10000);
+        statusBar()->showMessage(notice.isEmpty()
+            ? QStringLiteral("工作副本已更新；编辑前的选择、测量和铜层结论已失效，网表映射已同步。可另存为新 PCB。")
+            : notice, 10000);
 }
 
 bool MainWindow::saveAsFile(const QString& path, QString* error) {
@@ -1208,7 +1223,9 @@ void MainWindow::splitTrackDialog() {
     if (before.original == m_editSession.original() && !m_loading) m_canvas->setFocus(Qt::ShortcutFocusReason);
 }
 
-void MainWindow::moveTrackDialog(bool block) {
+void MainWindow::trackActionDialog(TrackAction action) {
+    const bool block = action != TrackAction::MoveSingle;
+    const bool copying = action == TrackAction::CopyBlock;
     const auto before = fileState();
     const auto selection = m_canvas->selection();
     const auto indices = m_canvas->selectedTracks();
@@ -1225,14 +1242,40 @@ void MainWindow::moveTrackDialog(bool block) {
     };
     cancelTrackPlacement();
     if (!targetIsCurrent()) return;
-    QDialog dialog(this); dialog.setObjectName(QStringLiteral("moveTrackDialog"));
-    dialog.setWindowTitle(block ? QStringLiteral("移动框选走线") : QStringLiteral("移动所选自由走线"));
-    auto* layout = new QFormLayout(&dialog);
+    QString counts;
     if (block) {
         qsizetype top = 0;
         for (const auto index : indices) if (before.document->tracks[index].layer == 1) ++top;
-        layout->addRow(new QLabel(QStringLiteral("共 %1 条：顶层 %2 条，底层 %3 条。\n未选走线不跟随，请核对连接。")
-            .arg(indices.size()).arg(top).arg(indices.size() - top), &dialog));
+        counts = QStringLiteral("共 %1 条：顶层 %2 条，底层 %3 条。")
+                     .arg(indices.size()).arg(top).arg(indices.size() - top);
+    }
+    if (action == TrackAction::DeleteBlock) {
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("删除框选走线？"),
+            counts + QStringLiteral("\n仅修改工作副本，Ctrl+Z 可整组撤销。"), QMessageBox::NoButton, this);
+        box.setObjectName(QStringLiteral("deleteBlockDialog"));
+        auto* remove = box.addButton(QStringLiteral("删除 %1 条走线").arg(indices.size()), QMessageBox::DestructiveRole);
+        auto* cancel = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+        box.setDefaultButton(cancel);
+        box.setEscapeButton(cancel);
+        box.exec();
+        if (box.clickedButton() == remove && targetIsCurrent()) {
+            QString error;
+            if (m_editSession.deleteTracks(indices, before.revision, &error)) publishWorkingDocument();
+            else statusBar()->showMessage(error, 10000);
+        }
+        if (before.original == m_editSession.original() && !m_loading) m_canvas->setFocus(Qt::ShortcutFocusReason);
+        return;
+    }
+    if (copying && !TrackCreationPolicy::capacityRejection(*before.document, indices.size()).isEmpty()) return;
+    QDialog dialog(this);
+    dialog.setObjectName(copying ? QStringLiteral("copyTrackDialog") : QStringLiteral("moveTrackDialog"));
+    dialog.setWindowTitle(copying ? QStringLiteral("复制框选走线")
+                                : block ? QStringLiteral("移动框选走线") : QStringLiteral("移动所选自由走线"));
+    auto* layout = new QFormLayout(&dialog);
+    if (block) {
+        const auto note = copying ? QStringLiteral("\n原线不动。请核对副本位置，不自动检查重叠。")
+                                  : QStringLiteral("\n未选走线不跟随，请核对连接。");
+        layout->addRow(new QLabel(counts + note, &dialog));
     }
     auto* dx = new QLineEdit(QStringLiteral("0"), &dialog); dx->setObjectName(QStringLiteral("moveDeltaX"));
     auto* dy = new QLineEdit(QStringLiteral("0"), &dialog); dy->setObjectName(QStringLiteral("moveDeltaY"));
@@ -1244,7 +1287,7 @@ void MainWindow::moveTrackDialog(bool block) {
     for (auto* field : {dx, dy})
         connect(field, &QLineEdit::textChanged, &dialog, [error, hint] { error->setText(hint); });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("移动"));
+    buttons->button(QDialogButtonBox::Ok)->setText(copying ? QStringLiteral("复制") : QStringLiteral("移动"));
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消")); layout->addRow(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
@@ -1258,17 +1301,20 @@ void MainWindow::moveTrackDialog(bool block) {
         QString message;
         const QPointF delta{qreal(x), qreal(y)};
         if (block) {
-            if (!m_editSession.moveTracks(indices, before.revision, delta, &message)) {
+            const bool committed = copying ? m_editSession.copyTracks(indices, before.revision, delta, &message)
+                                           : m_editSession.moveTracks(indices, before.revision, delta, &message);
+            if (!committed) {
                 error->setText(message);
                 return;
             }
-            publishWorkingDocument();
+            publishWorkingDocument(copying ? QStringLiteral("已复制 %1 条走线。按 Ctrl+0 查看全图，请核对副本位置和连接。")
+                                                 .arg(indices.size()) : QString());
             dialog.accept();
         } else if (moveSelectedTrack(delta, &message)) dialog.accept();
         else error->setText(message);
     });
     dialog.exec();
-    m_canvas->setFocus(Qt::ShortcutFocusReason);
+    if (before.original == m_editSession.original() && !m_loading) m_canvas->setFocus(Qt::ShortcutFocusReason);
 }
 
 void MainWindow::updateFileInfo() {
@@ -1315,10 +1361,12 @@ void MainWindow::updateSelectionInfo() {
     const auto id=m_canvas->selection();
     m_actions.value(QStringLiteral("selection.next"))->setEnabled(m_canvas->overlapCount()>1);
     if (m_canvas->definingBlock() || !m_canvas->selectedTracks().isEmpty()) {
+        const auto* copy = m_actions.value(QStringLiteral("block.copy"));
         m_selectionText->setPlainText(m_canvas->definingBlock()
             ? QStringLiteral("按住左键拖出矩形，框选两端都在框内的可见自由走线。Esc 取消。")
-            : QStringLiteral("已框选 %1 条自由走线。\nCtrl+Shift+B 移动整组，Esc 清除。\n未选走线不跟随，不自动修复连接。")
-                .arg(m_canvas->selectedTracks().size()));
+            : QStringLiteral("已框选 %1 条自由走线。\nCtrl+Shift+B 移动整组。\n%2\nCtrl+Delete 确认删除，Esc 清除选择。\n未选走线不跟随，不自动修复连接。")
+                .arg(m_canvas->selectedTracks().size())
+                .arg(copy->isEnabled() ? QStringLiteral("Ctrl+Shift+C 复制整组。") : copy->statusTip()));
         m_selectionDock->show(); m_selectionDock->raise();
         return;
     }

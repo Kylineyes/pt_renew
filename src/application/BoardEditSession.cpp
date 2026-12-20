@@ -3,6 +3,7 @@
 #include <QSet>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 
 namespace pt {
@@ -75,24 +76,46 @@ bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta
 }
 
 bool BoardEditSession::moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error) {
+    return editBlock(BlockAction::Move, indices, revision, delta, error);
+}
+
+bool BoardEditSession::copyTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error) {
+    return editBlock(BlockAction::Copy, indices, revision, delta, error);
+}
+
+bool BoardEditSession::deleteTracks(const QList<qsizetype>& indices, quint64 revision, QString* error) {
+    return editBlock(BlockAction::Delete, indices, revision, {}, error);
+}
+
+bool BoardEditSession::editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision,
+                                 QPointF delta, QString* error) {
     const auto fail = [error](const QString& why) { if (error) *error = why; return false; };
     if (indices.isEmpty() || !m_current || indices.size() > m_current->tracks.size())
         return fail(QStringLiteral("请重新框选自由走线。"));
-    if (!validDelta(delta) || delta.isNull())
+    if (action != BlockAction::Delete && (!validDelta(delta) || delta.isNull()))
         return fail(QStringLiteral("位移须为 ±2000000 mil 内的整数，且不能同时为零。"));
-    BlockMove move;
-    move.delta = delta;
-    move.targets.reserve(indices.size());
+    BlockEdit block{action, m_current->tracks.size(), delta};
+    if (action == BlockAction::Copy) {
+        const auto reason = TrackCreationPolicy::capacityRejection(*m_current, indices.size());
+        if (!reason.isEmpty()) return fail(reason);
+        if (!m_nextTrackSequence || quint64(indices.size() - 1) > std::numeric_limits<quint64>::max() - m_nextTrackSequence)
+            return fail(QStringLiteral("会话剩余走线身份不足，请重新载入板图。"));
+        block.firstSequence = m_nextTrackSequence;
+    }
+    block.targets.reserve(indices.size());
     for (const auto index : indices) {
-        if (!move.targets.empty() && index <= move.targets.back().index)
+        if (!block.targets.empty() && index <= block.targets.back().index)
             return fail(QStringLiteral("走线下标须严格递增，不能重复。"));
         if (!checkSimpleTrack({PrimitiveKind::Track, index}, revision, error)) return false;
         const auto& track = m_current->tracks[index];
-        if (!validEndpoints(translated(track, delta)))
-            return fail(QStringLiteral("走线 #%1 移动后超出 ±1000000 mil，整组未移动。").arg(index + 1));
-        move.targets.push_back({index, track});
+        if (action == BlockAction::Copy && track.start == track.end)
+            return fail(QStringLiteral("走线 #%1 长度为零，整组未复制。").arg(index + 1));
+        if (action != BlockAction::Delete && !validEndpoints(translated(track, delta)))
+            return fail(QStringLiteral("走线 #%1 偏移后超出 ±1000000 mil，整组未修改。").arg(index + 1));
+        block.targets.push_back({index, track});
     }
-    if (!record(std::move(move))) return fail(QStringLiteral("走线历史状态不一致，整组未移动。"));
+    if (!record(std::move(block))) return fail(QStringLiteral("走线历史状态不一致，整组未修改。"));
+    if (action == BlockAction::Copy) m_nextTrackSequence += quint64(indices.size());
     return true;
 }
 
@@ -216,16 +239,62 @@ bool BoardEditSession::record(HistoryEntry operation) {
     return true;
 }
 
+bool BoardEditSession::BlockEdit::replay(const QList<Track>& current, QList<Track>& next, bool forward) const {
+    const auto count = qsizetype(targets.size());
+    if (action == BlockAction::Delete) {
+        if (current.size() != (forward ? originalCount : originalCount - count)) return false;
+        // 删除和恢复都按删除前的下标归并；逐条 removeAt/insert 会反复移动整个后缀。
+        QList<Track> result;
+        result.reserve(forward ? originalCount - count : originalCount);
+        auto target = targets.cbegin();
+        qsizetype source = 0;
+        for (qsizetype i = 0; i < originalCount; ++i) {
+            if (target != targets.cend() && target->index == i) {
+                if (forward) {
+                    if (!sameTrack(current[source++], target->before)) return false;
+                } else {
+                    result.append(target->before);
+                }
+                ++target;
+            } else {
+                result.append(current[source++]);
+            }
+        }
+        next = std::move(result);
+        return true;
+    }
+    if (action == BlockAction::Move) {
+        if (current.size() != originalCount) return false;
+        for (const auto& target : targets) {
+            const auto after = translated(target.before, delta);
+            if (!sameTrack(current[target.index], forward ? target.before : after)) return false;
+            next[target.index] = forward ? after : target.before;
+        }
+        return true;
+    }
+    if (current.size() != (forward ? originalCount : originalCount + count)) return false;
+    const auto last = current[originalCount - 1].identity;
+    if (last.kind == TrackIdentity::Kind::Created && last.value >= firstSequence) return false;
+    if (forward) next.reserve(originalCount + count);
+    qsizetype copied = 0;
+    for (const auto& target : targets) {
+        if (!sameTrack(current[target.index], target.before)) return false;
+        const auto& t = target.before;
+        const Track copy{t.start + delta, t.end + delta, t.width, t.layer, {}, {},
+                         TrackIdentity::created(firstSequence + quint64(copied))};
+        if (forward) next.append(copy);
+        else if (!sameTrack(current[originalCount + copied], copy)) return false;
+        ++copied;
+    }
+    if (!forward) next.resize(originalCount);
+    return true;
+}
+
 bool BoardEditSession::apply(const HistoryEntry& entry, bool forward) {
     if (!m_current) return false;
-    if (const auto* block = std::get_if<BlockMove>(&entry)) {
+    if (const auto* block = std::get_if<BlockEdit>(&entry)) {
         auto next = std::make_shared<BoardDocument>(*m_current);
-        for (const auto& target : block->targets) {
-            const auto after = translated(target.before, block->delta);
-            if (target.index < 0 || target.index >= m_current->tracks.size()
-                || !sameTrack(m_current->tracks[target.index], forward ? target.before : after)) return false;
-            next->tracks[target.index] = forward ? after : target.before;
-        }
+        if (!block->replay(m_current->tracks, next->tracks, forward)) return false;
         next->workingRevision = ++m_revision;
         m_current = std::move(next);
         return true;

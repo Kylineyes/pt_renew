@@ -742,6 +742,32 @@ private slots:
         for (qsizetype i=0; i<saved.size(); ++i) compareTrack(session.document()->tracks[i],saved[i]);
     }
 
+    void blockDeleteAllSubsetsRestoreOriginalOrder() {
+        const auto input = pt::LegacyPcbReader::parse(endpointBoardBytes());
+        QVERIFY(input.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        for (int i = 0; i < 6; ++i)
+            QVERIFY(session.addTrack({0,0}, {100,0}, 12, 6, session.revision()));
+        const auto original = session.document()->tracks;
+        QCOMPARE(original.size(), 8);
+        session.markSaved();
+        for (int mask = 1; mask < 256; ++mask) {
+            QList<qsizetype> indices;
+            auto expected = original;
+            for (int i = 7; i >= 0; --i) {
+                if (mask & (1 << i)) { indices.prepend(i); expected.removeAt(i); }
+            }
+            QVERIFY(session.deleteTracks(indices, session.revision()));
+            QCOMPARE(session.document()->tracks.size(), expected.size());
+            for (qsizetype i = 0; i < expected.size(); ++i) compareTrack(session.document()->tracks[i], expected[i]);
+            QVERIFY(session.undo());
+            QVERIFY(!session.dirty());
+            QCOMPARE(session.document()->tracks.size(), original.size());
+            for (qsizetype i = 0; i < original.size(); ++i) compareTrack(session.document()->tracks[i], original[i]);
+        }
+    }
+
     void blockCopyAndDeletePreserveMixedIdentityAndAtomicHistory() {
         const auto input=pt::LegacyPcbReader::parse(endpointBoardBytes()); QVERIFY(input.succeeded());
         pt::BoardEditSession session; session.reset(input.document);
