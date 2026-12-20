@@ -45,7 +45,7 @@
 
 主板和 LIB 预览在窄窗内将限制说明分行显示。含 `%1` 等字符的文件名不参与二次格式化。合成输入 `probe%1.pcb` 曾被误显示为 `probe288.pcb`，原大小和摘要错位；修复后主窗、网表及库详情均保留路径原文。[另存回归](../../tests/WritingTests.cpp)分别核对含百分号的源路径与目标路径、不同文件大小及两个完整摘要。原输入摘要不代表编辑后的工作副本。见[主板与库预览实测](../verification/async/async-product-file-dialog.md#canvas-notice)。
 
-只读工具 pt-pcb-check 输出输入摘要、记录计数、自由 FT、布局及[孔位输入摘要](../reference/board/pcb-check.md#hole-summary)。可对照正孔径记录，不把[光圈孔、物理钻孔和输出刀号](../reference/board/reverse-architecture.md#plot-inputs)混为一谈。成功退出仍明确标记原软件兼容未验证，不自动选择新增默认编码。
+只读工具 `pt-pcb-check` 输出输入摘要、记录计数、自由 FT、布局及[自由文字复制模型对照](../reference/board/pcb-check.md#free-text-summary)。模型中的截断或不创建对象不会改变本程序的文字原字节。可用[孔位输入摘要](../reference/board/pcb-check.md#hole-summary)与[显式十进制钻孔文件](../reference/board/reverse-architecture.md#drill-compare)核对坐标、刀径和重复次数，不把[光圈孔、物理钻孔和输出刀号](../reference/board/reverse-architecture.md#plot-inputs)混为一谈。成功退出仍明确标记原软件兼容未验证，不自动选择新增默认编码。
 
 [圆弧预览和命中](../reference/board/copper-arcs.md#arc-pick)使用相同的半径和启用象限，绘图按半径细分曲线，选择直接比较到有限弧段的距离。点击容差不参与铜层分析，不是生产精度。
 

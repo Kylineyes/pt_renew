@@ -91,7 +91,13 @@ Ctrl+Shift+S 或“文件 → 另存为新 PCB”选择尚不存在的目标。�
 
 dev 的 LIB 检查提供[编码摘要](reference/board/library-analysis.md#encoding-summary)，区分高位字节与显示同名碰撞。碰撞为零不证明代码页正确，有坏条目时整库的焊盘名和文字计数均为 `null`。
 
-dev 的 PCB 检查还提供[元件原字节摘要](reference/board/pcb-check.md#component-summary)，可在移动或删除自由走线后对照整组 COMP 是否保持不变。[孔位输入摘要](reference/board/pcb-check.md#hole-summary)，可对照正孔径记录数、不同中心数和位置／孔径摘要。不是刀具分配表或钻孔文件。
+dev 的 PCB 检查提供[元件](reference/board/pcb-check.md#component-summary)和[自由文字](reference/board/pcb-check.md#free-text-summary)原字节摘要，可在移动或删除自由走线前后对照。文字 `copyModel` 只模拟旧对象创建，不裁剪原文。
+
+[孔位输入摘要](reference/board/pcb-check.md#hole-summary)可与已有钻孔文件做[严格子集比对](reference/board/reverse-architecture.md#drill-compare)。仅当文件明确指定单位、绝对坐标、显式小数并与板图同原点同轴向时使用。`--checker` 指定自己构建的可信程序。匹配仅表示坐标、刀径和重复次数相同，不生成生产文件。
+
+~~~powershell
+python -I -B tools/compare_drill.py --checker ./build/release/pt-pcb-check.exe 'D:/核验副本/样例.PCB' 'D:/核验副本/样例.drl'
+~~~
 
 dev 的 NET 检查在提供 PCB 时，用 `assigned_pad_footprints` 区分[有效焊盘所属元件的封装同名、异名、名称不明及未声明](reference/board/netlist-compatibility.md#assigned-pad-footprints)。铜检查的 `pad_stacks` 按[层号、平面标志与有无孔](reference/board/copper-analysis.md#pad-stack-matrix)列出输入及实际入图数。入图不表示已确认镀通或支持负片平面。
 

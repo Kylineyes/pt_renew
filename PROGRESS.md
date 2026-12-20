@@ -12,7 +12,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | [main 的 v0.12.0-alpha 源码](docs/releases/v0.12.0-alpha.md) | 有 | 有 | 用户入口禁用 |
 | dev 源码 | 有 | 有 | 仅规范简单板，固定 12 mil，层 1 或 6 |
 
-核对基线：main `61bddbd`，dev 产品合并基线 `aacec8f6`。远端标签及公开发行页仅见 v0.11.0-alpha。main 的[固定候选 48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)不覆盖 dev 后续变更。两个源码版本均需[自行构建](docs/qt-development.md#build-presets)。
+核对基线：main `61bddbd`，dev 产品合并基线 `4aa94be4`。远端标签及公开发行页仅见 v0.11.0-alpha。main 的[固定候选 48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)不覆盖 dev 后续变更。两个源码版本均需[自行构建](docs/qt-development.md#build-presets)。
 
 <a id="implemented"></a>
 
@@ -22,11 +22,11 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | --- | --- | --- |
 | [板图](docs/topics/board.md) | [后台单次解析](docs/verification/product/editing-stability-windows.md#load-policy-cost) PCB FILE 4，显示走线、焊盘、过孔、圆弧、填充、文字和元件，查看来源、图层与摘要 | 只支持已识别记录；[焊盘和过孔](docs/reference/board/selection-inspector.md#pad-distance)按外形距离命中；[文字预览](docs/reference/board/copper-coverage.md#text-consumers)和部分轮廓近似 |
 | [交互与测量](docs/topics/interaction.md) | 顶部菜单、旧式字母和快捷键；缩放平移、重叠切换、属性、检索定位、两点测量和端点捕捉 | 只读测量捕捉不等于编辑吸附 |
-| [编辑与保存](docs/topics/editing.md) | 自由走线按整数 mil 整线移动、删除，撤销／重做；另存新 PCB，保留原件、历史和保存点 | [极端远移已修复漏选](docs/verification/product/editing-stability-windows.md#extreme-track)；[元件整块只读核对](docs/reference/editing/pcb-save-as.md#component-preservation)，不覆盖已有文件 |
+| [编辑与保存](docs/topics/editing.md) | 自由走线按整数 mil 整线移动、删除，撤销／重做；另存新 PCB，保留原件、历史和保存点 | [极端远移已修复漏选](docs/verification/product/editing-stability-windows.md#extreme-track)；[逐条保护自由文字](docs/reference/editing/pcb-save-as.md#free-text-preservation)及[元件整块](docs/reference/editing/pcb-save-as.md#component-preservation)，不覆盖已有文件 |
 | [受限新增](docs/reference/editing/track-placement-ui.md#restricted-product-candidate) | 菜单、画布 F3 或 P→T，选择可见层、取点、预览或提交、另存并重开；[面板终点](docs/reference/editing/track-placement-ui.md#panel-end-source)不随悬停改变 | 先载入规范 CRLF 空板或符合条件的纯自由走线板，不支持含元件或 NETDEF 的输入 |
 | [封装库](docs/topics/library.md) | 独立浏览 LIB，筛选名称、预览封装、[定位坏记录或读取上界](docs/reference/board/library-analysis.md#field-evidence)、[核对数据区间摘要](docs/reference/board/library-analysis.md#library-record-ranges)和[目录同显碰撞](docs/reference/board/library-analysis.md#encoding-summary)；板上元件可检索定位 | [实例设计](docs/reference/board/library-analysis.md#instance-contract)不等于已实现放置、替换或写库 |
 | [网络与检查](docs/topics/connectivity.md) | 外部 NET 与[内嵌 NETDEF](docs/reference/board/netlist-compatibility.md#netdef-blocks-v61) 分源查看，[换板时作废旧选择并保留新请求](docs/reference/editing/mainwindow-load-lifecycle.md#net-owner-generation)，[引脚映射](docs/reference/board/netlist-compatibility.md#replacement-key-v59)、[按需显示节点](docs/reference/board/netlist-compatibility.md#node-model)、冲突报告、焊盘高亮；[受限铜几何分析](docs/reference/board/copper-arcs.md#arc-axis-v60)区分[明确和不确定的跨网组](docs/reference/board/copper-analysis.md#cross-net-envelope-v62) | 不合并来源，不把外部 NET 写入 PCB；[孔环无法确认连续](docs/reference/board/copper-analysis.md#annulus-v61)时保持未知，不模拟钻削其他图元 |
-| [工程工具](docs/usage.md) | 四种只读检查程序分别核 PCB（含[元件](docs/reference/board/pcb-check.md#component-summary)和[孔位摘要](docs/reference/board/pcb-check.md#hole-summary)）、LIB、NET（含[封装声明对照](docs/reference/board/netlist-compatibility.md#assigned-pad-footprints)）和铜层（含[层孔入图统计](docs/reference/board/copper-analysis.md#pad-stack-matrix)） | 解析成功不等于原软件兼容，更不等于通过 DRC |
+| [工程工具](docs/usage.md) | 只读检查 PCB（含[文字](docs/reference/board/pcb-check.md#free-text-summary)及[孔位摘要](docs/reference/board/pcb-check.md#hole-summary)）、LIB、NET（含[封装声明对照](docs/reference/board/netlist-compatibility.md#assigned-pad-footprints)）和铜层（含[层孔入图统计](docs/reference/board/copper-analysis.md#pad-stack-matrix)）；独立脚本比对[显式十进制钻孔子集](docs/reference/board/reverse-architecture.md#drill-compare) | 不生成钻孔文件，不证明原软件兼容、DRC 通过或生产可用 |
 
 <a id="next"></a>
 
