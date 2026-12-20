@@ -486,6 +486,131 @@ private slots:
         QVERIFY(!session.canUndo());
     }
 
+    void blockCopyAndDeleteKeepOrderThroughHistoryAndSaveAs() {
+        using Id = pt::TrackIdentity;
+        using Writer = pt::LegacyPcbWriter;
+        const QByteArray head = "PCB FILE 4\r\n", same = "FT\r\n0 0 100 0 12 1 1\r\n", tail = "ENDPCB\r\n";
+        const auto raw = head + same + same + "FT\r\n200 10 300 10 12 1 1\r\n" + tail;
+        const QByteArray front = "FT\r\n200 10 240 10 12 6 1\r\n", rear = "FT\r\n240 10 300 10 12 6 1\r\n";
+        const QByteArray copySame = "FT\r\n25 -30 125 -30 12 1 1\r\n", copyRear = "FT\r\n265 -20 325 -20 12 6 1\r\n";
+        const auto beforeBytes = head + same + same + front + rear + tail;
+        const auto copiedBytes = head + same + same + front + rear + copySame
+            + "FT\r\n225 -20 265 -20 12 6 1\r\n" + copyRear + tail;
+        const auto remainingBytes = head + same + front + copySame + copyRear + tail;
+        const QList<Id> beforeIds{Id::loaded(2), Id::loaded(4), Id::loaded(6), Id::created(1)};
+        const auto copiedIds = beforeIds + QList<Id>{Id::created(2), Id::created(3), Id::created(4)};
+        const QList<Id> remainingIds{Id::loaded(4), Id::loaded(6), Id::created(2), Id::created(4)};
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto input = dir.filePath("input.pcb"), output = dir.filePath("block.pcb");
+        const auto occupied = dir.filePath("existing.pcb"), empty = dir.filePath("empty.pcb");
+        const QByteArray sentinel = "keep-me";
+        QVERIFY(write(input, raw));
+        QVERIFY(write(occupied, sentinel));
+        const auto source = pt::LegacyPcbReader::readFile(input);
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        const auto& original = *source.document;
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        const pt::PrimitiveId split{pt::PrimitiveKind::Track, 2};
+        QVERIFY(session.setTrackLayer(split, session.revision(), 6));
+        QVERIFY(session.splitTrack(split, session.revision(), {240, 10}));
+        session.markSaved();
+        const auto options = pt::TrackCreationPolicy::encoding();
+        const auto prepared = [&] {
+            return Writer::prepareWithCreated(original, *session.document(), options, session.trackEdits()).bytes;
+        };
+        const auto ids = [&] {
+            QList<Id> result;
+            for (const auto& track : session.document()->tracks) result.append(track.identity);
+            return result;
+        };
+        const auto save = [&](const QString& path) {
+            return Writer::saveAsWithCreated(path, original, *session.document(), options, session.trackEdits());
+        };
+        QCOMPARE(prepared(), beforeBytes);
+        const auto revision = session.revision();
+        QString error;
+        // 复制第二条同形线及换层后的两段；新副本不得继承来源或附加字段。
+        QVERIFY2(session.copyTracks({1, 2, 3}, revision, {25, -30}, &error), qPrintable(error));
+        QCOMPARE(session.revision(), revision + 1);
+        QCOMPARE(ids(), copiedIds);
+        QCOMPARE(prepared(), copiedBytes);
+        for (qsizetype i = beforeIds.size(); i < copiedIds.size(); ++i) {
+            const auto& copy = session.document()->tracks[i];
+            QCOMPARE(copy.source.line, qsizetype(0));
+            QCOMPARE(copy.source.component, qsizetype(-1));
+            QCOMPARE(copy.source.byteOffset, qint64(-1));
+            QVERIFY(!copy.extra.has_value());
+        }
+        QVERIFY2(session.deleteTracks({0, 3, 5}, session.revision(), &error), qPrintable(error));
+        QCOMPARE(session.revision(), revision + 2);
+        QCOMPARE(ids(), remainingIds);
+        QCOMPARE(prepared(), remainingBytes);
+
+        QVERIFY(session.undo());
+        QCOMPARE(ids(), copiedIds);
+        QCOMPARE(prepared(), copiedBytes);
+        QVERIFY(session.undo());
+        QCOMPARE(ids(), beforeIds);
+        QCOMPARE(prepared(), beforeBytes);
+        QVERIFY(!session.dirty());
+        QVERIFY(session.redo());
+        QCOMPARE(ids(), copiedIds);
+        QCOMPARE(prepared(), copiedBytes);
+        QVERIFY(session.redo());
+        QCOMPARE(ids(), remainingIds);
+        QVERIFY(session.dirty());
+        const auto saved = save(output);
+        QVERIFY2(saved.succeeded(), qPrintable(saved.error));
+        QCOMPARE(read(output), remainingBytes);
+        const auto reopened = pt::LegacyPcbReader::readFile(output);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        QCOMPARE(reopened.document->tracks.size(), remainingIds.size());
+        for (qsizetype i = 0; i < remainingIds.size(); ++i) {
+            const auto& track = reopened.document->tracks[i];
+            QCOMPARE(track.identity, Id::loaded(2 + 2 * i));
+            QCOMPARE(track.extra, std::optional<int>(1));
+        }
+        QVERIFY(!save(input).succeeded());
+        QVERIFY(!save(occupied).succeeded());
+        QCOMPARE(read(input), raw);
+        QCOMPARE(read(occupied), sentinel);
+        QCOMPARE(original.sourceBytes, raw);
+
+        const auto beforeEmpty = session.revision();
+        QVERIFY2(session.deleteTracks({0, 1, 2, 3}, beforeEmpty, &error), qPrintable(error));
+        QCOMPARE(session.revision(), beforeEmpty + 1);
+        QVERIFY(session.document()->tracks.isEmpty());
+        QVERIFY(session.undo());
+        QCOMPARE(ids(), remainingIds);
+        QCOMPARE(prepared(), remainingBytes);
+        QVERIFY(session.redo());
+        QVERIFY(session.document()->tracks.isEmpty());
+        const auto savedEmpty = save(empty);
+        QVERIFY2(savedEmpty.succeeded(), qPrintable(savedEmpty.error));
+        QCOMPARE(read(empty), head + tail);
+        const auto reopenedEmpty = pt::LegacyPcbReader::readFile(empty);
+        QVERIFY2(reopenedEmpty.succeeded(), qPrintable(reopenedEmpty.error));
+        QVERIFY(reopenedEmpty.document->tracks.isEmpty());
+    }
+
+    void blockCopyRejectsZeroLengthWithoutCopyingEarlierTrack() {
+        const auto source = pt::LegacyPcbReader::parse("PCB FILE 4\r\nFT\r\n0 0 100 0 12 1 1\r\n"
+                                                      "FT\r\n50 50 50 50 12 6 1\r\nENDPCB\r\n");
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        const auto revision = session.revision();
+        const auto before = session.document();
+        QVERIFY(!session.copyTracks({0, 1}, revision, {25, -30}));
+        QCOMPARE(session.revision(), revision);
+        QCOMPARE(session.document(), before);
+        QVERIFY(!session.dirty());
+        QVERIFY(!session.canUndo());
+    }
+
     void untouchedBytesRoundTripExactly_data() {
         QTest::addColumn<QByteArray>("bytes");
         QTest::newRow("mixed-encoding-and-netdef") << fixture();

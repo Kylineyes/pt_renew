@@ -28,7 +28,9 @@ const QList<MenuSpec>& commandCatalog() {
         {QStringLiteral("B"), QStringLiteral("块操作(&B)"), {
             command("block.define", "框选自由走线(&D)", {"Ctrl+D"}, trackPlacementUserEntryAvailable()),
             command("block.move", "移动框选走线(&M)", {"Ctrl+Shift+B"}, trackPlacementUserEntryAvailable()),
-            command("block.copy", "复制块(&C)"), command("block.read", "读取块(&R)"),
+            command("block.copy", "复制框选走线(&C)", {"Ctrl+Shift+C"}, trackPlacementUserEntryAvailable()),
+            command("block.delete", "删除框选走线(&X)", {"Ctrl+Delete"}, trackPlacementUserEntryAvailable()),
+            command("block.read", "读取块(&R)"),
             command("block.write", "写出块(&W)")}},
         {QStringLiteral("C"), QStringLiteral("当前(&C)"), {
             command("current.layer", "当前图层(&L)"), command("current.track_width", "走线宽度(&T)"),

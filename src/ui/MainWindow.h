@@ -71,7 +71,8 @@ private:
     bool confirmDiscard();
     bool selectedTrackEditable() const;
     bool blockSelectionAvailable() const;
-    void moveTrackDialog(bool block = false);
+    enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, DeleteBlock };
+    void trackActionDialog(TrackAction action);
     void splitTrackDialog();
     bool selectedSimpleTrackEditable() const;
     void editTrackDialog(std::optional<TrackEndpoint> dragged = {}, QPointF point = {}, const QString& detail = {});
@@ -86,7 +87,7 @@ private:
     void cancelInteraction();
     void saveAsDialog();
     bool saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec::Options* options, QString* error);
-    void publishWorkingDocument();
+    void publishWorkingDocument(const QString& notice = {});
     void updateEditingActions();
     void updateFileInfo();
     void executeCommand(const QString& id);

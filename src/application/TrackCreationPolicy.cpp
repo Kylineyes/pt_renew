@@ -76,10 +76,13 @@ CheckedBoard newBoard() {
     return {{parsed.document, parsed.error}, parsedRejection(parsed)};
 }
 
-QString capacityRejection(const BoardDocument& current) {
-    if (current.tracks.size() >= LegacyPcbReader::maximumRecords - 1)
+QString capacityRejection(const BoardDocument& current, qsizetype additional) {
+    const auto remaining = LegacyPcbReader::maximumRecords - 1 - current.tracks.size();
+    if (remaining <= 0)
         return QStringLiteral("板图已达到 %1 条记录上限（含 ENDPCB），无法再新增走线。")
             .arg(LegacyPcbReader::maximumRecords);
+    if (additional > remaining)
+        return QStringLiteral("只能再新增 %1 条走线，无法整组复制 %2 条。").arg(remaining).arg(additional);
     return {};
 }
 
