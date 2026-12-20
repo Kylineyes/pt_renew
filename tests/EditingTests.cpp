@@ -36,6 +36,21 @@ QByteArray boardBytes() {
         "CT\n0 0 100 0 10 1\nCP\n100 100 60 60 1 20 1 13\n1\n"
         "CP\n400 500 60 60 1 20 1 13\n2\nENDCOMP\nENDPCB\n";
 }
+QByteArray endpointBoardBytes() {
+    return "PCB FILE 4\r\nFT\r\n100 100 400 500 12 1 1\r\n"
+        "FT\r\n100 100 400 500 12 1 1\r\nENDPCB\r\n";
+}
+void compareTrack(const pt::Track& actual, const pt::Track& expected) {
+    QCOMPARE(actual.start,expected.start);
+    QCOMPARE(actual.end,expected.end);
+    QCOMPARE(actual.width,expected.width);
+    QCOMPARE(actual.layer,expected.layer);
+    QCOMPARE(actual.extra,expected.extra);
+    QCOMPARE(actual.source.line,expected.source.line);
+    QCOMPARE(actual.source.component,expected.source.component);
+    QCOMPARE(actual.source.byteOffset,expected.source.byteOffset);
+    QCOMPARE(actual.identity,expected.identity);
+}
 QByteArray netBytes() { return "[\nU1\nDIP\nValue\n\n\n\n]\n(\nGND\nU1-1\nU1-2\n)\n"; }
 bool writeInput(const QString& path, const QByteArray& bytes) {
     QFile file(path); return file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size();
@@ -158,6 +173,111 @@ private slots:
         QVERIFY(!session.moveTrack({pt::PrimitiveKind::Track,0},revision,delta));
         QCOMPARE(session.document(),current); QCOMPARE(session.revision(),revision);
         QVERIFY(!session.dirty()); QVERIFY(!session.canUndo()); QVERIFY(!session.canRedo());
+    }
+
+    void singleEndpointEditPreservesIdentityAndHistory() {
+        const auto input=pt::LegacyPcbReader::parse(endpointBoardBytes()); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        QCOMPARE(session.document()->tracks.size(),2);
+        const auto neighbor=session.document()->tracks[0];
+        const auto loaded=session.document()->tracks[1];
+        QCOMPARE(loaded.identity.kind,pt::TrackIdentity::Kind::Loaded);
+        QCOMPARE(neighbor.start,loaded.start); QCOMPARE(neighbor.end,loaded.end);
+        QVERIFY(neighbor.identity!=loaded.identity);
+        const pt::PrimitiveId loadedId{pt::PrimitiveKind::Track,1};
+        const auto initialRevision=session.revision();
+        auto editedLoaded=loaded; editedLoaded.start=QPointF(125,150);
+        QVERIFY(session.setTrackEndpoint(loadedId,initialRevision,pt::TrackEndpoint::Start,editedLoaded.start));
+        QVERIFY(session.revision()!=initialRevision);
+        QVERIFY(session.dirty() && session.canUndo() && !session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),2);
+        compareTrack(session.document()->tracks[0],neighbor);
+        compareTrack(session.document()->tracks[1],editedLoaded);
+        compareTrack(session.original()->tracks[1],loaded);
+
+        QVERIFY(session.addTrack({600,100},{900,100},12,6,session.revision()));
+        QCOMPARE(session.document()->tracks.size(),3);
+        const auto created=session.document()->tracks[2];
+        QCOMPARE(created.identity.kind,pt::TrackIdentity::Kind::Created);
+        QVERIFY(created.identity!=loaded.identity);
+        session.markSaved();
+        QVERIFY(!session.dirty());
+
+        const pt::PrimitiveId createdId{pt::PrimitiveKind::Track,2};
+        auto editedCreated=created; editedCreated.end=QPointF(950,140);
+        QVERIFY(session.setTrackEndpoint(createdId,session.revision(),pt::TrackEndpoint::End,editedCreated.end));
+        QVERIFY(session.dirty() && !session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),3);
+        compareTrack(session.document()->tracks[0],neighbor);
+        compareTrack(session.document()->tracks[1],editedLoaded);
+        compareTrack(session.document()->tracks[2],editedCreated);
+
+        QVERIFY(session.undo());
+        QVERIFY(!session.dirty() && session.canRedo());
+        compareTrack(session.document()->tracks[2],created);
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),2);
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        compareTrack(session.document()->tracks[0],neighbor);
+        compareTrack(session.document()->tracks[1],loaded);
+
+        QVERIFY(session.redo());
+        compareTrack(session.document()->tracks[1],editedLoaded);
+        QVERIFY(session.redo());
+        QVERIFY(!session.dirty() && session.canRedo());
+        QCOMPARE(session.document()->tracks.size(),3);
+        compareTrack(session.document()->tracks[2],created);
+        QVERIFY(session.redo());
+        QVERIFY(session.dirty() && !session.canRedo());
+        compareTrack(session.document()->tracks[0],neighbor);
+        compareTrack(session.document()->tracks[1],editedLoaded);
+        compareTrack(session.document()->tracks[2],editedCreated);
+    }
+
+    void rejectedEndpointEditPreservesRedo_data() {
+        QTest::addColumn<int>("endpoint");
+        QTest::addColumn<QPointF>("point");
+        QTest::addColumn<bool>("stale");
+        const auto start=static_cast<int>(pt::TrackEndpoint::Start);
+        const auto end=static_cast<int>(pt::TrackEndpoint::End);
+        QTest::newRow("stale") << start << QPointF(120,150) << true;
+        QTest::newRow("unchanged-start") << start << QPointF(100,100) << false;
+        QTest::newRow("unchanged-end") << end << QPointF(400,500) << false;
+        QTest::newRow("invalid-endpoint") << 99 << QPointF(120,150) << false;
+        QTest::newRow("zero-length-start") << start << QPointF(400,500) << false;
+        QTest::newRow("zero-length-end") << end << QPointF(100,100) << false;
+        QTest::newRow("positive-limit") << start << QPointF(1000001,150) << false;
+        QTest::newRow("negative-limit") << end << QPointF(400,-1000001) << false;
+        QTest::newRow("fractional-x") << start << QPointF(120.5,150) << false;
+        QTest::newRow("fractional-y") << end << QPointF(400,500.5) << false;
+    }
+    void rejectedEndpointEditPreservesRedo() {
+        QFETCH(int,endpoint);
+        QFETCH(QPointF,point);
+        QFETCH(bool,stale);
+        const auto input=pt::LegacyPcbReader::parse(endpointBoardBytes()); QVERIFY(input.succeeded());
+        pt::BoardEditSession session; session.reset(input.document);
+        const pt::PrimitiveId id{pt::PrimitiveKind::Track,1};
+        QVERIFY(session.setTrackEndpoint(id,session.revision(),pt::TrackEndpoint::End,{450,550}));
+        const auto savedRevision=session.revision();
+        const auto saved=session.document()->tracks[1];
+        session.markSaved();
+        QVERIFY(session.undo());
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        const auto current=session.document();
+        const auto revision=session.revision();
+        QVERIFY(revision!=savedRevision);
+        QVERIFY(!session.setTrackEndpoint(id,stale ? savedRevision : revision,
+            static_cast<pt::TrackEndpoint>(endpoint),point));
+        QCOMPARE(session.document(),current);
+        QCOMPARE(session.revision(),revision);
+        QVERIFY(session.dirty() && !session.canUndo() && session.canRedo());
+        QVERIFY(session.redo());
+        QVERIFY(!session.dirty() && session.canUndo() && !session.canRedo());
+        compareTrack(session.document()->tracks[0],input.document->tracks[0]);
+        compareTrack(session.document()->tracks[1],saved);
     }
 
     void boundaryCoordinatesAndLargeBoardHistory() {
