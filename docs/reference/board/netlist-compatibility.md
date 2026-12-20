@@ -161,7 +161,7 @@ NETDEF
 可同时指定 PCB 与 NET；命令行会等待板图成功读取后载入外部网表，避免后台任务的时序冲突：
 
 ```powershell
-& .\dist\pt-renew.exe 'D:\project\pt_renew\pt\PLACED.PCB' --netlist 'D:\project\pt_renew\pt\DEMO.NET'
+& .\dist\pt-renew.exe 'D:\核验副本\PLACED.PCB' --netlist 'D:\核验副本\DEMO.NET'
 ```
 
 也可以仅用 `--netlist` 查看声明；以后载入板图会重置外部来源，需要重新载入 NET。
@@ -170,7 +170,7 @@ NETDEF
 
 ```powershell
 & .\scripts\Enter-QtEnv.ps1
-& .\build\release\pt-netlist-check.exe 'D:\project\pt_renew\pt\DEMO.NET' 'D:\project\pt_renew\pt\PLACED.PCB'
+& .\build\release\pt-netlist-check.exe 'D:\核验副本\DEMO.NET' 'D:\核验副本\PLACED.PCB'
 ```
 
 第二个参数 PCB 可省略。JSON 输出包含网络/节点数、映射/缺失/歧义/冲突/重复计数、来源摘要和差异说明。退出码 1 表示读取/结构失败，2 表示缺失/歧义/跨网冲突，0 表示未触发这些错误。**0 不代表 DRC 通过**；仅解析 NET 而未传 PCB 时也可能返回 0，必须同时检查 `board_loaded`。封装/注释差异和同网重复作为诊断信息，不能只看退出码忽略它们。
@@ -178,6 +178,8 @@ NETDEF
 <a id="assigned-pad-footprints"></a>
 
 ### 封装声明与有效焊盘分别核对（v70）
+
+这里只核对外部 NET 和板上实例；原软件生成的 NETDEF 及其元数据含义仍待[探索 EX-021](../../exploration-backlog.md#ex-021)。
 
 `pt-netlist-check NET [PCB]` 的 `sha256` 仍指向 NET。提供板图时，`board_sha256` 标识板图，`assigned_pad_footprints` 只统计各网 `uniquePads` 中的物理焊盘。两字段在未提供板图时均为 `null`，读入失败则没有局部摘要。只读 NET 时也能发现同一节点跨网归属冲突，退出 2。
 
@@ -187,7 +189,7 @@ NETDEF
 
 **实板验证。** 使用[固定摘要的 PLACED 与 DEMO](copper-analysis.md#placed-pad-chains)隔离副本，独立按原字节消费 36 个方括号声明和 88 个圆括号网络，用完整标号与盘名构键，不拆分连字符。36 个元件均有已映射节点，370 个显式节点对应 370 个不同物理焊盘，其中 364 个封装同名、6 个异名。J2、J3 各有 9 个盘，各仅 3 个有显式归属，分别落在 3 个网络，两者共用其中 1 个网络，所以涉及 5 个不同网络。另有 15 个元件注释不同。不能把异名扩展到全部 18 个盘，也不能由同名推出封装可替换。
 
-对每个声明分别删除、重复、换为板上名称加尾空格、全空白、固定异名或添加形如节点的附加行，36×6 次。删除声明不删除节点；重复声明只使该标号的节点变为歧义；附加字段不补节点。另核原始双文件、仅 NET、删除全部声明、统一两处名称、4 份非法 NET 和 4 份板上空白／高位封装名。共 228 次实际 CLI，退出 0／2／1 分别 188／36／4，输入未变。旧版缺字段的 8 例失败保留；首次新测试误把无板跨网冲突预期为 0，按实际冲突语义修正为 2，未改映射与退出规则。证据在 `.local-analysis/priority-one/v70/` 的 `net.py`、`net-before.txt`、`net-branch.jsonl`。这些变体不是真实软件生成的 NETDEF，元数据含义和外部语法变体仍待[探索 EX-021](../../exploration-backlog.md#ex-021)。
+对每个声明分别删除、重复、换为板上名称加尾空格、全空白、固定异名或添加形如节点的附加行，36×6 次。删除声明不删除节点；重复声明只使该标号的节点变为歧义；附加字段不补节点。另核原始双文件、仅 NET、删除全部声明、统一两处名称、4 份非法 NET 和 4 份板上空白／高位封装名。共 228 次实际 CLI，退出 0／2／1 分别 188／36／4，输入未变。旧版缺字段的 8 例失败保留；首次新测试误把无板跨网冲突预期为 0，按实际冲突语义修正为 2，未改映射与退出规则。证据在 `.local-analysis/priority-one/v70/` 的 `net.py`、`net-before.txt`、`net-branch.jsonl`。合并候选 `aacec8f6` 的 72 项网表测试通过；`net-combined.jsonl` 与分支 228 条核对记录的 SHA-256 一致。另见[双工具对照](copper-analysis.md#pad-stack-matrix)。
 
 ## 7. 最终验证与未完成事项
 

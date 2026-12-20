@@ -38,7 +38,7 @@
 
 铜几何采用确定与可能包络，圆弧按实际象限处理。有孔 13 层焊盘和有效过孔假设理想镀通；[孔环无法确认连续](../reference/board/copper-analysis.md#annulus-v61)时不把分离的端部或角部合为一组。孔只从所属图元扣除，不模拟钻削其他铜。未解释 extra、铜文字、平面及不支持轮廓也可能使覆盖不完整。只要全板覆盖不足，网络状态保持“无法确定”，不能凭局部路径报告通过。
 
-[探索 EX-022](../exploration-backlog.md#ex-022)。
+[层孔标志矩阵](../reference/board/copper-analysis.md#pad-stack-matrix)把原始输入与实际入图数量分开。过孔没有原层号；标志 2–255 的受支持多层焊盘虽然可以搭桥，仍不具备完整的平面语义。[探索 EX-022](../exploration-backlog.md#ex-022)。
 
 编辑或换图使旧分析失效；后台结果依文档身份与代次核对后才可发布。[报告发布中的换板和重算](../verification/async/async-result-boundaries.md#copper-publication)也要检查覆盖列表和详情通知，不能仅核回调入口。已属同一明确组的候选仍计入[比较预算](../reference/board/copper-analysis.md#pair-budget)，但无需重复求交。[开发版离屏工作线程对照](../verification/async/async-result-boundaries.md#worker-overlap)和 [Windows 客户区对照](../verification/async/async-result-boundaries.md#worker-window)已核旧 NET 返回后仍保留 A 筛选，过期铜诊断未恢复。门内采图、进程内放行、事后读图不等同正式客户端先读图后放行。
 
@@ -49,6 +49,8 @@
 PLACED.PCB + DEMO.NET 的 36 个声明元件、88 网络、370 节点已有唯一映射证据。既有铜模型报告 430 对象、5211 次比较、21 组跨网接触候选；88 网络均无法确定。[独立几何对照](../reference/board/copper-analysis.md#placed-pad-chains)定位到 12 个元件中的 21 条长圆焊盘链，移除自由线仍是相同的 21 组。组内 227 条直接接触边仅 185 条两端明确异网，不能把分组或边数当作实板短路数。
 
 <a id="explore-ex-021"></a>
+
+[外部 NET 封装对照](../reference/board/netlist-compatibility.md#assigned-pad-footprints)中，J2、J3 各有 9 个焊盘，但各仅 3 个有显式网络归属。两处封装异名涉及 6 个有效焊盘、5 个不同网络；差异不影响唯一映射，也不授权自动替换。
 
 真实 NETDEF 样例仍缺。[元数据块的位置和原字节](../reference/board/netlist-compatibility.md#netdef-blocks-v61)只说明本程序如何保留输入；块内的引脚或走线文本不是显式声明。即使几何覆盖完整、节点都能映射，选中的网络含未解释元数据时仍然无法确定。CLI 退出码要结合实际网表来源、覆盖和限制字段解读。
 
