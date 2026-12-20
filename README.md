@@ -1,6 +1,6 @@
 # PT Renew
 
-**开发版 0.14.0-dev**：在规范简单板上按 F3，勾选[连续折线](docs/usage.md#polyline)，可依次画出水平、垂直或 45° 的自由走线。画布 Backspace 退一点，提交后 Ctrl+Z 一次撤销整条。不检查网络或避障。
+**开发版 0.14.0-dev 与 [0.14 自由走线编辑候选](docs/releases/v0.14.0-alpha.md)**：在规范简单板上按 F3，勾选[连续折线](docs/usage.md#polyline)，可依次画出水平、垂直或 45° 的自由走线。画布 Backspace 退一点，提交后 Ctrl+Z 一次撤销整条。不检查网络或避障。
 
 选中规范简单板的自由走线，按 Ctrl+E 或画布 E→T，可修改单个端点或在顶层和底层之间换层。也可按住 Shift 拖动端点，松开后核对坐标再确认。按 Ctrl+B 可以把一条线[分成两段](docs/usage.md#split-track)，不留缺口。用 Ctrl+D [框选多条走线](docs/usage.md#block-move)，Ctrl+Shift+B 整组移动，Ctrl+Shift+C 复制，Ctrl+Shift+J 合并同层共线相接的两段，Ctrl+Delete 确认删除。未选的相邻走线不会跟随，不自动补过孔。见[操作指南](docs/usage.md#track-endpoint)。
 

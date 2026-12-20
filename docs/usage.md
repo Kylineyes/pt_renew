@@ -6,7 +6,7 @@
 
 发布的 v0.11.0-alpha 是只读资料查看器，下载后完整解压并运行 pt-renew.exe，保留 DLL、插件和许可目录，使用附件 SHA256SUMS.txt 核对压缩包。无需安装 Python、Qt SDK 或开发工具。范围见[发布说明](releases/v0.11.0-alpha.md)。
 
-需要编辑时按[开发环境](qt-development.md#build-presets)从源码构建。main（0.13）与 dev 均支持规范简单板的受限新增；0.14.0-dev 还提供[连续自由折线](#polyline)、单端数值编辑、鼠标拖动、整段顶底换层、走线分段和[框选移动、复制、合并和删除](#block-move)。灰色“未实现”命令不是当前可用功能。
+需要编辑时按[开发环境](qt-development.md#build-presets)从源码构建。main（0.13）与 dev 均支持规范简单板的受限新增；0.14.0-dev 及 [0.14 编辑候选](releases/v0.14.0-alpha.md)还提供[连续自由折线](#polyline)、单端数值编辑、鼠标拖动、整段顶底换层、走线分段和[框选移动、复制、合并和删除](#block-move)。灰色“未实现”命令不是当前可用功能。
 
 ## 打开板图并观察
 

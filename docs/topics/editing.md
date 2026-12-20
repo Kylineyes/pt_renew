@@ -10,7 +10,7 @@
 | main 与 dev 普通用户路径 | 已载入自由 FT 整线移动／删除、Undo/Redo、保存点及另存全新 PCB |
 | 内部显式新增路径 | 身份、预览、提交、编码、插入、画布及 MainWindow 显式另存闭环已实现 |
 | main 与 dev 受限新增 | 仅[规范简单板](../reference/editing/track-placement-ui.md#restricted-product-candidate)，新增段宽度 12 mil，顶层或底层。含 NETDEF 的板仍拒绝新增。 |
-| 0.14 开发版 | 同范围内允许[连续自由折线整笔提交与撤销](../reference/editing/free-track-creation-design.md#polyline)、[端点数值编辑、Shift 拖动确认及顶底换层](../reference/editing/pcb-save-as.md#track-endpoint)；有新增余量时可在[线内整数点分段](../reference/editing/pcb-save-as.md#split-track)；可[框选移动、复制或删除](../reference/editing/pcb-save-as.md#block-edit)，也能[合并两段共线走线](../reference/editing/pcb-save-as.md#join-tracks)，每组一次撤销。不改线宽、附加字段或未选走线，不自动补过孔。 |
+| 0.14 开发版与[发行候选](../releases/v0.14.0-alpha.md#rc1) | 同范围内允许[连续自由折线整笔提交与撤销](../reference/editing/free-track-creation-design.md#polyline)、[端点数值编辑、Shift 拖动确认及顶底换层](../reference/editing/pcb-save-as.md#track-endpoint)；有新增余量时可在[线内整数点分段](../reference/editing/pcb-save-as.md#split-track)；可[框选移动、复制或删除](../reference/editing/pcb-save-as.md#block-edit)，也能[合并两段共线走线](../reference/editing/pcb-save-as.md#join-tracks)，每组一次撤销。不改线宽、附加字段或未选走线，不自动补过孔。 |
 
 <a id="explore-ex-007"></a>
 
