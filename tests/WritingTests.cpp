@@ -369,6 +369,101 @@ private slots:
         QCOMPARE(original.sourceBytes, raw);
     }
 
+    void polylineSaveAsPreservesOrderAndHistory_data() {
+        QTest::addColumn<bool>("existing");
+        QTest::newRow("new-board") << false;
+        QTest::newRow("edited-board") << true;
+    }
+    void polylineSaveAsPreservesOrderAndHistory() {
+        QFETCH(bool, existing);
+        using Writer = pt::LegacyPcbWriter;
+        using Id = pt::TrackIdentity;
+        const QByteArray head = "PCB FILE 4\r\n", tail = "ENDPCB\r\n", sentinel = "keep-me";
+        const auto raw = head + (existing ? QByteArray("FT\r\n0 0 15 0 12 1 1\r\n") : QByteArray{}) + tail;
+        const QByteArray prefix = existing ? "FT\r\n0 0 20 0 12 6 1\r\nFT\r\n5 10 15 10 12 1 1\r\n" : "";
+        const auto expected = head + prefix + "FT\r\n0 0 20 0 12 6 1\r\nFT\r\n20 0 25 5 12 6 1\r\n"
+            "FT\r\n25 5 25 15 12 6 1\r\n" + tail;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto input = dir.filePath("input.pcb"), output = dir.filePath("polyline.pcb"), occupied = dir.filePath("existing.pcb");
+        if (existing) QVERIFY(write(input, raw));
+        QVERIFY(write(occupied, sentinel));
+        const auto source = existing ? pt::LegacyPcbReader::readFile(input) : pt::TrackCreationPolicy::newBoard().read;
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        const auto& original = *source.document;
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        if (existing) {
+            const pt::PrimitiveId first{pt::PrimitiveKind::Track, 0};
+            QVERIFY(session.setTrackEndpoint(first, session.revision(), pt::TrackEndpoint::End, {20, 0}));
+            QVERIFY(session.setTrackLayer(first, session.revision(), 6));
+            QVERIFY(session.addTrack({5, 10}, {15, 10}, 12, 1, session.revision()));
+        }
+        session.markSaved();
+        const auto rev = session.revision();
+        const auto offset = session.document()->tracks.size();
+        const auto options = pt::TrackCreationPolicy::encoding();
+        const auto prepared = [&] {
+            return Writer::prepareWithCreated(original, *session.document(), options, session.trackEdits()).bytes;
+        };
+        const QList<QPointF> points{{0, 0}, {20, 0}, {25, 5}, {25, 15}};
+        // 首段与已载入底层线重合，折线不检查板上旧线。
+        QString error;
+        QVERIFY2(session.addPolyline(points, 6, rev, &error), qPrintable(error));
+        QCOMPARE(session.revision(), rev + 1);
+        QVERIFY(session.dirty());
+        QCOMPARE(prepared(), expected);
+        const auto appended = session.document();
+        QVERIFY(session.undo());
+        QCOMPARE(session.revision(), rev + 2);
+        QCOMPARE(session.document()->tracks.size(), offset);
+        QVERIFY(!session.dirty());
+        QCOMPARE(prepared(), head + prefix + tail);
+        QVERIFY(session.redo());
+        QCOMPARE(session.revision(), rev + 3);
+        QCOMPARE(prepared(), expected);
+
+        const auto& tracks = session.document()->tracks;
+        QCOMPARE(tracks.size(), offset + 3);
+        if (existing) {
+            QCOMPARE(tracks[0].identity, Id::loaded(2));
+            QCOMPARE(tracks[1].identity, Id::created(1));
+        }
+        for (qsizetype i = 0; i < 3; ++i) {
+            const auto& track = tracks[offset + i];
+            QCOMPARE(track.identity, Id::created(i + (existing ? 2 : 1)));
+            QCOMPARE(track.identity, appended->tracks[offset + i].identity);
+            QCOMPARE(track.start, points[i]);
+            QCOMPARE(track.end, points[i + 1]);
+            QCOMPARE(track.width, 12);
+            QCOMPARE(track.layer, 6);
+            QVERIFY(!track.extra.has_value());
+            QCOMPARE(track.source.line, pt::PrimitiveSource{}.line);
+            QCOMPARE(track.source.component, pt::PrimitiveSource{}.component);
+            QCOMPARE(track.source.byteOffset, pt::PrimitiveSource{}.byteOffset);
+        }
+        const auto save = [&](const QString& path) {
+            return Writer::saveAsWithCreated(path, original, *session.document(), options, session.trackEdits());
+        };
+        const auto result = save(output);
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        QCOMPARE(read(output), expected);
+        const auto reopened = pt::LegacyPcbReader::readFile(output);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        QCOMPARE(reopened.document->tracks.size(), tracks.size());
+        for (qsizetype i = 0; i < tracks.size(); ++i) {
+            QCOMPARE(reopened.document->tracks[i].identity, Id::loaded(2 + 2 * i));
+            QCOMPARE(reopened.document->tracks[i].extra, std::optional<int>(1));
+        }
+        if (existing) {
+            QVERIFY(!save(input).succeeded());
+            QCOMPARE(read(input), raw);
+        }
+        QVERIFY(!save(occupied).succeeded());
+        QCOMPARE(read(occupied), sentinel);
+        QCOMPARE(original.sourceBytes, raw);
+    }
+
     void moveTracksHistoryAndSaveAsPreservePhysicalIdentity() {
         const QByteArray head = "PCB FILE 4\r\n", same = "FT\r\n0 0 100 0 12 1 1\r\n", tail = "ENDPCB\r\n";
         const auto raw = head + same + same + same + "FT\r\n200 10 300 10 12 1 1\r\n" + tail;
