@@ -43,7 +43,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("selection.next", "切换重叠图元(&N)", {"Ctrl+Tab"}, true),
             command("edit.arc", "编辑圆弧(&A)"), command("edit.component", "编辑元件(&C)"),
             command("edit.pad", "编辑焊盘(&P)"),
-            command("edit.track", "编辑所选自由走线端点（受限）(&T)", {"Ctrl+E"}, trackPlacementUserEntryAvailable()),
+            command("edit.track", "编辑自由走线端点或图层（受限）(&T)", {"Ctrl+E"}, trackPlacementUserEntryAvailable()),
             command("edit.string", "编辑文字(&S)")}},
         {QStringLiteral("F"), QStringLiteral("文件(&F)"), {
             command("file.new", "新建空白板图(&N)", {"Ctrl+N"}, trackPlacementUserEntryAvailable()),
@@ -54,7 +54,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("app.exit", "退出程序(&Q)", {"Alt+F4"}, true)}},
         {QStringLiteral("G"), QStringLiteral("网格(&G)"), {
             command("view.grid", "显示网格(&V)", {"Ctrl+G"}, true, true),
-            command("grid.snap", "放置走线时吸附 25 mil 网格(&S)", {}, trackPlacementUserEntryAvailable(), true),
+            command("grid.snap", "放置或拖动走线端点时吸附 25 mil 网格(&S)", {}, trackPlacementUserEntryAvailable(), true),
             command("grid.endpoint", "优先吸附同层走线端点(&E)", {}, trackPlacementUserEntryAvailable(), true)}},
         {QStringLiteral("H"), QStringLiteral("高亮(&H)"), {
             command("highlight.connection", "高亮连接(&C)"), command("highlight.net", "高亮网络(&N)"),

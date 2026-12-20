@@ -11,7 +11,7 @@ bool coordinate(qreal value) {
 }
 
 LegacyTrackInsertionPlan LegacyTrackInsertionPlanner::prepare(const BoardDocument& original, const BoardDocument& current,
-                                                              const TrackEndpointEdits& edits) {
+                                                              const TrackEdits& edits) {
     const auto fail = [](const QString& error) {
         LegacyTrackInsertionPlan result;
         result.error = error;

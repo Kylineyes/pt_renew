@@ -2,6 +2,8 @@
 
 #include "application/CommandCatalog.h"
 #include "ui/BoardRenderer.h"
+#include <QApplication>
+#include <QLineF>
 #include <QResizeEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -75,6 +77,7 @@ BoardCanvas::BoardCanvas(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("boardCanvas"));
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(360, 280);
+    connect(this, &BoardCanvas::selectionChanged, this, &BoardCanvas::cancelEndpointDrag);
     setAccessibleName(QStringLiteral("板图工作区"));
     for (int layer = 1; layer <= 13; ++layer) m_visibleLayers.insert(layer);
 }
@@ -236,8 +239,27 @@ void BoardCanvas::setMeasurementMode(bool enabled) {
     update(); emit measurementChanged();
 }
 
+void BoardCanvas::setEndpointDragEnabled(bool enabled) {
+    m_endpointDragEnabled = enabled;
+    if (!enabled) cancelEndpointDrag();
+}
+
+void BoardCanvas::cancelEndpointDrag() {
+    if (!m_drag) return;
+    m_drag.reset();
+    m_trackSnapPreview.reset();
+    if (m_trackGridSnap) m_background = {};
+    update();
+}
+
+void BoardCanvas::focusOutEvent(QFocusEvent* event) {
+    cancelEndpointDrag();
+    QWidget::focusOutEvent(event);
+}
+
 void BoardCanvas::setTrackGridSnapEnabled(bool enabled) {
     if (m_trackGridSnap == enabled) return;
+    if (m_drag) clearTrackHover();
     m_trackGridSnap = enabled;
     if (m_trackPlacementMode) {
         m_background = {};
@@ -248,6 +270,7 @@ void BoardCanvas::setTrackGridSnapEnabled(bool enabled) {
 
 void BoardCanvas::setTrackEndpointSnapEnabled(bool enabled) {
     if (m_trackEndpointSnap == enabled) return;
+    if (m_drag) clearTrackHover();
     m_trackEndpointSnap = enabled;
     updateTrackHover();
 }
@@ -268,12 +291,13 @@ BoardCanvas::TrackPick BoardCanvas::trackPickAt(const QPointF& screen) {
     if (!std::isfinite(position.x()) || !std::isfinite(position.y())
         || std::abs(position.x()) > trackCoordinateLimit || std::abs(position.y()) > trackCoordinateLimit)
         return {position};
-    if (m_trackEndpointSnap && m_visibleLayers.contains(m_trackLayer)) {
+    const int layer = m_drag ? m_drag->layer : m_trackLayer;
+    if (m_trackEndpointSnap && m_visibleLayers.contains(layer)) {
         if (!m_snapIndex) m_snapIndex.emplace().setDocument(m_document.get());
         // 仅补偿屏幕逆变换的浮点误差，保留恰好位于 10 像素边界的端点。
         constexpr qreal roundoffMil = 4 * std::numeric_limits<qreal>::epsilon() * trackCoordinateLimit;
         const qreal tolerance = snapRadiusPixels / (baseScale() * m_zoom) + roundoffMil;
-        const auto endpoint = m_snapIndex->nearest(position, tolerance, QSet<int>{m_trackLayer}, PrimitiveKind::Track);
+        const auto endpoint = m_snapIndex->nearest(position, tolerance, QSet<int>{layer}, PrimitiveKind::Track);
         if (endpoint) return {endpoint->position, TrackSnap::Endpoint, endpoint->primitive.index};
     }
     if (m_trackGridSnap) {
@@ -300,6 +324,7 @@ void BoardCanvas::updateTrackHover() {
 }
 
 void BoardCanvas::clearTrackHover() {
+    cancelEndpointDrag();
     m_trackHoverScreen.reset();
     if (m_trackSnapPreview) { m_trackSnapPreview.reset(); update(); }
 }
@@ -404,7 +429,7 @@ void BoardCanvas::drawBackground(QPainter& painter) const {
     painter.fillRect(rect(), QColor(26, 30, 35));
     const QPointF origin = QPointF(rect().center()) + m_pan;
     if (m_gridVisible) {
-        const bool placementGrid = m_document && m_trackPlacementMode && m_trackGridSnap;
+        const bool placementGrid = m_document && (m_trackPlacementMode || m_drag) && m_trackGridSnap;
         const qreal gridMil = placementGrid ? trackGridMil : 100.0;
         qreal spacing = (m_document ? gridMil * baseScale() : 24.0) * m_zoom;
         while (spacing < 8.0) spacing *= 2.0;
@@ -475,6 +500,12 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
         if (m_focusedComponent) {
             QPen pen(QColor(250,250,250)); pen.setCosmetic(true); pen.setWidthF(2); pen.setStyle(Qt::DashLine);
             painter.setPen(pen); painter.setBrush(Qt::NoBrush); painter.drawRect(m_componentBox);
+        }
+        if (m_drag) {
+            QPen pen(QColor(255,218,90), 2, Qt::DashLine);
+            pen.setCosmetic(true);
+            painter.setPen(pen);
+            painter.drawLine(m_drag->fixed, m_drag->preview);
         }
         if (m_trackPlacementMode && m_trackStart && m_trackEnd && m_visibleLayers.contains(m_trackLayer)) {
             QPen pen(layerColor(m_trackLayer)); pen.setWidthF(m_trackWidth); pen.setCapStyle(Qt::RoundCap);
@@ -564,8 +595,11 @@ void BoardCanvas::wheelEvent(QWheelEvent* event) {
 }
 
 void BoardCanvas::mousePressEvent(QMouseEvent* event) {
+    const auto selection = m_selection;
+    const auto generation = m_documentGeneration;
     setFocus(Qt::MouseFocusReason);
     if (event->button()==Qt::LeftButton && m_document) {
+        if (generation != m_documentGeneration || selection != m_selection) { event->accept(); return; }
         if (m_trackPlacementMode) {
             const auto pick = trackPickAt(event->position());
             clearTrackHover();
@@ -584,6 +618,22 @@ void BoardCanvas::mousePressEvent(QMouseEvent* event) {
                 m_measurement.reset(); m_measurementStart=position; m_startAnchor=anchor;
             }
             update(); emit measurementChanged(); event->accept(); return;
+        }
+        if (m_endpointDragEnabled && !m_panning && event->modifiers() == Qt::ShiftModifier
+            && m_selection && m_selection->kind == PrimitiveKind::Track) {
+            const auto& track = m_document->tracks[m_selection->index];
+            const auto near = [&](QPointF p) {
+                return QLineF(event->position(), boardToScreen(p)).length() <= snapRadiusPixels;
+            };
+            const bool start = near(track.start), end = near(track.end);
+            if (start && end) { event->accept(); return; }
+            if ((start || end) && m_visibleLayers.contains(track.layer)) {
+                m_drag = EndpointDrag{start, event->position(), start ? track.end : track.start,
+                                      start ? track.start : track.end, track.layer};
+                if (m_trackGridSnap) m_background = {};
+                update();
+                event->accept(); return;
+            }
         }
         m_focusedComponent.reset(); m_componentBox={};
         const auto hits=m_hitTester.hitTest(screenToBoard(event->position()),6.0/(baseScale()*m_zoom),m_visibleLayers);
@@ -620,6 +670,14 @@ void BoardCanvas::mouseMoveEvent(QMouseEvent* event) {
         event->accept();
         return;
     }
+    if (m_drag) {
+        if (!(event->buttons() & Qt::LeftButton)) { clearTrackHover(); return; }
+        const auto pick = trackPickAt(event->position());
+        m_drag->preview = pick.point;
+        m_trackSnapPreview = pick.snap == TrackSnap::None ? std::nullopt : std::optional<TrackPick>(pick);
+        update();
+        event->accept(); return;
+    }
     if (m_trackPlacementMode && m_document) {
         m_trackHoverScreen = event->position();
         updateTrackHover();
@@ -635,6 +693,17 @@ void BoardCanvas::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void BoardCanvas::mouseReleaseEvent(QMouseEvent* event) {
+    if (m_drag && event->button() == Qt::LeftButton) {
+        const auto drag = *m_drag;
+        const auto raw = screenToBoard(event->position());
+        const auto pick = trackPickAt(event->position());
+        clearTrackHover();
+        event->accept();
+        if (rect().contains(event->position().toPoint())
+            && (event->position() - drag.press).manhattanLength() >= QApplication::startDragDistance())
+            emit endpointDropped(drag.start, pick.point, raw, pick.trackIndex);
+        return;
+    }
     if (event->button() == Qt::MiddleButton && m_panning) {
         m_panning = false;
         setCursor(m_trackPlacementMode || m_measurementMode ? Qt::CrossCursor : Qt::ArrowCursor);

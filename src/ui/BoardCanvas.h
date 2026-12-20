@@ -49,6 +49,8 @@ public:
     void setMeasurementSnapEnabled(bool enabled);
     bool measurementSnapEnabled() const { return m_measurementSnap; }
     std::optional<SnapPoint> snapPreview() const { return m_snapPreview; }
+    void setEndpointDragEnabled(bool enabled);
+    void cancelEndpointDrag();
     void setTrackGridSnapEnabled(bool enabled);
     void setTrackEndpointSnapEnabled(bool enabled);
     // 只保存绘制数据；永久身份、文档修订及提交由主窗控制器管理。
@@ -61,6 +63,7 @@ signals:
     void viewChanged();
     void selectionChanged();
     void measurementChanged();
+    void endpointDropped(bool start, QPointF point, QPointF raw, qsizetype trackIndex);
     void trackPlacementPointPicked(QPointF point, QPointF raw, qsizetype trackIndex);
     void trackPlacementEndPreviewed(QPointF point);
     void interactionCancelRequested();
@@ -74,6 +77,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
     void leaveEvent(QEvent* event) override;
 
 private:
@@ -87,6 +91,13 @@ private:
         TrackSnap snap = TrackSnap::None;
         qsizetype trackIndex = -1;
     };
+    struct EndpointDrag {
+        bool start;
+        QPointF press, fixed, preview;
+        int layer;
+    };
+    bool m_endpointDragEnabled = false;
+    std::optional<EndpointDrag> m_drag;
     TrackPick trackPickAt(const QPointF& screen);
     void updateTrackHover();
     void clearTrackHover();

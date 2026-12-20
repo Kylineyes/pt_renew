@@ -60,7 +60,7 @@ private slots:
         pt::BoardEditSession session; session.reset(source.document);
         const pt::PrimitiveId first{pt::PrimitiveKind::Track, 0}, second{pt::PrimitiveKind::Track, 1};
         QVERIFY(session.setTrackEndpoint(second, session.revision(), pt::TrackEndpoint::End, {100, 25}));
-        const auto edits = session.endpointEdits();
+        const auto edits = session.trackEdits();
         using Writer = pt::LegacyPcbWriter;
         const auto& original = *source.document;
         QVERIFY(!Writer::prepare(original, *session.document()).succeeded());
@@ -87,7 +87,7 @@ private slots:
         const auto path = dir.filePath(QStringLiteral("另存.pcb"));
         QVERIFY(!Writer::saveAsWithCreated(path, original, *session.document(), options, edits).succeeded());
         QVERIFY(!QFile::exists(path));
-        const auto result = Writer::saveAsWithCreated(path, original, *session.document(), options, session.endpointEdits());
+        const auto result = Writer::saveAsWithCreated(path, original, *session.document(), options, session.trackEdits());
         QVERIFY2(result.succeeded(), qPrintable(result.error));
         QCOMPARE(read(path), head + "FT\r\n-1000000 12 110 15 12 1 1\r\nFT\r\n1 2 3 1000000 12 6 1\r\n" + tail);
         const auto reopened = pt::LegacyPcbReader::readFile(path); QVERIFY(reopened.succeeded());
@@ -104,7 +104,7 @@ private slots:
             const auto rev = session.revision();
             QVERIFY(!session.setTrackEndpoint({pt::PrimitiveKind::Track, 0}, rev, pt::TrackEndpoint::End, {100, 20}));
             QCOMPARE(session.revision(), rev); QVERIFY(!session.dirty());
-            QCOMPARE(pt::LegacyPcbWriter::prepare(*source.document, *session.document(), session.endpointEdits()).bytes, raw);
+            QCOMPARE(pt::LegacyPcbWriter::prepare(*source.document, *session.document(), session.trackEdits()).bytes, raw);
         }
     }
 

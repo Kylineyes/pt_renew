@@ -61,19 +61,42 @@ bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta
     return record({id.index, before, after});
 }
 
+bool BoardEditSession::checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error) {
+    if (error) error->clear();
+    if (!editable(id, revision)) {
+        if (error) *error = QStringLiteral("走线已失效，请重新选择当前板图中的自由走线。");
+        return false;
+    }
+    const auto& track = m_current->tracks[id.index];
+    if (!m_simpleSource) m_simpleSource = TrackCreationPolicy::sourceRejection(*m_original).isEmpty();
+    if (!*m_simpleSource || track.width != TrackCreationPolicy::widthMil || !TrackCreationPolicy::acceptsLayer(track.layer)) {
+        if (error) *error = QStringLiteral("仅支持规范简单板上的 12 mil 顶层或底层自由走线。");
+        return false;
+    }
+    return true;
+}
+
+bool BoardEditSession::setTrackLayer(PrimitiveId id, quint64 revision, int layer, QString* error) {
+    if (!checkSimpleTrack(id, revision, error)) return false;
+    const auto& before = m_current->tracks[id.index];
+    if (!TrackCreationPolicy::acceptsLayer(layer) || layer == before.layer || before.start == before.end) {
+        if (error) *error = QStringLiteral("仅支持非零长度走线在顶层 1 与底层 6 之间切换。");
+        return false;
+    }
+    auto after = before;
+    after.layer = layer;
+    return record({id.index, before, after});
+}
+
 bool BoardEditSession::setTrackEndpoint(PrimitiveId id, quint64 revision, TrackEndpoint endpoint,
                                         QPointF point, QString* error) {
-    if (error) error->clear();
+    if (!checkSimpleTrack(id, revision, error)) return false;
     const auto fail = [error](const QString& why) { if (error) *error = why; return false; };
-    if (!editable(id, revision)) return fail(QStringLiteral("走线已失效，请重新选择当前板图中的自由走线。"));
     if (endpoint != TrackEndpoint::Start && endpoint != TrackEndpoint::End)
         return fail(QStringLiteral("请选择起点或终点。"));
     if (!coordinate(point.x()) || !coordinate(point.y()))
         return fail(QStringLiteral("端点坐标须为 ±1000000 mil 内的整数。"));
     const auto& before = m_current->tracks[id.index];
-    if (!m_simpleSource) m_simpleSource = TrackCreationPolicy::sourceRejection(*m_original).isEmpty();
-    if (!*m_simpleSource || before.width != TrackCreationPolicy::widthMil || !TrackCreationPolicy::acceptsLayer(before.layer))
-        return fail(QStringLiteral("仅支持规范简单板上的 12 mil 顶层或底层自由走线。"));
     auto after = before;
     auto& target = endpoint == TrackEndpoint::Start ? after.start : after.end;
     if (target == point) return fail(QStringLiteral("端点坐标未变化。"));
@@ -82,8 +105,8 @@ bool BoardEditSession::setTrackEndpoint(PrimitiveId id, quint64 revision, TrackE
     return record({id.index, before, after});
 }
 
-TrackEndpointEdits BoardEditSession::endpointEdits() const {
-    TrackEndpointEdits edits;
+TrackEdits BoardEditSession::trackEdits() const {
+    TrackEdits edits;
     if (m_simpleSource.value_or(false)) {
         edits.m_original = m_original;
         edits.m_snapshot = m_current;

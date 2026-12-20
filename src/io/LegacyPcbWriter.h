@@ -15,15 +15,15 @@ struct BoardWriteResult {
 class LegacyPcbWriter final {
 public:
     static BoardWriteResult prepare(const BoardDocument& original, const BoardDocument& current,
-                                    const TrackEndpointEdits& edits = {});
+                                    const TrackEdits& edits = {});
     static BoardWriteResult saveAs(const QString& path, const BoardDocument& original, const BoardDocument& current,
-                                   const TrackEndpointEdits& edits = {});
+                                   const TrackEdits& edits = {});
     // 编码参数不设默认值；仅证明严格格式与工作副本一致，不代表原 AUTOTRAX 兼容。
     // 无新建段时沿用 prepare/saveAs，不消费编码参数；不改变编辑会话保存点。
     static BoardWriteResult prepareWithCreated(const BoardDocument& original, const BoardDocument& current,
-        const LegacyFreeTrackCodec::Options& options, const TrackEndpointEdits& edits = {});
+        const LegacyFreeTrackCodec::Options& options, const TrackEdits& edits = {});
     static BoardWriteResult saveAsWithCreated(const QString& path, const BoardDocument& original, const BoardDocument& current,
-        const LegacyFreeTrackCodec::Options& options, const TrackEndpointEdits& edits = {});
+        const LegacyFreeTrackCodec::Options& options, const TrackEdits& edits = {});
 };
 
 }
