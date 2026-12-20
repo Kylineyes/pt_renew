@@ -1,8 +1,6 @@
 #include "ui/BoardRenderer.h"
 #include "geometry/BoardGeometry.h"
 #include <QPainter>
-#include <algorithm>
-#include <cmath>
 
 namespace pt {
 QColor layerColor(int layer) {
@@ -77,6 +75,7 @@ void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, c
             for (auto j=i*blockSize;j<end;++j) draw(items[j]);
         }
     };
+    const bool missingFont=!board.texts.isEmpty() && !boardTextFontAvailable();
     for (int layer : boardLayerDrawOrder) {
         if (!visible.contains(layer)) continue;
         const QColor color = layerColor(layer);
@@ -120,16 +119,19 @@ void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, c
             }
         }
         for (const auto& text : board.texts) {
-            if (text.layer != layer || text.value.isEmpty()) continue;
-            const qreal radius = std::hypot(text.height * std::max<qsizetype>(1,text.value.size()) * 1.5, text.height * 1.5);
-            if (!inView(QRectF(text.position-QPointF(radius,radius),text.position+QPointF(radius,radius)))) continue;
+            if (text.layer != layer || text.value.isEmpty() || !inView(text.previewEnvelope())) continue;
             painter.save();
-            painter.translate(text.position);
-            if (text.mirrored) painter.scale(-1,1);
-            painter.rotate(text.direction * 90);
-            painter.scale(text.height / 100.0, -text.height / 100.0);
-            painter.setFont(boardTextFont()); painter.setPen(color);
-            painter.drawText(QPointF(0,0), text.value);
+            painter.setWorldTransform(boardTextTransform(text),true);
+            if (missingFont) {
+                // 缺字体时后端绘制的替代方块可能不跟随旋转，用虚框标出文字区域。
+                if (!text.value.trimmed().isEmpty()) {
+                    painter.setPen(QPen(color,0,Qt::DashLine)); painter.setBrush(Qt::NoBrush);
+                    painter.drawRect(boardTextLocalBounds(text.value));
+                }
+            } else {
+                painter.setFont(boardTextFont()); painter.setPen(color);
+                painter.drawText(QPointF(0,0), text.value);
+            }
             painter.restore();
         }
     }

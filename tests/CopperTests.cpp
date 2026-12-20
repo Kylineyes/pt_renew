@@ -747,6 +747,46 @@ private slots:
         QVERIFY(details->toPlainText().contains(QStringLiteral("当前工作文档修订：92")));
     }
 
+    void literalNetNameDoesNotReplaceCopperCounts() {
+        auto n=netlist(); n.nets.first().name=QStringLiteral("A%1%2");
+        const auto text=pt::copperAnalysisText(pt::analyzeCopper(board(),n));
+        QVERIFY(text.contains(QStringLiteral("A%1%2：")));
+        QVERIFY(text.contains(QStringLiteral("有效焊盘 2；明确铜组 2 / 可能铜组 2")));
+        auto b=std::make_shared<pt::BoardDocument>(board());
+        n.filePath=QStringLiteral("board%1.pcb"); n.embedded=true;
+        b->embeddedNetlist=std::make_shared<pt::Netlist>(n);
+        pt::NetlistBrowser browser; browser.setBoard(b);
+        auto* details=browser.findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails"));
+        auto* status=browser.findChild<QLabel*>(QStringLiteral("netlistStatus"));
+        QVERIFY(details && status);
+        QVERIFY(details->toPlainText().contains(QStringLiteral("网络：A%1%2\n源行：1")));
+        QVERIFY(status->text().contains(QStringLiteral("board%1.pcb\n网络匹配 1 / 1")));
+    }
+    void textScopeAndLiteralDiagnostics_data() {
+        QTest::addColumn<int>("layer"); QTest::addColumn<QString>("value"); QTest::addColumn<bool>("unknown");
+        for (int layer=1;layer<=13;++layer) {
+            const auto name=QByteArray::number(layer);
+            QTest::newRow(name.constData()) << layer << QStringLiteral("F%1 %2 %3") << (layer<=6 || layer==9 || layer==10 || layer==13);
+        }
+        QTest::newRow("empty") << 1 << QString() << false;
+        QTest::newRow("spaces") << 1 << QStringLiteral("  ") << true;
+        QTest::newRow("unknown-byte") << 1 << QString(1,QChar::ReplacementCharacter) << true;
+    }
+    void textScopeAndLiteralDiagnostics() {
+        QFETCH(int,layer); QFETCH(QString,value); QFETCH(bool,unknown);
+        auto b=board(); b.texts.append({{0,0},100,1,5,layer,true,value,{31,0}});
+        const auto result=pt::analyzeCopper(b,netlist());
+        QCOMPARE(result.coverageComplete,!unknown); QCOMPARE(result.copperElements,2);
+        QCOMPARE(result.nets[0].state,unknown?pt::CopperNetState::Indeterminate:pt::CopperNetState::Separated);
+        QCOMPARE(result.coverageIssues.size(),unknown?1:0);
+        if (unknown) {
+            const auto& issue=result.coverageIssues.first();
+            QCOMPARE(issue.source.line,31); QCOMPARE(issue.source.component,0);
+            const auto report=pt::copperCoverageIssueText(issue);
+            QVERIFY2(report.contains(QStringLiteral("「")+value+QStringLiteral("」")),qPrintable(report));
+            QVERIFY(report.contains(QStringLiteral("层 %1；源行 31").arg(layer)));
+        }
+    }
     void coverageIssuesKeepPrimitiveAndSourceIdentity() {
         auto b=board();
         b.tracks.append({{0,0},{200,0},10,1,0,{21,0}});

@@ -4,6 +4,7 @@
 #include <QFont>
 #include <QPainterPath>
 #include <QSet>
+#include <QTransform>
 #include <array>
 
 namespace pt {
@@ -15,6 +16,9 @@ void setPadOutline(QPainterPath& path, const Pad& pad);
 QPainterPath padOutline(const Pad& pad);
 QPainterPath arcCenterline(const Arc& arc);
 QFont boardTextFont();
+bool boardTextFontAvailable();
+QTransform boardTextTransform(const BoardText& text);
+QRectF boardTextLocalBounds(const QString& value);
 QPainterPath primitiveOutline(const BoardDocument& board, PrimitiveId id);
 QRectF primitiveBounds(const BoardDocument& board, PrimitiveId id);
 int primitiveLayer(const BoardDocument& board, PrimitiveId id);

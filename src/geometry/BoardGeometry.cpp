@@ -45,6 +45,30 @@ QFont boardTextFont() {
     return font;
 }
 
+bool boardTextFontAvailable() {
+    // 离屏后端可能返回有效的替代字体对象，即使字体库为空。
+    return QFontMetricsF(boardTextFont()).inFont(QLatin1Char('A')) || !QFontDatabase::families().isEmpty();
+}
+
+QTransform boardTextTransform(const BoardText& text) {
+    QTransform transform;
+    transform.translate(text.position.x(),text.position.y());
+    if (text.mirrored) transform.scale(-1,1);
+    transform.rotate(text.direction*90);
+    transform.scale(text.height/100.0,-text.height/100.0);
+    return transform;
+}
+
+QRectF boardTextLocalBounds(const QString& value) {
+    if (value.isEmpty()) return {};
+    const QFontMetricsF metrics(boardTextFont());
+    QRectF box(0,-metrics.ascent(),metrics.horizontalAdvance(value),metrics.height());
+    // 无可用字体时，离屏后端的墨迹框可能远离基线；不能据此把点击框移到板外。
+    const auto ink=metrics.boundingRect(value);
+    if (box.intersects(ink)) box=box.united(ink);
+    return box;
+}
+
 QPainterPath padOutline(const Pad& pad) {
     QPainterPath path;
     setPadOutline(path,pad);
@@ -100,14 +124,8 @@ QPainterPath primitiveOutline(const BoardDocument& board, PrimitiveId id) {
     case PrimitiveKind::Text: {
         const auto& t=board.texts[id.index];
         if (t.value.isEmpty()) return path;
-        // 文字按实际预览字体的包围框命中，空格和字形内留白也属于该文字对象。
-        path.addRect(QFontMetricsF(boardTextFont()).boundingRect(t.value));
-        QTransform transform;
-        transform.translate(t.position.x(),t.position.y());
-        if (t.mirrored) transform.scale(-1,1);
-        transform.rotate(t.direction*90);
-        transform.scale(t.height/100.0,-t.height/100.0);
-        return transform.map(path);
+        path.addRect(boardTextLocalBounds(t.value));
+        return boardTextTransform(t).map(path);
     }
     }
     return path;
@@ -176,7 +194,7 @@ QString primitiveDescription(const BoardDocument& board, PrimitiveId id) {
     case PrimitiveKind::Pad: {
         const auto& p=board.pads[id.index];
         text=QStringLiteral("类型：焊盘\n名称：%1\n中心\n%2\n宽：%3\n高：%4\n孔径：%5\n形状编号：%6\n平面标志：%7（未做电气解释）\n")
-            .arg(p.name,point(p.center),length(p.width),length(p.height),length(p.drill)).arg(p.shape).arg(p.planeFlags);
+            .arg(p.name,point(p.center),length(p.width),length(p.height),length(p.drill),QString::number(p.shape),QString::number(p.planeFlags));
         break;
     }
     case PrimitiveKind::Via: {
@@ -199,8 +217,9 @@ QString primitiveDescription(const BoardDocument& board, PrimitiveId id) {
     case PrimitiveKind::Text: {
         const auto& t=board.texts[id.index];
         text=QStringLiteral("类型：文字\n内容：%1\n基准点\n%2\n字高：%3\n方向：%4°\n镜像：%5\n原始笔画宽：%6\n预览字体与命中框为近似值。\n")
-            .arg(t.value,point(t.position),length(t.height)).arg(t.direction*90)
-            .arg(t.mirrored?QStringLiteral("是"):QStringLiteral("否")).arg(length(t.stroke));
+            .arg(t.value,point(t.position),length(t.height),QString::number(t.direction*90),
+                 t.mirrored?QStringLiteral("是"):QStringLiteral("否"),length(t.stroke));
+        if (!boardTextFontAvailable()) text+=QStringLiteral("预览字体不可用，非空白文字仅显示虚框。\n");
         break;
     }
     }
@@ -240,7 +259,7 @@ QString componentDescription(const BoardDocument& board, qsizetype index) {
     return QStringLiteral("类型：元件定位\n标号：%1\n封装：%2\n注释：%3\n元件原点\n%4\n放置属性：%5（原值）\n\n"
         "仅定位视图，不移动元件。定位框包括标签，可能大于实际封装；隐藏图层不会自动开启。\n"
         "没有图元的元件按原点定位，不能由此推断封装尺寸。\n\n全部属性只读。")
-        .arg(c.designator,c.footprint,c.comment,point(c.origin)).arg(c.placement);
+        .arg(c.designator,c.footprint,c.comment,point(c.origin),QString::number(c.placement));
 }
 
 void BoardHitTester::setDocument(std::shared_ptr<const BoardDocument> document) {

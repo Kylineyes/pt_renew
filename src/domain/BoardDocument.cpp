@@ -5,6 +5,13 @@
 
 namespace pt {
 
+QRectF BoardText::previewEnvelope() const {
+    if (value.isEmpty()) return {};
+    const qreal radius = std::hypot(height * 1.5 * value.size(), height * 1.5);
+    const QPointF extent(radius, radius);
+    return QRectF(position - extent, position + extent);
+}
+
 qsizetype BoardDocument::primitiveCount() const {
     return tracks.size() + pads.size() + vias.size() + arcs.size() + fills.size() + texts.size();
 }
@@ -26,10 +33,8 @@ QRectF BoardDocument::bounds() const {
     }
     for (const auto& f : fills) add(f.rectangle);
     for (const auto& t : texts) {
-        // 字体是近似显示，用保守包围盒避免自动适配时裁掉旋转文字。
-        const qreal w = t.height * std::max<qsizetype>(1, t.value.size()) * 1.5;
-        const qreal r = std::hypot(w, t.height * 1.5);
-        add(QRectF(t.position - QPointF(r, r), t.position + QPointF(r, r)));
+        const auto box = t.previewEnvelope();
+        if (!box.isEmpty()) add(box);
     }
     return left <= right ? QRectF(QPointF(left, top), QPointF(right, bottom)) : QRectF(-500, -500, 1000, 1000);
 }

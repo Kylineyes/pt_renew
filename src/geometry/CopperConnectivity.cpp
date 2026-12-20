@@ -349,7 +349,7 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
 
 QString copperCoverageIssueText(const CopperCoverageIssue& issue) {
     const auto source=issue.source.line>0?QStringLiteral("源行 %1").arg(issue.source.line):QStringLiteral("无源行");
-    return QStringLiteral("%1；层 %2；%3：%4").arg(issue.object).arg(issue.layer).arg(source,issue.reason);
+    return QStringLiteral("%1；层 %2；%3：%4").arg(issue.object,QString::number(issue.layer),source,issue.reason);
 }
 
 QString copperAnalysisText(const CopperAnalysis& analysis) {
@@ -369,7 +369,8 @@ QString copperAnalysisText(const CopperAnalysis& analysis) {
     for (const auto& issue:analysis.coverageIssues) result+=copperCoverageIssueText(issue)+QLatin1Char('\n');
     result+=QLatin1Char('\n');
     for (const auto& net:analysis.nets) result+=QStringLiteral("%1：%2；有效焊盘 %3；明确铜组 %4 / 可能铜组 %5\n%6\n\n")
-        .arg(net.name,stateText(net.state)).arg(net.padCount).arg(net.definiteGroups).arg(net.possibleGroups).arg(net.reason);
+        .arg(net.name,stateText(net.state),QString::number(net.padCount),QString::number(net.definiteGroups),
+             QString::number(net.possibleGroups),net.reason);
     const auto listGroups=[&](const QList<CopperContact>& groups) {
         for (const auto& contact:groups) {
             QStringList identities;
