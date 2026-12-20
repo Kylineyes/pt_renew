@@ -212,7 +212,7 @@ ninja --version
 
 公开 v0.11.0-alpha 的固定 ZIP 与未公开 v0.12.0-alpha C 候选均只代表各自的 Windows 11 本机有限验证，不能外推当前 dev。
 
-**0.14.0-dev**：普通构建打开 `PT_RENEW_TRACK_CREATION` 时提供[同层自由折线](usage.md#polyline)、[受限单端编辑、拖动和顶底换层](usage.md#track-endpoint)、[自由走线分段](usage.md#split-track)及[框选移动、复制与删除](usage.md#block-move)。开发标识与仍固定在 0.13 的发行打包器不匹配，不能用本分支生成冒充 0.13 的成品。要重建 0.13，请使用下述合并提交；后续候选还须独立核定能力与回执。
+**0.14.0-dev**：普通构建打开 `PT_RENEW_TRACK_CREATION` 时提供[同层自由折线](usage.md#polyline)、[受限单端编辑、拖动和顶底换层](usage.md#track-endpoint)、[自由走线分段](usage.md#split-track)及[框选移动、复制、合并与删除](usage.md#block-move)。开发标识与仍固定在 0.13 的发行打包器不匹配，不能用本分支生成冒充 0.13 的成品。要重建 0.13，请使用下述合并提交；后续候选还须独立核定能力与回执。
 
 折线开发提交 `7979d8fe` 在两棵独立工作树以 Release、`BUILD_TESTING=ON`、`PT_RENEW_RELEASE_BUILD=OFF` 验证。`PT_RENEW_TRACK_CREATION` 开启时 28/28 组、1,597 项；关闭时 28/28 组、1,545 项。两边各含 24 套 QtTest 和 4 套 Python；关闭对照验证入口限制，不是发行构建。见[真实程序离屏验证](reference/editing/track-placement-ui.md#restricted-product-candidate)及 `.local-analysis/priority-one/alpha14f/audit.json`。
 
