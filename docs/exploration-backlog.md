@@ -169,10 +169,10 @@
 
 ### EX-012 PCB／LIB／NET 旧代码页与非 ASCII 名称
 
-- 状态：研究中；负责人：v68 编码；分支：feat/v68-library-encoding；会话／证据：Pi 01a2931d-e83d-71d9-bcf5-0b28c05e6091，`.local-analysis/priority-one/v68/pi/encoding/`。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：编码语义。依赖：无，可先独立研究。
-- 原文细节：[网表编码](reference/board/netlist-compatibility.md#explore-ex-012)；[库编码](reference/board/library-analysis.md#explore-ex-012)。
-- 已知：PCB／LIB 留存完整输入快照，每个高位字节显示一个替代符；NET／NETDEF 连注释和元数据也按整行拒绝高位字节。[编码碰撞与路径实测](reference/board/netlist-compatibility.md#replacement-key-v59)已修复内存网表含替代字符时误配唯一焊盘，合成中文路径和另存字节通过。本机结果不证明旧代码页、DOS 文件名或原软件往返。
+- 原文细节：[网表编码](reference/board/netlist-compatibility.md#explore-ex-012)；[库编码](reference/board/library-analysis.md#explore-ex-012)；[高位字节与目录同显碰撞](reference/board/library-analysis.md#encoding-summary)。
+- 已知：PCB／LIB 留存完整输入快照，每个高位字节显示一个替代符；NET／NETDEF 连注释和元数据也按整行拒绝高位字节。[编码碰撞与路径实测](reference/board/netlist-compatibility.md#replacement-key-v59)已修复内存网表含替代字符时误配唯一焊盘，合成中文路径和另存字节通过。四库有效目录名、盘名和文字及两板一网表均无高位字节；检查器能识别不同原名同显，不能据此确认旧代码页、DOS 文件名或原软件往返。
 - 要回答：原文件、DOS 显示、元件／引脚名及 Windows 路径各用什么编码？怎样避免替代字符导致名称误匹配或保存损失？
 - 完成条件：用来源明确的字节与目标显示／往返确立各格式编码及错误策略，区分文件内容编码与操作系统路径，不静默猜 UTF-8。
 
@@ -367,10 +367,10 @@
 
 ### EX-036 心跳真实滞后、位图上传与诊断开销的因果
 
-- 状态：研究中；负责人：v68 重放；分支：fix/v68-health-replay；会话／证据：Pi 01a2931d-e871-7154-9d3d-74d86bd9c934，`.local-analysis/priority-one/v68/pi/replay/`。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：行为根因。依赖：无，可先独立研究。
-- 原文细节：[健康采样](history/control/control-health-validation.md#explore-ex-036)；[上传时序](history/control/control-upload-offline-analysis.md#explore-ex-036)。
-- 已知：原 1 秒阈值下真实 stale／fail-open 已记录；上传累计占时有上下界，不能当 CPU 占比或可节省量。
+- 原文细节：[健康采样](history/control/control-health-validation.md#explore-ex-036)；[上传时序](history/control/control-upload-offline-analysis.md#explore-ex-036)；[判定与阶段打点](verification/control/control-diagnostics-tools.md#phase-cutoff)。
+- 已知：原 1 秒阈值下真实 stale／fail-open 已记录；上传累计占时有上下界，不能当 CPU 占比或可节省量。重放已区分判定前打点与事后覆盖，旧报告的首次可见估计不可直接沿用。两条历史路径未找到原 trace，需先按摘要核对原件；合成反例不能给出历史根因。
 - 要回答：整轮心跳更新间隔由上传、显示器枚举、消息泵、线程调度及高频日志各贡献多少？哪些截图拒绝与它有直接因果？
 - 完成条件：先复用原 trace 离线收敛假设，再按必要最小观测区分原因；不放宽阈值、提前续心跳或关闭指示层掩盖问题。
 
