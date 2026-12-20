@@ -1,6 +1,6 @@
 # PT Renew
 
-**开发版 0.14.0-dev**：在规范简单板上选中自由走线，按 Ctrl+E 或画布 E→T，可按绝对坐标编辑单个端点。相邻走线不会跟随，不做电气连接检查。见[操作指南](docs/usage.md#track-endpoint)。
+**开发版 0.14.0-dev**：选中规范简单板的自由走线，按 Ctrl+E 或画布 E→T，可修改单个端点或在顶层和底层之间换层。也可按住 Shift 拖动端点，松开后核对坐标再确认。相邻走线不会跟随，不自动补过孔。见[操作指南](docs/usage.md#track-endpoint)。
 
 **main 已合并 [v0.13.0-alpha 基础绘制](docs/releases/v0.13.0-alpha.md#merged)**：Ctrl+N 新建空白板图，画布按 F3，输入可见层 1 或 6，勾选网格吸附，点选两端并确认，Ctrl+Shift+S 另存新文件。仅支持规范简单板的 12 mil 单段自由走线。
 

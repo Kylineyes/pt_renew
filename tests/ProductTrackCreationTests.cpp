@@ -171,6 +171,129 @@ private slots:
         QVERIFY(!edit->isEnabled()); QVERIFY(action(w,"move.track")->isEnabled());
     }
 
+    void layerDialogRequiresVisibleTarget() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("layer.pcb"));
+        QVERIFY(writeFile(path, header + nativeTrack + endTag));
+        pt::MainWindow w; QVERIFY(w.inspectFile(path)); expose(w);
+        auto* c = canvas(w);
+        const auto initial = w.editSession().revision();
+        for (int pass : {0,1,2}) {
+            QVERIFY(c->focusPrimitive({pt::PrimitiveKind::Track, 0}));
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                seen = true;
+                auto* choice = d->findChild<QComboBox*>();
+                auto* x = d->findChild<QLineEdit*>(QStringLiteral("endpointX"));
+                x->setText(QStringLiteral("-33"));
+                choice->setCurrentIndex(2);
+                QVERIFY(!x->isVisible());
+                auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                if (pass == 0) {
+                    c->setLayerVisible(6, false);
+                    ok->click(); QVERIFY(d->isVisible());
+                    QVERIFY(d->findChild<QLabel*>(QStringLiteral("endpointMessage"))->text().contains(QStringLiteral("隐藏")));
+                    d->reject(); return;
+                }
+                if (pass == 1) c->clearSelection();
+                ok->click();
+            });
+            QTimer guard;
+            connect(&guard,&QTimer::timeout,&w,[]{ if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->reject(); });
+            guard.start(1500);
+            action(w,"edit.track")->trigger();
+            QVERIFY(seen);
+            if (pass == 0) c->setLayerVisible(6,true);
+            if (pass != 2) QCOMPARE(w.editSession().revision(),initial);
+        }
+        QCOMPARE(w.editSession().document()->tracks[0].layer,6);
+        QCOMPARE(w.editSession().document()->tracks[0].start,QPointF(1000,1000));
+        const auto out = dir.filePath(QStringLiteral("bottom.pcb"));
+        QVERIFY(w.saveAsFile(out));
+        QCOMPARE(readFile(out), header + "FT\r\n1000 1000 1000 1025 12 6 1\r\n" + endTag);
+    }
+
+    void dragEndpointSnapsAndConfirms() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("drag.pcb"));
+        const QByteArray neighbors = "FT\r\n61 41 96 41 12 6 1\r\nFT\r\n83 54 93 55 12 1 1\r\n";
+        const QByteArray raw = header + "FT\r\n-100 0 100 0 12 6 1\r\n" + neighbors + endTag;
+        QVERIFY(writeFile(path,raw));
+        pt::MainWindow w; QVERIFY(w.inspectFile(path)); expose(w);
+        auto* c = canvas(w);
+        action(w,"grid.snap")->setChecked(true); action(w,"grid.endpoint")->setChecked(true);
+        const auto initial = w.editSession().revision();
+        for (int pass : {0,1,2}) {
+            QVERIFY(c->focusPrimitive({pt::PrimitiveKind::Track,0}));
+            c->setFocus(); QApplication::processEvents();
+            const bool start = pass == 2;
+            const auto from = c->boardToScreen(start ? QPointF(-100,0) : QPointF(100,0)).toPoint();
+            const auto to = c->boardToScreen(start ? QPointF(83,54) : QPointF(61,41)).toPoint() + QPoint(1,0);
+            QVERIFY(c->rect().contains(from) && c->rect().contains(to));
+            QTest::mousePress(c, Qt::LeftButton, Qt::ShiftModifier,from);
+            QTest::mouseMove(c,to);
+            QCOMPARE(w.editSession().revision(),initial + (start ? 1 : 0));
+            bool seen = false;
+            QTimer guard;
+            connect(&guard,&QTimer::timeout,&w,[]{ if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->reject(); });
+            guard.start(1500);
+            QTimer::singleShot(0,&w,[&]{
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                seen = true;
+                auto* choice = d->findChild<QComboBox*>();
+                QVERIFY(!choice->isEnabled()); QCOMPARE(choice->currentIndex(),start ? 0 : 1);
+                QCOMPARE(d->findChild<QLineEdit*>(QStringLiteral("endpointX"))->text().toInt(),start ? 75 : 61);
+                QCOMPARE(d->findChild<QLineEdit*>(QStringLiteral("endpointY"))->text().toInt(),start ? 50 : 41);
+                if (!pass) d->reject();
+                else d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            });
+            QTest::mouseRelease(c,Qt::LeftButton,Qt::ShiftModifier,to);
+            QApplication::processEvents(); QVERIFY(seen);
+            QCOMPARE(w.editSession().revision(),initial + pass);
+        }
+        const auto out = dir.filePath(QStringLiteral("dragged.pcb"));
+        QVERIFY(w.saveAsFile(out));
+        QCOMPARE(readFile(out),header + "FT\r\n75 50 61 41 12 6 1\r\n" + neighbors + endTag);
+        QCOMPARE(readFile(path),raw);
+        action(w,"edit.undo")->trigger(); QCOMPARE(w.editSession().document()->tracks[0].start,QPointF(-100,0));
+        action(w,"edit.redo")->trigger(); QVERIFY(!w.editSession().dirty());
+    }
+
+    void dragInvalidationLeavesNoPendingDrop() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("cancel.pcb"));
+        QVERIFY(writeFile(path,header + nativeTrack + topTrack + endTag));
+        pt::MainWindow w; QVERIFY(w.inspectFile(path)); expose(w);
+        auto* c = canvas(w);
+        QSignalSpy drops(c,&pt::BoardCanvas::endpointDropped);
+        QTimer guard;
+        connect(&guard,&QTimer::timeout,&w,[]{ if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->reject(); });
+        guard.start(1000);
+        for (int pass : {0,1,2,3,4,5,6,7,8,9}) {
+            QVERIFY(c->focusPrimitive({pt::PrimitiveKind::Track,0}));
+            const auto from = c->boardToScreen({1000,1000}).toPoint();
+            QTest::mousePress(c,Qt::LeftButton,Qt::ShiftModifier,from);
+            auto to = from + QPoint(50,0);
+            switch (pass) {
+            case 0: action(w,"grid.snap")->trigger(); break;
+            case 1: action(w,"grid.endpoint")->trigger(); break;
+            case 2: c->zoomOut(); break;
+            case 3: QVERIFY(c->focusPrimitive({pt::PrimitiveKind::Track,1})); break;
+            case 4: c->setLayerVisible(1,false); c->setLayerVisible(1,true); break;
+            case 5: action(w,"selection.clear")->trigger(); break;
+            case 6: to = from; break;
+            case 7: QVERIFY(w.inspectFile(path)); break;
+            case 8: QVERIFY(w.saveAsFile(dir.filePath(QStringLiteral("during.pcb")))); break;
+            case 9: to = QPoint(-10,-10); break;
+            }
+            QTest::mouseRelease(c,Qt::LeftButton,Qt::ShiftModifier,to);
+            QCOMPARE(drops.size(),0); QVERIFY(!w.editSession().dirty());
+        }
+    }
+
     void newDrawSaveReopen() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         pt::MainWindow w; expose(w);

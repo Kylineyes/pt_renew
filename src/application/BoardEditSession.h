@@ -21,7 +21,8 @@ public:
     bool editable(PrimitiveId id, quint64 revision) const;
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr);
     bool setTrackEndpoint(PrimitiveId id, quint64 revision, TrackEndpoint endpoint, QPointF point, QString* error = nullptr);
-    TrackEndpointEdits endpointEdits() const;
+    bool setTrackLayer(PrimitiveId id, quint64 revision, int layer, QString* error = nullptr);
+    TrackEdits trackEdits() const;
     bool deleteTrack(PrimitiveId id, quint64 revision);
     // 核心编辑不承诺可写出；正式入口另按原输入、编码和全板记录数限制新增。
     bool addTrack(QPointF start, QPointF end, int width, int layer, quint64 revision, QString* error = nullptr);
@@ -29,6 +30,7 @@ public:
     bool redo();
 private:
     struct Operation { qsizetype index; std::optional<Track> before, after; };
+    bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     bool apply(const Operation& operation, bool forward);
     bool record(Operation operation);
     std::shared_ptr<const BoardDocument> m_original, m_current;

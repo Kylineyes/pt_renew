@@ -20,7 +20,7 @@ struct LegacyTrackInsertionPlan {
 class LegacyTrackInsertionPlanner final {
 public:
     static LegacyTrackInsertionPlan prepare(const BoardDocument& original, const BoardDocument& current,
-                                             const TrackEndpointEdits& edits = {});
+                                             const TrackEdits& edits = {});
 };
 
 }

@@ -51,6 +51,10 @@ private slots:
             QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 0}));
             QVERIFY(window.findChild<QAction*>(QStringLiteral("move.track"))->isEnabled());
             QVERIFY(!window.findChild<QAction*>(QStringLiteral("edit.track"))->isEnabled());
+            QSignalSpy drops(canvas, &pt::BoardCanvas::endpointDropped);
+            QTest::mousePress(canvas, Qt::LeftButton, Qt::ShiftModifier, canvas->boardToScreen({1000,1000}).toPoint());
+            QTest::mouseRelease(canvas, Qt::LeftButton, Qt::ShiftModifier, canvas->rect().center());
+            QCOMPARE(drops.size(), 0);
         }
         auto* menu = window.findChild<QMenu*>(QStringLiteral("menu.P"));
         const auto revision = window.editSession().revision();

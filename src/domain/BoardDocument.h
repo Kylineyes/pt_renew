@@ -70,8 +70,8 @@ struct BoardDocument {
     qsizetype primitiveCount() const;
 };
 
-// 只有编辑会话能从当前有效历史声明载入 FT 的形状变化；普通快照不含写出授权。
-class TrackEndpointEdits {
+// 普通快照不能自行声明载入 FT 的形状或图层变化。
+class TrackEdits {
 public:
     bool permits(const BoardDocument& original, const BoardDocument& current, qsizetype index) const {
         const auto snapshot = m_snapshot.lock();
@@ -81,6 +81,7 @@ public:
         const auto& expected = snapshot->tracks[index];
         const auto& actual = current.tracks[index];
         return expected.identity == actual.identity && expected.source.line == actual.source.line
+            && expected.layer == actual.layer
             && expected.start.x() == actual.start.x() && expected.start.y() == actual.start.y()
             && expected.end.x() == actual.end.x() && expected.end.y() == actual.end.y();
     }
