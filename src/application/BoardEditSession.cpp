@@ -25,6 +25,19 @@ Track translated(Track track, QPointF delta) {
     track.end += delta;
     return track;
 }
+std::optional<Track> joinedTrack(Track first, const Track& second) {
+    if (first.layer != second.layer || first.width != second.width) return {};
+    // 只延长第一条的公共端，保留其原始方向、身份和来源。公共点必须严格位于结果内部。
+    for (auto* end : {&first.start, &first.end}) {
+        const auto joint = *end;
+        if (joint == second.start) *end = second.end;
+        else if (joint == second.end) *end = second.start;
+        else continue;
+        if (BoardEditSession::isSplitPoint(first, joint)) return first;
+        return {};
+    }
+    return {};
+}
 bool sameTrack(const Track& a, const Track& b) {
     return a.identity == b.identity && a.start == b.start && a.end == b.end
         && a.width == b.width && a.layer == b.layer && a.extra == b.extra
@@ -196,6 +209,42 @@ bool BoardEditSession::splitTrack(PrimitiveId id, quint64 revision, QPointF poin
     return true;
 }
 
+std::optional<Track> BoardEditSession::previewJoin(const QList<qsizetype>& indices, quint64 revision, QString* error) {
+    if (indices.size() != 2 || indices[0] >= indices[1]) {
+        if (error) *error = QStringLiteral("请按原顺序框选两条不同的自由走线。");
+        return {};
+    }
+    for (const auto index : indices)
+        if (!checkSimpleTrack({PrimitiveKind::Track, index}, revision, error)) return {};
+    const auto& tracks = m_current->tracks;
+    const auto& first = tracks[indices[0]];
+    const auto result = joinedTrack(first, tracks[indices[1]]);
+    if (!result) {
+        if (error) *error = QStringLiteral("须选同层、共线且仅在一个端点相接的两段走线。");
+        return {};
+    }
+    const auto joint = first.start == result->start ? first.end : first.start;
+    for (qsizetype i = 0; i < tracks.size(); ++i) {
+        const auto& other = tracks[i];
+        if (i == indices[0] || i == indices[1] || other.layer != first.layer) continue;
+        if (other.start == joint || other.end == joint || isSplitPoint(other, joint)) {
+            if (error) *error = QStringLiteral("同层走线 #%1 也经过公共端点，不能合并。").arg(i + 1);
+            return {};
+        }
+    }
+    return result;
+}
+
+bool BoardEditSession::joinTracks(const QList<qsizetype>& indices, quint64 revision, QString* error) {
+    if (!previewJoin(indices, revision, error)) return false;
+    const auto& tracks = m_current->tracks;
+    BlockEdit join{BlockAction::Join, tracks.size(), {}};
+    for (const auto index : indices) join.targets.push_back({index, tracks[index]});
+    if (record(std::move(join))) return true;
+    if (error) *error = QStringLiteral("走线历史状态不一致，未合并。");
+    return false;
+}
+
 TrackEdits BoardEditSession::trackEdits() const {
     TrackEdits edits;
     if (m_simpleSource.value_or(false)) {
@@ -268,6 +317,22 @@ bool BoardEditSession::record(HistoryEntry operation) {
 
 bool BoardEditSession::BlockEdit::replay(const QList<Track>& current, QList<Track>& next, bool forward) const {
     const auto count = qsizetype(targets.size());
+    if (action == BlockAction::Join) {
+        if (count != 2 || current.size() != (forward ? originalCount : originalCount - 1)) return false;
+        const auto& keep = targets.front();
+        const auto& remove = targets.back();
+        const auto joined = joinedTrack(keep.before, remove.before);
+        if (!joined || !sameTrack(current[keep.index], forward ? keep.before : *joined)) return false;
+        if (forward) {
+            if (!sameTrack(current[remove.index], remove.before)) return false;
+            next.removeAt(remove.index);
+            next[keep.index] = *joined;
+        } else {
+            next.insert(remove.index, remove.before);
+            next[keep.index] = keep.before;
+        }
+        return true;
+    }
     if (action == BlockAction::Delete) {
         if (current.size() != (forward ? originalCount : originalCount - count)) return false;
         // 删除和恢复都按删除前的下标归并；逐条 removeAt/insert 会反复移动整个后缀。

@@ -29,6 +29,7 @@
 #include <QTimer>
 #include <QtTest/QTest>
 #include <limits>
+#include <numeric>
 
 namespace {
 QByteArray boardBytes() {
@@ -609,6 +610,38 @@ private slots:
         QVERIFY(!session.dirty() && session.canUndo() && !session.canRedo());
         QCOMPARE(session.document()->tracks.size(),2);
         for (qsizetype i=0; i<saved->tracks.size(); ++i) compareTrack(session.document()->tracks[i],saved->tracks[i]);
+    }
+
+    void joinMatchesReducedDirections() {
+        QList<QPoint> vectors;
+        for (int x = -3; x <= 3; ++x)
+            for (int y = -3; y <= 3; ++y)
+                if (x || y) vectors.append(QPoint(x,y));
+        const auto reduced = [](QPoint p) {
+            const int divisor = std::gcd(p.x(),p.y());
+            return QPoint(p.x()/divisor,p.y()/divisor);
+        };
+        pt::BoardEditSession session;
+        session.reset(pt::TrackCreationPolicy::newBoard().read.document);
+        int checked = 0;
+        for (auto a : vectors) {
+            QVERIFY(session.addTrack(a,{},12,1,session.revision()));
+            for (auto b : vectors) {
+                QVERIFY(session.addTrack({},b,12,1,session.revision()));
+                const auto before = session.document();
+                const auto preview = session.previewJoin({0,1},session.revision());
+                QCOMPARE(session.document(),before);
+                QCOMPARE(preview.has_value(),reduced(a) == -reduced(b));
+                if (preview) {
+                    QCOMPARE(preview->start,QPointF(a));
+                    QCOMPARE(preview->end,QPointF(b));
+                }
+                QVERIFY(session.undo());
+                ++checked;
+            }
+            QVERIFY(session.undo());
+        }
+        QCOMPARE(checked,2304);
     }
 
     void trackJoinPreservesDirection_data() {

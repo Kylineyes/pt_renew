@@ -656,7 +656,7 @@ void MainWindow::executeCommand(const QString& id) {
     const auto block = m_canvas->selectedTracks();
     emit commandInvoked(id);
     if (id == QStringLiteral("block.define") || id == QStringLiteral("block.move")
-        || id == QStringLiteral("block.copy") || id == QStringLiteral("block.delete")) {
+        || id == QStringLiteral("block.copy") || id == QStringLiteral("block.join") || id == QStringLiteral("block.delete")) {
         if (!isCurrent(before) || selection != m_canvas->selection() || block != m_canvas->selectedTracks()
             || !blockSelectionAvailable() || m_confirmingDiscard || QApplication::activeModalWidget()) return;
         if (id == QStringLiteral("block.define")) {
@@ -664,6 +664,7 @@ void MainWindow::executeCommand(const QString& id) {
             if (isCurrent(before) && blockSelectionAvailable()) m_canvas->beginBlockSelection();
         } else if (!block.isEmpty()) {
             if (id == QStringLiteral("block.copy")) trackActionDialog(TrackAction::CopyBlock);
+            else if (id == QStringLiteral("block.join")) trackActionDialog(TrackAction::JoinBlock);
             else if (id == QStringLiteral("block.delete")) trackActionDialog(TrackAction::DeleteBlock);
             else trackActionDialog(TrackAction::MoveBlock);
         }
@@ -1015,6 +1016,8 @@ void MainWindow::updateEditingActions() {
     const bool selectedBlock = canDefine && !m_canvas->selectedTracks().isEmpty();
     m_actions.value(QStringLiteral("block.move"))->setEnabled(selectedBlock);
     if (generation != m_editActionsGeneration) return;
+    m_actions.value(QStringLiteral("block.join"))->setEnabled(selectedBlock && m_canvas->selectedTracks().size() == 2);
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("block.delete"))->setEnabled(selectedBlock);
     if (generation != m_editActionsGeneration) return;
     const auto copyReason = selectedBlock
@@ -1338,25 +1341,40 @@ void MainWindow::trackActionDialog(TrackAction action) {
     };
     cancelTrackPlacement();
     if (!targetIsCurrent()) return;
+    const bool joining = action == TrackAction::JoinBlock;
     QString counts;
-    if (block) {
+    if (block && !joining) {
         qsizetype top = 0;
         for (const auto index : indices) if (before.document->tracks[index].layer == 1) ++top;
         counts = QStringLiteral("共 %1 条：顶层 %2 条，底层 %3 条。")
                      .arg(indices.size()).arg(top).arg(indices.size() - top);
     }
-    if (action == TrackAction::DeleteBlock) {
-        QMessageBox box(QMessageBox::Warning, QStringLiteral("删除框选走线？"),
+    if (joining || action == TrackAction::DeleteBlock) {
+        QString error;
+        if (joining) {
+            const auto result = m_editSession.previewJoin(indices, before.revision, &error);
+            if (!result) { statusBar()->showMessage(error, 10000); return; }
+            const auto& first = before.document->tracks[indices[0]];
+            const auto joint = first.start == result->start ? first.end : first.start;
+            counts = QStringLiteral("%1 · 宽 %2 mil · 两段合为一条\n合并后：(%3, %4) → (%5, %6) mil\n移除公共端点：(%7, %8) mil\n保留走线 #%9，移除 #%10。")
+                .arg(layerName(result->layer)).arg(result->width)
+                .arg(int(result->start.x())).arg(int(result->start.y())).arg(int(result->end.x())).arg(int(result->end.y()))
+                .arg(int(joint.x())).arg(int(joint.y())).arg(indices[0] + 1).arg(indices[1] + 1);
+        }
+        QMessageBox box(joining ? QMessageBox::Question : QMessageBox::Warning,
+            joining ? QStringLiteral("合并两段共线走线？") : QStringLiteral("删除框选走线？"),
             counts + QStringLiteral("\n仅修改工作副本，Ctrl+Z 可整组撤销。"), QMessageBox::NoButton, this);
-        box.setObjectName(QStringLiteral("deleteBlockDialog"));
-        auto* remove = box.addButton(QStringLiteral("删除 %1 条走线").arg(indices.size()), QMessageBox::DestructiveRole);
+        box.setObjectName(joining ? QStringLiteral("joinBlockDialog") : QStringLiteral("deleteBlockDialog"));
+        auto* confirm = joining ? box.addButton(QStringLiteral("合并为一条"), QMessageBox::AcceptRole)
+                                : box.addButton(QStringLiteral("删除 %1 条走线").arg(indices.size()), QMessageBox::DestructiveRole);
         auto* cancel = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
         box.setDefaultButton(cancel);
         box.setEscapeButton(cancel);
         box.exec();
-        if (box.clickedButton() == remove && targetIsCurrent()) {
-            QString error;
-            if (m_editSession.deleteTracks(indices, before.revision, &error)) publishWorkingDocument();
+        if (box.clickedButton() == confirm && targetIsCurrent()) {
+            const bool committed = joining ? m_editSession.joinTracks(indices, before.revision, &error)
+                                           : m_editSession.deleteTracks(indices, before.revision, &error);
+            if (committed) publishWorkingDocument();
             else statusBar()->showMessage(error, 10000);
         }
         if (before.original == m_editSession.original() && !m_loading) m_canvas->setFocus(Qt::ShortcutFocusReason);
@@ -1460,9 +1478,10 @@ void MainWindow::updateSelectionInfo() {
         const auto* copy = m_actions.value(QStringLiteral("block.copy"));
         m_selectionText->setPlainText(m_canvas->definingBlock()
             ? QStringLiteral("按住左键拖出矩形，框选两端都在框内的可见自由走线。Esc 取消。")
-            : QStringLiteral("已框选 %1 条自由走线。\nCtrl+Shift+B 移动整组。\n%2\nCtrl+Delete 确认删除，Esc 清除选择。\n未选走线不跟随，不自动修复连接。")
+            : QStringLiteral("已框选 %1 条自由走线。\nCtrl+Shift+B 移动整组。\n%2\n%3Ctrl+Delete 确认删除，Esc 清除选择。\n未选走线不跟随，不自动修复连接。")
                 .arg(m_canvas->selectedTracks().size())
-                .arg(copy->isEnabled() ? QStringLiteral("Ctrl+Shift+C 复制整组。") : copy->statusTip()));
+                .arg(copy->isEnabled() ? QStringLiteral("Ctrl+Shift+C 复制整组。") : copy->statusTip())
+                .arg(m_canvas->selectedTracks().size() == 2 ? QStringLiteral("Ctrl+Shift+J 合并同层共线相接的两段。\n") : QString()));
         m_selectionDock->show(); m_selectionDock->raise();
         return;
     }
