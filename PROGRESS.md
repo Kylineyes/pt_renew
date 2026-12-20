@@ -12,7 +12,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | [main 的 v0.12.0-alpha 源码](docs/releases/v0.12.0-alpha.md) | 有 | 有 | 用户入口禁用 |
 | dev 源码 | 有 | 有 | 仅规范简单板，固定 12 mil，层 1 或 6 |
 
-核对基线：main `61bddbd`，dev 产品合并基线 `0449ee26`。远端标签及公开发行页仅见 v0.11.0-alpha。main 的[固定候选 48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)不覆盖 dev 后续变更。两个源码版本均需[自行构建](docs/qt-development.md#build-presets)。
+核对基线：main `61bddbd`，dev 产品合并基线 `479fb73b`。远端标签及公开发行页仅见 v0.11.0-alpha。main 的[固定候选 48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)不覆盖 dev 后续变更。两个源码版本均需[自行构建](docs/qt-development.md#build-presets)。
 
 <a id="implemented"></a>
 
@@ -26,7 +26,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | [受限新增](docs/reference/editing/track-placement-ui.md#restricted-product-candidate) | 菜单、画布 F3 或 P→T，选择可见层、取点、预览或提交、另存并重开；[面板终点](docs/reference/editing/track-placement-ui.md#panel-end-source)不随悬停改变 | 先载入规范 CRLF 空板或符合条件的纯自由走线板，不支持含元件或 NETDEF 的输入 |
 | [封装库](docs/topics/library.md) | 独立浏览 LIB，筛选名称、预览封装、查图元字节位置、[核对数据区间摘要](docs/reference/board/library-analysis.md#library-record-ranges)；板上元件可检索定位 | [实例设计](docs/reference/board/library-analysis.md#instance-contract)不等于已实现放置、替换或写库 |
 | [网络与检查](docs/topics/connectivity.md) | 外部 NET 与[内嵌 NETDEF](docs/reference/board/netlist-compatibility.md#netdef-blocks-v61) 分源查看，[换板时作废旧选择并保留新请求](docs/reference/editing/mainwindow-load-lifecycle.md#net-owner-generation)，[引脚映射](docs/reference/board/netlist-compatibility.md#replacement-key-v59)、[按需显示节点](docs/reference/board/netlist-compatibility.md#node-model)、冲突报告、焊盘高亮；[受限铜几何分析](docs/reference/board/copper-arcs.md#arc-axis-v60)区分[明确和不确定的跨网组](docs/reference/board/copper-analysis.md#cross-net-envelope-v62) | 不合并来源，不把外部 NET 写入 PCB；[孔环无法确认连续](docs/reference/board/copper-analysis.md#annulus-v61)时保持未知，不模拟钻削其他图元 |
-| [工程工具](docs/usage.md) | 四种只读检查程序分别核 PCB、LIB、NET 和铜层，输出结构或几何诊断 | 解析成功不等于原软件兼容，更不等于通过 DRC |
+| [工程工具](docs/usage.md) | 四种只读检查程序分别核 PCB（含[孔位摘要](docs/reference/board/pcb-check.md#hole-summary)）、LIB、NET 和铜层，输出结构或几何诊断 | 解析成功不等于原软件兼容，更不等于通过 DRC |
 
 <a id="next"></a>
 

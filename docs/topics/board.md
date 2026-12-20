@@ -45,7 +45,9 @@
 
 主板和 LIB 预览在窄窗内将限制说明分行显示。含 `%1` 等字符的文件名不参与二次格式化。合成输入 `probe%1.pcb` 曾被误显示为 `probe288.pcb`，原大小和摘要错位；修复后主窗、网表及库详情均保留路径原文。[另存回归](../../tests/WritingTests.cpp)分别核对含百分号的源路径与目标路径、不同文件大小及两个完整摘要。原输入摘要不代表编辑后的工作副本。见[主板与库预览实测](../verification/async/async-product-file-dialog.md#canvas-notice)。
 
-只读工具 pt-pcb-check 输出输入摘要、记录计数、自由 FT 与布局；成功退出仍明确标记原软件兼容未验证。其字段观察可以帮助核对样例，不自动选择新增默认编码。
+只读工具 pt-pcb-check 输出输入摘要、记录计数、自由 FT、布局及[孔位输入摘要](../reference/board/pcb-check.md#hole-summary)。可对照正孔径记录，不把[光圈孔、物理钻孔和输出刀号](../reference/board/reverse-architecture.md#plot-inputs)混为一谈。成功退出仍明确标记原软件兼容未验证，不自动选择新增默认编码。
+
+[圆弧预览和命中](../reference/board/copper-arcs.md#arc-pick)使用相同的半径和启用象限，绘图按半径细分曲线，选择直接比较到有限弧段的距离。点击容差不参与铜层分析，不是生产精度。
 
 **读入、能改、能新增是三个条件。** [开发版新增策略](../../src/application/TrackCreationPolicy.cpp)重新核对原始字节和记录布局。能显示或移动已有自由线的板，不一定能通过新增检查。空行多、图元少的板也可能有显著解析开销，参见[自然加载分段计时](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[规模验证](../verification/product/editing-stability-windows.md#scale-results)。
 

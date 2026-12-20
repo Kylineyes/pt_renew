@@ -42,6 +42,8 @@ pt-pcb-check.exe --help
 
 v66 用 `[FP,FV,CP,CV]`、3 个 X、2 个 Y、4 个孔径及两种换行组合独立生成 192 板，额外放一个正孔径过孔。144 份与独立排序摘要、计数一致；48 份超径整板拒绝且无局部摘要。另核对[两份实板与输出工具输入](reverse-architecture.md#plot-inputs)。[QtTest](../../../tests/PcbCheckTests.cpp)包含记录重排、同心不同径、同心同径、无孔和超过千条记录。曾试拟逐孔明细的基线测试，旧版不支持该选项；为保留只读报告不导出私有几何的边界，最终不新增该选项。
 
+合并候选 `479fb73b` 重跑 194 份 CLI 对照，`cli-branches.jsonl` 和 `cli-combined.jsonl` 一致；[圆弧主窗](copper-arcs.md#arc-pick)亦在同一候选离屏复核。全量 CTest 26/26，QtTest 1251 项、Python 31 项，另测打包 23 项、库目录 6 项。回执和截图位于 `.local-analysis/priority-one/v66/`，未启动旧绘图程序。
+
 ## JSON 字段
 
 字段采用英文 camelCase；端点单位为整数 mil，偏移单位为字节，来源行从 `1` 开始。不存在的偏移保留 reader 的 `-1`，不伪造字节来源。

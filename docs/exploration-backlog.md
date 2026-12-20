@@ -258,10 +258,10 @@
 
 ### EX-023 圆弧、端帽和近似包络边界的原规则
 
-- 状态：研究中；负责人：v66 圆弧；分支：fix/v66-arc-selection；会话／证据：Pi 01a292e7-dbee-7626-b33f-82107692e190，`.local-analysis/priority-one/v66/pi/arc/`。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：几何语义。依赖：[EX-011](#ex-011)。
-- 原文细节：[圆弧端点](reference/board/copper-arcs.md#explore-ex-023)；[包络](reference/board/copper-arcs.md#explore-ex-023-2)。
-- 已知：圆弧象限有受限内外包络；[整数探针与四象限 CLI](reference/board/copper-arcs.md#arc-axis-v60)复现并修复大半径扇区求并时端帽丢失，核对斜向相切和包络相位。连续性门槛不变。圆头仍是模型假设，缺原 DRC、生产输出及公差证据。
+- 原文细节：[圆弧端点](reference/board/copper-arcs.md#explore-ex-023)；[包络](reference/board/copper-arcs.md#explore-ex-023-2)；[选择和预览](reference/board/copper-arcs.md#arc-pick)。
+- 已知：[整数探针与四象限 CLI](reference/board/copper-arcs.md#arc-axis-v60)已核受限铜包络；另有极大细弧显示和逻辑命中对照。两份实板未覆盖开放的铜弧端点；圆头仍是模型假设，缺原 DRC、生产输出及公差证据。
 - 要回答：原 DRC／输出的象限端点、端帽、相切和公差如何定义？当前保护门槛与精确形状之间哪些边界可安全覆盖？
 - 完成条件：用独立几何和原软件／输出样例核定代表性边界及公差，记录模型保护条件，不能把内部阈值当原格式尺寸上限。
 
@@ -291,10 +291,10 @@
 
 ### EX-026 打印、Gerber、钻孔与配套工具的生产语义
 
-- 状态：研究中；负责人：v66 输出输入核对；分支：research/v66-plot-inputs；会话／证据：Pi 01a292e7-dbb0-722a-89dc-404e62e521d8，`.local-analysis/priority-one/v66/pi/plot/`。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：输出语义。依赖：[EX-011](#ex-011)、[EX-012](#ex-012)、[文字几何与铜覆盖契约](reference/board/copper-coverage.md#text-consumers)、[EX-022](#ex-022)。
-- 原文细节：[配套工具](history/legacy/initial-assessment.md#explore-ex-026)；[生产边界](history/legacy/initial-assessment.md#explore-ex-026-2)。
-- 已知：打印、Gerber／钻孔、GVIEW 等配套工具具体功能和完整生产输出尚未验证。
+- 原文细节：[配套工具](history/legacy/initial-assessment.md#explore-ex-026)；[生产边界](history/legacy/initial-assessment.md#explore-ex-026-2)；[绘图输入](reference/board/reverse-architecture.md#plot-inputs)。
+- 已知：TRAXPLOT、GVIEW 菜单、DFT 表名、APT 光圈与 TOL 样表已静态核对；[孔位摘要](reference/board/pcb-check.md#hole-summary)仅供输入对照。缺实际刀具匹配、单位、输出与独立验收。
 - 要回答：各工具处理哪些文件与规则；层、极性、单位、孔表、字体和输出设备参数怎样映射为可制造结果？
 - 完成条件：先恢复工具／文件／参数关系和最小输出样例，定义独立查看与几何／孔位比对判据；没有证据不宣称生产可用。
 

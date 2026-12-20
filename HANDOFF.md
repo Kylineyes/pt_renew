@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：无人值守 GUI 完成。v65 修复焊盘／过孔选择与面板终点。1230 项通过，余 33 项。未开放布线，H2 未启动，无桌面输入。
+[进度](PROGRESS.md)：无人值守 GUI 完成。v66 修复圆弧选择与预览，新增孔位摘要。1311 项通过，余 33 项。无生产输出，H2 未启动，无桌面输入。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v65、v64、v56、h2。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：v66、v65、v56、h2。旧回放 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 

@@ -169,7 +169,7 @@ cycles=fixed 3000
 
 这是启动与样例加载验证，非性能基准。未验证：保存/重新加载、库浏览、中文与非 ASCII 文件名、大型板、打印、Gerber/钻孔输出、DRC、自动布线、Windows 10 实机运行以及长时间稳定性。
 
-[探索 EX-026](../../exploration-backlog.md#ex-026)。
+[探索 EX-026](../../exploration-backlog.md#ex-026)。后续[绘图与钻孔输入](../../reference/board/reverse-architecture.md#plot-inputs)已核对固定菜单、默认文件中的表名和两份样表，未取得生产文件。
 
 ## 6. 重建技术选型
 
