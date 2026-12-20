@@ -1,4 +1,5 @@
 #include "io/LegacyPcbReader.h"
+#include <QByteArrayList>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QTemporaryDir>
@@ -68,6 +69,50 @@ private slots:
         QCOMPARE(comp.beginOffset, (header + freeText + pad).size());
         QCOMPARE(comp.endOffset, prefix.size());
         QCOMPARE(result.document->tracks[0].source.component, 0);
+    }
+
+    void componentFieldAndMemberRanges_data() {
+        QTest::addColumn<int>("designator"); QTest::addColumn<int>("comment"); QTest::addColumn<bool>("empty");
+        for (int d:{1,2}) for (int c:{1,2}) for (bool e:{false,true})
+            QTest::newRow(qPrintable(QStringLiteral("d%1-c%2-empty%3").arg(d).arg(c).arg(e))) << d << c << e;
+    }
+    void componentFieldAndMemberRanges() {
+        QFETCH(int,designator); QFETCH(int,comment); QFETCH(bool,empty);
+        const QList<QByteArray> fields={empty?"\r\n":"ENDCOMP\r\n", "\x82\n", empty?"\n":"CT\n",
+            "+001 2 10 17 2 7\r\n", "-000 4 20 3 3 8\n",
+            "1 2 "+QByteArray::number(designator)+' '+QByteArray::number(comment)+" -9\r\n"};
+        const QList<QByteArray> members={" CT \n0 0 1 1 1 1\r\n", " CT \n0 0 1 1 1 1\r\n",
+            "CP\n1 2 60 60 1 30 1 13\nENDCOMP\r\n", "CV\n0 0 30 10\n", "CA\n0 0 10 9 2 7\n",
+            "CF\n4 6 2 1 6\n", "CS\r\n0 0 10 16 1 7\nENDPCB\n"};
+        const QByteArray prefix=header+track+"\n", tag=" COMP \r\n", gap=" \t\n", end=" ENDCOMP\r\n";
+        const auto start=tag+fields.join("");
+        const auto block=start+gap+members.join(gap)+gap+end;
+        const auto input=prefix+block+track+start+end+"ENDPCB\x1a";
+        const auto parsed=pt::LegacyPcbReader::parseWithLayout(input); QVERIFY2(parsed.succeeded(),qPrintable(parsed.error));
+        const auto& layout=parsed.layout;
+        QCOMPARE(layout.topLevelRecords.size(),5); QCOMPARE(layout.components.size(),2);
+        const auto& comp=layout.components[0]; QCOMPARE(comp.topLevelIndex,1);
+        const auto& other=layout.components[1]; QCOMPARE(other.topLevelIndex,3);
+        QVERIFY(other.members.isEmpty()); QCOMPARE(other.endTagOffset,other.headerEndOffset);
+        QCOMPARE(other.designatorOffset,(prefix+block+track+tag).size());
+        const qsizetype offsets[]={comp.designatorOffset,comp.footprintOffset,comp.commentOffset,comp.commentStyleOffset,
+                                  comp.designatorStyleOffset,comp.placementOffset,comp.headerEndOffset};
+        QCOMPARE(offsets[0],prefix.size()+tag.size());
+        for (qsizetype i=0;i<fields.size();++i) QCOMPARE(input.mid(offsets[i],offsets[i+1]-offsets[i]),fields[i]);
+        QCOMPARE(comp.members.size(),members.size());
+        auto cursor=comp.headerEndOffset;
+        for (qsizetype i=0;i<members.size();++i) {
+            const auto& item=comp.members[i];
+            QCOMPARE(item.beginOffset,cursor+gap.size()); QCOMPARE(item.line,input.left(item.beginOffset).count('\n')+1);
+            QCOMPARE(item.tag,members[i].split('\n').first().trimmed());
+            QCOMPARE(input.mid(item.beginOffset,item.endOffset-item.beginOffset),members[i]);
+            cursor=item.endOffset;
+        }
+        QCOMPARE(comp.endTagOffset,cursor+gap.size()); QCOMPARE(layout.topLevelRecords[1].endOffset,comp.endTagOffset+end.size());
+        QCOMPARE(parsed.document->tracks[1].identity,pt::TrackIdentity::loaded(comp.members[0].line));
+        QCOMPARE(parsed.document->tracks[2].identity,pt::TrackIdentity::loaded(comp.members[1].line));
+        QCOMPARE(parsed.document->texts.size(),1+(empty ? 0 : 2*((designator==1)+(comment==1))));
+        QCOMPARE(parsed.document->pads.first().source.component,0);
     }
 
     void trailingNetdefs_data() {
@@ -190,6 +235,8 @@ private slots:
         QTest::newRow("label-only-end") << (header + QByteArray("FS\n0 0 10 0 1 7\nENDPCB\n"));
         QTest::newRow("nested-component") << (header + component.left(component.size() - 8) + "COMP\nENDPCB\n");
         QTest::newRow("end-in-component") << (header + component.left(component.size() - 8) + "ENDPCB\n");
+        QTest::newRow("after-complete-comp") << (header + component + "COMP\nINCOMPLETE\n");
+        QTest::newRow("after-member") << (header + component.left(component.size()-8) + "CP\n0 0 10 10 1 20 1 13\n1\nENDCOMP\nENDPCB\n");
         QTest::newRow("unmatched-component-end") << (header + "ENDCOMP\nENDPCB\n");
         QTest::newRow("net-in-component") << (header + component.left(component.size() - 8) + net() + "ENDCOMP\nENDPCB\n");
         QTest::newRow("unclosed-net") << (header + "NETDEF\nGND\n(\nU1-1\nENDPCB\n");
@@ -217,6 +264,7 @@ private slots:
         QCOMPARE(result.layout.trailingNetdefsOffset, -1);
         QCOMPARE(result.layout.dosEofOffset, -1);
         QVERIFY(result.layout.topLevelRecords.isEmpty());
+        QVERIFY(result.layout.components.isEmpty());
         QVERIFY(!result.layout.insertion.isValid());
         QVERIFY(!result.layout.insertion.unavailableReason.isEmpty());
     }

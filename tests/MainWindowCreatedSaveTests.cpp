@@ -1,3 +1,4 @@
+#include "FileDialogTestEnvironment.h"
 #include "application/CommandCatalog.h"
 #include "io/LegacyPcbReader.h"
 #include "ui/BoardCanvas.h"
@@ -113,7 +114,7 @@ private slots:
             QCOMPARE(after.extra, i + 1 == reloaded.tracks.size() ? options(seven).extra : before.extra);
         }
         QCOMPARE(reloaded.filePath, output); QCOMPARE(reloaded.sourceBytes, expected);
-        QVERIFY(!pt::trackPlacementUserEntryAvailable()); QVERIFY(!action(window, "place.track")->isEnabled());
+        QVERIFY(!action(window, "place.track")->isEnabled());
     }
 
     void mixedExistingEditsAndCreatedSaveThroughWindow() {
@@ -382,9 +383,10 @@ private slots:
 };
 
 int main(int argc, char** argv) {
-    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-    QApplication app(argc, argv);
+    pt::test::FileDialogTestEnvironment environment;
+    if (!environment.initialize(argc, argv)) return 2;
     MainWindowCreatedSaveTests tests;
     return QTest::qExec(&tests, argc, argv);
 }
+
 #include "MainWindowCreatedSaveTests.moc"

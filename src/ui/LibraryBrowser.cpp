@@ -108,8 +108,8 @@ bool LibraryBrowser::applyLibrary(const LibraryReadResult& result) {
         QSignalBlocker block(m_list);
         for (qsizetype i=0;i<m_library->entries.size();++i) {
             const auto& entry=m_library->entries[i];
-            auto* item=new QListWidgetItem(QStringLiteral("%1  [槽 %2]%3").arg(entry.name).arg(entry.slot+1)
-                .arg(entry.preview?QString():QStringLiteral("（不可预览）")),m_list);
+            auto* item=new QListWidgetItem(QStringLiteral("%1  [槽 %2]%3").arg(entry.name,QString::number(entry.slot+1),
+                entry.preview?QString():QStringLiteral("（不可预览）")),m_list);
             item->setData(Qt::UserRole,i);
         }
     }
@@ -134,9 +134,9 @@ void LibraryBrowser::filterEntries() {
         item->setHidden(!match); if (match) { ++matches; if (!first) first=item; }
         if (entry.preview) ++valid;
     }
-    m_status->setText(QStringLiteral("%1\n匹配 %2 / %3 个条目；可预览 %4；未分配槽 %5（其中残留名称 %6）。只读，未放置到主板图。")
-        .arg(m_library->filePath).arg(matches).arg(m_library->entries.size()).arg(valid)
-        .arg(m_library->unallocatedSlots).arg(m_library->retainedNameSlots));
+    m_status->setText(m_library->filePath+QStringLiteral("\n匹配 %1 / %2 个条目；可预览 %3；未分配槽 %4（其中残留名称 %5，异常长度 %6）。只读，未放置到主板图。")
+        .arg(matches).arg(m_library->entries.size()).arg(valid).arg(m_library->unallocatedSlots)
+        .arg(m_library->retainedNameSlots).arg(m_library->invalidUnallocatedNameLengths));
     if (!m_list->currentItem() || m_list->currentItem()->isHidden()) m_list->setCurrentItem(first);
     if (!first) { m_list->setCurrentRow(-1); previewCurrent(); }
 }
@@ -159,8 +159,8 @@ void LibraryBrowser::updateDetails() {
     }
     const auto& entry=m_library->entries[m_current];
     QString text=QStringLiteral("库：%1\n库 SHA-256：%2\n封装：%3\n目录槽：%4\n起始记录：%5（字节偏移 0x%6）\n声明图元：%7\n")
-        .arg(m_library->filePath,m_library->sha256,entry.name).arg(entry.slot+1).arg(entry.firstRecord)
-        .arg(quint64(entry.firstRecord)*16,0,16).arg(entry.primitiveCount);
+        .arg(m_library->filePath,m_library->sha256,entry.name,QString::number(entry.slot+1),QString::number(entry.firstRecord),
+             QString::number(quint64(entry.firstRecord)*LegacyLibraryReader::recordSize,16),QString::number(entry.primitiveCount));
     if (!entry.preview) text+=QStringLiteral("\n禁止预览：%1\n").arg(entry.error);
     else {
         const auto& b=*entry.preview;

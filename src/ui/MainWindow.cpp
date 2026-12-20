@@ -2,7 +2,6 @@
 
 #include "application/CommandCatalog.h"
 #include "application/Version.h"
-#include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
 #include "ui/BoardRenderer.h"
 #include <QListWidget>
@@ -25,6 +24,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QStatusBar>
+#include <QStatusTipEvent>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDialog>
@@ -35,8 +35,16 @@
 #include <QSessionManager>
 #include <QScopedValueRollback>
 #include <QKeyEvent>
+#include <QVBoxLayout>
+#include <algorithm>
 
 namespace pt {
+
+static QString trackCreationDescription() {
+    return trackPlacementUserEntryAvailable()
+        ? QStringLiteral("仅规范 CRLF 简单板可放置 12 mil 自由走线，须明确选择可见顶层或底层。")
+        : QStringLiteral("本版不能新增走线。");
+}
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setObjectName(QStringLiteral("mainWindow"));
@@ -46,11 +54,21 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setCentralWidget(m_canvas);
     m_infoDock = new QDockWidget(QStringLiteral("原输入与工作副本"), this);
     m_infoDock->setObjectName(QStringLiteral("fileInfoDock"));
-    m_infoText = new QPlainTextEdit(m_infoDock);
+    auto* infoPanel = new QWidget(m_infoDock);
+    auto* infoLayout = new QVBoxLayout(infoPanel);
+    infoLayout->setContentsMargins(0, 0, 0, 0);
+    m_trackAvailability = new QLabel(infoPanel);
+    m_trackAvailability->setObjectName(QStringLiteral("trackPlacementAvailability"));
+    m_trackAvailability->setAccessibleName(QStringLiteral("新增自由走线状态"));
+    m_trackAvailability->setTextFormat(Qt::PlainText);
+    m_trackAvailability->setWordWrap(true);
+    infoLayout->addWidget(m_trackAvailability);
+    m_infoText = new QPlainTextEdit(infoPanel);
     m_infoText->setObjectName(QStringLiteral("fileInfoText"));
     m_infoText->setReadOnly(true);
     m_infoText->setMinimumWidth(280);
-    m_infoDock->setWidget(m_infoText);
+    infoLayout->addWidget(m_infoText, 1);
+    m_infoDock->setWidget(infoPanel);
     addDockWidget(Qt::RightDockWidgetArea, m_infoDock);
     m_selectionDock=new QDockWidget(QStringLiteral("图元属性（只读）"),this);
     m_selectionDock->setObjectName(QStringLiteral("selectionDock"));
@@ -90,7 +108,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (m_canvas->focusPrimitive(id)) {
             m_selectionDock->show();m_selectionDock->raise();
             m_canvas->setFocus(Qt::ShortcutFocusReason);
-            statusBar()->showMessage(QStringLiteral("已定位未覆盖图元；仅改变视图与选择，隐藏图层保持关闭。"),8000);
+            if (!m_loading) statusBar()->showMessage(QStringLiteral("已定位未覆盖图元；仅改变视图与选择，隐藏图层保持关闭。"),8000);
         }
     });
     m_measureDock=new QDockWidget(QStringLiteral("两点测量（只读）"),this);
@@ -130,9 +148,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     auto* cancel = new QPushButton(QStringLiteral("取消放置"), trackPanel);
     cancel->setObjectName(QStringLiteral("trackPlacementCancel")); trackLayout->addRow(cancel);
     connect(cancel, &QPushButton::clicked, this, &MainWindow::cancelInteraction);
-    connect(x, &QLineEdit::textChanged, commit, [commit] { commit->setEnabled(false); });
-    connect(y, &QLineEdit::textChanged, commit, [commit] { commit->setEnabled(false); });
-    connect(pick, &QPushButton::clicked, this, [this, x, y, commit] {
+    const auto pointEdited = [this] {
+        if (trackPlacement().state() != TrackPlacementState::WaitingForEnd || m_endInput == EndInput::PanelEditing) return;
+        m_endInput = EndInput::PanelEditing;
+        m_trackPlacement.clearEndPreview();
+        syncTrackPlacement();
+    };
+    connect(x, &QLineEdit::textChanged, this, pointEdited);
+    connect(y, &QLineEdit::textChanged, this, pointEdited);
+    connect(pick, &QPushButton::clicked, this, [this, x, y, pointEdited] {
+        pointEdited();
         bool xOk = false, yOk = false;
         const auto px = x->text().toLongLong(&xOk), py = y->text().toLongLong(&yOk);
         QString error;
@@ -140,11 +165,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             error = QStringLiteral("请输入 ±1000000 范围内的整数 mil，不接受小数或非有限值。");
         else if (trackPlacement().state() == TrackPlacementState::WaitingForStart)
             setTrackPlacementStart({qreal(px), qreal(py)}, &error);
-        else previewTrackPlacementEnd({qreal(px), qreal(py)}, &error);
+        else previewEndFrom({qreal(px), qreal(py)}, EndInput::PanelPicked, &error);
         if (!error.isEmpty()) {
             syncTrackPlacement();
             m_trackStatus->setText(m_trackStatus->text() + QLatin1Char('\n') + error);
-            commit->setEnabled(false);
         }
     });
     m_trackDock->setWidget(trackPanel); addDockWidget(Qt::RightDockWidgetArea, m_trackDock);
@@ -159,7 +183,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_componentBrowser,&ComponentBrowser::componentActivated,this,[this](qsizetype index) {
         if (m_canvas->focusComponent(index)) {
             m_canvas->setFocus(Qt::ShortcutFocusReason);
-            statusBar()->showMessage(QStringLiteral("已定位元件，仅改变视图，不移动元件。"),8000);
+            if (!m_loading) statusBar()->showMessage(QStringLiteral("已定位元件，仅改变视图，不移动元件。"),8000);
         }
     });
     connect(m_canvas, &BoardCanvas::interactionCancelRequested, this, &MainWindow::cancelTrackPlacement);
@@ -169,12 +193,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_canvas, &BoardCanvas::trackPlacementPointPicked, this, [this](QPointF point) {
         QString error;
         if (!pickTrackPlacementPoint(point, &error)) {
-            const auto message = error + QStringLiteral(" 请在走线取点面板输入明确的整数 mil；画布没有网格捕捉或取整。");
-            m_trackStatus->setText(message); statusBar()->showMessage(message, 10000);
+            const auto message = error + QStringLiteral(" 画布没有网格捕捉或取整。");
+            m_trackStatus->setText(m_trackStatus->text() + QLatin1Char('\n') + message);
+            statusBar()->showMessage(message, 10000);
         }
     });
     connect(m_canvas, &BoardCanvas::trackPlacementEndPreviewed, this, [this](QPointF point) {
-        if (trackPlacement().state() == TrackPlacementState::WaitingForEnd) previewTrackPlacementEnd(point);
+        if (m_endInput == EndInput::Canvas && trackPlacement().state() == TrackPlacementState::WaitingForEnd)
+            previewTrackPlacementEnd(point);
     });
     connect(m_canvas,&BoardCanvas::measurementChanged,this,&MainWindow::updateMeasurementInfo);
     connect(m_canvas, &BoardCanvas::selectionChanged, this, &MainWindow::updateSelectionInfo);
@@ -182,8 +208,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_canvas, &BoardCanvas::viewChanged, this, &MainWindow::updateViewStatus);
     connect(qApp, &QGuiApplication::commitDataRequest, this, [this](QSessionManager& manager) {
         if (!m_editSession.dirty()) return;
-        invalidatePendingLoad();
-        if (!manager.allowsInteraction() || !confirmDiscard()) manager.cancel();
+        if (!invalidatePendingLoad() || !manager.allowsInteraction() || !confirmDiscard()) manager.cancel();
     });
     connect(qApp, &QApplication::focusChanged, this, [this] {
         if (QApplication::activeModalWidget() || m_libraryBrowser->isActiveWindow()) cancelTrackPlacement();
@@ -202,6 +227,12 @@ MainWindow::~MainWindow() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == this && event->type() == QEvent::StatusTip) {
+        // 收起菜单发来的空提示只能清除自己的文字，不能清掉嵌套事件循环中交付的读取结果。
+        const auto tip = static_cast<QStatusTipEvent*>(event)->tip();
+        if (m_loading || (tip.isEmpty() && statusBar()->currentMessage() != m_statusTip)) return true;
+        m_statusTip = tip;
+    }
     if (trackPlacement().state() != TrackPlacementState::Idle && event->type() == QEvent::KeyPress
         && (qobject_cast<QMenu*>(watched) || watched == menuBar())) {
         auto* key = static_cast<QKeyEvent*>(event);
@@ -230,6 +261,7 @@ void MainWindow::cancelInteraction() {
 void MainWindow::syncTrackPlacement() {
     const auto& placement = trackPlacement();
     const bool active = placement.state() != TrackPlacementState::Idle;
+    if (placement.state() != TrackPlacementState::WaitingForEnd) m_endInput = EndInput::Canvas;
     m_canvas->setTrackPlacementPreview(active, placement.width(), placement.layer(),
                                       placement.startPoint(), placement.previewEndPoint());
     if (m_trackStatus) {
@@ -240,7 +272,11 @@ void MainWindow::syncTrackPlacement() {
             : QStringLiteral("放置已结束；没有待提交预览。");
         const auto pointText = [](QPointF p) { return QStringLiteral("(%1, %2) mil").arg(p.x(), 0, 'f', 0).arg(p.y(), 0, 'f', 0); };
         if (placement.startPoint()) text += QStringLiteral("\n起点：") + pointText(*placement.startPoint());
-        if (placement.previewEndPoint()) text += QStringLiteral("\n预览终点：") + pointText(*placement.previewEndPoint());
+        if (m_endInput == EndInput::PanelEditing) text += QStringLiteral("\n请点“使用此点”重新预览；悬停不会替换输入。");
+        if (placement.previewEndPoint()) {
+            text += QStringLiteral("\n预览终点：") + pointText(*placement.previewEndPoint());
+            if (m_endInput == EndInput::PanelPicked) text += QStringLiteral("（面板已选定，悬停不改变）");
+        }
         m_trackStatus->setText(text);
     }
     if (m_trackDock) {
@@ -279,13 +315,19 @@ bool MainWindow::setTrackPlacementStart(QPointF point, QString* error) {
     if (error) error->clear();
     if (!checkTrackPlacementContext(error)) return false;
     const bool success = m_trackPlacement.setStart(point, true, error);
+    if (success) m_endInput = EndInput::Canvas;
     syncTrackPlacement(); return success;
 }
 
 bool MainWindow::previewTrackPlacementEnd(QPointF point, QString* error) {
+    return previewEndFrom(point, EndInput::Canvas, error);
+}
+
+bool MainWindow::previewEndFrom(QPointF point, EndInput input, QString* error) {
     if (error) error->clear();
     if (!checkTrackPlacementContext(error)) return false;
     const bool success = m_trackPlacement.previewEnd(point, true, error);
+    if (success) m_endInput = input;
     syncTrackPlacement(); return success;
 }
 
@@ -303,37 +345,68 @@ bool MainWindow::pickTrackPlacementPoint(QPointF point, QString* error) {
     return previewTrackPlacementEnd(point, error) && commitTrackPlacement(error);
 }
 
+QString MainWindow::trackPlacementEntryRejection(bool requireNonModal) const {
+    if (!trackPlacementUserEntryAvailable()) return QStringLiteral("当前版本未开放正式新增走线。");
+    if (m_loading) return QStringLiteral("板图正在读取，请等待读取结束再新增走线。");
+    if (m_libraryBrowser->isActiveWindow()) return QStringLiteral("库预览不能新增板图走线，请返回主板窗口。");
+    const auto& original = m_editSession.original();
+    if (!original) return QStringLiteral("请先载入适用的 PCB 板图再新增走线。");
+    if (!original->sourceContext.isEmpty()) return QStringLiteral("库预览不能新增板图走线。");
+    if (m_canvas->document() != m_editSession.document().get())
+        return QStringLiteral("当前视图不是正在编辑的板图，不能新增走线。");
+    if (requireNonModal && QApplication::activeModalWidget()) return QStringLiteral("请先关闭当前对话框再新增走线。");
+    if (m_trackPolicyOriginal.lock() != original) return QStringLiteral("尚未核验当前原输入，不能新增走线。");
+    if (!m_trackPolicyRejection.isEmpty()) return m_trackPolicyRejection;
+    return TrackCreationPolicy::capacityRejection(*m_editSession.document());
+}
+
 void MainWindow::trackPlacementDialog() {
-    if (!trackPlacementUserEntryAvailable()) return;
+    const auto reason = trackPlacementEntryRejection();
+    if (!reason.isEmpty()) { statusBar()->showMessage(reason, 10000); return; }
+    const auto original = m_editSession.original();
+    const auto document = m_editSession.document();
+    const auto revision = m_editSession.revision();
+    const auto generation = m_loadGeneration;
     cancelInteraction();
     QDialog dialog(this); dialog.setObjectName(QStringLiteral("trackPlacementDialog"));
     dialog.setWindowTitle(QStringLiteral("放置自由走线：明确参数"));
     auto* layout = new QFormLayout(&dialog);
-    auto* width = new QLineEdit(&dialog); width->setObjectName(QStringLiteral("trackWidth"));
+    auto* width = new QLineEdit(QString::number(TrackCreationPolicy::widthMil), &dialog);
+    width->setObjectName(QStringLiteral("trackWidth")); width->setReadOnly(true);
     auto* layer = new QLineEdit(&dialog); layer->setObjectName(QStringLiteral("trackLayer"));
-    layout->addRow(QStringLiteral("宽度（整数 mil，1..1000000）："), width);
+    layout->addRow(QStringLiteral("宽度（固定 mil）："), width);
     layout->addRow(QStringLiteral("铜层（顶层 1 / 底层 6）："), layer);
-    auto* message = new QLabel(QStringLiteral("没有默认参数；请明确填写宽度与目标层。"), &dialog);
+    layer->setFocus();
+    auto* message = new QLabel(QStringLiteral("仅支持已验证的简单 CRLF 板图；请选择可见的目标层，编辑后请另存为新文件。"), &dialog);
+    message->setObjectName(QStringLiteral("trackPlacementParametersMessage"));
     message->setWordWrap(true); layout->addRow(message);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("开始取点"));
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消")); layout->addRow(buttons);
-    int selectedWidth = 0, selectedLayer = 0;
+    int selectedLayer = 0;
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        bool widthOk = false, layerOk = false;
-        selectedWidth = width->text().toInt(&widthOk); selectedLayer = layer->text().toInt(&layerOk);
-        if (!widthOk || selectedWidth < 1 || selectedWidth > 1000000 || !layerOk
-            || (selectedLayer != 1 && selectedLayer != 6) || !m_canvas->layerVisible(selectedLayer)) {
-            message->setText(QStringLiteral("宽度须为 1..1000000 整数 mil，层须为可见的 1 或 6。")); return;
+        bool layerOk = false;
+        selectedLayer = layer->text().toInt(&layerOk);
+        if (!layerOk || !TrackCreationPolicy::acceptsLayer(selectedLayer) || !m_canvas->layerVisible(selectedLayer)) {
+            message->setText(QStringLiteral("请明确选择可见的顶层 1 或底层 6。")); return;
         }
         dialog.accept();
     });
-    const auto document = m_editSession.document(); const auto revision = m_editSession.revision();
     if (dialog.exec() != QDialog::Accepted) return;
-    if (document != m_editSession.document() || revision != m_editSession.revision()) return;
-    QString error;
-    if (!beginTrackPlacement(selectedWidth, selectedLayer, &error)) statusBar()->showMessage(error, 10000);
+    if (original != m_editSession.original() || document != m_editSession.document()
+        || revision != m_editSession.revision() || generation != m_loadGeneration) {
+        // 新读取尚未交付时，过期参数不能把持续加载提示换成旧命令的临时消息。
+        if (!m_loading) statusBar()->showMessage(QStringLiteral("选择参数期间板图或读取状态已变化，请重新开始放置。"), 10000);
+        return;
+    }
+    auto error = trackPlacementEntryRejection();
+    if (error.isEmpty()) {
+        if (!TrackCreationPolicy::acceptsLayer(selectedLayer) || !m_canvas->layerVisible(selectedLayer))
+            error = QStringLiteral("请选择可见的顶层 1 或底层 6 后重新开始放置。");
+        else if (beginTrackPlacement(TrackCreationPolicy::widthMil, selectedLayer, &error)) return;
+    }
+    statusBar()->showMessage(error, 10000);
 }
 
 void MainWindow::createMenus() {
@@ -380,24 +453,47 @@ void MainWindow::showLegacyMenu(const QString& key) {
     menu->popup(menuBar()->mapToGlobal(geometry.bottomLeft()));
 }
 
+MainWindow::FileState MainWindow::fileState() const {
+    return {m_loadGeneration, m_saveGeneration, m_editSession.revision(),
+            m_editSession.document(), m_editSession.original()};
+}
+
+bool MainWindow::isCurrent(const FileState& state) const {
+    return state.loadGeneration == m_loadGeneration && state.saveGeneration == m_saveGeneration
+        && state.revision == m_editSession.revision() && state.document == m_editSession.document()
+        && state.original == m_editSession.original();
+}
+
 void MainWindow::executeCommand(const QString& id) {
+    const bool fileCommand = id == QStringLiteral("file.open") || id == QStringLiteral("file.close")
+        || id == QStringLiteral("file.save_as") || id == QStringLiteral("app.exit");
+    const auto before = fileState();
+    const bool startedDuringLoad = m_loading;
+    const auto selection = m_canvas->selection();
     emit commandInvoked(id);
-    if (id == QStringLiteral("file.open") || id == QStringLiteral("file.close")
-        || id == QStringLiteral("file.save_as") || id == QStringLiteral("library.file")
-        || id == QStringLiteral("library.browse") || id == QStringLiteral("netlist.load")
-        || id == QStringLiteral("app.about") || id == QStringLiteral("app.exit")) cancelTrackPlacement();
+    // 命令通知可以同步换选或重开同一路径；旧命令不能转而编辑新的目标。
+    if ((id == QStringLiteral("move.track") || id == QStringLiteral("delete.track"))
+        && (before.revision != m_editSession.revision() || selection != m_canvas->selection())) return;
+    if (fileCommand && !isCurrent(before)) return;
+    if (fileCommand || id == QStringLiteral("library.file") || id == QStringLiteral("library.browse")
+        || id == QStringLiteral("netlist.load") || id == QStringLiteral("app.about")) cancelTrackPlacement();
+    if (fileCommand && !isCurrent(before)) return;
     if (id == QStringLiteral("place.track")) {
-        if (!trackPlacementUserEntryAvailable()) return;
-        trackPlacementDialog();
+        const auto reason = trackPlacementEntryRejection();
+        if (!reason.isEmpty()) statusBar()->showMessage(reason, 10000);
+        else trackPlacementDialog();
+        return;
     } else if (id == QStringLiteral("file.open")) {
         const QString file = QFileDialog::getOpenFileName(this, QStringLiteral("打开旧 PCB 的工作副本（保留原件）"), {},
             QStringLiteral("AUTOTRAX 板图 (*.pcb *.PCB *.abk *.ABK);;所有文件 (*)"));
+        // 选框内可以换板、关闭、另存或撤销到相同几何；旧选择不再代表当前意图。
+        if (!isCurrent(before)) return;
         if (!file.isEmpty()) requestOpenFile(file);
     } else if (id == QStringLiteral("file.save_as")) {
         saveAsDialog();
     } else if (id == QStringLiteral("file.close")) {
         // 先撤销待载入结果，避免读取完成在放弃确认框内再弹出换图确认。
-        invalidatePendingLoad();
+        if (!invalidatePendingLoad()) return;
         if (confirmDiscard()) clearFileInfo();
     } else if (id == QStringLiteral("move.track")) {
         moveTrackDialog();
@@ -465,19 +561,26 @@ void MainWindow::executeCommand(const QString& id) {
     } else if (id == QStringLiteral("app.about")) {
         QMessageBox::information(this, QStringLiteral("关于当前阶段"),
             QStringLiteral("PT Renew %1 · 开发中的工作副本编辑\n"
-                           "当前支持自由走线移动、删除及撤销重做；原输入只读。\n"
-                           "可另存为新 PCB 文件；仅支持已载入格式的自由走线修改。\n"
-                           "库/网表只读，铜层分析受限，不是完整 DRC。\n"
-                           "文字与部分轮廓为近似显示；不支持新增图元、布线和生产输出。")
-                .arg(QString::fromLatin1(ApplicationVersion)));
+                           "支持自由走线移动、删除及撤销重做；原输入只读，另存仅创建新 PCB。\n"
+                           "%2\n库/网表只读，铜层分析受限，不是完整 DRC。\n"
+                           "文字与部分轮廓为近似显示；不支持其它图元新增、自动布线或生产输出。")
+                .arg(QString::fromLatin1(ApplicationVersion), trackCreationDescription()));
     }
-    // 后台读取期间保留用户可见且可访问的加载状态，不能被通用命令提示立即覆盖。
-    if (!m_loading) statusBar()->showMessage(QStringLiteral("命令：%1").arg(id), 4000);
+    // 读取失败不会换板或改变修订，但其提示可能已在命令的模态框内交付。
+    if (!startedDuringLoad && !m_loading && isCurrent(before))
+        statusBar()->showMessage(QStringLiteral("命令：%1").arg(id), 4000);
 }
 
 void MainWindow::openNetlist(const QString& path) {
+    // 显示和置前停靠窗均可同步触发换板或关板。须在提交 NET 读取前再核 PCB 请求，
+    // 不能让失效的启动 NET 在新板的代次下开始读取。
+    const auto generation = m_loadGeneration;
     cancelTrackPlacement();
-    m_netlistBrowser->show();m_netlistBrowser->raise();m_netlistBrowser->requestFile(path);
+    if (generation != m_loadGeneration) return;
+    m_netlistBrowser->show();
+    if (generation != m_loadGeneration) return;
+    m_netlistBrowser->raise();
+    if (generation == m_loadGeneration) m_netlistBrowser->requestFile(path);
 }
 
 void MainWindow::openLibrary(const QString& path) {
@@ -486,109 +589,155 @@ void MainWindow::openLibrary(const QString& path) {
 }
 
 void MainWindow::requestOpenFile(const QString& path) {
+    requestBoardRead(path, std::nullopt);
+}
+
+void MainWindow::requestOpenFileWithNetlist(const QString& path, const QString& netlistPath) {
+    requestBoardRead(path, netlistPath);
+}
+
+void MainWindow::requestBoardRead(const QString& path, std::optional<QString> netlistPath) {
+    const auto before = fileState();
     cancelTrackPlacement();
-    // 保留当前工作副本直至读取成功；失败、取消或迟到的结果不能丢弃修改。
-    if (m_loading) return;
+    // 取消预览也会同步发布动作状态，槽内可能已有后继读取或换板。
+    if (!isCurrent(before) || m_loading) return;
     const quint64 generation = ++m_loadGeneration;
-    m_loading = true;
-    updateEditingActions();
-    m_actions.value(QStringLiteral("file.open"))->setEnabled(false);
-    m_actions.value(QStringLiteral("file.close"))->setEnabled(true);
-    statusBar()->showMessage(QStringLiteral("正在后台读取板图，当前工作副本仍保留；关闭板图可放弃本次载入。"));
-    auto* watcher = new QFutureWatcher<BoardReadResult>(this);
-    connect(watcher, &QFutureWatcher<BoardReadResult>::finished, this, [this, watcher, generation, path] {
+    if (!updateLoadState(generation, true)) return;
+    auto* watcher = new QFutureWatcher<TrackCreationPolicy::CheckedBoard>(this);
+    connect(watcher, &QFutureWatcher<TrackCreationPolicy::CheckedBoard>::finished, this,
+        [this, watcher, generation, path, netlistPath = std::move(netlistPath)] {
         const auto result = watcher->result();
         watcher->deleteLater();
         // 过期任务只回收自身，不能解锁后续载入或改写其动作状态。
-        if (generation != m_loadGeneration) return;
-        m_loading = false;
-        updateEditingActions();
-        m_actions.value(QStringLiteral("file.open"))->setEnabled(true);
+        if (!updateLoadState(generation, false)) return;
         const bool success = applyReadResult(result, path, generation);
+        if (generation != m_loadGeneration) return;
+        // 启动 NET 属于本次读取，作废或未成功换板时不交给其他请求。
+        if (success && netlistPath) openNetlist(*netlistPath);
         if (generation == m_loadGeneration) emit boardLoadFinished(success);
     });
-    watcher->setFuture(QtConcurrent::run([path] { return LegacyPcbReader::readFile(path); }));
+    watcher->setFuture(QtConcurrent::run([path] { return TrackCreationPolicy::readForEditing(path); }));
 }
 
-void MainWindow::invalidatePendingLoad() {
-    ++m_loadGeneration;
-    m_loading = false;
-    m_actions.value(QStringLiteral("file.open"))->setEnabled(true);
+bool MainWindow::updateLoadState(quint64 generation, bool loading) {
+    // QAction 和状态栏可同步通知外部槽；后继请求接管后，旧调用不能再改动作或提示。
+    if (generation != m_loadGeneration) return false;
+    const bool wasLoading = m_loading;
+    m_loading = loading;
     updateEditingActions();
+    if (generation != m_loadGeneration) return false;
+    m_actions.value(QStringLiteral("file.open"))->setEnabled(!loading);
+    if (generation != m_loadGeneration) return false;
+    if (loading) {
+        m_actions.value(QStringLiteral("file.close"))->setEnabled(true);
+        if (generation != m_loadGeneration) return false;
+        statusBar()->showMessage(QStringLiteral("正在后台读取板图，当前工作副本仍保留；关闭板图可放弃本次载入。"));
+    } else if (wasLoading) {
+        statusBar()->clearMessage();
+    }
+    return generation == m_loadGeneration;
+}
+
+bool MainWindow::invalidatePendingLoad() {
+    return updateLoadState(++m_loadGeneration, false);
 }
 
 bool MainWindow::inspectFile(const QString& path) {
+    const auto before = fileState();
     cancelTrackPlacement();
-    invalidatePendingLoad();
+    if (!isCurrent(before) || !invalidatePendingLoad()) return false;
     const auto generation = m_loadGeneration;
-    return applyReadResult(LegacyPcbReader::readFile(path), path, generation);
+    return applyReadResult(TrackCreationPolicy::readForEditing(path), path, generation);
 }
 
-bool MainWindow::applyReadResult(const BoardReadResult& result, const QString& path, quint64 generation) {
+bool MainWindow::applyReadResult(const TrackCreationPolicy::CheckedBoard& checked, const QString& path, quint64 generation) {
     if (generation != m_loadGeneration) return false;
+    const auto& result = checked.read;
     if (!result.succeeded()) {
-        statusBar()->showMessage(QStringLiteral("读取失败：%1；当前工作副本和历史已保留。").arg(result.error), 15000);
+        auto reason = result.error;
+        if (reason.endsWith(QLatin1Char('.')) || reason.endsWith(QChar(u'。'))) reason.chop(1);
+        statusBar()->showMessage(QStringLiteral("读取失败：%1；当前工作副本和历史已保留。").arg(reason), 15000);
+        if (generation != m_loadGeneration) return false;
         if (!m_editSession.document()) m_infoText->setPlainText(QStringLiteral("探测失败：%1\n未载入板图。").arg(result.error));
-        m_actions.value(QStringLiteral("file.close"))->setEnabled(m_editSession.document()!=nullptr);
+        if (generation == m_loadGeneration)
+            m_actions.value(QStringLiteral("file.close"))->setEnabled(m_editSession.document()!=nullptr);
         return false;
     }
     // 放弃确认会进入嵌套事件循环，返回后仍须属于同一次载入。
-    if (!confirmDiscard() || generation != m_loadGeneration) return false;
+    const bool replace = confirmDiscard();
+    if (generation != m_loadGeneration) return false;
+    if (!replace) {
+        statusBar()->showMessage(QStringLiteral("已取消替换板图；当前工作副本和历史已保留。"), 10000);
+        return false;
+    }
     m_editSession.reset(result.document);
+    m_trackPolicyOriginal = result.document;
+    m_trackPolicyRejection = checked.rejection;
     m_savedPath.clear(); m_savedSha256.clear(); m_savedBytes = 0;
-    m_canvas->setDocument(m_editSession.document());
-    m_componentBrowser->setDocument(m_editSession.document());
-    m_netlistBrowser->setBoard(m_editSession.document());
-    m_actions.value(QStringLiteral("jump.component"))->setEnabled(!result.document->components.isEmpty());
-    m_actions.value(QStringLiteral("info.components"))->setEnabled(true);
-    m_actions.value(QStringLiteral("jump.origin"))->setEnabled(true);
-    m_actions.value(QStringLiteral("file.close"))->setEnabled(true);
-    updateFileInfo(); updateEditingActions();
-    m_infoDock->show(); m_infoDock->raise();
-    statusBar()->showMessage(QStringLiteral("已载入 %1；原件只读，编辑后可另存为新 PCB 文件。").arg(QFileInfo(path).fileName()), 10000);
-    return true;
+    const auto installed = fileState();
+    refreshBoardViews(false);
+    if (isCurrent(installed)) m_infoDock->show();
+    if (isCurrent(installed)) m_infoDock->raise();
+    if (isCurrent(installed))
+        statusBar()->showMessage(QStringLiteral("已载入 %1；原件只读，编辑后可另存为新 PCB 文件。").arg(QFileInfo(path).fileName()), 10000);
+    return generation == m_loadGeneration;
 }
 
 void MainWindow::clearFileInfo() {
     cancelTrackPlacement();
-    invalidatePendingLoad();
+    if (!invalidatePendingLoad()) return;
     m_editSession.reset();
+    m_trackPolicyOriginal.reset(); m_trackPolicyRejection.clear();
     m_savedPath.clear(); m_savedSha256.clear(); m_savedBytes = 0;
-    m_canvas->setDocument(nullptr);
-    m_componentBrowser->setDocument(nullptr);
-    m_netlistBrowser->setBoard(nullptr);
-    for (const auto& id : {"jump.component","info.components","jump.origin"}) m_actions.value(QString::fromLatin1(id))->setEnabled(false);
-    m_infoText->setPlainText(QStringLiteral("尚未打开文件。\n\n"
-        "Ctrl+O：只读载入原件并建立工作副本。\n"
-        "画布内按 F，再按 L：同一命令的旧式入口。\n\n"
-        "支持自由走线移动、删除及撤销重做；可另存为全新 PCB 文件，不能覆盖原件。"));
-    m_actions.value(QStringLiteral("file.close"))->setEnabled(false);
-    setWindowTitle(QStringLiteral("PT Renew · 工作副本编辑 · 另存为新文件"));
-    updateEditingActions(); updateViewStatus();
+    const auto cleared = fileState();
+    refreshBoardViews(false);
+    if (isCurrent(cleared)) statusBar()->clearMessage();
+}
+
+void MainWindow::refreshBoardViews(bool editing) {
+    // 新请求可能在刷新时开始，当前板仍需完整显示。只有文档已替换才中止分发。
+    const auto document = m_editSession.document();
+    m_canvas->setDocument(document, editing);
+    if (document != m_editSession.document()) return;
+    m_componentBrowser->setDocument(document);
+    if (document != m_editSession.document()) return;
+    m_netlistBrowser->setBoard(document, editing);
+    if (document != m_editSession.document()) return;
+    m_actions.value(QStringLiteral("jump.component"))->setEnabled(document && !document->components.isEmpty());
+    for (const auto& id : {"info.components", "jump.origin"}) {
+        if (document != m_editSession.document()) return;
+        m_actions.value(QString::fromLatin1(id))->setEnabled(document != nullptr);
+    }
+    if (document != m_editSession.document()) return;
+    m_actions.value(QStringLiteral("file.close"))->setEnabled(document || m_loading);
+    if (document != m_editSession.document()) return;
+    updateFileInfo(); updateEditingActions(); updateViewStatus();
 }
 
 bool MainWindow::confirmDiscard() {
     if (m_confirmingDiscard) return false;
-    cancelTrackPlacement();
-    if (!m_editSession.dirty()) return true;
     QScopedValueRollback<bool> confirming(m_confirmingDiscard, true);
-    const auto generation = m_loadGeneration;
-    const auto revision = m_editSession.revision();
-    const auto document = m_editSession.document();
-    QMessageBox box(QMessageBox::Warning, QStringLiteral("放弃工作副本更改？"),
-        QStringLiteral("工作副本有尚未另存为的更改。\n如需保留，请取消并使用“文件 → 另存为新 PCB”。\n放弃后无法恢复这些更改。"), QMessageBox::NoButton, this);
-    box.setObjectName(QStringLiteral("discardChangesDialog"));
-    auto* discard = box.addButton(QStringLiteral("放弃更改"), QMessageBox::DestructiveRole);
-    auto* cancel = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
-    box.setDefaultButton(cancel); box.setEscapeButton(cancel);
-    box.exec();
-    return box.clickedButton() == discard && generation == m_loadGeneration
-        && revision == m_editSession.revision() && document == m_editSession.document();
+    const auto before = fileState();
+    cancelTrackPlacement();
+    if (!isCurrent(before)) return false;
+    if (!m_editSession.dirty()) return true;
+    bool discarded = false;
+    {
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("放弃工作副本更改？"),
+            QStringLiteral("工作副本有尚未另存为的更改。\n如需保留，请取消并使用“文件 → 另存为新 PCB”。\n放弃后无法恢复这些更改。"), QMessageBox::NoButton, this);
+        box.setObjectName(QStringLiteral("discardChangesDialog"));
+        auto* discard = box.addButton(QStringLiteral("放弃更改"), QMessageBox::DestructiveRole);
+        auto* cancel = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+        box.setDefaultButton(cancel); box.setEscapeButton(cancel);
+        box.exec();
+        discarded = box.clickedButton() == discard;
+    }
+    // 析构也会同步发出通知；保持防递归标志，直到最后一次核对完成。
+    return discarded && isCurrent(before);
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    invalidatePendingLoad();
-    if (confirmDiscard()) event->accept();
+    if (invalidatePendingLoad() && confirmDiscard()) event->accept();
     else event->ignore();
 }
 
@@ -600,17 +749,38 @@ bool MainWindow::selectedTrackEditable() const {
 }
 
 void MainWindow::updateEditingActions() {
+    // QAction 的同步通知可重新选线或换板；嵌套刷新接管后不能再发布外层计算的值。
+    const auto generation = ++m_editActionsGeneration;
     const bool placing = trackPlacement().state() != TrackPlacementState::Idle;
-    m_actions.value(QStringLiteral("place.track"))->setEnabled(trackPlacementUserEntryAvailable()
-        && m_editSession.document() && !m_loading && !m_libraryBrowser->isActiveWindow());
+    // Qt 模态本身阻止用户访问后台动作；不要把临时模态状态留在 QAction 的启用状态里。
+    const auto rejection = trackPlacementEntryRejection(false);
+    auto* place = m_actions.value(QStringLiteral("place.track"));
+    place->setEnabled(rejection.isEmpty());
+    if (generation != m_editActionsGeneration) return;
+    place->setToolTip(rejection.isEmpty()
+        ? QStringLiteral("放置 12 mil 自由走线；须明确选择可见顶层或底层，编辑后另存新文件。") : rejection);
+    if (generation != m_editActionsGeneration) return;
+    place->setStatusTip(place->toolTip());
+    if (generation != m_editActionsGeneration) return;
+    const auto availability = rejection.isEmpty()
+        ? QStringLiteral("新增自由走线：可用（12 mil；须明确选择可见顶层或底层）")
+        : QStringLiteral("新增自由走线：不可用 — ") + rejection;
+    if (m_trackAvailability->text() != availability)
+        m_trackAvailability->setText(availability);
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("selection.clear"))->setEnabled(placing || m_canvas->measurementMode()
         || m_canvas->selection().has_value() || m_canvas->focusedComponent().has_value());
+    if (generation != m_editActionsGeneration) return;
     const bool editable = selectedTrackEditable();
     m_actions.value(QStringLiteral("move.track"))->setEnabled(editable);
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("delete.track"))->setEnabled(editable);
+    if (generation != m_editActionsGeneration) return;
     const bool boardContext = !m_libraryBrowser->isActiveWindow();
     m_actions.value(QStringLiteral("edit.undo"))->setEnabled(boardContext && (placing || m_editSession.canUndo()));
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("edit.redo"))->setEnabled(boardContext && (placing || m_editSession.canRedo()));
+    if (generation != m_editActionsGeneration) return;
     const auto& original = m_editSession.original();
     m_actions.value(QStringLiteral("file.save_as"))->setEnabled(boardContext && !m_loading && original
         && original->sourceContext.isEmpty() && !original->sourceBytes.isEmpty());
@@ -630,11 +800,10 @@ bool MainWindow::deleteSelectedTrack() {
 
 void MainWindow::publishWorkingDocument() {
     cancelTrackPlacement();
-    m_canvas->setDocument(m_editSession.document(), true);
-    m_componentBrowser->setDocument(m_editSession.document());
-    m_netlistBrowser->setBoard(m_editSession.document(), true);
-    updateFileInfo(); updateEditingActions(); updateViewStatus();
-    statusBar()->showMessage(QStringLiteral("工作副本已更新；选择、测量与铜层结论已清除，外部网表已重新映射。可另存为新 PCB。"), 10000);
+    const auto edited = fileState();
+    refreshBoardViews(true);
+    if (!m_loading && isCurrent(edited))
+        statusBar()->showMessage(QStringLiteral("工作副本已更新；编辑前的选择、测量和铜层结论已失效，网表映射已同步。可另存为新 PCB。"), 10000);
 }
 
 bool MainWindow::saveAsFile(const QString& path, QString* error) {
@@ -653,37 +822,51 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
         if (error) *error = QStringLiteral("请先载入板图并等待读取结束，在主板窗口另存为。");
         return false;
     }
-    const auto result = options
-        ? LegacyPcbWriter::saveAsWithCreated(path, *original, *m_editSession.document(), *options)
-        : LegacyPcbWriter::saveAs(path, *original, *m_editSession.document());
+    const auto& current = *m_editSession.document();
+    const auto policyEncoding = TrackCreationPolicy::encoding();
+    if (!options && std::any_of(current.tracks.cbegin(), current.tracks.cend(), [](const Track& track) {
+            return track.identity.kind == TrackIdentity::Kind::Created;
+        })) {
+        const auto reason = trackPlacementUserEntryAvailable()
+            ? TrackCreationPolicy::saveRejection(*original, current)
+            : QStringLiteral("本版不能另存含新增走线的工作副本。");
+        if (!reason.isEmpty()) {
+            if (error) *error = reason;
+            statusBar()->showMessage(QStringLiteral("另存为失败：%1；工作副本和历史已保留。").arg(reason), 15000);
+            return false;
+        }
+        options = &policyEncoding;
+    }
+    const auto result = options ? LegacyPcbWriter::saveAsWithCreated(path, *original, current, *options)
+                                : LegacyPcbWriter::saveAs(path, *original, current);
     if (!result.succeeded()) {
         if (error) *error = result.error;
         statusBar()->showMessage(QStringLiteral("另存为失败：%1；工作副本和历史已保留。").arg(result.error), 15000);
         return false;
     }
+    // 成功发布会移动保存点或更换最近输出，但不增加编辑修订。
+    ++m_saveGeneration;
     m_editSession.markSaved();
     m_savedPath = result.filePath; m_savedSha256 = result.sha256; m_savedBytes = result.bytes.size();
+    const auto saved = fileState();
     updateFileInfo(); updateEditingActions(); updateViewStatus();
-    statusBar()->showMessage(QStringLiteral("已另存为 %1；原件未改写，撤销与重做历史保留。").arg(result.filePath), 15000);
+    if (isCurrent(saved))
+        statusBar()->showMessage(QStringLiteral("已另存为 %1；原件未改写，撤销与重做历史保留。").arg(result.filePath), 15000);
     return true;
 }
 
 void MainWindow::saveAsDialog() {
     cancelTrackPlacement();
-    if (!m_actions.value(QStringLiteral("file.save_as"))->isEnabled()) return;
-    const auto revision = m_editSession.revision();
-    const auto document = m_editSession.document();
-    const auto original = m_editSession.original();
-    const auto generation = m_loadGeneration;
-    const auto previous = m_savedPath.isEmpty() ? m_editSession.original()->filePath : m_savedPath;
+    if (m_loading || !m_editSession.original() || !m_actions.value(QStringLiteral("file.save_as"))->isEnabled()) return;
+    const auto before = fileState();
+    const auto previous = m_savedPath.isEmpty() ? before.original->filePath : m_savedPath;
     const QFileInfo info(previous);
     const auto path = QFileDialog::getSaveFileName(this, QStringLiteral("另存为新 PCB（不覆盖已有文件）"),
         info.dir().filePath(info.completeBaseName() + QStringLiteral("-edited.pcb")),
         QStringLiteral("AUTOTRAX 板图 (*.pcb)"), nullptr, QFileDialog::DontConfirmOverwrite);
     if (path.isEmpty()) return;
-    if (revision != m_editSession.revision() || document != m_editSession.document()
-        || original != m_editSession.original() || generation != m_loadGeneration || m_loading) {
-        QMessageBox::warning(this, QStringLiteral("尚未另存为"), QStringLiteral("选择路径期间板图已变化或正在载入，请重新另存为。"));
+    if (!isCurrent(before) || m_loading) {
+        QMessageBox::warning(this, QStringLiteral("尚未另存为"), QStringLiteral("选择路径期间板图或保存状态已变化，或正在载入，请重新另存为。"));
         return;
     }
     QString error;
@@ -691,9 +874,14 @@ void MainWindow::saveAsDialog() {
 }
 
 void MainWindow::moveTrackDialog() {
-    cancelTrackPlacement();
-    if (!selectedTrackEditable()) return;
     const auto revision = m_editSession.revision();
+    const auto selection = m_canvas->selection();
+    // 仅排队读取、尚未换板时仍可编辑；同一修订内换选也要拒绝旧位移。
+    const auto targetIsCurrent = [&] {
+        return revision == m_editSession.revision() && selection == m_canvas->selection() && selectedTrackEditable();
+    };
+    cancelTrackPlacement();
+    if (!targetIsCurrent()) return;
     QDialog dialog(this); dialog.setObjectName(QStringLiteral("moveTrackDialog"));
     dialog.setWindowTitle(QStringLiteral("移动所选自由走线"));
     auto* layout = new QFormLayout(&dialog);
@@ -713,7 +901,7 @@ void MainWindow::moveTrackDialog() {
         if (!xOk || !yOk || x < -2000000 || x > 2000000 || y < -2000000 || y > 2000000) {
             error->setText(QStringLiteral("请输入 ±2000000 范围内的整数 mil，不接受小数或非有限值。")); return;
         }
-        if (revision != m_editSession.revision() || !selectedTrackEditable()) { dialog.reject(); return; }
+        if (!targetIsCurrent()) { dialog.reject(); return; }
         if (x == 0 && y == 0) { dialog.accept(); return; }
         QString message;
         if (moveSelectedTrack(QPointF(qreal(x), qreal(y)), &message)) dialog.accept();
@@ -724,26 +912,36 @@ void MainWindow::moveTrackDialog() {
 }
 
 void MainWindow::updateFileInfo() {
-    if (!m_editSession.original()) return;
+    if (!m_editSession.original()) {
+        m_infoText->setPlainText(QStringLiteral("尚未打开文件。\n\n"
+            "Ctrl+O：只读载入原件并建立工作副本。\n"
+            "画布内按 F，再按 L：同一命令的旧式入口。\n\n"
+            "支持自由走线移动、删除及撤销重做。%1\n"
+            "可另存为全新 PCB 文件，不能覆盖原件。").arg(trackCreationDescription()));
+        if (!m_editSession.original()) setWindowTitle(QStringLiteral("PT Renew · 工作副本编辑 · 另存为新文件"));
+        return;
+    }
     const auto& original = *m_editSession.original();
     const auto& current = *m_editSession.document();
     QString text = QStringLiteral("当前工作副本：%1\n工作修订：%2\n当前图元：%3；走线：%4\n"
-        "仅所选自由走线可移动/删除；另存为仅创建新文件，不覆盖任何已有文件。\n\n"
+        "走线可移动、删除。%8另存为仅创建新文件，不覆盖任何已有文件。\n\n"
         "原输入（始终只读，以下不是工作副本的文件摘要）：\n文件：%5\n格式：PCB FILE 4\n原输入大小：%6 字节\n"
         "原输入 SHA-256：\n%7\n\n原输入记录数：\n")
         .arg(m_editSession.dirty()?QStringLiteral("有未另存为的更改"):QStringLiteral("未修改或与最近另存为一致"))
         .arg(m_editSession.revision()).arg(current.primitiveCount()).arg(current.tracks.size())
-        .arg(original.filePath).arg(original.byteSize).arg(original.sha256);
+        .arg(original.filePath,QString::number(original.byteSize),original.sha256,trackCreationDescription());
     for (auto it = original.recordCounts.cbegin(); it != original.recordCounts.cend(); ++it)
         text += QStringLiteral("%1：%2\n").arg(it.key()).arg(it.value());
     text += QStringLiteral("\n单位：mil（1 mil = 0.0254 mm）\n文字与部分轮廓近似，不可用于生产输出。\n");
     for (const auto& warning : original.warnings) text += warning + QLatin1Char('\n');
     if (!m_savedPath.isEmpty())
         text += QStringLiteral("\n最近另存为：%1\n已写出大小：%2 字节\n已写出 SHA-256：\n%3\n外部 NET 仍独立载入，不会写入 PCB。\n")
-            .arg(m_savedPath).arg(m_savedBytes).arg(m_savedSha256);
+            .arg(m_savedPath,QString::number(m_savedBytes),m_savedSha256);
     m_infoText->setPlainText(text);
-    setWindowTitle(QStringLiteral("%1%2 · 工作副本 · 可另存为 · PT Renew")
-        .arg(QFileInfo(original.filePath).fileName(), m_editSession.dirty()?QStringLiteral(" * 已修改"):QString()));
+    // textChanged 可以使旧来源失效；标题只能从回调返回后的实际来源读取。
+    if (const auto& active = m_editSession.original())
+        setWindowTitle(QStringLiteral("%1%2 · 工作副本 · 可另存为 · PT Renew")
+            .arg(QFileInfo(active->filePath).fileName(), m_editSession.dirty()?QStringLiteral(" * 已修改"):QString()));
 }
 
 void MainWindow::updateSelectionInfo() {

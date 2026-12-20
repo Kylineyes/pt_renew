@@ -18,6 +18,7 @@ public:
     bool begin(int width, int layer, bool targetLayerVisible, QString* error = nullptr);
     bool setStart(QPointF start, bool targetLayerVisible, QString* error = nullptr);
     bool previewEnd(QPointF end, bool targetLayerVisible, QString* error = nullptr);
+    void clearEndPreview() { m_placement.clearEndPreview(); }
     bool checkContext(bool targetLayerVisible);
     // 后端拒绝时保留有效预览并返回原错误；成功后才结束放置。
     bool commit(bool targetLayerVisible, QString* error = nullptr);

@@ -38,6 +38,8 @@ struct BoardText {
     bool mirrored = false;
     QString value;
     PrimitiveSource source;
+    // 仅供全板适配和视口粗筛，不能用于字形命中或判断铜面积。
+    QRectF previewEnvelope() const;
 };
 struct Component {
     QString designator, footprint, comment;

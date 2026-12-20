@@ -4,10 +4,12 @@
 #include "ui/BoardCanvas.h"
 #include "ui/ComponentBrowser.h"
 #include "ui/MainWindow.h"
+#include <QAccessible>
 #include <QAction>
 #include <QFile>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -39,6 +41,143 @@ private:
         QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->boardToScreen(p).toPoint());
     }
 private slots:
+    void emptyHelpFits_data() {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("height");
+        QTest::addColumn<int>("pixels");
+        for (int width : {360,402,742}) {
+            for (int pixels : {13,16,20}) QTest::addRow("%d-%d",width,pixels) << width << 420 << pixels;
+        }
+        QTest::newRow("minimum") << 360 << 280 << 20;
+        QTest::newRow("large-font") << 360 << 280 << 32;
+    }
+    void emptyHelpFits() {
+        QFETCH(int,width);
+        QFETCH(int,height);
+        QFETCH(int,pixels);
+        pt::BoardCanvas canvas;
+        canvas.resize(width,height);
+        canvas.setGridVisible(false);
+        auto font=canvas.font();font.setPixelSize(pixels);canvas.setFont(font);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        // 和同一字体、同一宽度下不裁剪的完整帮助比较，不能只验证文本字符串。
+        const auto help=QStringLiteral("自由走线移动、删除与撤销重做；另存为新 PCB，保留原件\n"
+                                       "Ctrl+O 板图；网络菜单载入 NET，再运行几何分析。不是完整 DRC 或制造验收。\n"
+                                       "画布内按 F/P/N 等唤出菜单；滚轮缩放，中键拖动，Esc 返回工作区。");
+        const auto empty=canvas.grab();
+        QPixmap reference(empty.size());
+        reference.setDevicePixelRatio(empty.devicePixelRatio());
+        reference.fill(QColor(26,30,35));
+        QPainter painter(&reference);
+        painter.setFont(canvas.font());
+        painter.setPen(QColor(214,220,229));
+        auto box=canvas.rect().adjusted(32,30,-32,-30);
+        auto fits=[&] {return box.contains(painter.boundingRect(box,Qt::TextWordWrap,help));};
+        if (height==280 && !fits()) {
+            box=canvas.rect().adjusted(16,14,-16,-14);
+            // 独立逐号测量，核对小画布没有不必要地缩小字体。
+            for (int size=pixels-1;size>0 && !fits();--size) {
+                font.setPixelSize(size);
+                painter.setFont(font);
+            }
+        }
+        QVERIFY(fits());
+        QCOMPARE(canvas.font().pixelSize(),pixels);
+        painter.drawText(box,Qt::TextWordWrap | Qt::TextDontClip,help);
+        painter.end();
+        const auto expected=reference.toImage(),actual=empty.toImage();
+        int ink=0,missing=0;
+        for (int y=0;y<expected.height();++y) {
+            for (int x=0;x<expected.width();++x) {
+                if (qGray(expected.pixel(x,y))<170) continue;
+                ++ink;
+                if (qGray(actual.pixel(x,y))<140) ++missing;
+            }
+        }
+        QVERIFY(ink>0);
+        QCOMPARE(missing,0);
+        auto doc=board();
+        canvas.setDocument(doc);
+        const auto point=canvas.boardToScreen({100,100}).toPoint();
+        canvas.setDocument(board());
+        QCOMPARE(canvas.boardToScreen({100,100}).toPoint(),point);
+        QTest::mouseClick(&canvas,Qt::LeftButton,Qt::NoModifier,point);
+        QVERIFY(canvas.selection() && canvas.selection()->kind==pt::PrimitiveKind::Pad && canvas.selection()->index==0);
+        canvas.setDocument(nullptr);
+        QVERIFY(canvas.accessibleDescription().isEmpty());
+        QCOMPARE(canvas.grab().toImage(),actual);
+    }
+    void documentNoticeFits_data() {
+        QTest::addColumn<bool>("library");
+        QTest::addColumn<int>("width");
+        for (bool library : {false,true}) {
+            for (int width : {360,402,742}) QTest::addRow("%s-%d",library?"lib":"pcb",width) << library << width;
+        }
+    }
+    void documentNoticeFits() {
+        QFETCH(bool,library);
+        QFETCH(int,width);
+        pt::BoardCanvas canvas;
+        canvas.resize(width,420);
+        auto doc=board();
+        if (library) doc->sourceContext=QStringLiteral("LIB 封装 TEST");
+        canvas.setDocument(doc);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        const auto size=canvas.size();
+        const auto point=canvas.boardToScreen({100,100}).toPoint();
+        const auto expected=library
+            ? QStringLiteral("LIB 只读预览 · 2 个图元 · 未放置到板图，不支持编辑或保存")
+            : QStringLiteral("当前工作副本 · 2 个图元 · 可另存为新 PCB · 轮廓近似，不可用于生产输出");
+        for (int pixels : {13,16}) {
+            auto font=canvas.font();font.setPixelSize(pixels);canvas.setFont(font);
+            const auto notice=canvas.documentNotice();
+            auto* node=QAccessible::queryAccessibleInterface(&canvas);
+            QVERIFY(node && node->isValid());
+            QCOMPARE(node->text(QAccessible::Name),QStringLiteral("板图工作区"));
+            QCOMPARE(node->role(),QAccessible::Client);
+            QCOMPARE(node->text(QAccessible::Description),expected);
+            QCOMPARE(QString(notice).replace(QLatin1Char('\n'),QStringLiteral(" · ")),expected);
+            const int available=width-32;
+            const auto fm=canvas.fontMetrics();
+            QCOMPARE(notice.contains(QLatin1Char('\n')),fm.horizontalAdvance(expected)>available);
+            const auto bounds=fm.boundingRect(QRect(0,0,available,canvas.height()),Qt::TextWordWrap,notice);
+            QVERIFY(bounds.width()<=available && bounds.height()+6<canvas.height());
+            QVERIFY(!canvas.grab().isNull());
+            QCOMPARE(canvas.size(),size);
+            QCOMPARE(canvas.boardToScreen({100,100}).toPoint(),point);
+        }
+        QTest::mouseClick(&canvas,Qt::LeftButton,Qt::NoModifier,point);
+        QVERIFY(canvas.selection() && canvas.selection()->kind==pt::PrimitiveKind::Pad && canvas.selection()->index==0);
+        canvas.setDocument(nullptr);
+        QVERIFY(canvas.documentNotice().isEmpty());
+        QVERIFY(canvas.accessibleDescription().isEmpty());
+    }
+    void accessibleNoticeFollowsDocument() {
+        pt::BoardCanvas canvas;
+        auto* node=QAccessible::queryAccessibleInterface(&canvas);
+        QVERIFY(node && node->isValid());
+        auto description=[&]{return node->text(QAccessible::Description);};
+        QVERIFY(description().isEmpty());
+        canvas.setDocument(board());
+        auto edited=board();
+        edited->pads.removeLast();
+        canvas.setDocument(edited,true);
+        QCOMPARE(description(),QStringLiteral("当前工作副本 · 1 个图元 · 可另存为新 PCB · 轮廓近似，不可用于生产输出"));
+        auto preview=board();
+        preview->sourceContext=QStringLiteral("LIB 封装 TEST");
+        connect(&canvas,&pt::BoardCanvas::selectionChanged,&canvas,[&]{
+            if (canvas.document()!=preview.get()) return;
+            QCOMPARE(description(),QStringLiteral("LIB 只读预览 · 2 个图元 · 未放置到板图，不支持编辑或保存"));
+            canvas.setDocument(nullptr);
+        });
+        canvas.setDocument(preview);
+        QVERIFY(!canvas.document());
+        QVERIFY(description().isEmpty());
+        canvas.setDocument(board());
+        QCOMPARE(description(),QStringLiteral("当前工作副本 · 2 个图元 · 可另存为新 PCB · 轮廓近似，不可用于生产输出"));
+    }
     void componentModelAndSourceIndexes() {
         pt::ComponentTableModel model; QCOMPARE(model.rowCount(),0);
         model.setDocument(board()); QCOMPARE(model.rowCount(),2); QCOMPARE(model.columnCount(),3);

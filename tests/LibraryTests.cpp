@@ -1,9 +1,14 @@
+#include "application/BoardEditSession.h"
+#include "application/NetlistMapping.h"
 #include "io/LegacyLibraryReader.h"
+#include "io/LegacyPcbReader.h"
+#include "io/LegacyPcbWriter.h"
 #include "ui/LibraryBrowser.h"
 #include "ui/MainWindow.h"
 #include "ui/BoardCanvas.h"
 #include "geometry/BoardGeometry.h"
 #include <QAction>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -76,6 +81,98 @@ private slots:
         QVERIFY(pt::primitiveDescription(b,{pt::PrimitiveKind::Pad,0}).contains(QStringLiteral("独立预览，未放置")));
         QCOMPARE(result.library->sourceBytes,bytes);
     }
+    void localLibraryAndAbsoluteInstance_data() {
+        QTest::addColumn<int>("turns"); QTest::addColumn<QByteArray>("records");
+        QTest::newRow("zero") << 0 << QByteArray("CA\n970 2050 50 1 10 7\nCP\n1090 2220 60 80 2 20 1 13\nP1\n");
+        QTest::newRow("quarter") << 1 << QByteArray("CA\n950 1970 50 2 10 7\nCP\n780 2090 80 60 2 20 1 13\nP1\n");
+        QTest::newRow("half") << 2 << QByteArray("CA\n1030 1950 50 4 10 7\nCP\n910 1780 60 80 2 20 1 13\nP1\n");
+        QTest::newRow("three-quarters") << 3 << QByteArray("CA\n1050 2030 50 8 10 7\nCP\n1220 1910 80 60 2 20 1 13\nP1\n");
+    }
+    void localLibraryAndAbsoluteInstance() {
+        QFETCH(int,turns); QFETCH(QByteArray,records);
+        auto body=allPrimitives().left(16)+allPrimitives().mid(32,32);
+        body[8]=1;
+        const auto bytes=library({{5,"ASYM",2,body},{0,"ASYM",1,track()}});
+        const auto lib=pt::LegacyLibraryReader::parse(bytes).library; QVERIFY(lib);
+        QCOMPARE(lib->entries.size(),2);
+        const auto& entry=lib->entries[1];
+        QCOMPARE(entry.name,lib->entries[0].name); QCOMPARE(entry.slot,5); QCOMPARE(entry.firstRecord,401);
+        QVERIFY(entry.preview); const auto& preview=*entry.preview;
+        QCOMPARE(preview.pads.size(),1); QCOMPARE(preview.arcs.size(),1);
+        QCOMPARE(preview.pads.first().source.byteOffset,6432);
+        const auto pcb="PCB FILE 4\nCOMP\nU1\nASYM\nTest\n1001 2002 10 0 1 7\n1010 2010 10 0 1 7\n1000 2000 1 2 77\n"
+            +records+"ENDCOMP\nENDPCB\n";
+        const auto doc=pt::LegacyPcbReader::parse(pcb).document; QVERIFY(doc);
+        QCOMPARE(doc->components.size(),1); QCOMPARE(doc->components.first().placement,77);
+        QCOMPARE(doc->texts.size(),1); QCOMPARE(doc->texts.first().position,QPointF(1010,2010));
+        // 锚点与转角是显式设计输入，不能从 placement 或包围框反推。
+        const auto placed=[&](QPointF local) {
+            auto p=local-QPointF(10,-20);
+            for (int i=0;i<turns;++i) p=QPointF(-p.y(),p.x());
+            return doc->components.first().origin+p;
+        };
+        QCOMPARE(doc->pads.size(),1); QCOMPARE(doc->arcs.size(),1);
+        const auto& pad=doc->pads.first(); const auto& local=preview.pads.first();
+        QCOMPARE(pad.center,placed(local.center)); QCOMPARE(pad.name,local.name);
+        QCOMPARE(pad.width,turns%2?local.height:local.width); QCOMPARE(pad.height,turns%2?local.width:local.height);
+        QCOMPARE(pad.drill,local.drill); QCOMPARE(pad.layer,local.layer); QCOMPARE(pad.planeFlags,local.planeFlags);
+        QCOMPARE(pad.source.component,0); QCOMPARE(pad.source.byteOffset,-1);
+        QCOMPARE(doc->arcs.first().center,placed(preview.arcs.first().center));
+        QCOMPARE(doc->arcs.first().quadrants,preview.arcs.first().quadrants<<turns);
+        QVERIFY(!pt::LegacyPcbWriter::prepare(preview,preview).succeeded());
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*doc,*doc).bytes,pcb);
+        QCOMPARE(lib->sourceBytes,bytes);
+    }
+    void instancePinsAndRejectedReplacementPreserveHistory() {
+        const QByteArray pcb="PCB FILE 4\nFT\n0 0 30 0 12 1\nCOMP\nU1\nASYM\nTest\n0 1 10 0 1 7\n2 3 10 0 1 7\n1000 2000 2 2 77\n"
+            "CP\n800 2000 40 40 1 0 1 1\nP2\nCP\n780 2090 82 60 2 20 1 13\nP1\nCT\n0 0 30 0 12 1\nENDCOMP\n"
+            "NETDEF\nZ\n(\nU1-P1\n)\nNETDEF\nA\n(\nU1-P2\n)\nENDPCB\n";
+        const auto doc=pt::LegacyPcbReader::parse(pcb).document; QVERIFY(doc && doc->embeddedNetlist);
+        const auto mapping=pt::mapNetlist(*doc->embeddedNetlist,doc.get());
+        QCOMPARE(mapping.nets[0].uniquePads,QList<qsizetype>({1}));
+        QCOMPARE(mapping.nets[1].uniquePads,QList<qsizetype>({0}));
+        pt::BoardEditSession session; session.reset(doc);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track,0},session.revision()));
+        QVERIFY(session.undo()); QVERIFY(session.canRedo());
+        const auto snapshot=session.document(); const auto revision=session.revision();
+        QVERIFY(!session.moveTrack({pt::PrimitiveKind::Track,1},revision,{10,0}));
+        auto candidate=*snapshot; candidate.pads[1].width=80;
+        QCOMPARE(pt::mapNetlist(*doc->embeddedNetlist,&candidate).resolved,2);
+        QVERIFY(!pt::LegacyPcbWriter::prepare(*doc,candidate).succeeded());
+        candidate.pads[1].name=QStringLiteral("P2");
+        const auto conflict=pt::mapNetlist(*doc->embeddedNetlist,&candidate);
+        QCOMPARE(conflict.missing,1); QCOMPARE(conflict.ambiguous,1);
+        QVERIFY(conflict.nets[0].uniquePads.isEmpty()); QVERIFY(conflict.nets[1].uniquePads.isEmpty());
+        QCOMPARE(session.document(),snapshot); QCOMPARE(session.revision(),revision);
+        QCOMPARE(snapshot->pads[1].width,82); QVERIFY(!session.dirty()); QVERIFY(session.redo());
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*doc,*session.document()).bytes,
+                 QByteArray(pcb).replace("FT\n0 0 30 0 12 1\n",""));
+    }
+    void equalDisplayNamesKeepSeparateSlotsAndRawBytes() {
+        auto first = allPrimitives();
+        first.replace("P1", QByteArray::fromHex("c3a9"));
+        const auto bytes = library({{5, QByteArray::fromHex("82"), 6, first},
+                                    {0, QByteArray::fromHex("83"), 1, track()}});
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("器件库.lib")));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes), bytes.size()); file.close();
+        const auto result = pt::LegacyLibraryReader::readFile(file.fileName());
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        const auto& lib = *result.library;
+        QCOMPARE(lib.sourceBytes, bytes);
+        QVERIFY(lib.warnings.join('\n').contains(QStringLiteral("代码页")));
+        QCOMPARE(lib.entries.size(), 2);
+        const QString replacement(1, QChar::ReplacementCharacter);
+        QCOMPARE(lib.entries[0].name, replacement); QCOMPARE(lib.entries[1].name, replacement);
+        QCOMPARE(lib.entries[0].slot, 0); QCOMPARE(lib.entries[1].slot, 5);
+        QCOMPARE(lib.entries[0].nameBytes,QByteArray::fromHex("83"));
+        QCOMPARE(lib.entries[1].nameBytes,QByteArray::fromHex("82"));
+        QVERIFY(lib.entries[0].preview); QVERIFY(lib.entries[1].preview);
+        QCOMPARE(lib.entries[0].preview->primitiveCount(), 1);
+        QCOMPARE(lib.entries[1].preview->primitiveCount(), 6);
+        QCOMPARE(lib.entries[1].preview->pads.first().name, replacement.repeated(2));
+        QVERIFY(lib.entries[1].preview->warnings.join('\n').contains(QStringLiteral("代码页")));
+    }
     void directoryOrderIsNotPhysicalOrder() {
         const auto result=pt::LegacyLibraryReader::parse(library({{5,"FIRST",1,track()},{0,"SECOND",1,track()}}));
         QVERIFY(result.succeeded());
@@ -123,6 +220,66 @@ private slots:
         QVERIFY(result.succeeded()); QVERIFY(!result.library->entries[0].preview); QVERIFY(!result.library->entries[0].error.isEmpty());
         QVERIFY(result.library->entries[1].preview);
     }
+    void entryErrorLocatesRecordNotJustStart_data() {
+        QTest::addColumn<int>("offset"); QTest::addColumn<int>("value");
+        QTest::newRow("via-first-byte") << 112 << 13;
+        QTest::newRow("via-flag-zero") << 120 << 0;
+        QTest::newRow("via-flag-high") << 120 << 255;
+        QTest::newRow("via-reserved") << 121 << 1;
+        QTest::newRow("text-direction") << 89 << 20;
+        QTest::newRow("text-continuation") << 97 << 4;
+        QTest::newRow("pad-shape") << 44 << 6;
+        QTest::newRow("pad-name-length") << 50 << 14;
+        QTest::newRow("pad-name-control") << 51 << 1;
+        QTest::newRow("missing-via") << -1 << 0;
+        QTest::newRow("missing-text-continuation") << -2 << 0;
+    }
+    void entryErrorLocatesRecordNotJustStart() {
+        QFETCH(int,offset); QFETCH(int,value);
+        auto body=allPrimitives();
+        if (offset<0) body.chop(-offset*16);
+        else body[offset]=char(value);
+        const auto bytes=library({{5,"P%1",6,body},{0,"GOOD",1,track()}});
+        const auto result=pt::LegacyLibraryReader::parse(bytes); QVERIFY(result.succeeded());
+        const auto& bad=result.library->entries.last(); QVERIFY(!bad.preview);
+        QCOMPARE(bad.endRecord,0u); QVERIFY(result.library->entries.first().preview);
+        QCOMPARE(result.library->sourceBytes,bytes);
+        const auto recordNumber=401+(offset<0 ? body.size() : offset)/16;
+        const auto location=QStringLiteral("%1 %2（字节偏移 0x%3）").arg(
+            offset<0 ? QStringLiteral("读取上界") : QStringLiteral("出错记录"),
+            QString::number(recordNumber),QString::number(recordNumber*16,16));
+        QVERIFY2(bad.error.contains(location),qPrintable(bad.error));
+        if (offset<0) QVERIFY(!bad.error.contains(QStringLiteral("出错记录")));
+        QVERIFY(bad.error.startsWith(QStringLiteral("封装 P%1（起始记录 401）")));
+    }
+    void rawPlaneAndTextVariants_data() {
+        QTest::addColumn<int>("plane"); QTest::addColumn<int>("direction");
+        for (int plane:{0,1,2,255}) for (int direction:{0,1,2,3,16,17,18,19})
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(plane).arg(direction))) << plane << direction;
+    }
+    void rawPlaneAndTextVariants() {
+        QFETCH(int,plane); QFETCH(int,direction);
+        auto body=allPrimitives(); body[45]=char(plane); body[89]=char(direction);
+        const auto bytes=library({{1,"ALL",6,body}});
+        const auto result=pt::LegacyLibraryReader::parse(bytes); QVERIFY(result.succeeded());
+        const auto doc=result.library->entries.first().preview; QVERIFY(doc);
+        QCOMPARE(doc->pads.first().planeFlags,plane); QCOMPARE(doc->pads.first().source.byteOffset,6448);
+        const auto& text=doc->texts.first(); QCOMPARE(text.direction,direction%4);
+        QCOMPARE(text.mirrored,direction>=16); QCOMPARE(text.source.byteOffset,6496);
+        QCOMPARE(doc->vias.first().source.byteOffset,6528);
+        QCOMPARE(result.library->sourceBytes,bytes);
+    }
+    void entryLimitIsNotAnInvalidRecord() {
+        const auto oversized=pt::LegacyLibraryReader::parse(library({{0,"TOO_BIG",20001,track()}}));
+        QVERIFY(oversized.succeeded());
+        const auto& error=oversized.library->entries.first().error;
+        QVERIFY(error.contains(QStringLiteral("20000")));
+        QVERIFY(!error.contains(QStringLiteral("出错记录"))); QVERIFY(!error.contains(QStringLiteral("读取上界")));
+        const auto shortLib=pt::LegacyLibraryReader::parse(library({{0,"END",2,track()}}));
+        QVERIFY(shortLib.succeeded()); const auto& entry=shortLib.library->entries.first();
+        QVERIFY(!entry.preview); QCOMPARE(entry.endRecord,0u);
+        QVERIFY(entry.error.contains(QStringLiteral("读取上界 402（字节偏移 0x1920）")));
+    }
     void directoryFlagsAndStringOverflowAreVisibleErrors() {
         auto bytes=library({{0,"OWN_TEST",6,allPrimitives()}}); bytes[38]=1;
         auto result=pt::LegacyLibraryReader::parse(bytes); QVERIFY(result.succeeded()); QVERIFY(!result.library->entries[0].preview);
@@ -136,6 +293,98 @@ private slots:
         const auto single=pt::LegacyLibraryReader::parse(library({{0,"A",20001,track()}}));
         QVERIFY(single.succeeded()); QVERIFY(!single.library->entries[0].preview); QVERIFY(single.library->entries[0].error.contains(QStringLiteral("20000")));
     }
+    void unallocatedInvalidLengthsAreNotNames_data() {
+        QTest::addColumn<int>("length"); QTest::addColumn<int>("retained");
+        QTest::newRow("empty") << 0 << 0;
+        QTest::newRow("last-valid") << 15 << 1;
+        QTest::newRow("over-capacity") << 16 << 0;
+        QTest::newRow("byte-max") << 255 << 0;
+    }
+    void unallocatedInvalidLengthsAreNotNames() {
+        QFETCH(int,length); QFETCH(int,retained);
+        auto bytes=library({});
+        bytes[18]=char(length); bytes.replace(19,15,"ABCDEFGHIJKLMNO"); putWord(bytes,34,3);
+        const auto lib=pt::LegacyLibraryReader::parse(bytes).library; QVERIFY(lib);
+        QCOMPARE(lib->unallocatedSlots,200); QVERIFY(lib->entries.isEmpty());
+        QCOMPARE(lib->retainedNameSlots,retained); QCOMPARE(lib->sourceBytes,bytes);
+        QCOMPARE(lib->invalidUnallocatedNameLengths,length>15?1:0);
+    }
+    void cliAccountsForContinuationsAndUnclaimedRecords() {
+        auto body=allPrimitives(); body[3*16+15]='\x82'; body[6*16+15]='\x83';
+        const QByteArray gap(16,'\xa5');
+        auto bytes=library({{5,"SAME",6,body+gap},{0,"SAME",1,track()+gap}});
+        bytes.insert(6416,gap); putWord(bytes,16+5*32+20,402); putWord(bytes,16+20,411);
+        bytes[16+17]='\x84';
+        QTemporaryDir dir; QVERIFY(dir.isValid()); QFile file(dir.filePath(QStringLiteral("ranges.lib")));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        const auto executable=QStandardPaths::findExecutable(QStringLiteral("pt-library-check"),{QCoreApplication::applicationDirPath()});
+        QVERIFY(!executable.isEmpty()); QProcess process; process.start(executable,{file.fileName()});
+        QVERIFY(process.waitForFinished(10000)); QCOMPARE(process.exitCode(),0);
+        const auto reports=QJsonDocument::fromJson(process.readAllStandardOutput()).array(); QCOMPARE(reports.size(),1);
+        const auto report=reports.first().toObject(); QCOMPARE(report["primitives"].toInt(),7);
+        const auto ranges=report["data_record_ranges"].toArray(); QCOMPARE(ranges.size(),5);
+        const int boundaries[]={401,402,410,411,412,413}, slots1[]={0,6,0,1,0};
+        for (int i=0;i<5;++i) {
+            const auto range=ranges[i].toObject();
+            QCOMPARE(range["first_record"].toInt(),boundaries[i]);
+            QCOMPARE(range["end_record"].toInt(),boundaries[i+1]);
+            QCOMPARE(range["slot"].toInt(-1),slots1[i]);
+            const auto slice=bytes.mid(boundaries[i]*16,(boundaries[i+1]-boundaries[i])*16);
+            QCOMPARE(range["sha256"].toString().toLatin1(),QCryptographicHash::hash(slice,QCryptographicHash::Sha256).toHex());
+        }
+        QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),bytes);
+    }
+    void literalSlotNameAndPathAreNotFormatStrings() {
+        const auto bytes=library({{5,"P%1%2",1,track()}});
+        QTemporaryDir dir; QVERIFY(dir.isValid()); QFile file(dir.filePath(QStringLiteral("test%1.lib")));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        pt::LibraryBrowser browser; QVERIFY(browser.loadLibrary(file.fileName()));
+        auto* list=browser.findChild<QListWidget*>(QStringLiteral("libraryEntries"));
+        auto* details=browser.findChild<QPlainTextEdit*>(QStringLiteral("libraryDetails"));
+        auto* status=browser.findChild<QLabel*>(QStringLiteral("libraryStatus"));
+        QVERIFY(list && details && status); QCOMPARE(list->count(),1);
+        QCOMPARE(list->item(0)->text(),QStringLiteral("P%1%2  [槽 6]"));
+        QVERIFY(details->toPlainText().contains(QStringLiteral("封装：P%1%2\n目录槽：6\n起始记录：401")));
+        QVERIFY(status->text().contains(QStringLiteral("test%1.lib")));
+        const auto broken=pt::LegacyLibraryReader::parse(library({{5,"P%1%2",1,record(1,99)}}));
+        QVERIFY(broken.succeeded());
+        QVERIFY(broken.library->entries.first().error.startsWith(QStringLiteral("封装 P%1%2（起始记录 401）")));
+    }
+    void encodingSummary_data() {
+        QTest::addColumn<QByteArray>("a"); QTest::addColumn<QByteArray>("b");
+        QTest::addColumn<int>("high"); QTest::addColumn<int>("collisions");
+        QTest::newRow("ascii-duplicate") << QByteArray("ABC") << QByteArray("ABC") << 0 << 0;
+        QTest::newRow("same-high") << QByteArray::fromHex("82") << QByteArray::fromHex("82") << 2 << 0;
+        QTest::newRow("distinct-high") << QByteArray::fromHex("82") << QByteArray::fromHex("83") << 2 << 1;
+        QTest::newRow("different-length") << QByteArray::fromHex("82") << QByteArray::fromHex("c3a9") << 3 << 0;
+        QTest::newRow("mixed") << QByteArray::fromHex("41c3a9") << QByteArray::fromHex("41e981") << 4 << 1;
+        QTest::newRow("different-prefix") << QByteArray::fromHex("4182") << QByteArray::fromHex("6183") << 2 << 0;
+        QTest::newRow("full") << QByteArray(15,'\x80') << QByteArray(15,'\xff') << 30 << 1;
+    }
+    void encodingSummary() {
+        QFETCH(QByteArray,a); QFETCH(QByteArray,b); QFETCH(int,high); QFETCH(int,collisions);
+        auto body=allPrimitives();
+        body.replace(48,16,stringRecord(4,QByteArray::fromHex("c3a9")));
+        body.replace(96,16,stringRecord(7,QByteArray(13,'\xff')));
+        body[63]='\xff';
+        auto bytes=library({{199,a,6,body},{0,b,1,track()}});
+        // 无指针目录残留、Pascal 尾部和未引用的数据都不是有效字符串。
+        bytes[50]=1; bytes[51]='\x80'; putWord(bytes,66,1);
+        bytes+=stringRecord(7,QByteArray(13,'\xff'));
+        QTemporaryDir dir; QVERIFY(dir.isValid()); QFile file(dir.filePath(QStringLiteral("混合%1.lib")));
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        const auto exe=QStandardPaths::findExecutable(QStringLiteral("pt-library-check"),{QCoreApplication::applicationDirPath()});
+        QVERIFY(!exe.isEmpty()); QProcess process; process.start(exe,{file.fileName()});
+        QVERIFY(process.waitForFinished(10000)); QCOMPARE(process.exitCode(),0);
+        const auto reports=QJsonDocument::fromJson(process.readAllStandardOutput()).array(); QCOMPARE(reports.size(),1);
+        const auto summary=reports.first().toObject()["encoding_summary"].toObject();
+        QCOMPARE(summary["directory_high_bytes"].toInt(-1),high);
+        QCOMPARE(summary["display_collision_groups"].toInt(-1),collisions);
+        QCOMPARE(summary["pad_name_high_bytes"].toInt(-1),2);
+        QCOMPARE(summary["text_high_bytes"].toInt(-1),13);
+        QCOMPARE(summary.size(),4);
+        QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),bytes);
+    }
     void diagnosticToolDistinguishesPartialAndInvalidLibraries() {
         QTemporaryDir directory; const auto path=directory.filePath(QStringLiteral("fixture.lib"));
         QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); file.write(library({{0,"BAD",1,record(1,99)},{1,"GOOD",1,track()}})); file.close();
@@ -145,11 +394,16 @@ private slots:
         const auto output=QJsonDocument::fromJson(process.readAllStandardOutput()); QVERIFY(output.isArray()); QVERIFY(!output.array().isEmpty());
         const auto report=output.array().first().toObject();
         QCOMPARE(report.value(QStringLiteral("previewable")).toInt(),1); QCOMPARE(report.value(QStringLiteral("problems")).toArray().size(),1);
+        QVERIFY(report["data_record_ranges"].isNull());
+        const auto summary=report["encoding_summary"].toObject();
+        QCOMPARE(summary["directory_high_bytes"].toInt(-1),0);
+        QVERIFY(summary["pad_name_high_bytes"].isNull()); QVERIFY(summary["text_high_bytes"].isNull());
         QVERIFY(file.open(QIODevice::WriteOnly)); file.write("invalid"); file.close();
         process.start(executable,{path});
         QVERIFY(process.waitForFinished(10000)); QCOMPARE(process.exitCode(),1);
         const auto invalidOutput=QJsonDocument::fromJson(process.readAllStandardOutput()); QVERIFY(invalidOutput.isArray()); QVERIFY(!invalidOutput.array().isEmpty());
         QVERIFY(invalidOutput.array().first().toObject().contains(QStringLiteral("error")));
+        QVERIFY(!invalidOutput.array().first().toObject().contains("encoding_summary"));
     }
 
     void browserFiltersAndClearsStalePreview() {

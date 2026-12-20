@@ -22,20 +22,20 @@ int main(int argc, char* argv[]) {
     if (parser.positionalArguments().size() > 1) parser.showHelp(2);
     pt::MainWindow window;
     window.show();
+    const auto netlistPath = parser.value(QStringLiteral("netlist"));
     if (!parser.positionalArguments().isEmpty()) {
         const auto path = parser.positionalArguments().first();
-        QTimer::singleShot(0, &window, [&window, path] { window.requestOpenFile(path); });
+        const bool withNetlist = parser.isSet(QStringLiteral("netlist"));
+        QTimer::singleShot(0, &window, [&window, path, withNetlist, netlistPath] {
+            if (withNetlist) window.requestOpenFileWithNetlist(path, netlistPath);
+            else window.requestOpenFile(path);
+        });
     }
     if (parser.isSet(QStringLiteral("library"))) {
         const auto path=parser.value(QStringLiteral("library"));
         QTimer::singleShot(0,&window,[&window,path] { window.openLibrary(path); });
     }
-    if (parser.isSet(QStringLiteral("netlist"))) {
-        const auto path=parser.value(QStringLiteral("netlist"));
-        if (parser.positionalArguments().isEmpty()) QTimer::singleShot(0,&window,[&window,path] { window.openNetlist(path); });
-        else QObject::connect(&window,&pt::MainWindow::boardLoadFinished,&window,[&window,path](bool success) {
-            if (success) window.openNetlist(path);
-        },Qt::SingleShotConnection);
-    }
+    if (parser.positionalArguments().isEmpty() && parser.isSet(QStringLiteral("netlist")))
+        QTimer::singleShot(0, &window, [&window, netlistPath] { window.openNetlist(netlistPath); });
     return app.exec();
 }

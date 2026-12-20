@@ -1,3 +1,4 @@
+#include "FileDialogTestEnvironment.h"
 #include "application/BoardEditSession.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
@@ -21,6 +22,10 @@
 #include <QTimer>
 #include <QtTest/QTest>
 #include <limits>
+#include <array>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 namespace {
 QByteArray fixture() {
@@ -59,6 +64,31 @@ private slots:
         const auto result = pt::LegacyPcbWriter::prepare(*loaded.document, *loaded.document);
         QVERIFY2(result.succeeded(), qPrintable(result.error)); QCOMPARE(result.bytes, bytes);
     }
+    void freeTextRebasesWithoutTruncation_data() {
+        QTest::addColumn<int>("direction");
+        for (int code:{0,1,2,3,16,17,18,19}) QTest::newRow(QByteArray::number(code).constData()) << code;
+    }
+    void freeTextRebasesWithoutTruncation() {
+        QFETCH(int,direction);
+        const QByteArray prefix="PCB FILE 4\n", line="FT\n-1 0 9 0 10 1\n";
+        const QByteArray header=" FS\r\n-000 +01 10 "+QByteArray::number(direction)+" 2 7\n";
+        const auto first=header+QByteArray(80,' ')+"Z\r\n";
+        const auto rest=header+QByteArray(31,'A')+" \x82\n"+header+"ENDPCB\nENDPCB\x1a";
+        const auto input=prefix+line+first+line+rest;
+        const auto original=pt::LegacyPcbReader::parse(input); QVERIFY(original.succeeded());
+        pt::BoardEditSession session; session.reset(original.document);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track,0},session.revision()));
+        QVERIFY(session.moveTrack({pt::PrimitiveKind::Track,0},session.revision(),{1000,0}));
+        const auto result=pt::LegacyPcbWriter::prepare(*original.document,*session.document());
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        QCOMPARE(result.bytes,prefix+first+"FT\n999 0 1009 0 10 1\n"+rest);
+        const auto reopened=pt::LegacyPcbReader::parse(result.bytes); QVERIFY(reopened.succeeded());
+        const auto& texts=reopened.document->texts; QCOMPARE(texts.size(),3);
+        QCOMPARE(texts[0].value,QString(80,' ')+"Z"); QCOMPARE(texts[1].value,QString(31,'A')+" "+QChar(QChar::ReplacementCharacter));
+        QCOMPARE(texts[2].value,QString("ENDPCB"));
+        for (const auto& text:texts) { QCOMPARE(text.direction,direction&3); QCOMPARE(text.mirrored,direction>=16); }
+        QCOMPARE(original.document->sourceBytes,input);
+    }
     void movementAndDeletionPreserveAllUnmodifiedBytes() {
         const auto original = pt::LegacyPcbReader::parse(fixture()).document; QVERIFY(original);
         pt::BoardEditSession session; session.reset(original);
@@ -79,6 +109,93 @@ private slots:
         QCOMPARE(original->sourceBytes, fixture());
         QVERIFY(session.undo()); QVERIFY(session.undo());
         QCOMPARE(pt::LegacyPcbWriter::prepare(*original,*session.document()).bytes, fixture());
+    }
+    void physicalBlankLinesPreserveBytesAndLoadedIdentity() {
+        const QByteArray header = "PCB FILE 4\r\n";
+        const QByteArray blanks(100000, '\n');
+        const QByteArray firstFree = " FT \r\n10 20 30 40 5 1\r\n";
+        const QByteArray component = "COMP\nU1\nDIP\nFT\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
+            "CT\n0 0 100 0 10 1\nENDCOMP\n";
+        const QByteArray secondFree = "FT\n70 80 90 100 6 6\n";
+        const QByteArray thirdTag = "\tFT  \r\n";
+        const QByteArray thirdValues = "\t00100  200\t300 400  10 6  +0042 \r\n";
+        const QByteArray movedValues = "\t105  193\t305 393  10 6  +0042 \r\n";
+        const QByteArray fourthFree = "FT\n500 600 700 800 9 1\n";
+        const QByteArray netdef = "NETDEF\r\nGND\r\n[\r\nmetadata untouched\r\n]\r\n(\r\nU1-1\r\n)\r\n";
+        const QByteArray beforeComponent = header + blanks;
+        const QByteArray betweenRecords = "\r\n \t\r\n" + blanks;
+        // DOS EOF 前后的空白都必须随原记录逐字保留。
+        const QByteArray trailer = netdef + "\r\nENDPCB\r\n" + blanks + "\x1a \t\r\n\n";
+        const QByteArray raw = beforeComponent + firstFree + betweenRecords + component + secondFree
+            + betweenRecords + thirdTag + thirdValues + fourthFree + trailer;
+        const auto loaded = pt::LegacyPcbReader::parse(raw);
+        QVERIFY2(loaded.succeeded(), qPrintable(loaded.error));
+        const auto& original = *loaded.document;
+        QCOMPARE(original.tracks.size(), 5);
+        const auto unchanged = pt::LegacyPcbWriter::prepare(original, original);
+        QVERIFY2(unchanged.succeeded(), qPrintable(unchanged.error));
+        QCOMPARE(unchanged.bytes, raw);
+
+        pt::BoardEditSession session;
+        session.reset(loaded.document);
+        QVERIFY(session.moveTrack({pt::PrimitiveKind::Track, 3}, session.revision(), {5, -7}));
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 2}, session.revision()));
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        const auto result = pt::LegacyPcbWriter::prepare(original, *session.document());
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        QCOMPARE(result.bytes, beforeComponent + betweenRecords + component + betweenRecords
+            + thirdTag + movedValues + fourthFree + trailer);
+        const auto reopened = pt::LegacyPcbReader::parse(result.bytes);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        QCOMPARE(reopened.document->tracks.size(), 3);
+        QCOMPARE(reopened.document->tracks[0].source.component, 0);
+        QCOMPARE(reopened.document->tracks[1].start, QPointF(105, 193));
+        QCOMPARE(reopened.document->tracks[1].extra, std::optional<int>(42));
+        const qsizetype lines[] = {original.tracks[1].source.line - 2,
+            original.tracks[3].source.line - 4, original.tracks[4].source.line - 4};
+        for (qsizetype i = 0; i < reopened.document->tracks.size(); ++i) {
+            QCOMPARE(reopened.document->tracks[i].source.line, lines[i]);
+            QCOMPARE(reopened.document->tracks[i].identity, pt::TrackIdentity::loaded(lines[i]));
+        }
+        QCOMPARE(reopened.document->embeddedNetlist->nets.first().metadata,
+            original.embeddedNetlist->nets.first().metadata);
+        QCOMPARE(original.sourceBytes, raw);
+    }
+    void componentBlocksStayExactAcrossRebase_data() {
+        QTest::addColumn<QByteArray>("change");
+        for (const auto* key:{"control","pin-byte","hidden-style","corner-order","owner","member-line","mirror","placement"})
+            QTest::newRow(key) << QByteArray(key);
+    }
+    void componentBlocksStayExactAcrossRebase() {
+        QFETCH(QByteArray,change);
+        const QByteArray first="COMP\r\nU1\nDIP\n\x82\n+000 2 10 17 1 7\n0 3 10 0 1 7\n0 0 2 2 2\n"
+            "CP\n0 0 62 120 1 30 1 13\n\x83\nCF\n4 6 2 1 1\nCS\n0 0 10 17 1 7\nCT\n\t\nENDCOMP\n";
+        const auto second=QByteArray(first).replace("+000","-000").replace('\x83','\x84');
+        const QByteArray prefix="PCB FILE 4\n", trailer="ENDPCB\x1a";
+        const auto bytes=prefix+"FT\n0 0 9 0 12 1\n"+first+"FT\n0 0 99 0 12 1\n"+second+trailer;
+        const auto original=pt::LegacyPcbReader::parse(bytes).document; QVERIFY(original);
+        auto current=*original; current.tracks.removeFirst();
+        current.tracks[0].start.rx()+=100; current.tracks[0].end.rx()+=100;
+        if (change=="pin-byte") current.sourceBytes.replace('\x83','\x84');
+        if (change=="hidden-style") current.sourceBytes.replace("+000","-000");
+        if (change=="corner-order") current.sourceBytes.replace("4 6 2 1 1","2 1 4 6 1");
+        if (change=="owner") current.pads[0].source.component=1;
+        if (change=="member-line") current.pads[0].source.line=current.pads[1].source.line;
+        if (change=="mirror") current.texts[0].mirrored=false;
+        if (change=="placement") ++current.components[1].placement;
+        QTemporaryDir dir; QVERIFY(dir.isValid()); const auto target=dir.filePath("test.pcb");
+        const auto result=pt::LegacyPcbWriter::saveAs(target,*original,current);
+        if (change=="control") {
+            QVERIFY2(result.succeeded(),qPrintable(result.error));
+            QCOMPARE(read(target),prefix+first+"FT\n100 0 199 0 12 1\n"+second+trailer);
+            const auto parsed=pt::LegacyPcbReader::readFileWithLayout(target); QVERIFY(parsed.succeeded());
+            QCOMPARE(parsed.layout.components.size(),2); QCOMPARE(parsed.layout.components[1].topLevelIndex,2);
+            QCOMPARE(parsed.document->pads[0].name,parsed.document->pads[1].name);
+        } else {
+            QVERIFY(!result.succeeded()); QVERIFY(result.bytes.isEmpty()); QVERIFY(result.sha256.isEmpty());
+            QVERIFY(!QFile::exists(target));
+        }
+        QCOMPARE(original->sourceBytes,bytes);
     }
     void rejectsUnsupportedOrForgedEdits_data() {
         QTest::addColumn<QString>("mode");
@@ -187,6 +304,37 @@ private slots:
         QVERIFY(!pt::LegacyPcbWriter::saveAs({},*original,*session.document()).succeeded());
         QVERIFY(QDir(directory.path()).entryList({".pt-renew-*"},QDir::Files|QDir::Hidden).isEmpty());
     }
+    void concurrentSaveAsCannotReplaceWinner() {
+        QTemporaryDir directory;QVERIFY(directory.isValid());
+        QByteArray raw="PCB FILE 4\r\n";
+        for(int i=0;i<12000;++i)raw+="FT\r\n"+QByteArray::number(i*20)+" 100 "+QByteArray::number(i*20+10)+" 500 10 1 42\r\n";
+        raw+="ENDPCB\r\n";
+        const auto input=directory.filePath("input.pcb");QVERIFY(write(input,raw));
+        const auto original=pt::LegacyPcbReader::readFile(input).document;QVERIFY(original);
+        auto current=*original;current.tracks[0].start.rx()+=1;current.tracks[0].end.rx()+=1;
+        for(int round=0;round<4;++round){
+            const auto destination=directory.filePath(QStringLiteral("competing-%1.pcb").arg(round));
+            std::mutex mutex;std::condition_variable readyCondition,startCondition;int ready=0;bool start=false;
+            std::array<pt::BoardWriteResult,2> results;
+            std::array<std::thread,2> workers;
+            for(int i=0;i<2;++i)workers[i]=std::thread([&,i]{
+                {std::unique_lock<std::mutex> lock(mutex);++ready;readyCondition.notify_one();startCondition.wait(lock,[&]{return start;});}
+                results[i]=pt::LegacyPcbWriter::saveAs(destination,*original,current);
+            });
+            {std::unique_lock<std::mutex> lock(mutex);readyCondition.wait(lock,[&]{return ready==2;});start=true;}
+            startCondition.notify_all();for(auto& worker:workers)worker.join();
+            const int successes=int(results[0].succeeded())+int(results[1].succeeded());
+            QCOMPARE(successes,1);
+            const int winner=results[0].succeeded()?0:1;
+            QVERIFY(results[1-winner].error.contains(QStringLiteral("已存在"))
+                || results[1-winner].error.contains(QStringLiteral("无法发布")));
+            QCOMPARE(read(destination),results[winner].bytes);
+            const auto reopened=pt::LegacyPcbReader::readFile(destination);QVERIFY(reopened.succeeded());
+            QCOMPARE(reopened.document->tracks.first().start,current.tracks.first().start);
+            QVERIFY(QDir(directory.path()).entryList({".pt-renew-*"},QDir::Files|QDir::Hidden).isEmpty());
+            QCOMPARE(read(input),raw);
+        }
+    }
     void failedPublishRemovesTemporaryAndPreservesInputs() {
         QTemporaryDir directory; const auto input=directory.filePath("input.pcb"); QVERIFY(write(input,fixture()));
         const auto original=pt::LegacyPcbReader::readFile(input).document; QVERIFY(original);
@@ -215,6 +363,31 @@ private slots:
         QVERIFY(session.dirty()); QVERIFY(!session.canRedo());
         QVERIFY(session.undo()); QVERIFY(session.dirty());
         session.markSaved(); QVERIFY(!session.dirty());
+    }
+    void literalPathsKeepBothSizesAndDigests_data() {
+        QTest::addColumn<bool>("source");
+        QTest::newRow("input") << true;
+        QTest::newRow("output") << false;
+    }
+    void literalPathsKeepBothSizesAndDigests() {
+        QFETCH(bool,source);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto input=dir.filePath(source?"in%1%2.pcb":"in.pcb");
+        const auto output=dir.filePath(source?"out.pcb":"out%1%2.pcb");
+        QVERIFY(write(input,fixture()));
+        pt::MainWindow window; QVERIFY(window.inspectFile(input));
+        auto* canvas=window.findChild<pt::BoardCanvas*>(QStringLiteral("boardCanvas"));
+        QVERIFY(canvas && canvas->focusPrimitive({pt::PrimitiveKind::Track,0}));
+        QVERIFY(window.deleteSelectedTrack()); QVERIFY(window.saveAsFile(output));
+        const auto bytes=read(output); QVERIFY(!bytes.isEmpty() && bytes.size()<fixture().size());
+        const auto digest=[](const QByteArray& raw) { return QString::fromLatin1(QCryptographicHash::hash(raw,QCryptographicHash::Sha256).toHex()); };
+        const auto* info=window.findChild<QPlainTextEdit*>(QStringLiteral("fileInfoText")); QVERIFY(info);
+        const auto text=info->toPlainText();
+        QVERIFY(text.contains(QStringLiteral("文件：")+input+QLatin1Char('\n')));
+        QVERIFY(text.contains(QStringLiteral("原输入大小：%1 字节\n原输入 SHA-256：\n%2").arg(fixture().size()).arg(digest(fixture()))));
+        QVERIFY(text.contains(QStringLiteral("最近另存为：")+output+QLatin1Char('\n')));
+        QVERIFY(text.contains(QStringLiteral("已写出大小：%1 字节\n已写出 SHA-256：\n%2").arg(bytes.size()).arg(digest(bytes))));
+        QCOMPARE(read(input),fixture());
     }
     void windowSaveKeepsHistoryAndFailedSaveKeepsDirty() {
         QTemporaryDir directory; const auto input=directory.filePath("input.pcb"); QVERIFY(write(input,fixture()));
@@ -329,10 +502,11 @@ private slots:
     }
 };
 
-int main(int argc,char** argv) {
-    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-    QApplication app(argc,argv);
+int main(int argc, char** argv) {
+    pt::test::FileDialogTestEnvironment environment;
+    if (!environment.initialize(argc, argv)) return 2;
     WritingTests tests;
-    return QTest::qExec(&tests,argc,argv);
+    return QTest::qExec(&tests, argc, argv);
 }
+
 #include "WritingTests.moc"

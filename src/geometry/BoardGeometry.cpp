@@ -4,6 +4,7 @@
 #include <QFontMetricsF>
 #include <QPainterPathStroker>
 #include <QTransform>
+#include <algorithm>
 #include <cmath>
 
 namespace pt {
@@ -22,6 +23,45 @@ bool valid(const BoardDocument& board, PrimitiveId id) {
 }
 QRectF centered(const QPointF& point, qreal width, qreal height) {
     return {point.x()-width/2, point.y()-height/2, width, height};
+}
+qreal segmentDistance(QPointF point, QPointF a, QPointF b) {
+    const auto delta=b-a;
+    const auto squared=QPointF::dotProduct(delta,delta);
+    const auto t=squared>0 ? std::clamp(QPointF::dotProduct(point-a,delta)/squared,0.0,1.0) : 0.0;
+    const auto offset=point-(a+t*delta);
+    return std::hypot(offset.x(),offset.y());
+}
+qreal padRadius(const Pad& pad) {
+    const auto minor=qMin(pad.width,pad.height);
+    return pad.shape==1 ? minor/2.0 : pad.shape==4 ? minor/4.0 : 0.0;
+}
+const qreal bevelFraction=1.0-1.0/std::sqrt(2.0);
+
+bool padHit(const Pad& pad, QPointF point, qreal tolerance) {
+    const qreal x=std::abs(point.x()-pad.center.x()), y=std::abs(point.y()-pad.center.y());
+    const qreal w=pad.width/2.0, h=pad.height/2.0;
+    if (pad.shape==3) {
+        const qreal dx=pad.width*bevelFraction, dy=pad.height*bevelFraction;
+        // 折到第一象限。投影越过斜边端点时，最近点可能是端点而非延长线上的垂足。
+        if (x<=w-dx) return y<=h+tolerance;
+        if (y<=h-dy) return x<=w+tolerance;
+        if ((x-w+dx)*dy<=(h-y)*dx) return true;
+        return segmentDistance({x,y},{w-dx,h},{w,h-dy})<=tolerance;
+    }
+    if (pad.shape!=1 && pad.shape!=2 && pad.shape!=4) return false;
+    const qreal radius=padRadius(pad);
+    return std::hypot(qMax(0.0,x-(w-radius)),qMax(0.0,y-(h-radius)))<=radius+tolerance;
+}
+bool arcHit(const Arc& arc, QPointF point, qreal tolerance) {
+    const auto limit=arc.width/2.0+tolerance;
+    auto p=point-arc.center;
+    for (int q=0;q<4;++q,p={p.y(),-p.x()}) {
+        if (!(arc.quadrants & (1<<q))) continue;
+        // 当前象限转到右上方。径向投影不在弧段上时，最近点只能是两个端点之一。
+        if (p.x()>=0 && p.y()>=0) return std::abs(std::hypot(p.x(),p.y())-arc.radius)<=limit;
+        if (std::hypot(p.x()-arc.radius,p.y())<=limit || std::hypot(p.x(),p.y()-arc.radius)<=limit) return true;
+    }
+    return false;
 }
 QPainterPath stroke(const QPainterPath& path, qreal width) {
     QPainterPathStroker stroker;
@@ -44,15 +84,46 @@ QFont boardTextFont() {
     return font;
 }
 
+bool boardTextFontAvailable() {
+    // 离屏后端可能返回有效的替代字体对象，即使字体库为空。
+    return QFontMetricsF(boardTextFont()).inFont(QLatin1Char('A')) || !QFontDatabase::families().isEmpty();
+}
+
+QTransform boardTextTransform(const BoardText& text) {
+    QTransform transform;
+    transform.translate(text.position.x(),text.position.y());
+    if (text.mirrored) transform.scale(-1,1);
+    transform.rotate(text.direction*90);
+    transform.scale(text.height/100.0,-text.height/100.0);
+    return transform;
+}
+
+QRectF boardTextLocalBounds(const QString& value) {
+    if (value.isEmpty()) return {};
+    const QFontMetricsF metrics(boardTextFont());
+    QRectF box(0,-metrics.ascent(),metrics.horizontalAdvance(value),metrics.height());
+    // 无可用字体时，离屏后端的墨迹框可能远离基线；不能据此把点击框移到板外。
+    const auto ink=metrics.boundingRect(value);
+    if (box.intersects(ink)) box=box.united(ink);
+    return box;
+}
+
 QPainterPath padOutline(const Pad& pad) {
     QPainterPath path;
+    setPadOutline(path,pad);
+    return path;
+}
+
+void setPadOutline(QPainterPath& path, const Pad& pad) {
+    path.clear();
     const QRectF box=centered(pad.center,pad.width,pad.height);
     switch (pad.shape) {
-    case 1: path.addRoundedRect(box,qMin(pad.width,pad.height)/2.0,qMin(pad.width,pad.height)/2.0); break;
+    case 1:
+    case 4: path.addRoundedRect(box,padRadius(pad),padRadius(pad)); break;
     case 2: path.addRect(box); break;
     case 3: {
-        const qreal x=pad.width*(1.0-1.0/std::sqrt(2.0));
-        const qreal y=pad.height*(1.0-1.0/std::sqrt(2.0));
+        const qreal x=pad.width*bevelFraction;
+        const qreal y=pad.height*bevelFraction;
         path.moveTo(box.left()+x,box.top());
         path.lineTo(box.right()-x,box.top()); path.lineTo(box.right(),box.top()+y);
         path.lineTo(box.right(),box.bottom()-y); path.lineTo(box.right()-x,box.bottom());
@@ -60,19 +131,37 @@ QPainterPath padOutline(const Pad& pad) {
         path.lineTo(box.left(),box.top()+y); path.closeSubpath();
         break;
     }
-    case 4: path.addRoundedRect(box,qMin(pad.width,pad.height)/4.0,qMin(pad.width,pad.height)/4.0); break;
     }
-    return path;
 }
 
 QPainterPath arcCenterline(const Arc& arc) {
     QPainterPath path;
-    const auto box=centered(arc.center,2.0*arc.radius,2.0*arc.radius);
-    if (arc.quadrants==15) path.addEllipse(box);
-    else for (int i=0;i<4;++i) if (arc.quadrants & (1<<i)) {
-        path.arcMoveTo(box,-90.0*i);
-        path.arcTo(box,-90.0*i,-90);
+    if (arc.quadrants<1 || arc.quadrants>15 || arc.radius<=0) return path;
+    // 单条四分之一圆贝塞尔曲线的径向误差会随半径放大，细弧甚至会整体偏出线宽。
+    const int pieces=arc.radius<=32 ? 1 : arc.radius<=2000 ? 2 : arc.radius<=100000 ? 4 : 8;
+    const auto step=std::acos(-1.0)/(2*pieces);
+    const auto handle=(4.0/3.0)*std::tan(step/4)*arc.radius;
+    const QPointF axes[]={{1,0},{0,1},{-1,0},{0,-1}};
+    const auto tangent=[](QPointF p) {return QPointF(-p.y(),p.x());};
+    // 从缺口后开始，跨零度的相邻象限也必须是同一子路径。
+    int first=0;
+    if (arc.quadrants!=15) while (arc.quadrants&(1<<((first+3)%4))) ++first;
+    bool connected=false;
+    for (int i=0;i<4;++i) {
+        const int q=(first+i)%4;
+        if (!(arc.quadrants&(1<<q))) { connected=false; continue; }
+        auto u=axes[q];
+        if (!connected) path.moveTo(arc.center+arc.radius*u);
+        for (int j=1;j<=pieces;++j) {
+            const auto angle=(q*pieces+j)*step;
+            const auto v=j==pieces ? axes[(q+1)%4] : QPointF(std::cos(angle),std::sin(angle));
+            const auto end=arc.center+arc.radius*v;
+            path.cubicTo(path.currentPosition()+handle*tangent(u),end-handle*tangent(v),end);
+            u=v;
+        }
+        connected=true;
     }
+    if (arc.quadrants==15) path.closeSubpath();
     return path;
 }
 
@@ -94,14 +183,8 @@ QPainterPath primitiveOutline(const BoardDocument& board, PrimitiveId id) {
     case PrimitiveKind::Text: {
         const auto& t=board.texts[id.index];
         if (t.value.isEmpty()) return path;
-        // 文字按实际预览字体的包围框命中，空格和字形内留白也属于该文字对象。
-        path.addRect(QFontMetricsF(boardTextFont()).boundingRect(t.value));
-        QTransform transform;
-        transform.translate(t.position.x(),t.position.y());
-        if (t.mirrored) transform.scale(-1,1);
-        transform.rotate(t.direction*90);
-        transform.scale(t.height/100.0,-t.height/100.0);
-        return transform.map(path);
+        path.addRect(boardTextLocalBounds(t.value));
+        return boardTextTransform(t).map(path);
     }
     }
     return path;
@@ -170,7 +253,7 @@ QString primitiveDescription(const BoardDocument& board, PrimitiveId id) {
     case PrimitiveKind::Pad: {
         const auto& p=board.pads[id.index];
         text=QStringLiteral("类型：焊盘\n名称：%1\n中心\n%2\n宽：%3\n高：%4\n孔径：%5\n形状编号：%6\n平面标志：%7（未做电气解释）\n")
-            .arg(p.name,point(p.center),length(p.width),length(p.height),length(p.drill)).arg(p.shape).arg(p.planeFlags);
+            .arg(p.name,point(p.center),length(p.width),length(p.height),length(p.drill),QString::number(p.shape),QString::number(p.planeFlags));
         break;
     }
     case PrimitiveKind::Via: {
@@ -193,8 +276,9 @@ QString primitiveDescription(const BoardDocument& board, PrimitiveId id) {
     case PrimitiveKind::Text: {
         const auto& t=board.texts[id.index];
         text=QStringLiteral("类型：文字\n内容：%1\n基准点\n%2\n字高：%3\n方向：%4°\n镜像：%5\n原始笔画宽：%6\n预览字体与命中框为近似值。\n")
-            .arg(t.value,point(t.position),length(t.height)).arg(t.direction*90)
-            .arg(t.mirrored?QStringLiteral("是"):QStringLiteral("否")).arg(length(t.stroke));
+            .arg(t.value,point(t.position),length(t.height),QString::number(t.direction*90),
+                 t.mirrored?QStringLiteral("是"):QStringLiteral("否"),length(t.stroke));
+        if (!boardTextFontAvailable()) text+=QStringLiteral("预览字体不可用，非空白文字仅显示虚框。\n");
         break;
     }
     }
@@ -234,42 +318,64 @@ QString componentDescription(const BoardDocument& board, qsizetype index) {
     return QStringLiteral("类型：元件定位\n标号：%1\n封装：%2\n注释：%3\n元件原点\n%4\n放置属性：%5（原值）\n\n"
         "仅定位视图，不移动元件。定位框包括标签，可能大于实际封装；隐藏图层不会自动开启。\n"
         "没有图元的元件按原点定位，不能由此推断封装尺寸。\n\n全部属性只读。")
-        .arg(c.designator,c.footprint,c.comment,point(c.origin)).arg(c.placement);
+        .arg(c.designator,c.footprint,c.comment,point(c.origin),QString::number(c.placement));
 }
 
 void BoardHitTester::setDocument(std::shared_ptr<const BoardDocument> document) {
     m_document=std::move(document);
-    m_items.clear();
+    m_layers = {};
     if (!m_document) return;
     const auto& board=*m_document;
-    auto append=[&](PrimitiveKind kind, qsizetype count, int layer) {
+    auto append=[&](PrimitiveKind kind, qsizetype count) {
         for (qsizetype index=0;index<count;++index) {
             const PrimitiveId id{kind,index};
-            if (primitiveLayer(board,id)==layer) {
-                const auto box=primitiveBounds(board,id);
-                if (!box.isEmpty()) m_items.append({id,box,layer});
-            }
+            const int layer=primitiveLayer(board,id);
+            if (layer < 1 || layer >= int(m_layers.size())) continue;
+            const auto box=primitiveBounds(board,id);
+            if (!box.isEmpty()) m_layers[layer].append({id,box});
         }
     };
-    // 与渲染顺序一致：结果逆序返回，优先选择上方可见图层和后绘制图元。
-    for (int layer : boardLayerDrawOrder) {
-        append(PrimitiveKind::Fill,board.fills.size(),layer);
-        append(PrimitiveKind::Track,board.tracks.size(),layer);
-        append(PrimitiveKind::Arc,board.arcs.size(),layer);
-        append(PrimitiveKind::Pad,board.pads.size(),layer);
-        if (layer==13) append(PrimitiveKind::Via,board.vias.size(),layer);
-        append(PrimitiveKind::Text,board.texts.size(),layer);
-    }
+    // 每层内部须保持渲染器的类型顺序和原始下标顺序。
+    append(PrimitiveKind::Fill,board.fills.size());
+    append(PrimitiveKind::Track,board.tracks.size());
+    append(PrimitiveKind::Arc,board.arcs.size());
+    append(PrimitiveKind::Pad,board.pads.size());
+    append(PrimitiveKind::Via,board.vias.size());
+    append(PrimitiveKind::Text,board.texts.size());
 }
 
 QList<PrimitiveId> BoardHitTester::hitTest(const QPointF& position, qreal toleranceMil, const QSet<int>& visible) const {
     QList<PrimitiveId> result;
     if (!m_document || !std::isfinite(position.x()) || !std::isfinite(position.y()) ||
         !std::isfinite(toleranceMil) || toleranceMil<0) return result;
-    for (auto item=m_items.crbegin();item!=m_items.crend();++item) {
-        if (!visible.contains(item->layer) || !item->bounds.adjusted(-toleranceMil,-toleranceMil,toleranceMil,toleranceMil).contains(position)) continue;
-        const auto outline=primitiveOutline(*m_document,item->id);
-        if (outline.contains(position) || (toleranceMil>0 && stroke(outline,2*toleranceMil).contains(position))) result.append(item->id);
+    for (auto layer=boardLayerDrawOrder.crbegin();layer!=boardLayerDrawOrder.crend();++layer) {
+        if (!visible.contains(*layer)) continue;
+        const auto& items=m_layers[*layer];
+        for (auto item=items.crbegin();item!=items.crend();++item) {
+            if (!item->bounds.adjusted(-toleranceMil,-toleranceMil,toleranceMil,toleranceMil).contains(position)) continue;
+            // 低倍率下容差可能大于整个图元；对闭合轮廓再描粗边会产生空洞或越界。
+            if (item->id.kind==PrimitiveKind::Track) {
+                const auto& track=m_document->tracks[item->id.index];
+                if (segmentDistance(position,track.start,track.end)<=track.width/2.0+toleranceMil) result.append(item->id);
+                continue;
+            }
+            if (item->id.kind==PrimitiveKind::Pad) {
+                if (padHit(m_document->pads[item->id.index],position,toleranceMil)) result.append(item->id);
+                continue;
+            }
+            if (item->id.kind==PrimitiveKind::Via) {
+                const auto& via=m_document->vias[item->id.index];
+                const auto d=position-via.center;
+                if (std::hypot(d.x(),d.y())<=via.diameter/2.0+toleranceMil) result.append(item->id);
+                continue;
+            }
+            if (item->id.kind==PrimitiveKind::Arc) {
+                if (arcHit(m_document->arcs[item->id.index],position,toleranceMil)) result.append(item->id);
+                continue;
+            }
+            const auto outline=primitiveOutline(*m_document,item->id);
+            if (outline.contains(position) || (toleranceMil>0 && stroke(outline,2*toleranceMil).contains(position))) result.append(item->id);
+        }
     }
     return result;
 }

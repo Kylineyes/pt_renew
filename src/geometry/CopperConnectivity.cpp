@@ -21,6 +21,7 @@ struct Element {
     QRectF bounds;
     int layers=0;
     qsizetype pad=-1;
+    bool bandApplied=false;
 };
 struct DisjointSet {
     explicit DisjointSet(qsizetype count):parent(count) { std::iota(parent.begin(),parent.end(),qsizetype(0)); }
@@ -63,6 +64,12 @@ QPainterPath capsule(const QPointF& a,const QPointF& b,qreal radius,bool outer) 
     return hull(points);
 }
 QPainterPath rectangle(const QRectF& box) { QPainterPath path;path.addRect(box);return path; }
+bool continuousAnnulus(int minorDiameter,int drill) {
+    // 三类外形都包含同相位的内接正多边形。按边法向比较它和外接孔的边距，
+    // 防止扣孔后仅剩分离的端部或角部，却仍作为一个明确铜组入图。
+    const auto cosine=std::cos(std::acos(-1.0)/circleSides);
+    return (minorDiameter*cosine-drill)/2>numericalBand;
+}
 void removeHole(Element& item,const QPointF& center,qreal radius) {
     if (radius<=0) return;
     item.inside=item.inside.subtracted(capsule(center,center,radius,true));
@@ -76,7 +83,11 @@ QPainterPath arcQuadrantEnvelope(const Arc& arc,int quadrant,bool outer) {
     const qreal outerRadius=(arc.radius+halfWidth)/(outer?cosine:1);
     const qreal innerRadius=qMax<qreal>(0,arc.radius-halfWidth)/(outer?1:cosine);
     QPolygonF sector;
+    constexpr QPointF axes[]{{1,0},{0,1},{-1,0},{0,-1}};
     const auto point=[&](qreal radius,int index) {
+        // 扇区边界与端帽共用精确轴向，避免大半径放大三角函数的轴向残差。
+        if (index==0) return arc.center+axes[quadrant]*radius;
+        if (index==circleSides/4) return arc.center+axes[(quadrant+1)%4]*radius;
         const qreal angle=quadrant*pi/2+index*step;
         return arc.center+QPointF(radius*std::cos(angle),radius*std::sin(angle));
     };
@@ -84,11 +95,9 @@ QPainterPath arcQuadrantEnvelope(const Arc& arc,int quadrant,bool outer) {
     if (innerRadius>0) for (int i=circleSides/4;i>=0;--i) sector.append(point(innerRadius,i));
     else sector.append(arc.center);
     QPainterPath result;result.addPolygon(sector);result.closeSubpath();
-    const QPointF endpoints[]{{qreal(arc.radius),0},{0,qreal(arc.radius)},
-                              {-qreal(arc.radius),0},{0,-qreal(arc.radius)}};
     // 圆环扇区加两端圆头；各象限单独入图，避免隔开的弧段被同一记录隐式连通。
     for (const int index:{quadrant,(quadrant+1)%4}) {
-        const auto center=arc.center+endpoints[index];
+        const auto center=arc.center+axes[index]*arc.radius;
         result=result.united(capsule(center,center,halfWidth,outer));
     }
     return result;
@@ -108,6 +117,14 @@ bool positiveIntersection(const QPainterPath& a,const QPainterPath& b) {
 QPainterPath expanded(const QPainterPath& path) {
     QPainterPathStroker stroker;stroker.setWidth(2*numericalBand);stroker.setJoinStyle(Qt::RoundJoin);
     return path.united(stroker.createStroke(path));
+}
+const QPainterPath& possibleOutline(Element& item) {
+    // 候选筛选使用已包含数值带的包围框；只有可能接触判定需要实际扩展路径。
+    if (!item.bandApplied) {
+        item.outside=expanded(item.outside);
+        item.bandApplied=true;
+    }
+    return item.outside;
 }
 QString stateText(CopperNetState state) {
     switch (state) {
@@ -152,8 +169,9 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         }
         if (item.inside.isEmpty() || item.outside.isEmpty()) { unknown(QStringLiteral("铜图元没有可验证的正面积轮廓。"),primitive);return; }
         item.bounds=item.outside.boundingRect().adjusted(-numericalBand,-numericalBand,numericalBand,numericalBand);
-        item.outside=expanded(item.outside);
         if (item.pad>=0) padElements.insert(item.pad,elements.size());
+        if (primitive.kind==PrimitiveKind::Pad || primitive.kind==PrimitiveKind::Via)
+            result.modeledPadsAndVias.append(primitive);
         elements.append(std::move(item));
     };
     for (qsizetype i=0;i<board.tracks.size();++i) {
@@ -179,6 +197,9 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         if (pad.width<=0 || pad.height<=0 || pad.drill<0 || pad.drill>=qMin(pad.width,pad.height)) { unknown(QStringLiteral("焊盘外形或孔径退化。"),primitive);continue; }
         if (pad.shape!=1 && pad.shape!=2) { unknown(QStringLiteral("铜层八角/圆角或其他焊盘轮廓尚未精确支持。"),primitive);continue; }
         if (pad.planeFlags>1) unknown(QStringLiteral("焊盘平面连接标志尚未解释，不能确认负片平面连通。"),primitive);
+        if (pad.drill>0 && !continuousAnnulus(qMin(pad.width,pad.height),pad.drill)) {
+            unknown(QStringLiteral("焊盘孔环过薄，64 边包络无法确认连续铜带。"),primitive);continue;
+        }
         Element item;item.layers=mask;item.pad=i;
         if (pad.shape==2) item.inside=item.outside=rectangle(QRectF(pad.center-QPointF(pad.width/2.0,pad.height/2.0),QSizeF(pad.width,pad.height)));
         else {
@@ -194,6 +215,9 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         const auto& via=board.vias[i];
         const PrimitiveId primitive{PrimitiveKind::Via,i};
         if (via.diameter<=0 || via.drill<=0 || via.drill>=via.diameter) { unknown(QStringLiteral("过孔尺寸退化或无孔，跨层关系未知。"),primitive);continue; }
+        if (!continuousAnnulus(via.diameter,via.drill)) {
+            unknown(QStringLiteral("过孔孔环过薄，64 边包络无法确认连续铜带。"),primitive);continue;
+        }
         Element item{capsule(via.center,via.center,via.diameter/2.0,false),capsule(via.center,via.center,via.diameter/2.0,true),{},allCopperLayers,-1};
         removeHole(item,via.center,via.drill/2.0);append(std::move(item),primitive);
     }
@@ -237,20 +261,36 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
     DisjointSet definite(elements.size()),possible(elements.size());
     QList<qsizetype> order(elements.size());std::iota(order.begin(),order.end(),qsizetype(0));
     std::sort(order.begin(),order.end(),[&](qsizetype a,qsizetype b) { return elements[a].bounds.left()<elements[b].bounds.left(); });
-    bool stopped=result.limitReached;
-    for (qsizetype a=0;a<order.size() && !stopped;++a) for (qsizetype b=a+1;b<order.size();++b) {
-        const auto left=order[a],right=order[b];const auto& x=elements[left];const auto& y=elements[right];
+    const auto contactTimeExceeded=[&] {
+        if (timer.elapsed()<qMax<qint64>(0,limits.maximumMilliseconds)) return false;
+        result.limitReached=true;
+        unknown(QStringLiteral("接触分析超过时间预算，结果不完整。"));
+        return true;
+    };
+    for (qsizetype a=0;a<order.size() && !result.limitReached;++a) for (qsizetype b=a+1;b<order.size();++b) {
+        const auto left=order[a],right=order[b];auto& x=elements[left];auto& y=elements[right];
         if (y.bounds.left()>x.bounds.right()) break;
-        if (result.pairChecks%64==0 && timer.elapsed()>=qMax<qint64>(0,limits.maximumMilliseconds)) {
-            result.limitReached=true;unknown(QStringLiteral("接触分析超过时间预算，结果不完整。"));stopped=true;break;
-        }
-        if (++result.pairChecks>qMax<qsizetype>(0,limits.maximumPairChecks)) { result.limitReached=true;unknown(QStringLiteral("候选比较次数达到上限，结果不完整。"));stopped=true;break; }
+        if (result.pairChecks%64==0 && contactTimeExceeded()) break;
+        if (result.pairChecks>=qMax<qsizetype>(0,limits.maximumPairChecks)) { result.limitReached=true;unknown(QStringLiteral("候选比较次数达到上限，结果不完整。"));break; }
+        ++result.pairChecks;
         if (!(x.layers&y.layers) || !x.bounds.intersects(y.bounds)) continue;
+        // 明确接触也必在可能图中合并；已同属明确组的候选仍计入预算，但无需再求交。
+        if (definite.find(left)==definite.find(right)) continue;
         if (positiveIntersection(x.inside,y.inside)) { definite.join(left,right);possible.join(left,right); }
-        else if (x.outside.intersects(y.outside)) possible.join(left,right);
+        // 同属可能组只可省去外轮廓求交，不能跳过上面的明确接触判断。
+        else if (possible.find(left)!=possible.find(right)) {
+            // 含孔路径的扩带可能比整批粗筛更慢，不能只等下一批检查时间。
+            if (contactTimeExceeded()) break;
+            const auto& outline=possibleOutline(x);
+            if (!y.bandApplied && contactTimeExceeded()) break;
+            if (outline.intersects(possibleOutline(y))) possible.join(left,right);
+        }
     }
+    if (!result.limitReached && result.pairChecks>0) contactTimeExceeded();
     const auto mapping=mapNetlist(netlist,&board);
-    QHash<qsizetype,QSet<QString>> componentNets;QHash<qsizetype,QList<qsizetype>> componentPads;
+    struct AssignedPad { qsizetype index,definiteRoot; QString net; };
+    using Groups=QHash<qsizetype,QList<AssignedPad>>;
+    Groups definitePads,possiblePads;
     for (qsizetype i=0;i<mapping.nets.size();++i) {
         const auto& net=mapping.nets[i];const auto& declaration=netlist.nets[i];
         CopperNetResult item;item.name=net.name;item.padCount=net.uniquePads.size();
@@ -259,9 +299,10 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         QSet<qsizetype> definiteRoots,possibleRoots;
         for (const auto pad:net.uniquePads) {
             if (!padElements.contains(pad)) { mappedAll=false;continue; }
-            const auto element=padElements.value(pad),root=definite.find(element);
-            definiteRoots.insert(root);possibleRoots.insert(possible.find(element));
-            componentNets[root].insert(net.name);componentPads[root].append(pad);
+            const auto element=padElements.value(pad),root=definite.find(element),outer=possible.find(element);
+            definiteRoots.insert(root);possibleRoots.insert(outer);
+            const AssignedPad assigned{pad,root,net.name};
+            definitePads[root].append(assigned);possiblePads[outer].append(assigned);
         }
         item.definiteGroups=definiteRoots.size();item.possibleGroups=possibleRoots.size();
         if (!mappedAll) item.reason=QStringLiteral("节点缺失、歧义、冲突、未支持焊盘或未解释 NETDEF 元数据。");
@@ -273,29 +314,44 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         else item.reason=QStringLiteral("连接依赖相切、数值边界或内外轮廓差异，需要精确对照。");
         result.nets.append(item);
     }
-    for (auto it=componentNets.cbegin();it!=componentNets.cend();++it) if (it.value().size()>1) {
-        auto names=it.value().values();std::sort(names.begin(),names.end());
-        auto pads=componentPads.value(it.key());std::sort(pads.begin(),pads.end());
-        QStringList identities;
-        for (const auto index:pads) {
-            const auto& pad=board.pads[index];
-            const auto owner=pad.source.component;
-            identities.append(owner>=0 && owner<board.components.size()
-                ? board.components[owner].designator+QLatin1Char('-')+pad.name
-                : QStringLiteral("自由焊盘[%1]").arg(index+1));
+    const auto collectGroups=[&](Groups& groups,bool uncertain) {
+        QList<CopperContact> contacts;
+        for (auto& pads:groups) {
+            if (pads.size()<2) continue;
+            // 同一可能组必须横跨多个明确组才有额外的不确定关系，不重复报告单一明确组。
+            if (uncertain && std::all_of(pads.cbegin(),pads.cend(),[root=pads.constFirst().definiteRoot](const auto& p) {
+                return p.definiteRoot==root;
+            })) continue;
+            QSet<QString> names;
+            for (const auto& p:pads) names.insert(p.net);
+            if (names.size()<2) continue;
+            CopperContact group;
+            group.nets=names.values();std::sort(group.nets.begin(),group.nets.end());
+            std::sort(pads.begin(),pads.end(),[](const auto& a,const auto& b){return a.index<b.index;});
+            for (const auto& p:pads) {
+                const auto& pad=board.pads[p.index];
+                const auto owner=pad.source.component;
+                group.pads.append(p.index);group.padNets.append(p.net);
+                group.identities.append(owner>=0 && owner<board.components.size()
+                    ? board.components[owner].designator+QLatin1Char('-')+pad.name
+                    : QStringLiteral("自由焊盘[%1]").arg(p.index+1));
+            }
+            contacts.append(std::move(group));
         }
-        result.crossNetContacts.append({names,pads,identities});
-    }
-    std::sort(result.crossNetContacts.begin(),result.crossNetContacts.end(),[](const CopperContact& a,const CopperContact& b) { return a.pads.first()<b.pads.first(); });
+        std::sort(contacts.begin(),contacts.end(),[](const auto& a,const auto& b){return a.pads.first()<b.pads.first();});
+        return contacts;
+    };
+    result.crossNetContacts=collectGroups(definitePads,false);
+    result.uncertainCrossNetContacts=collectGroups(possiblePads,true);
     result.limitations=unsupported.values();std::sort(result.limitations.begin(),result.limitations.end());
     result.limitations.prepend(QStringLiteral("按六个铜层及理想镀通孔筒建模；多层有孔焊盘和有效过孔假设为镀通，不验证实际镀层、盲埋孔或负片平面。"));
-    result.limitations.append(QStringLiteral("圆/长圆、钻孔及圆弧用 64 边内接/外接包络；圆弧按象限拆分并假设圆头端帽；仅明确正面积接触确认为连接，0.0001 mil 数值带只用于可能接触图。未做生产精度或完整 DRC 验收。"));
+    result.limitations.append(QStringLiteral("圆/长圆、钻孔及圆弧用 64 边内接/外接包络；圆弧按象限拆分并假设圆头端帽；仅明确正面积接触确认为连接。0.0001 mil 数值带用于可能接触图及孔环、圆弧的连续性保护。钻孔只从所属图元扣除，不模拟贯穿其他图元的钻削。未做生产精度或完整 DRC 验收。"));
     return result;
 }
 
 QString copperCoverageIssueText(const CopperCoverageIssue& issue) {
     const auto source=issue.source.line>0?QStringLiteral("源行 %1").arg(issue.source.line):QStringLiteral("无源行");
-    return QStringLiteral("%1；层 %2；%3：%4").arg(issue.object).arg(issue.layer).arg(source,issue.reason);
+    return QStringLiteral("%1；层 %2；%3：%4").arg(issue.object,QString::number(issue.layer),source,issue.reason);
 }
 
 QString copperAnalysisText(const CopperAnalysis& analysis) {
@@ -308,19 +364,30 @@ QString copperAnalysisText(const CopperAnalysis& analysis) {
         else if (net.state==CopperNetState::Separated) ++separated;
         else ++indeterminate;
     }
-    result+=QStringLiteral("网络汇总：支持模型内连接 %1，仍分离 %2，无法确定 %3\n跨网铜接触候选组 %4（未确认短路，清单见报告下方）\n\n")
-        .arg(connected).arg(separated).arg(indeterminate).arg(analysis.crossNetContacts.size());
+    result+=QStringLiteral("网络汇总：支持模型内连接 %1，仍分离 %2，无法确定 %3\n明确跨网接触候选 %4 组，跨网接触无法确定 %5 组（非短路结论，见下方清单）\n\n")
+        .arg(connected).arg(separated).arg(indeterminate).arg(analysis.crossNetContacts.size()).arg(analysis.uncertainCrossNetContacts.size());
     result+=QStringLiteral("覆盖诊断：%1 条，列出 %2 条，省略 %3 条。达到资源限制时不代表已扫描所有图元。\n")
         .arg(analysis.coverageIssueCount).arg(analysis.coverageIssues.size()).arg(analysis.coverageIssueCount-analysis.coverageIssues.size());
     for (const auto& issue:analysis.coverageIssues) result+=copperCoverageIssueText(issue)+QLatin1Char('\n');
     result+=QLatin1Char('\n');
     for (const auto& net:analysis.nets) result+=QStringLiteral("%1：%2；有效焊盘 %3；明确铜组 %4 / 可能铜组 %5\n%6\n\n")
-        .arg(net.name,stateText(net.state)).arg(net.padCount).arg(net.definiteGroups).arg(net.possibleGroups).arg(net.reason);
+        .arg(net.name,stateText(net.state),QString::number(net.padCount),QString::number(net.definiteGroups),
+             QString::number(net.possibleGroups),net.reason);
+    const auto listGroups=[&](const QList<CopperContact>& groups) {
+        for (const auto& contact:groups) {
+            QStringList identities;
+            for (qsizetype i=0;i<contact.identities.size();++i) {
+                if (i>=12) { identities.append(QStringLiteral("……"));break; }
+                identities.append(QStringLiteral("%1 [%2]").arg(contact.identities[i],contact.padNets.value(i)));
+            }
+            result+=contact.nets.join(QStringLiteral("、"))+QStringLiteral("；焊盘 [网络]：")+identities.join(QStringLiteral(", "))+QLatin1Char('\n');
+        }
+    };
     result+=QStringLiteral("跨网络明确铜接触候选组：%1\n").arg(analysis.crossNetContacts.size());
-    for (const auto& contact:analysis.crossNetContacts) {
-        QStringList identities;
-        for (const auto pad:contact.identities) { if (identities.size()>=12) { identities.append(QStringLiteral("……"));break; } identities.append(pad); }
-        result+=contact.nets.join(QStringLiteral(" ↔ "))+QStringLiteral("；焊盘 %1（接触候选，需人工核查，不等于已确认短路）\n").arg(identities.join(QStringLiteral(", ")));
+    listGroups(analysis.crossNetContacts);
+    if (!analysis.uncertainCrossNetContacts.isEmpty()) {
+        result+=QStringLiteral("跨网接触无法确定：可能包络连接了不同明确铜组，不能据此确认接触或隔离。\n");
+        listGroups(analysis.uncertainCrossNetContacts);
     }
     result+=QStringLiteral("\n模型假设与限制：\n");
     for (const auto& limitation:analysis.limitations) result+=limitation+QLatin1Char('\n');

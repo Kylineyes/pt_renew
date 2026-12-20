@@ -51,6 +51,37 @@ private slots:
         QVERIFY(!index.nearest({std::numeric_limits<qreal>::quiet_NaN(),0}, 10, {1}));
         index.setDocument(nullptr); QVERIFY(!index.nearest({0,0}, 100, {1,7}));
     }
+    void denseColumnPreservesDocumentOrderAndIncludesBothBoundaries() {
+        pt::BoardDocument document;
+        document.tracks.append({{0,5}, {0,-5}, 1, 1});
+        document.tracks.append({{0,-5}, {0,5}, 1, 6});
+        for (int i = 1; i <= 10000; ++i)
+            document.vias.append({{0, qreal((i * 7919) % 10000 - 5000)}, 20, 10});
+        pt::EndpointSnapIndex index;
+        index.setDocument(&document);
+        for (const int layer : {1, 6}) {
+            const auto match = index.nearest({0,0}, 5, {layer});
+            QVERIFY(match);
+            QCOMPARE(match->position, document.tracks[layer == 1 ? 0 : 1].start);
+        }
+        const auto center = index.nearest({0,0}, 0, {13});
+        QVERIFY(center);
+        QCOMPARE(center->primitive.index, 4999);
+        QVERIFY(!index.nearest({0,5001}, 1, {13}));
+        QVERIFY(!index.nearest({0,-5002}, 1, {13}));
+        QVERIFY(!index.nearest({4,0}, 5, {1,6}));
+    }
+    void multipleColumnsDoNotAssumeGlobalYOrder() {
+        pt::BoardDocument document;
+        document.tracks.append({{-2,100}, {-2,101}, 1, 1});
+        document.tracks.append({{0,-100}, {0,1}, 1, 1});
+        document.tracks.append({{2,-101}, {2,-100}, 1, 1});
+        pt::EndpointSnapIndex index;
+        index.setDocument(&document);
+        const auto match = index.nearest({0,0}, 2, {1});
+        QVERIFY(match);
+        QCOMPARE(match->position, QPointF(0,1));
+    }
     void centersCornersAndTextExclusion() {
         pt::BoardDocument document;
         document.pads.append({{100,100}, 80, 60, 2, 20, 0, 13});
@@ -121,6 +152,32 @@ private slots:
         QVERIFY(canvas.measurement()->startAnchor); QVERIFY(!canvas.measurement()->endAnchor);
         canvas.setDocument(board());
         QVERIFY(!canvas.measurement()); QVERIFY(!canvas.measurementSnapEnabled());
+    }
+    void editInvalidatesLazySnapEvenWhenViewIsPreserved() {
+        pt::BoardCanvas canvas;
+        canvas.resize(900,650);
+        const auto original = board();
+        canvas.setDocument(original);
+        expose(canvas);
+        canvas.setMeasurementSnapEnabled(true);
+        canvas.setMeasurementMode(true);
+        hover(canvas,canvas.boardToScreen({100,100}).toPoint());
+        QVERIFY(canvas.snapPreview());
+        auto moved = std::make_shared<pt::BoardDocument>(*original);
+        moved->tracks[0].start = {200,200};
+        canvas.setDocument(moved,true);
+        QVERIFY(!canvas.snapPreview());
+        QVERIFY(canvas.measurementSnapEnabled());
+        canvas.setMeasurementMode(true);
+        pick(canvas,{200,200});
+        QCOMPARE(canvas.measurementStart(),std::optional<QPointF>(QPointF(200,200)));
+        hover(canvas,canvas.boardToScreen({100,100}).toPoint());
+        QVERIFY(!canvas.snapPreview());
+        canvas.setDocument(original,true);
+        canvas.setMeasurementMode(true);
+        hover(canvas,canvas.boardToScreen({100,100}).toPoint());
+        QVERIFY(canvas.snapPreview());
+        QCOMPARE(canvas.snapPreview()->position,QPointF(100,100));
     }
     void screenRadiusHiddenLayersAndPreviewLifecycle() {
         pt::BoardCanvas canvas; canvas.resize(900,650); canvas.setDocument(board()); expose(canvas);
