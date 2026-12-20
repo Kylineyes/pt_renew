@@ -8,6 +8,7 @@
 #include "ui/MainWindow.h"
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -17,6 +18,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -97,6 +99,85 @@ void setPanelPoint(pt::MainWindow& w, int x, int y) {
 class ProductTrackCreationTests final : public QObject {
     Q_OBJECT
 private slots:
+    void newDrawSaveReopen() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        pt::MainWindow w; expose(w);
+        auto* c = canvas(w);
+        QTest::keyClick(c, Qt::Key_N, Qt::ControlModifier);
+        const auto original = w.editSession().original();
+        QVERIFY(original && original->filePath.isEmpty());
+        QCOMPARE(original->sourceBytes, header + endTag);
+        QVERIFY(w.windowTitle().contains(QStringLiteral("未命名")));
+        QVERIFY(!w.editSession().dirty()); QVERIFY(!w.editSession().canUndo());
+        QVERIFY(action(w,"place.track")->isEnabled());
+        QVERIFY(!action(w,"file.save")->isEnabled());
+        const auto empty = dir.filePath(QStringLiteral("空板.pcb"));
+        QVERIFY(w.saveAsFile(empty)); QCOMPARE(readFile(empty), header + endTag);
+        useParameters(w, [&]{ QTest::keyClick(c, Qt::Key_F3); }, [&](QDialog& dialog){
+            auto* grid = dialog.findChild<QCheckBox*>(QStringLiteral("trackGridSnap"));
+            QVERIFY(grid && !grid->isChecked()); grid->click();
+            dialog.findChild<QCheckBox*>(QStringLiteral("trackEndpointSnap"))->click();
+            acceptLayer(dialog, 1);
+        });
+        QVERIFY(action(w,"grid.snap")->isChecked());
+        const auto click = [c](QPointF p) {
+            QTest::mouseClick(c, Qt::LeftButton, Qt::NoModifier, c->boardToScreen(p).toPoint());
+        };
+        auto* confirm = w.findChild<QPushButton*>(QStringLiteral("trackPlacementCommit"));
+        click({-97, 3}); click({101, -1});
+        QCOMPARE(w.trackPlacement().startPoint(), std::optional<QPointF>({-100, 0}));
+        QCOMPARE(w.trackPlacement().previewEndPoint(), std::optional<QPointF>({100, 0}));
+        QVERIFY(confirm->isEnabled()); QVERIFY(!w.editSession().dirty());
+        QTest::mouseMove(c, c->boardToScreen({220, 52}).toPoint());
+        QCOMPARE(w.trackPlacement().previewEndPoint(), std::optional<QPointF>({100, 0}));
+        action(w,"grid.endpoint")->trigger();
+        QVERIFY(!confirm->isEnabled()); QVERIFY(!w.trackPlacement().previewEndPoint());
+        click({101, 1}); click({-101, 0});
+        QVERIFY(!confirm->isEnabled()); QVERIFY(!w.editSession().dirty());
+        click({101, 1}); confirm->click(); checkIdle(w);
+        QVERIFY(w.editSession().dirty()); QVERIFY(!w.saveAsFile(empty));
+        const auto output = dir.filePath(QStringLiteral("新板 1.pcb"));
+        QVERIFY(w.saveAsFile(output)); QVERIFY(!w.editSession().dirty());
+        QVERIFY(w.windowTitle().contains(QStringLiteral("新板 1.pcb")));
+        QCOMPARE(readFile(output), header + "FT\r\n-100 0 100 0 12 1 1\r\n" + endTag);
+        QCOMPARE(readFile(empty), header + endTag);
+        action(w,"edit.undo")->trigger(); QVERIFY(w.editSession().dirty());
+        action(w,"edit.redo")->trigger(); QVERIFY(!w.editSession().dirty());
+        QVERIFY(w.inspectFile(output)); QVERIFY(!w.editSession().canUndo());
+        QVERIFY(action(w,"place.track")->isEnabled());
+        QCOMPARE(w.editSession().document()->tracks.size(), 1);
+    }
+
+    void newBoardRespectsDiscardAndReentry() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto input = dir.filePath(QStringLiteral("input.pcb"));
+        QVERIFY(writeFile(input, header + nativeTrack + endTag));
+        pt::MainWindow w; expose(w);
+        QTest::keyClick(canvas(w), Qt::Key_F);
+        auto* file = w.findChild<QMenu*>(QStringLiteral("menu.F"));
+        QTRY_VERIFY(file->isVisible()); QTest::keyClick(file, Qt::Key_N);
+        QTRY_VERIFY(w.editSession().original());
+        QVERIFY(w.beginTrackPlacement(12,6));
+        QVERIFY(w.pickTrackPlacementPoint({0,0})); QVERIFY(w.pickTrackPlacementPoint({0,10}));
+        const auto board = w.editSession().document();
+        bool canceled = false;
+        QTimer::singleShot(0, &w, [&]{
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                action(w,"file.new")->trigger(); box->reject(); canceled = true;
+            }
+        });
+        action(w,"file.new")->trigger(); QVERIFY(canceled);
+        QCOMPARE(w.editSession().document(), board); QVERIFY(w.editSession().dirty());
+        QVERIFY(w.saveAsFile(dir.filePath(QStringLiteral("output.pcb"))));
+        connect(&w, &pt::MainWindow::commandInvoked, &w, [&](const QString& id) {
+            if (id == QStringLiteral("file.new")) w.requestOpenFile(input);
+        });
+        action(w,"file.new")->trigger(); QVERIFY(!action(w,"file.new")->isEnabled());
+        QCOMPARE(w.editSession().document(), board);
+        QTRY_VERIFY(action(w,"file.new")->isEnabled());
+        QCOMPARE(w.editSession().original()->sourceBytes, header + nativeTrack + endTag);
+    }
+
     void officialEntryAndSave_data() {
         QTest::addColumn<int>("entry"); QTest::addColumn<QByteArray>("body");
         QTest::addColumn<QByteArray>("added"); QTest::addColumn<int>("layer");

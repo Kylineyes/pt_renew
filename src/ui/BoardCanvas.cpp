@@ -9,13 +9,20 @@
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace pt {
 
 namespace {
+constexpr qreal trackGridMil = 25.0;
+constexpr qreal snapRadiusPixels = 10.0;
+// 与走线放置会话允许的坐标范围一致。
+constexpr qreal trackCoordinateLimit = 1000000.0;
+
 void drawEmptyHelp(QPainter& painter,const QRect& area) {
-    const auto help=QStringLiteral(
-        "自由走线移动、删除与撤销重做；另存为新 PCB，保留原件\n"
+    const auto help = (trackPlacementUserEntryAvailable()
+        ? QStringLiteral("Ctrl+N 新建空白板图，F3 放置走线，可选网格吸附。\n") : QString())
+        + QStringLiteral("自由走线移动、删除与撤销重做；另存为新 PCB，保留原件\n"
         "Ctrl+O 板图；网络菜单载入 NET，再运行几何分析。不是完整 DRC 或制造验收。\n"
         "画布内按 F/P/N 等唤出菜单；滚轮缩放，中键拖动，Esc 返回工作区。");
     // 先收窄边距，仍放不下时才为本次绘制选择能完整显示的最大字号。
@@ -137,6 +144,7 @@ bool BoardCanvas::focusPad(qsizetype index) {
 
 void BoardCanvas::setLayerVisible(int layer, bool visible) {
     clearSnapPreview();
+    if (layer == m_trackLayer) clearTrackHover();
     if (visible) m_visibleLayers.insert(layer); else m_visibleLayers.remove(layer);
     m_background = {};
     emit trackPlacementContextChanged();
@@ -184,6 +192,7 @@ void BoardCanvas::selectNextOverlap() {
 
 void BoardCanvas::centerOn(const QPointF& position) {
     clearSnapPreview();
+    clearTrackHover();
     if (!std::isfinite(position.x()) || !std::isfinite(position.y())) return;
     const auto center=m_document?m_boardBounds.center():QPointF();
     const qreal scale=baseScale()*m_zoom;
@@ -227,13 +236,72 @@ void BoardCanvas::setMeasurementMode(bool enabled) {
     update(); emit measurementChanged();
 }
 
+void BoardCanvas::setTrackGridSnapEnabled(bool enabled) {
+    if (m_trackGridSnap == enabled) return;
+    m_trackGridSnap = enabled;
+    if (m_trackPlacementMode) {
+        m_background = {};
+        updateTrackHover();
+        update();
+    }
+}
+
+void BoardCanvas::setTrackEndpointSnapEnabled(bool enabled) {
+    if (m_trackEndpointSnap == enabled) return;
+    m_trackEndpointSnap = enabled;
+    updateTrackHover();
+}
+
 void BoardCanvas::setTrackPlacementPreview(bool active, int width, int layer,
                                             std::optional<QPointF> start, std::optional<QPointF> end) {
+    if (m_trackGridSnap && active != m_trackPlacementMode) m_background = {};
+    if (!active || layer != m_trackLayer || start != m_trackStart) clearTrackHover();
     m_trackPlacementMode = active;
     m_trackWidth = width; m_trackLayer = layer; m_trackStart = start; m_trackEnd = end;
     setMouseTracking(active || (m_measurementMode && m_measurementSnap));
     setCursor(active || m_measurementMode ? Qt::CrossCursor : Qt::ArrowCursor);
     update();
+}
+
+BoardCanvas::TrackPick BoardCanvas::trackPickAt(const QPointF& screen) {
+    const auto position = screenToBoard(screen);
+    if (!std::isfinite(position.x()) || !std::isfinite(position.y())
+        || std::abs(position.x()) > trackCoordinateLimit || std::abs(position.y()) > trackCoordinateLimit)
+        return {position};
+    if (m_trackEndpointSnap && m_visibleLayers.contains(m_trackLayer)) {
+        if (!m_snapIndex) m_snapIndex.emplace().setDocument(m_document.get());
+        // 仅补偿屏幕逆变换的浮点误差，保留恰好位于 10 像素边界的端点。
+        constexpr qreal roundoffMil = 4 * std::numeric_limits<qreal>::epsilon() * trackCoordinateLimit;
+        const qreal tolerance = snapRadiusPixels / (baseScale() * m_zoom) + roundoffMil;
+        const auto endpoint = m_snapIndex->nearest(position, tolerance, QSet<int>{m_trackLayer}, PrimitiveKind::Track);
+        if (endpoint) return {endpoint->position, TrackSnap::Endpoint, endpoint->primitive.index};
+    }
+    if (m_trackGridSnap) {
+        const auto roundToGrid = [](qreal value) {
+            // 中点远离零，不使用会截断负数或溢出的整数转换。
+            return std::round(value / trackGridMil) * trackGridMil;
+        };
+        const QPointF grid(roundToGrid(position.x()), roundToGrid(position.y()));
+        // 越界时保留原坐标交由放置会话校验，不钳制到板坐标边缘。
+        if (std::abs(grid.x()) <= trackCoordinateLimit && std::abs(grid.y()) <= trackCoordinateLimit)
+            return {grid, TrackSnap::Grid};
+    }
+    return {position};
+}
+
+void BoardCanvas::updateTrackHover() {
+    if (!m_trackPlacementMode || !m_document || !m_trackHoverScreen) return;
+    const auto pick = trackPickAt(*m_trackHoverScreen);
+    if (m_trackSnapPreview || pick.snap != TrackSnap::None) {
+        m_trackSnapPreview = pick.snap == TrackSnap::None ? std::nullopt : std::optional<TrackPick>(pick);
+        update();
+    }
+    emit trackPlacementEndPreviewed(pick.point);
+}
+
+void BoardCanvas::clearTrackHover() {
+    m_trackHoverScreen.reset();
+    if (m_trackSnapPreview) { m_trackSnapPreview.reset(); update(); }
 }
 
 void BoardCanvas::clearMeasurement() {
@@ -253,7 +321,7 @@ std::optional<SnapPoint> BoardCanvas::measurementSnapAt(const QPointF& screen) {
     if (!m_measurementMode || !m_measurementSnap || !m_document) return {};
     if (!m_snapIndex) m_snapIndex.emplace().setDocument(m_document.get());
     // 捕捉半径保持为10个逻辑像素，不随缩放改变屏幕操作距离。
-    return m_snapIndex->nearest(screenToBoard(screen), 10.0 / (baseScale() * m_zoom), m_visibleLayers);
+    return m_snapIndex->nearest(screenToBoard(screen), snapRadiusPixels / (baseScale() * m_zoom), m_visibleLayers);
 }
 
 void BoardCanvas::clearSnapPreview() {
@@ -262,11 +330,13 @@ void BoardCanvas::clearSnapPreview() {
 
 void BoardCanvas::leaveEvent(QEvent* event) {
     clearSnapPreview();
+    clearTrackHover();
     QWidget::leaveEvent(event);
 }
 
 void BoardCanvas::resizeEvent(QResizeEvent* event) {
     clearSnapPreview();
+    clearTrackHover();
     if (m_document && event->oldSize().isValid()) {
         const qreal previous=qMin(qMax(1,event->oldSize().width()-80)/qMax(1.0,m_boardBounds.width()),
                                   qMax(1,event->oldSize().height()-100)/qMax(1.0,m_boardBounds.height()));
@@ -289,6 +359,7 @@ void BoardCanvas::zoomOut() { zoomAt(0.8, rect().center()); }
 
 void BoardCanvas::centerView() {
     clearSnapPreview();
+    clearTrackHover();
     m_pan = {};
     m_background = {};
     update();
@@ -303,6 +374,7 @@ void BoardCanvas::resetView() {
 
 void BoardCanvas::zoomAt(qreal factor, const QPointF& anchor) {
     clearSnapPreview();
+    clearTrackHover();
     const qreal next = std::clamp(m_zoom * factor, 0.125, 16.0);
     const QPointF center = rect().center();
     const QPointF origin = center + m_pan;
@@ -332,9 +404,12 @@ void BoardCanvas::drawBackground(QPainter& painter) const {
     painter.fillRect(rect(), QColor(26, 30, 35));
     const QPointF origin = QPointF(rect().center()) + m_pan;
     if (m_gridVisible) {
-        qreal spacing = (m_document ? 100.0 * baseScale() : 24.0) * m_zoom;
+        const bool placementGrid = m_document && m_trackPlacementMode && m_trackGridSnap;
+        const qreal gridMil = placementGrid ? trackGridMil : 100.0;
+        qreal spacing = (m_document ? gridMil * baseScale() : 24.0) * m_zoom;
         while (spacing < 8.0) spacing *= 2.0;
-        while (spacing > 64.0) spacing /= 2.0;
+        // 放置网格缩小时可以省略部分点，放大时不画出无法吸附的细分点。
+        while (!placementGrid && spacing > 64.0) spacing /= 2.0;
         const QPointF gridOrigin = m_document ? boardToScreen(QPointF()) : origin;
         painter.setPen(QColor(65, 72, 81));
         for (qreal x = std::fmod(gridOrigin.x(), spacing); x < width(); x += spacing) {
@@ -411,6 +486,19 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             painter.setPen(QPen(QColor(255,218,90),2)); painter.setBrush(Qt::NoBrush);
             painter.drawEllipse(boardToScreen(*m_trackStart),5,5);
         }
+        if (m_trackSnapPreview) {
+            const auto point = boardToScreen(m_trackSnapPreview->point);
+            painter.setBrush(Qt::NoBrush);
+            if (m_trackSnapPreview->snap == TrackSnap::Endpoint) {
+                painter.setPen(QPen(QColor(255,218,90),2));
+                painter.drawRect(QRectF(point - QPointF(6,6), QSizeF(12,12)));
+            } else {
+                painter.setPen(QPen(QColor(150,205,255),2));
+                const QPointF diamond[]{point + QPointF(0,-6), point + QPointF(6,0),
+                                        point + QPointF(0,6), point + QPointF(-6,0)};
+                painter.drawPolygon(diamond, 4);
+            }
+        }
         // 测量覆盖层在屏幕坐标中绘制，线宽和端点标记不随缩放增粗。
         if (m_measurement) {
             painter.setPen(QPen(QColor(120,235,215),2,Qt::DashLine));
@@ -479,7 +567,9 @@ void BoardCanvas::mousePressEvent(QMouseEvent* event) {
     setFocus(Qt::MouseFocusReason);
     if (event->button()==Qt::LeftButton && m_document) {
         if (m_trackPlacementMode) {
-            emit trackPlacementPointPicked(screenToBoard(event->position()));
+            const auto pick = trackPickAt(event->position());
+            clearTrackHover();
+            emit trackPlacementPointPicked(pick.point, screenToBoard(event->position()), pick.trackIndex);
             event->accept(); return;
         }
         if (m_measurementMode) {
@@ -511,6 +601,7 @@ void BoardCanvas::mousePressEvent(QMouseEvent* event) {
     }
     if (event->button() == Qt::MiddleButton) {
         clearSnapPreview();
+        clearTrackHover();
         m_panning = true;
         m_lastMouse = event->position();
         setCursor(Qt::ClosedHandCursor);
@@ -529,8 +620,9 @@ void BoardCanvas::mouseMoveEvent(QMouseEvent* event) {
         event->accept();
         return;
     }
-    if (m_trackPlacementMode) {
-        emit trackPlacementEndPreviewed(screenToBoard(event->position()));
+    if (m_trackPlacementMode && m_document) {
+        m_trackHoverScreen = event->position();
+        updateTrackHover();
         event->accept(); return;
     }
     if (m_measurementMode && m_measurementSnap) {

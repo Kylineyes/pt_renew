@@ -14,8 +14,12 @@ import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.12.0-alpha'
+VERSION = '0.13.0-alpha'
 QT_VERSION = '6.12.0'
+# 只声明产品门限制的规范简单板，不代表通用 PCB 新增或原软件往返兼容。
+TRACK_CREATION_SCOPE = 'simple-pcb-file-4-only'
+PACKAGE_LIMITS = dict(clean_windows_verified=False, overwrite_saving=False,
+                      original_autotrax_roundtrip_verified=False)
 RECEIPT = 'release-build.json'
 RELEASE_TARGET = 'pt-renew'
 QT_SOURCE_HASHES = {
@@ -131,6 +135,11 @@ def check_x64_image(source, size, name):
         raise ValueError('不是预期的 x64 PE32+ 映像：' + name)
 
 
+def has_release_track_creation(data):
+    return (isinstance(data, dict) and data.get('track_creation') is True
+            and data.get('track_creation_scope') == TRACK_CREATION_SCOPE)
+
+
 def verify_zip(archive, root, expected):
     names = {name.casefold() for name in expected}
     if len(names) != len(expected):
@@ -159,7 +168,10 @@ def verify_zip(archive, root, expected):
         info = json.loads(zipped.read(root + '/release-info.json'))
         receipt = json.loads(zipped.read(root + '/' + RECEIPT))
         shared = ('build_commit', 'build_tree', 'version', 'architecture', 'qt_version', 'executable_sha256')
-        if (info.get('track_creation') is not False or receipt.get('track_creation') is not False
+        if (not has_release_track_creation(info) or not has_release_track_creation(receipt)
+                or receipt.get('version') != VERSION or receipt.get('configuration') != 'Release'
+                or receipt.get('architecture') != 'windows-x64' or receipt.get('qt_version') != QT_VERSION
+                or any(info.get(key) is not value for key, value in PACKAGE_LIMITS.items())
                 or info.get('build_receipt_sha256') != expected[RECEIPT]
                 or receipt.get('executable_sha256') != expected['pt-renew.exe']
                 or receipt.get('qt_core_sha256') != expected['Qt6Core.dll']
@@ -227,14 +239,24 @@ def build_facts(build, qt, commit):
         raise ValueError('必须指定完整构建提交号')
     tree = git('rev-parse', '--verify', commit + '^{tree}')
     config = (build / 'generated/release-config.txt').read_text(encoding='utf-8')
-    facts = dict(line.split('=', 1) for line in config.splitlines())
-    if (facts['version'] != VERSION or facts['configuration'] != 'Release' or facts['compiler'] != 'MSVC'
-            or facts['qt_version'] != QT_VERSION or Path(facts.pop('qt_dir')).resolve() != qt / 'lib/cmake/Qt6'):
+    facts = {}
+    for line in config.splitlines():
+        key, separator, value = line.partition('=')
+        if not key or not separator or key in facts:
+            raise ValueError('发行构建配置缺少有效键值或有重复键')
+        facts[key] = value
+    if (facts.get('version') != VERSION or facts.get('configuration') != 'Release' or facts.get('compiler') != 'MSVC'
+            or facts.get('qt_version') != QT_VERSION or not facts.get('qt_dir')
+            or Path(facts.pop('qt_dir')).resolve() != qt / 'lib/cmake/Qt6'):
         raise ValueError('构建版本、配置、编译器或 Qt 与发行要求不一致')
     header = (build / 'generated/application/Version.h').read_text(encoding='utf-8')
-    if facts.get('track_creation') != 'OFF' or '#define PT_RENEW_TRACK_CREATION 0' not in header.splitlines():
-        raise ValueError('0.12 发行必须禁用新增走线')
-    facts['track_creation'] = False
+    defines = re.findall(r'^[ \t]*#[ \t]*define[ \t]+PT_RENEW_TRACK_CREATION\b(.*)$', header, re.MULTILINE)
+    if facts.get('track_creation') != 'ON' or [value.strip() for value in defines] != ['1']:
+        raise ValueError('0.13 发行必须启用简单板的受限新增走线（配置 ON，生成宏为 1）')
+    if f'inline constexpr char ApplicationVersion[] = "{VERSION}";' not in header.splitlines():
+        raise ValueError('构建版本头与发布版本不一致')
+    facts['track_creation'] = True
+    facts['track_creation_scope'] = TRACK_CREATION_SCOPE
     facts['windows_sdk'] = facts['windows_sdk'].rstrip('\\/')
     for key in ('compiler_version', 'toolset', 'windows_sdk'):
         if not re.fullmatch(r'\d+(?:\.\d+){2,3}', facts[key]):
@@ -271,11 +293,9 @@ def verify_build(build, qt, expected_commit, receipt_sha256):
     if hashlib.sha256(raw).hexdigest() != receipt_sha256:
         raise ValueError('构建回执与指定候选摘要不一致')
     facts = build_facts(build, qt, expected_commit)
-    if json.loads(raw) != facts:
-        raise ValueError('构建回执与预期提交、工具链或 EXE 不一致')
-    header = (build / 'generated/application/Version.h').read_text(encoding='utf-8')
-    if f'ApplicationVersion[] = "{VERSION}";' not in header:
-        raise ValueError('构建版本头与发布版本不一致')
+    receipt = json.loads(raw)
+    if not has_release_track_creation(receipt) or receipt != facts:
+        raise ValueError('构建回执与预期提交、工具链、受限新增范围或 EXE 不一致')
     return facts
 
 
@@ -328,14 +348,14 @@ Qt Core、Gui、Widgets、Concurrent及部署插件来自Qt {QT_VERSION}官方MS
 本包按GNU LGPL第3版所允许的动态链接方式使用相应Qt库；许可证原文、版权与Qt第三方许可保存在licenses/qtbase与licenses/qtsvg，官方SPDX组件清单一并附上。Qt商业许可不是本项目采用的许可。
 用户可以替换兼容的Qt动态链接库。为修改、调试这些库而进行的必要逆向不受本项目额外限制。
 
-本发行页面同时提供以下完整、未修改的对应源码归档，其SHA-256已与Qt官方校验文件比对：
+请随程序包一同取得以下完整、未修改的对应源码归档，其SHA-256已与Qt官方校验文件比对：
 '''
     for module, expected in QT_SOURCE_HASHES.items():
         name = f'{module}-everywhere-src-{QT_VERSION}.tar.xz'
         notices += f'\n- {name}：`{expected}`\n  官方来源：https://download.qt.io/official_releases/qt/6.12/{QT_VERSION}/submodules/{name}\n'
     notices += f'''
 Qt重建可使用对应源码内README/CMake构建说明及config.summary；需要MSVC x64、CMake和Ninja，使用共享库构建，再替换本包相应DLL。本包保留官方Qt DLL字节，qt.conf仅指定部署目录，不包含Qt源码补丁。
-PT Renew对应源码可在https://github.com/Kylineyes/pt_renew/releases/tag/v{VERSION}下载；按README及docs/qt-development.md使用Qt 6.12与MSVC重建，CMake默认动态链接Qt。
+PT Renew 对应构建提交：https://github.com/Kylineyes/pt_renew/tree/{facts['build_commit']} 。按 README 及 docs/qt-development.md 使用 Qt 6.12 与 MSVC 重建，CMake 默认动态链接 Qt。
 
 ## Microsoft运行库
 
@@ -354,8 +374,8 @@ windeployqt收集的vc_redist.x64.exe是Microsoft Visual C++运行库安装器�
     metadata = dict(version=VERSION, architecture='windows-x64', packaging_commit=packaging_commit,
                     source_commit=packaging_commit, build_commit=facts['build_commit'], build_tree=facts['build_tree'],
                     build_receipt_sha256=receipt_sha256, qt_version=QT_VERSION,
-                    readonly=False, editing=True, saving=True, clean_windows_verified=False,
-                    overwrite_saving=False, track_creation=facts['track_creation'], original_autotrax_roundtrip_verified=False,
+                    readonly=False, editing=True, saving=True, **PACKAGE_LIMITS,
+                    track_creation=facts['track_creation'], track_creation_scope=facts['track_creation_scope'],
                     qt_source_sha256=QT_SOURCE_HASHES, executable_sha256=input_digest, license_files=counts)
     (stage / 'release-info.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding='utf-8')
     archive = output / (stage.name + '.zip')

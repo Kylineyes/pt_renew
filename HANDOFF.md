@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：无人值守 GUI 完成。0.12 RC2 `864262ba` 待用户合并，未发版。未启 H2。
+[进度](PROGRESS.md)：0.12 标签 `f0b39366`，公开附件未核到。[0.13 RC1](docs/releases/v0.13.0-alpha.md#rc1) `53f04ebc` 同包通过，待用户合并 `release/v0.13.0-alpha-rc1`。未启 H2。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/rc12/`：artifacts 四附件、final 回执。分支 `release/v0.12.0-alpha-rc2`。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：`alpha13/` 本轮；`alpha12-final/` 标签包与回执。旧回放 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 

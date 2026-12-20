@@ -1,3 +1,4 @@
+#include "application/CommandCatalog.h"
 #include "application/ComponentTableModel.h"
 #include "domain/Measurement.h"
 #include "geometry/BoardGeometry.h"
@@ -62,7 +63,9 @@ private slots:
         canvas.show();
         QVERIFY(QTest::qWaitForWindowExposed(&canvas));
         // 和同一字体、同一宽度下不裁剪的完整帮助比较，不能只验证文本字符串。
-        const auto help=QStringLiteral("自由走线移动、删除与撤销重做；另存为新 PCB，保留原件\n"
+        const auto help = (pt::trackPlacementUserEntryAvailable()
+            ? QStringLiteral("Ctrl+N 新建空白板图，F3 放置走线，可选网格吸附。\n") : QString())
+            + QStringLiteral("自由走线移动、删除与撤销重做；另存为新 PCB，保留原件\n"
                                        "Ctrl+O 板图；网络菜单载入 NET，再运行几何分析。不是完整 DRC 或制造验收。\n"
                                        "画布内按 F/P/N 等唤出菜单；滚轮缩放，中键拖动，Esc 返回工作区。");
         const auto empty=canvas.grab();

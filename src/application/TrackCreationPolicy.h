@@ -17,6 +17,7 @@ struct CheckedBoard {
 
 // 仅供载入时判断入口；另存仍须重新核验原件和编辑结果。
 CheckedBoard readForEditing(const QString& path);
+CheckedBoard newBoard();
 
 // 仅用于已通过源策略的纯自由走线板，按当前工作副本计算余量。
 QString capacityRejection(const BoardDocument& current);
