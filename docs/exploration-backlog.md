@@ -258,7 +258,7 @@
 
 ### EX-023 圆弧、端帽和近似包络边界的原规则
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：v66 圆弧；分支：fix/v66-arc-selection；会话／证据：Pi 01a292e7-dbee-7626-b33f-82107692e190，`.local-analysis/priority-one/v66/pi/arc/`。
 - 类型：几何语义。依赖：[EX-011](#ex-011)。
 - 原文细节：[圆弧端点](reference/board/copper-arcs.md#explore-ex-023)；[包络](reference/board/copper-arcs.md#explore-ex-023-2)。
 - 已知：圆弧象限有受限内外包络；[整数探针与四象限 CLI](reference/board/copper-arcs.md#arc-axis-v60)复现并修复大半径扇区求并时端帽丢失，核对斜向相切和包络相位。连续性门槛不变。圆头仍是模型假设，缺原 DRC、生产输出及公差证据。
@@ -291,7 +291,7 @@
 
 ### EX-026 打印、Gerber、钻孔与配套工具的生产语义
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：v66 输出输入核对；分支：research/v66-plot-inputs；会话／证据：Pi 01a292e7-dbb0-722a-89dc-404e62e521d8，`.local-analysis/priority-one/v66/pi/plot/`。
 - 类型：输出语义。依赖：[EX-011](#ex-011)、[EX-012](#ex-012)、[文字几何与铜覆盖契约](reference/board/copper-coverage.md#text-consumers)、[EX-022](#ex-022)。
 - 原文细节：[配套工具](history/legacy/initial-assessment.md#explore-ex-026)；[生产边界](history/legacy/initial-assessment.md#explore-ex-026-2)。
 - 已知：打印、Gerber／钻孔、GVIEW 等配套工具具体功能和完整生产输出尚未验证。
