@@ -18,7 +18,7 @@
 
 **引脚匹配不保证铜仍然连通。** [元件平移事务对照](../reference/editing/pcb-save-as.md#component-history)中，外部 NET 的两个节点仍各自匹配同一焊盘，但一个焊盘移离原自由走线后，重算由连接变为分离，撤销后恢复。该测试不开放元件修改，也不把外部声明写入板图。
 
-**预览位移时可按焊盘对比较。** 在[元件预览](../usage.md#component-preview)中点击“比较铜连接”，对当前选择的网表重算原位和目标。即使整网前后都分离，也可发现其中部分引脚失去或获得接触路径。显示的是[受限模型内的变化](../reference/board/copper-analysis.md#component-impact)，不是所有已有故障，也不能据此提交移动。
+**预览位移时可按焊盘对比较。** 在[元件预览](../usage.md#component-preview)中点击“比较铜连接”，对当前选择的网表重算原位和目标。即使整网前后都分离，也可发现其中部分引脚失去或获得接触路径。显示的是[受限模型内的变化](../reference/board/copper-analysis.md#component-impact)，不是所有已有故障，也不能据此提交移动。另列的[移动预检](../reference/editing/pcb-save-as.md#component-preflight)还检查既有跨网关系、漏盘和外框接触。例如一条孤立自由线接触某个焊盘时，可能没有任何声明焊盘对的关系改变。
 
 **无跨网组不代表可以布线。** [同一几何对照](../reference/editing/free-track-creation-design.md#route-contract)中，两条相交路径各有明确网络时报告跨网；删除第二网的声明但不改任何铜，CLI 退出 0。另一个 1 mil 净距样例也退出 0，不能由此认定满足 2 mil 的间距要求。布线候选仍需独立查明障碍归属和规则。
 
