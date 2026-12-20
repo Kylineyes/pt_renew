@@ -64,6 +64,31 @@ private slots:
         const auto result = pt::LegacyPcbWriter::prepare(*loaded.document, *loaded.document);
         QVERIFY2(result.succeeded(), qPrintable(result.error)); QCOMPARE(result.bytes, bytes);
     }
+    void freeTextRebasesWithoutTruncation_data() {
+        QTest::addColumn<int>("direction");
+        for (int code:{0,1,2,3,16,17,18,19}) QTest::newRow(QByteArray::number(code).constData()) << code;
+    }
+    void freeTextRebasesWithoutTruncation() {
+        QFETCH(int,direction);
+        const QByteArray prefix="PCB FILE 4\n", line="FT\n-1 0 9 0 10 1\n";
+        const QByteArray header=" FS\r\n-000 +01 10 "+QByteArray::number(direction)+" 2 7\n";
+        const auto first=header+QByteArray(80,' ')+"Z\r\n";
+        const auto rest=header+QByteArray(31,'A')+" \x82\n"+header+"ENDPCB\nENDPCB\x1a";
+        const auto input=prefix+line+first+line+rest;
+        const auto original=pt::LegacyPcbReader::parse(input); QVERIFY(original.succeeded());
+        pt::BoardEditSession session; session.reset(original.document);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track,0},session.revision()));
+        QVERIFY(session.moveTrack({pt::PrimitiveKind::Track,0},session.revision(),{1000,0}));
+        const auto result=pt::LegacyPcbWriter::prepare(*original.document,*session.document());
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        QCOMPARE(result.bytes,prefix+first+"FT\n999 0 1009 0 10 1\n"+rest);
+        const auto reopened=pt::LegacyPcbReader::parse(result.bytes); QVERIFY(reopened.succeeded());
+        const auto& texts=reopened.document->texts; QCOMPARE(texts.size(),3);
+        QCOMPARE(texts[0].value,QString(80,' ')+"Z"); QCOMPARE(texts[1].value,QString(31,'A')+" "+QChar(QChar::ReplacementCharacter));
+        QCOMPARE(texts[2].value,QString("ENDPCB"));
+        for (const auto& text:texts) { QCOMPARE(text.direction,direction&3); QCOMPARE(text.mirrored,direction>=16); }
+        QCOMPARE(original.document->sourceBytes,input);
+    }
     void movementAndDeletionPreserveAllUnmodifiedBytes() {
         const auto original = pt::LegacyPcbReader::parse(fixture()).document; QVERIFY(original);
         pt::BoardEditSession session; session.reset(original);

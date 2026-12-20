@@ -101,6 +101,17 @@ BoardWriteResult verifyOutput(const QByteArray& output, const BoardDocument& cur
             != QByteArrayView(output).sliced(after.beginOffset, after.endOffset - after.beginOffset))
             return fail(QStringLiteral("写出后第 %1 个元件的原始字节改变，未创建目标文件。").arg(i + 1));
     }
+    // 高位字节可能同显；正文也可能恰好等于标签，必须按严格解析的完整 FS 区间核对。
+    auto next = reopened.layout.topLevelRecords.cbegin();
+    const auto end = reopened.layout.topLevelRecords.cend();
+    for (const auto& before : baseLayout.topLevelRecords) {
+        if (before.tag != "FS") continue;
+        while (next != end && next->tag != "FS") ++next;
+        if (next == end || baseBytes.sliced(before.beginOffset, before.endOffset - before.beginOffset)
+            != QByteArrayView(output).sliced(next->beginOffset, next->endOffset - next->beginOffset))
+            return fail(QStringLiteral("写出后原第 %1 行自由文字的原始字节改变，未创建目标文件。").arg(before.line));
+        ++next;
+    }
     return {output, {}, QString::fromLatin1(QCryptographicHash::hash(output, QCryptographicHash::Sha256).toHex()), {}};
 }
 
