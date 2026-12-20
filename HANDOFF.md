@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：无人值守 GUI 完成。v68 核对库同显碰撞，修正心跳重放。1398 项通过，余 32 项。H2 未启动，无桌面输入。
+[进度](PROGRESS.md)：无人值守 GUI 完成。v69 定位跨网焊盘链，另存逐块核对元件。1446 项通过，余 32 项。H2 未启动，无桌面输入。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：v68、v67、v56、h2。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：v69、v68、v56、h2。旧回放 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 

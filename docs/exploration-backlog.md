@@ -268,10 +268,10 @@
 
 ### EX-024 跨网候选的地面真值与完整 DRC 规则
 
-- 状态：研究中；负责人：v69 跨网；分支：test/v69-cross-net-witness；会话／证据：Pi 01a29328-3f75-73e7-a347-b5a3c41cfe88，`.local-analysis/priority-one/v69/pi/copper/`。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：电气验证。依赖：[EX-008](#ex-008)、[文字几何与铜覆盖契约](reference/board/copper-coverage.md#text-consumers)、[EX-021](#ex-021)、[EX-022](#ex-022)、[EX-023](#ex-023)。
-- 原文细节：[跨网候选](reference/board/copper-analysis.md#explore-ex-024)；[检查范围](topics/connectivity.md#explore-ex-024)。
-- 已知：[分开统计明确与不确定跨网组](reference/board/copper-analysis.md#cross-net-envelope-v62)，仅可能跨网时也不退出 0。单网连接不能证明跨网隔离。历史实板 21 组候选、88 网络未知仍缺独立真值，未实现完整 DRC。
+- 原文细节：[跨网候选](reference/board/copper-analysis.md#explore-ex-024)；[检查范围](topics/connectivity.md#explore-ex-024)；[实板长圆焊盘链](reference/board/copper-analysis.md#placed-pad-chains)。
+- 已知：[分开统计明确与不确定跨网组](reference/board/copper-analysis.md#cross-net-envelope-v62)，仅可能跨网时也不退出 0。单网连接不能证明跨网隔离。实板 21 组涉及 12 个元件，每组都源于元件内部纵向长圆焊盘链，去掉 FT 后不变；88 网因铜文字未覆盖仍未知。尚缺原程序方向、层孔、短接例外和 DRC 真值，几何证据不证明短路。
 - 要回答：候选到底是短路、合法连接还是模型／映射差异？完整 DRC 需要哪些电气、间距、层、孔和制造规则及参考结果？
 - 完成条件：人工／原软件对照建立候选解释和最小规则集、参考用例与未知传播；将完整性、资源限制和 DRC 通过分开，不能凭 CLI 0 放行。
 
@@ -423,10 +423,10 @@
 
 ### EX-043 走线属性及其它图元编辑的身份与精确写出
 
-- 状态：研究中；负责人：v69 布局；分支：feat/v69-component-layout；会话／证据：Pi 01a29328-3f46-76b4-a843-6e7973fee44a，`.local-analysis/priority-one/v69/pi/layout/`。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：工程设计。依赖：[EX-008](#ex-008)、[EX-011](#ex-011)、[EX-013](#ex-013)。
-- 原文细节：[写出边界](reference/editing/pcb-save-as.md#explore-ex-043)。
-- 已知：自由 FT 可整线移动／删除，规范简单板可受限新增。[同形记录](reference/editing/pcb-save-as.md#loaded-ft-contract)按原行身份区分，重开重建；[逐词补丁](reference/editing/pcb-save-as.md#primitive-patch-contract)保留未动坐标原拼写。属性、单端拖动、其他图元及内嵌网络修改均拒绝。已列最低字段契约，仍缺逐类原软件往返及[元件整组](reference/board/library-analysis.md#instance-contract)原字段写出依据。
+- 原文细节：[写出边界](reference/editing/pcb-save-as.md#explore-ex-043)；[只读元件整块保护](reference/editing/pcb-save-as.md#component-preservation)。
+- 已知：自由 FT 可整线移动／删除，规范简单板可受限新增。[同形记录](reference/editing/pcb-save-as.md#loaded-ft-contract)按原行身份区分，重开重建；[逐词补丁](reference/editing/pcb-save-as.md#primitive-patch-contract)保留未动坐标原拼写。属性、单端拖动、其他图元及内嵌网络修改均拒绝。已定位 COMP 六行头字段及内部成员，另存前逐块核对原字节。仍缺逐类原软件往返及[元件整组](reference/board/library-analysis.md#instance-contract)修改字段的写出依据。
 - 要回答：线宽／层修改、拖拽和焊盘／过孔／圆弧／填充／文字编辑如何维护精确字段、对象身份、历史、网络和失败保护？
 - 完成条件：按具体图元定义最小编辑与原字节补丁契约、未解释字段拒绝策略及目标软件往返；不要从近似渲染重建未改原记录。
 
