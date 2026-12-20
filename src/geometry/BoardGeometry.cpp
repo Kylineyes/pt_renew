@@ -52,6 +52,17 @@ bool padHit(const Pad& pad, QPointF point, qreal tolerance) {
     const qreal radius=padRadius(pad);
     return std::hypot(qMax(0.0,x-(w-radius)),qMax(0.0,y-(h-radius)))<=radius+tolerance;
 }
+bool arcHit(const Arc& arc, QPointF point, qreal tolerance) {
+    const auto limit=arc.width/2.0+tolerance;
+    auto p=point-arc.center;
+    for (int q=0;q<4;++q,p={p.y(),-p.x()}) {
+        if (!(arc.quadrants & (1<<q))) continue;
+        // 当前象限转到右上方。径向投影不在弧段上时，最近点只能是两个端点之一。
+        if (p.x()>=0 && p.y()>=0) return std::abs(std::hypot(p.x(),p.y())-arc.radius)<=limit;
+        if (std::hypot(p.x()-arc.radius,p.y())<=limit || std::hypot(p.x(),p.y()-arc.radius)<=limit) return true;
+    }
+    return false;
+}
 QPainterPath stroke(const QPainterPath& path, qreal width) {
     QPainterPathStroker stroker;
     stroker.setWidth(width);
@@ -125,12 +136,32 @@ void setPadOutline(QPainterPath& path, const Pad& pad) {
 
 QPainterPath arcCenterline(const Arc& arc) {
     QPainterPath path;
-    const auto box=centered(arc.center,2.0*arc.radius,2.0*arc.radius);
-    if (arc.quadrants==15) path.addEllipse(box);
-    else for (int i=0;i<4;++i) if (arc.quadrants & (1<<i)) {
-        path.arcMoveTo(box,-90.0*i);
-        path.arcTo(box,-90.0*i,-90);
+    if (arc.quadrants<1 || arc.quadrants>15 || arc.radius<=0) return path;
+    // 单条四分之一圆贝塞尔曲线的径向误差会随半径放大，细弧甚至会整体偏出线宽。
+    const int pieces=arc.radius<=32 ? 1 : arc.radius<=2000 ? 2 : arc.radius<=100000 ? 4 : 8;
+    const auto step=std::acos(-1.0)/(2*pieces);
+    const auto handle=(4.0/3.0)*std::tan(step/4)*arc.radius;
+    const QPointF axes[]={{1,0},{0,1},{-1,0},{0,-1}};
+    const auto tangent=[](QPointF p) {return QPointF(-p.y(),p.x());};
+    // 从缺口后开始，跨零度的相邻象限也必须是同一子路径。
+    int first=0;
+    if (arc.quadrants!=15) while (arc.quadrants&(1<<((first+3)%4))) ++first;
+    bool connected=false;
+    for (int i=0;i<4;++i) {
+        const int q=(first+i)%4;
+        if (!(arc.quadrants&(1<<q))) { connected=false; continue; }
+        auto u=axes[q];
+        if (!connected) path.moveTo(arc.center+arc.radius*u);
+        for (int j=1;j<=pieces;++j) {
+            const auto angle=(q*pieces+j)*step;
+            const auto v=j==pieces ? axes[(q+1)%4] : QPointF(std::cos(angle),std::sin(angle));
+            const auto end=arc.center+arc.radius*v;
+            path.cubicTo(path.currentPosition()+handle*tangent(u),end-handle*tangent(v),end);
+            u=v;
+        }
+        connected=true;
     }
+    if (arc.quadrants==15) path.closeSubpath();
     return path;
 }
 
@@ -336,6 +367,10 @@ QList<PrimitiveId> BoardHitTester::hitTest(const QPointF& position, qreal tolera
                 const auto& via=m_document->vias[item->id.index];
                 const auto d=position-via.center;
                 if (std::hypot(d.x(),d.y())<=via.diameter/2.0+toleranceMil) result.append(item->id);
+                continue;
+            }
+            if (item->id.kind==PrimitiveKind::Arc) {
+                if (arcHit(m_document->arcs[item->id.index],position,toleranceMil)) result.append(item->id);
                 continue;
             }
             const auto outline=primitiveOutline(*m_document,item->id);

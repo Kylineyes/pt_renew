@@ -166,6 +166,122 @@ private slots:
         QVERIFY(tester.hitTest(-hit,1,{7}).isEmpty());
         QVERIFY(tester.hitTest({0,0},5,{7}).isEmpty());
     }
+    void arcDistanceAcrossQuadrants_data() {
+        QTest::addColumn<int>("mask"); QTest::addColumn<int>("width");
+        for (int mask=1;mask<=15;++mask) for (int width:{9,200,241})
+            QTest::newRow(qPrintable(QStringLiteral("mask-%1-width-%2").arg(mask).arg(width))) << mask << width;
+    }
+    void arcDistanceAcrossQuadrants() {
+        QFETCH(int,mask); QFETCH(int,width);
+        const QPointF center(-900000,900000);
+        auto board=std::make_shared<pt::BoardDocument>();
+        board->arcs.append({center,100,mask,width,7});
+        pt::BoardHitTester tester; tester.setDocument(board);
+        QVERIFY(tester.hitTest(center,7800,{6}).isEmpty());
+        const auto hit=[&](QPointF p,qreal t) {return tester.hitTest(center+p,t,{7}).size();};
+        QCOMPARE(hit({},0),width>=200 ? 1 : 0);
+        const auto turn=[](QPointF p) {return QPointF(-p.y(),p.x());};
+        for (int q=0;q<4;++q) {
+            const bool present=mask&(1<<q), previous=mask&(1<<((q+3)%4));
+            const auto local=[&](QPointF p,qreal t) {
+                for (int i=0;i<q;++i) p=turn(p);
+                return hit(p,t);
+            };
+            if (width==9) {
+                QCOMPARE(local({60,80},0),present?1:0);
+                QCOMPARE(local({100,0},0),present || previous?1:0);
+                if (present && !previous) {
+                    QCOMPARE(local({103,-4},0.5),1);
+                    QCOMPARE(local({103,-4},0.49),0);
+                }
+            }
+            if (!present) continue;
+            for (qreal t:{0.,6.,7800.}) {
+                const auto outer=100+width/2.0+t;
+                QCOMPARE(local({outer,0},t),1);
+                QCOMPARE(local({outer+0.01,0},t),0);
+                QCOMPARE(local(QPointF(0.6,0.8)*(outer-0.05),t),1);
+                QCOMPARE(local(QPointF(0.6,0.8)*(outer+0.05),t),0);
+                const auto inner=200-outer;
+                if (inner>0) {
+                    QCOMPARE(local({inner,0},t),1);
+                    QCOMPARE(local({inner-0.01,0},t),0);
+                }
+            }
+        }
+    }
+    void largeThinArcPreview_data() {
+        QTest::addColumn<int>("mask");
+        for (int mask:{1,2,4,8,5,10,15}) QTest::newRow(QByteArray::number(mask).constData()) << mask;
+    }
+    void largeThinArcPreview() {
+        QFETCH(int,mask);
+        auto board=std::make_shared<pt::BoardDocument>();
+        board->arcs.append({{0,0},1000000,mask,1,7});
+        const auto path=pt::arcCenterline(board->arcs.first());
+        pt::BoardHitTester tester; tester.setDocument(board);
+        QPointF p(960000,280000);
+        for (int q=0;q<4;++q,p={-p.y(),p.x()}) {
+            const bool present=mask&(1<<q);
+            QCOMPARE(tester.hitTest(p,0,{7}).size(),present?1:0);
+            QVERIFY(tester.hitTest(p*1.00001,6,{7}).isEmpty());
+        }
+        for (int i=0;i<=257;++i) {
+            const auto point=path.pointAtPercent(i/257.0);
+            QVERIFY(std::abs(std::hypot(point.x(),point.y())-1000000)<0.01);
+        }
+    }
+    void arcPreviewSubdivisionBoundaries_data() {
+        QTest::addColumn<int>("radius");
+        for (int radius:{1,32,33,2000,2001,100000,100001,1000000})
+            QTest::newRow(QByteArray::number(radius).constData()) << radius;
+    }
+    void arcPreviewSubdivisionBoundaries() {
+        QFETCH(int,radius);
+        const QPointF center(1000000,-1000000);
+        const auto path=pt::arcCenterline({center,radius,9,1,1});
+        QCOMPARE(path.pointAtPercent(0),center-QPointF(0,radius));
+        QCOMPARE(path.pointAtPercent(1),center+QPointF(0,radius));
+        for (int i=0;i<=127;++i) {
+            const auto p=path.pointAtPercent(i/127.0)-center;
+            QVERIFY(std::abs(std::hypot(p.x(),p.y())-radius)<0.01);
+        }
+    }
+    void arcPreviewSeamsAndRaster_data() {
+        QTest::addColumn<int>("mask");
+        for (int mask=1;mask<=15;++mask) QTest::newRow(QByteArray::number(mask).constData()) << mask;
+    }
+    void arcPreviewSeamsAndRaster() {
+        QFETCH(int,mask);
+        const auto raw="PCB FILE 4\nFA\n0 0 100 "+QByteArray::number(mask)+" 9 7\nENDPCB\n";
+        const auto doc=pt::LegacyPcbReader::parse(raw).document; QVERIFY(doc);
+        const auto path=pt::arcCenterline(doc->arcs.first());
+        int starts=0;
+        for (int i=0;i<path.elementCount();++i) starts+=path.elementAt(i).isMoveTo();
+        QCOMPARE(starts,mask==5 || mask==10 ? 2 : 1);
+        QImage image(500,500,QImage::Format_ARGB32_Premultiplied); image.fill(Qt::transparent);
+        QPainter painter(&image); painter.translate(250,250); painter.scale(2,-2);
+        pt::drawBoard(painter,*doc,{7}); painter.end();
+        QPoint u(1,0);
+        for (int q=0;q<4;++q,u={-u.y(),u.x()}) {
+            const QPoint v(-u.y(),u.x());
+            const auto opaque=[&](QPoint p) {return image.pixelColor(250+p.x()*2,250-p.y()*2).alpha()==255;};
+            const bool present=mask&(1<<q), previous=mask&(1<<((q+3)%4));
+            QCOMPARE(opaque(60*u+80*v),present);
+            QCOMPARE(opaque(100*u),present || previous);
+            if (present && !previous) {
+                QVERIFY(opaque(100*u-3*v)); QVERIFY(!opaque(100*u-7*v));
+            }
+        }
+    }
+    void arcWideCapDoesNotFillOppositeQuadrant() {
+        auto board=std::make_shared<pt::BoardDocument>();
+        board->arcs.append({{0,0},10,1,30,1});
+        pt::BoardHitTester tester; tester.setDocument(board);
+        QCOMPARE(tester.hitTest({},0,{1}).size(),1);
+        QVERIFY(tester.hitTest({-6,-8},0,{1}).isEmpty());
+        QCOMPARE(tester.hitTest({-6,-8},3,{1}).size(),1);
+    }
     void viaFillTextAndInvalidIdentifiers() {
         auto board=std::make_shared<pt::BoardDocument>();
         board->vias.append({{0,0},40,20});
