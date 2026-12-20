@@ -423,7 +423,7 @@
 
 ### EX-043 走线属性及其它图元编辑的身份与精确写出
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：协调（单端坐标）与 Pi（回归）；分支：feat/alpha14-track-endpoint、test/alpha14-endpoint；会话／证据：`01a29447-2c52-7143-a2e0-275423806bd8`，`.local-analysis/priority-one/alpha14/`。
 - 类型：工程设计。依赖：[EX-008](#ex-008)、[EX-011](#ex-011)、[EX-013](#ex-013)。
 - 原文细节：[写出边界](reference/editing/pcb-save-as.md#explore-ex-043)；[只读元件整块保护](reference/editing/pcb-save-as.md#component-preservation)。
 - 已知：自由 FT 可整线移动／删除，规范简单板可受限新增。[同形记录](reference/editing/pcb-save-as.md#loaded-ft-contract)按原行身份区分，重开重建；[逐词补丁](reference/editing/pcb-save-as.md#primitive-patch-contract)保留未动坐标原拼写。属性、单端拖动、其他图元及内嵌网络修改均拒绝。已定位 COMP 六行头字段及内部成员，另存前逐块核对原字节。仍缺逐类原软件往返及[元件整组](reference/board/library-analysis.md#instance-contract)修改字段的写出依据。

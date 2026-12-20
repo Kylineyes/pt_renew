@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：0.12 标签 `f0b39366`，公开附件未核到。[0.13 RC1](docs/releases/v0.13.0-alpha.md#rc1) `53f04ebc` 同包通过，待用户合并 `release/v0.13.0-alpha-rc1`。未启 H2。
+[进度](PROGRESS.md)：0.13 PR #19 已合并 `14981d6b`，未打标签。0.14 [单端编辑](docs/exploration-backlog.md#ex-043) 实现及验证中。未启 H2。
 
 <a id="plan"></a>
 
