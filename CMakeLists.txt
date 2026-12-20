@@ -128,8 +128,13 @@ if(BUILD_TESTING)
             COMMAND "${Python3_EXECUTABLE}" -m unittest discover
                 -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p test_legacy_text.py)
         set_tests_properties(pt-legacy-text-tests PROPERTIES TIMEOUT 30)
+        add_test(NAME pt-drill-compare-tests
+            COMMAND "${CMAKE_COMMAND}" -E env "PT_PCB_CHECK_EXECUTABLE=$<TARGET_FILE:pt-pcb-check>"
+                "${Python3_EXECUTABLE}" -I -B -m unittest discover
+                -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p test_compare_drill.py)
+        set_tests_properties(pt-drill-compare-tests PROPERTIES TIMEOUT 60)
     else()
-        message(STATUS "未找到 Python 3：跳过覆盖模块及文字研究工具测试，Qt 应用构建不受影响。")
+        message(STATUS "未找到 Python 3：跳过覆盖模块、文字及钻孔研究工具测试，Qt 应用构建不受影响。")
     endif()
     find_package(Qt6 6.12 REQUIRED COMPONENTS Test)
     qt_add_executable(pt-pcb-check-tests tests/PcbCheckTests.cpp)
