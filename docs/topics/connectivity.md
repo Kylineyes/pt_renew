@@ -56,7 +56,7 @@ PLACED.PCB + DEMO.NET 的 36 个声明元件、88 网络、370 节点已有唯�
 
 <a id="explore-ex-024"></a>
 
-先补真实 NETDEF 与单几何原程序对照，明确文字、平面、附加字段和接触语义，再扩展模型。DRC、布线和生产输出分别需要规则、参考结果和输出往返验证，目前没有可直接开放的实现。
+[跨网检查](../reference/board/copper-analysis.md#cross-net-envelope-v62)与每个网络内部是否连接分别判断。两网各自连接、明确候选为零，仍可能因外接包络出现不确定跨网组，`pt-copper-check` 此时退出 3。两种清单都只供复核，不能代替真实 NETDEF 与单几何原程序对照。文字、平面、附加字段和接触语义仍待确认。
 
 [探索 EX-024](../exploration-backlog.md#ex-024)。
 
