@@ -80,6 +80,37 @@ class ObserverTests(unittest.TestCase):
             self.assertLess(value['start_ns'], value['end_ns'])
         self.assertEqual(row['hit_predictions'][0]['source'], 'request_assumed_physical')
 
+    def test_equal_foreground_samples_cannot_identify_intermediate_switch(self):
+        class RoundTrip(FakeApi):
+            def __init__(self, switch):
+                super().__init__()
+                self.switch = switch
+                self.history = [12]
+
+            def call(self, name, *args):
+                if name == 'GetForegroundWindow':
+                    return self.history[-1]
+                if self.switch and name == 'GetCursorPos':
+                    self.history.extend([34, 12])
+                return super().call(name, *args)
+
+        stable, transient = RoundTrip(False), RoundTrip(True)
+        first = observer(stable).sample([12], [1, 2])
+        second = observer(transient).sample([12], [1, 2])
+        self.assertNotEqual(stable.history, transient.history)
+        self.assertEqual(first, second)
+        self.assertFalse(second['runtime_verified'])
+
+    def test_hit_prediction_is_not_foreground_or_capture(self):
+        api = FakeApi()
+        api.foregrounds = iter([12, 12])
+        row = observer(api).sample([12], [1, 2])
+        hit = row['hit_predictions'][0]['query']['value']
+        self.assertNotEqual(hit, row['foreground_before']['value'])
+        self.assertNotEqual(hit, row['foreground_gui']['state']['capture'])
+        self.assertNotIn('recipient', row)
+        self.assertFalse(row['runtime_verified'])
+
     def test_failed_cursor_not_zero_filled_or_used_for_hit(self):
         api = FakeApi()
         api.fail.update(['GetCursorPos', 'GetPhysicalCursorPos', 'GetWindowRect', 'GetGUIThreadInfo'])
