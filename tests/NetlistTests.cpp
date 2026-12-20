@@ -557,6 +557,48 @@ private slots:
         QCOMPARE(pt::mapNetlist(*negativePin.netlist,board.get()).resolved,1);
     }
 
+    void footprintSummary_data() {
+        QTest::addColumn<QByteArray>("declarations"); QTest::addColumn<QByteArray>("nets");
+        QTest::addColumn<int>("code"); QTest::addColumn<int>("same"); QTest::addColumn<int>("different");
+        QTest::addColumn<int>("unknown"); QTest::addColumn<int>("absent");
+        const QByteArray decl="[\nU1\nDIP\nOther\n]\n", changed="[\nU1\nDIP \nValue\n]\n";
+        const QByteArray two="(\nA\nU1-1\nU1-2\n)\n";
+        QTest::addColumn<int>("conflicts"); QTest::addColumn<QByteArray>("input");
+        QTest::newRow("comment-only") << decl << two << 0 << 2 << 0 << 0 << 0 << 0 << pcb();
+        QTest::newRow("space") << changed << two << 0 << 0 << 2 << 0 << 0 << 0 << pcb();
+        QTest::newRow("no-declaration") << QByteArray() << two << 0 << 0 << 0 << 0 << 2 << 0 << pcb();
+        QTest::newRow("empty-name") << QByteArray("[\nU1\n\nV\n]\n") << two << 0 << 0 << 0 << 2 << 0 << 0 << pcb();
+        QTest::newRow("high-byte") << decl << two << 0 << 0 << 0 << 2 << 0 << 0 << pcb().replace("DIP","D\x82");
+        QTest::newRow("duplicate-declaration") << decl+decl << two << 2 << 0 << 0 << 0 << 0 << 0 << pcb();
+        QTest::newRow("conflict") << changed << two+"(\nB\nU1-1\n)\n" << 2 << 0 << 1 << 0 << 0 << 2 << pcb();
+        QTest::newRow("duplicate-node") << decl << QByteArray("(\nA\nU1-1\nU1-1\n)\n") << 0 << 1 << 0 << 0 << 0 << 0 << pcb();
+        QTest::newRow("missing-node") << QByteArray() << QByteArray("(\nA\nU1-3\n)\n") << 2 << 0 << 0 << 0 << 0 << 0 << pcb();
+    }
+    void footprintSummary() {
+        QFETCH(QByteArray,declarations); QFETCH(QByteArray,nets); QFETCH(int,code);
+        QFETCH(int,same); QFETCH(int,different); QFETCH(int,unknown); QFETCH(int,absent);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFETCH(QByteArray,input); QFETCH(int,conflicts);
+        QFile board(dir.filePath("a.pcb")), file(dir.filePath("a.net"));
+        QVERIFY(board.open(QIODevice::WriteOnly)); QCOMPARE(board.write(input),input.size()); board.close();
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(declarations+nets),declarations.size()+nets.size()); file.close();
+        const auto exe=QStandardPaths::findExecutable("pt-netlist-check",{QCoreApplication::applicationDirPath()});
+        QVERIFY(!exe.isEmpty()); QProcess process;
+        process.start(exe,{file.fileName(),board.fileName()}); QVERIFY(process.waitForFinished(10000)); QCOMPARE(process.exitCode(),code);
+        const auto report=QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        const auto summary=report["assigned_pad_footprints"].toObject();
+        QCOMPARE(summary["same_name"].toInt(-1),same); QCOMPARE(summary["different_name"].toInt(-1),different);
+        QCOMPARE(summary["unknown_name"].toInt(-1),unknown); QCOMPARE(summary["undeclared"].toInt(-1),absent);
+        QCOMPARE(summary["nets_with_different_name"].toInt(-1),different ? 1 : 0);
+        const auto parsed=pt::LegacyPcbReader::parse(input); QVERIFY(parsed.succeeded());
+        QCOMPARE(report["board_sha256"].toString(),parsed.document->sha256);
+        process.start(exe,{file.fileName()}); QVERIFY(process.waitForFinished(10000));
+        QCOMPARE(process.exitCode(),conflicts ? 2 : 0);
+        const auto standalone=QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        QCOMPARE(standalone["conflicting"].toInt(-1),conflicts);
+        QVERIFY(standalone["assigned_pad_footprints"].isNull()); QVERIFY(standalone["board_sha256"].isNull());
+    }
+
     void diagnosticToolExitCodesAndReadOnlyInputs() {
         QTemporaryDir dir;
         QFile boardFile(dir.filePath(QStringLiteral("board.pcb")));QVERIFY(boardFile.open(QIODevice::WriteOnly));boardFile.write(pcb());boardFile.close();
