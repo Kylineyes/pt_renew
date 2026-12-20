@@ -108,6 +108,119 @@ private slots:
         }
     }
 
+    void loadedLayerChangesOnlySixthWord_data() {
+        QTest::addColumn<int>("fromLayer");
+        QTest::addColumn<int>("toLayer");
+        QTest::newRow("1-6") << 1 << 6;
+        QTest::newRow("6-1") << 6 << 1;
+    }
+    void loadedLayerChangesOnlySixthWord() {
+        QFETCH(int, fromLayer);
+        QFETCH(int, toLayer);
+        const QByteArray prefix = "PCB FILE 4\r\nFT\r\n-12 1 106 6 12 ", suffix = " 1\r\nENDPCB\r\n";
+        const QByteArray raw = prefix + QByteArray::number(fromLayer) + suffix;
+        const QByteArray expected = prefix + QByteArray::number(toLayer) + suffix;
+        const auto source = pt::LegacyPcbReader::parse(raw);
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        const auto& original = *source.document;
+        using Writer = pt::LegacyPcbWriter;
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        const pt::PrimitiveId id{pt::PrimitiveKind::Track, 0};
+        QString error;
+        QVERIFY2(session.setTrackLayer(id, session.revision(), toLayer, &error), qPrintable(error));
+        const auto snapshot = session.document();
+        const auto proof = session.trackEdits();
+        QCOMPARE(snapshot->tracks[0].identity, original.tracks[0].identity);
+        QVERIFY(!Writer::prepare(original, *snapshot).succeeded());
+        const auto result = Writer::prepare(original, *snapshot, proof);
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        QCOMPARE(result.bytes, expected);
+
+        // 整线平移本可独立写出，但不能叠加到不匹配坐标快照的换层证明上。
+        auto forged = *snapshot;
+        forged.tracks[0].start += QPointF(1, 2);
+        forged.tracks[0].end += QPointF(1, 2);
+        QVERIFY(!Writer::prepare(original, forged, proof).succeeded());
+
+        // 保留旧快照，使拒绝只取决于修订失效，而不是快照已销毁。
+        QVERIFY(session.undo());
+        QCOMPARE(Writer::prepare(original, *session.document()).bytes, raw);
+        QVERIFY(session.redo());
+        QCOMPARE(session.document()->tracks[0].layer, snapshot->tracks[0].layer);
+        QVERIFY(session.document()->workingRevision != snapshot->workingRevision);
+        QVERIFY(!Writer::prepare(original, *session.document(), proof).succeeded());
+        QCOMPARE(Writer::prepare(original, *session.document(), session.trackEdits()).bytes, expected);
+        QCOMPARE(original.sourceBytes, raw);
+    }
+
+    void loadedLayerAndEndpointFollowPhysicalIdentity() {
+        const QByteArray head = "PCB FILE 4\r\n", ft = "FT\r\n0 0 100 0 12 1 1\r\n", tail = "ENDPCB\r\n";
+        const auto source = pt::LegacyPcbReader::parse(head + ft + ft + tail);
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        const auto& original = *source.document;
+        using Writer = pt::LegacyPcbWriter;
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        const pt::PrimitiveId first{pt::PrimitiveKind::Track, 0}, second{pt::PrimitiveKind::Track, 1};
+        QVERIFY(session.setTrackLayer(second, session.revision(), 6));
+        const QByteArray changedLayer = "FT\r\n0 0 100 0 12 6 1\r\n";
+        QCOMPARE(Writer::prepare(original, *session.document(), session.trackEdits()).bytes,
+                 head + ft + changedLayer + tail);
+        QVERIFY(session.deleteTrack(first, session.revision()));
+        QCOMPARE(session.document()->tracks.size(), 1);
+        QCOMPARE(session.document()->tracks[0].identity, pt::TrackIdentity::loaded(4));
+        QCOMPARE(Writer::prepare(original, *session.document(), session.trackEdits()).bytes,
+                 head + changedLayer + tail);
+        QVERIFY(session.setTrackEndpoint(first, session.revision(), pt::TrackEndpoint::End, {100, -25}));
+        const auto proof = session.trackEdits();
+        auto forged = *session.document();
+        // 保留真实的单端变化，仅将层改回原值；即使层合法也不是证明绑定的快照。
+        forged.tracks[0].layer = 1;
+        QVERIFY(!Writer::prepare(original, forged, proof).succeeded());
+        const auto result = Writer::prepare(original, *session.document(), proof);
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        QCOMPARE(result.bytes, head + "FT\r\n0 0 100 -25 12 6 1\r\n" + tail);
+        const auto reopened = pt::LegacyPcbReader::parse(result.bytes);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        QCOMPARE(reopened.document->tracks.size(), 1);
+        QCOMPARE(reopened.document->tracks[0].identity, pt::TrackIdentity::loaded(2));
+    }
+
+    void createdLayerChangeReopensWithLoadedIdentity() {
+        const auto source = pt::LegacyPcbReader::parse("PCB FILE 4\r\nFT\r\n0 0 100 0 12 6 1\r\nENDPCB\r\n");
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        pt::BoardEditSession session;
+        session.reset(source.document);
+        QVERIFY(session.addTrack({-10, 20}, {30, -40}, 12, 1, session.revision()));
+        const auto created = session.document()->tracks[1].identity;
+        QCOMPARE(created, pt::TrackIdentity::created(1));
+        QVERIFY(session.setTrackLayer({pt::PrimitiveKind::Track, 1}, session.revision(), 6));
+        QCOMPARE(session.document()->tracks[1].identity, created);
+        QCOMPARE(session.document()->tracks[1].layer, 6);
+        QVERIFY(!session.document()->tracks[1].extra.has_value());
+        QVERIFY(session.setTrackLayer({pt::PrimitiveKind::Track, 0}, session.revision(), 1));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("换层另存.pcb"));
+        const auto result = pt::LegacyPcbWriter::saveAsWithCreated(path, *source.document, *session.document(),
+            pt::TrackCreationPolicy::encoding(), session.trackEdits());
+        QVERIFY2(result.succeeded(), qPrintable(result.error));
+        QCOMPARE(read(path), QByteArray("PCB FILE 4\r\nFT\r\n0 0 100 0 12 1 1\r\nFT\r\n-10 20 30 -40 12 6 1\r\nENDPCB\r\n"));
+        const auto reopened = pt::LegacyPcbReader::readFile(path);
+        QVERIFY2(reopened.succeeded(), qPrintable(reopened.error));
+        QCOMPARE(reopened.document->tracks.size(), 2);
+        const auto& track = reopened.document->tracks[1];
+        QCOMPARE(track.identity, pt::TrackIdentity::loaded(4));
+        QCOMPARE(track.start, QPointF(-10, 20));
+        QCOMPARE(track.end, QPointF(30, -40));
+        QCOMPARE(track.width, 12);
+        QCOMPARE(track.layer, 6);
+        QCOMPARE(track.extra, std::optional<int>(1));
+        QCOMPARE(session.document()->tracks[1].identity, created);
+    }
+
     void untouchedBytesRoundTripExactly_data() {
         QTest::addColumn<QByteArray>("bytes");
         QTest::newRow("mixed-encoding-and-netdef") << fixture();
