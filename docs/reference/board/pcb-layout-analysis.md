@@ -49,7 +49,7 @@ ENDPCB 边界由原 `Reader::run` 的顶层语法分支产生。文字内容、�
 
 `isValid()` 只表达语法候选是否存在。`originalSoftwareInsertionVerified` 始终为 `false`；`unverifiedReasons` 提醒通用布局、字段及编码未核定。仅尾部候选附加尾部 NETDEF 说明。后续[受限纯 FT 子集](../editing/track-placement-ui.md#restricted-product-candidate)已有独立往返依据，不改变这里的通用结论。`readFileWithLayout` 复用文件大小和读取错误保护，成功时提供同一次严格解析的文档和布局；不能用它代替编辑后的插入预检。
 
-[探索 EX-010](../../exploration-backlog.md#ex-010)。
+[探索 EX-010](../../exploration-backlog.md#ex-010)。[删尽交错 FT 的回归](../editing/track-insertion-plan.md#netdef-rebase-v62)确认：重新解析编辑后的字节可以产生尾部语法候选，但无论当前还是重开后的文档，都不能据此新增。
 
 ## 换行观测与原字节保护
 

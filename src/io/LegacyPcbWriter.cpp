@@ -60,6 +60,8 @@ bool sameOtherGeometry(const BoardDocument& a, const BoardDocument& b, bool line
 }
 bool sameNetlist(const std::shared_ptr<const Netlist>& a, const std::shared_ptr<const Netlist>& b, bool lines) {
     if (!a || !b) return a == b;
+    // 输出重读时整板字节、摘要及行号可因走线编辑改变，原件和工作副本则必须共用冻结来源。
+    if (a->filePath != b->filePath || (lines && (a->sha256 != b->sha256 || a->sourceBytes != b->sourceBytes))) return false;
     if (a->embedded != b->embedded || a->components.size() != b->components.size() || a->nets.size() != b->nets.size()) return false;
     for (qsizetype i = 0; i < a->components.size(); ++i) {
         const auto& x = a->components[i]; const auto& y = b->components[i];

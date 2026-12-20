@@ -1,8 +1,11 @@
 #include "application/BoardEditSession.h"
+#include "application/TrackCreationPolicy.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
 #include "io/LegacyTrackInsertionPlanner.h"
 #include <QCryptographicHash>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QtTest/QTest>
 #include <limits>
 
@@ -221,6 +224,81 @@ private slots:
         auto changedNet = std::make_shared<pt::Netlist>(*current.embeddedNetlist);
         changedNet->nets[0].name = QStringLiteral("篡改"); current.embeddedNetlist = changedNet;
         rejected(pt::LegacyTrackInsertionPlanner::prepare(*original, current));
+    }
+
+    void deletingInterleavedTracksDoesNotAuthorizeInsertion_data() {
+        QTest::addColumn<int>("remaining");
+        QTest::newRow("both") << 2;
+        QTest::newRow("one") << 1;
+        QTest::newRow("none") << 0;
+    }
+    void deletingInterleavedTracksDoesNotAuthorizeInsertion() {
+        QFETCH(int, remaining);
+        const QByteArray head = "PCB FILE 4\r\n";
+        const QByteArray first = "FT\r\n1 0 11 0 12 1 1\r\n";
+        const QByteArray moved = "FT\r\n1001 0 1011 0 12 1 1\r\n";
+        const QByteArray a = "NETDEF\r\nA\r\n[\r\n" + first + "]\r\n(\r\nU1-1\r\n)\r\n";
+        const QByteArray b = "NETDEF\r\nB\r\n(\r\n{\r\nU1-1\r\n}\r\nU2-1\r\n)\r\n";
+        const QByteArray end = "ENDPCB\r\n";
+        const auto input = head + first + a + first.repeated(2) + b + end;
+        const auto parsed = pt::LegacyPcbReader::parseWithLayout(input);
+        QVERIFY(parsed.succeeded()); QVERIFY(parsed.layout.geometryAfterNetdef);
+        const auto& original = *parsed.document;
+        QCOMPARE(original.tracks.size(), 3);
+        auto current = original;
+        current.tracks[0].start.rx() += 1000; current.tracks[0].end.rx() += 1000;
+        current.tracks.resize(remaining + 1);
+        const auto base = pt::LegacyTrackInsertionPlanner::prepare(original, current);
+        QVERIFY2(base.succeeded(), qPrintable(base.error));
+        QCOMPARE(base.baseBytes, head + moved + a + first.repeated(remaining) + b + end);
+        QCOMPARE(base.baseLayout.netdefCount, 2);
+        QCOMPARE(base.baseLayout.geometryAfterNetdef, remaining != 0);
+        QCOMPARE(base.insertionByteOffset, -1);
+        QCOMPARE(base.baseLayout.trailingNetdefsOffset, remaining ? -1 : head.size() + moved.size());
+        QCOMPARE(base.baseLayout.insertion.kind, remaining ? pt::LegacyPcbInsertionKind::None
+                                                           : pt::LegacyPcbInsertionKind::BeforeTrailingNetdefs);
+        QCOMPARE(base.baseLayout.insertion.byteOffset, base.baseLayout.trailingNetdefsOffset);
+        QVERIFY(!base.baseLayout.originalSoftwareInsertionVerified);
+        const auto reopened = pt::LegacyPcbReader::parse(base.baseBytes).document;
+        QVERIFY(reopened && reopened->embeddedNetlist);
+        QCOMPARE(reopened->embeddedNetlist->sourceBytes, base.baseBytes);
+        QCOMPARE(reopened->embeddedNetlist->sha256, reopened->sha256);
+        QVERIFY(!pt::TrackCreationPolicy::sourceRejection(*reopened).isEmpty());
+        auto added = created(); added.width = 12; current.tracks.append(added);
+        QVERIFY(!pt::TrackCreationPolicy::saveRejection(original, current).isEmpty());
+        const auto plan = pt::LegacyTrackInsertionPlanner::prepare(original, current);
+        rejected(plan);
+        QVERIFY(plan.error.contains(remaining ? QStringLiteral("交错") : QStringLiteral("尚未验证")));
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("拒绝新增.pcb"));
+        const auto saved = pt::LegacyPcbWriter::saveAsWithCreated(path, original, current, pt::TrackCreationPolicy::encoding());
+        QCOMPARE(saved.error, plan.error); QVERIFY(saved.bytes.isEmpty()); QVERIFY(!QFile::exists(path));
+        QCOMPARE(original.sourceBytes, input);
+    }
+
+    void embeddedSourceMustMatchFrozenBoard_data() {
+        QTest::addColumn<QString>("field"); QTest::addColumn<bool>("both");
+        for (const auto* field : {"filePath", "sha256", "sourceBytes"}) {
+            QTest::newRow(field) << QString::fromLatin1(field) << false;
+            QTest::newRow((QByteArray("both-") + field).constData()) << QString::fromLatin1(field) << true;
+        }
+    }
+    void embeddedSourceMustMatchFrozenBoard() {
+        QFETCH(QString, field); QFETCH(bool, both);
+        const auto doc = pt::LegacyPcbReader::parse(header + oldTrack + net() + "ENDPCB\n", QStringLiteral("a.pcb")).document;
+        QVERIFY(doc && doc->embeddedNetlist);
+        auto original = *doc, current = original;
+        current.tracks.clear();
+        QVERIFY(pt::LegacyTrackInsertionPlanner::prepare(original, current).succeeded());
+        auto changed = std::make_shared<pt::Netlist>(*doc->embeddedNetlist);
+        if (field == "filePath") changed->filePath = QStringLiteral("b.pcb");
+        if (field == "sha256") changed->sha256.fill(QLatin1Char('0'));
+        if (field == "sourceBytes") changed->sourceBytes.replace("GND", "VCC");
+        current.embeddedNetlist = changed;
+        if (both) original.embeddedNetlist = changed;
+        rejected(pt::LegacyTrackInsertionPlanner::prepare(original, current));
+        const auto result = pt::LegacyPcbWriter::prepare(original, current);
+        QVERIFY(!result.succeeded()); QVERIFY(result.bytes.isEmpty());
     }
 
     void syntaxFactsPreserveBytesWithoutChoosingEncoding_data() {
