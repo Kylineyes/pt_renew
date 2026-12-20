@@ -12,6 +12,10 @@
 
 记录余量随工作副本变化，不缓存。只有源策略已通过的纯 FT 板才可按当前走线数加 `ENDPCB` 一条计算；199999 条走线已经用满 200000 条语法记录，菜单、F3 与 P→T 共用的新增入口禁用。删除可释放名额，撤销／重做和新增后重新计算。其他板不能用此简化计数。普通另存含 Created 时仍独立重解析原件、核对大小和摘要及所有 Created，复用显式 writer 写七字段 CRLF／extra 1，内存 extra 仍空。无 Created 仍走默认 writer。真实输出容量、身份及不覆盖保护不依赖入口判定。
 
+**0.14 开发版：[连续自由折线](free-track-creation-design.md#polyline)**。`trackPolyline` 每次默认关闭。勾选后每次画布单击或面板“加入此点”只确定一个顶点，黄色虚线标记已定段。面板同步末点，离开画布清悬停但保留已定点。编辑输入或取点失败时禁止提交，纠正并加入或退点后重新判断。达到 256 段或用尽板图余量时输入只读，不能再加点，但可以提交已定段或退点。画布 Backspace 退一点，不抢输入框；Esc、隐藏目标层、换板或另存取消草稿。提交按钮显示段数，悬停段不计入；只产生一笔历史。见[操作示例](../../usage.md#polyline)。
+
+**折线验证（`7979d8fe`）**：真实开发版 `pt-renew.exe` 通过 Qt 离屏驱动操作 F3 与 P→T。初轮方向错误显示在滚动区末尾，画布点选也未同步面板坐标；修正后在 1360×920 窗口复核错误置顶、非法输入 `(0,75)` 未覆盖已定末点 `(-100,0)`、提交禁用，顶层网格末点与输入框均为 `(200,50)`。底层面板三段、整笔撤销后的空板、顶层网格三段分别另存、重开，与独立字节模板及 `pt-pcb-check` 重读一致（95、20、105 字节），拒绝覆盖已有目标。QtTest 另核悬停离开、同层端点方向冲突不退回网格及剩余一条容量时仍可提交。证据 `.local-analysis/priority-one/alpha14f/` 下 `run01/` 与 `final/`。`preview.png` 和 `reopen.png` 是底层样例，`canvas.png` 是另一份顶层样例；右上原件说明需滚动，不影响取点提示。不是可见桌面、原版 AUTOTRAX 或电气布线验收。
+
 <a id="explore-ex-029"></a>
 
 **验收范围**：[菜单、Windows 另存及双重重开](../../verification/product/track-placement-live-verification.md#restricted-product-live-result)、[键盘与预览](../../verification/product/track-placement-live-verification.md#input-followup-result)、[人工 F3](../../verification/product/track-placement-live-verification.md#manual-f3-result)与[拒绝原因](../../verification/product/track-placement-live-verification.md#visible-reason-live-result)按各自候选解释。[库文件框与预览](../../verification/product/editing-stability-windows.md#library-dialog)单列 Qt 与原生路径。未覆盖范围见[探索 EX-029](../../exploration-backlog.md#ex-029)。
@@ -28,7 +32,7 @@
 | `setTrackPlacementStart(QPointF, QString*)` | 指定整数 mil 起点，进入等待终点状态 |
 | `previewTrackPlacementEnd(QPointF, QString*)` | 更新有效临时终点，不创建永久身份、不改 dirty、修订或历史 |
 | `commitTrackPlacement(QString*)` | 控制器成功新增后调用既有 `publishWorkingDocument()`；后端失败保留有效预览并返回原错误 |
-| `pickTrackPlacementPoint(QPointF, QString*)` | 画布共享取点路径：第一次设起点，第二次先校验终点、再提交；非法第二点不会提交旧预览 |
+| `pickTrackPlacementPoint(QPointF, QString*)` | 默认单段第一次设起点，第二次校验并提交；折线逐点加入，不隐式提交 |
 | `cancelTrackPlacement()` | 幂等取消临时放置，不改工作文档 |
 | `trackPlacement() const` | 只读控制器状态、参数和临时几何 |
 
@@ -36,11 +40,11 @@
 
 ## 取点与预览
 
-`BoardCanvas` 仅保存绘制所需的临时宽度、层、起终点，发出坐标信号，由主窗调用控制器。预览使用目标层颜色、实际线宽和端点标记，没有图元控件或永久身份。
+`BoardCanvas` 仅保存绘制所需的临时宽度、层、起终点和折线已定点列，发出坐标信号，由主窗调用控制器。预览使用目标层颜色、实际线宽和端点标记，没有图元控件或永久身份。
 
 Ctrl+N 或 F→N 以内存模板 `PCB FILE 4\r\nENDPCB\r\n` 走严格解析和换板确认，原路径为空。未修改的空模板没有历史；首次编辑才标记修改，最近另存路径不回写原来源。载入中或库窗口活动时不开放新建。
 
-画布默认按原始浮点坐标逆变换取点，不进行隐含取整。0.13 可显式启用[固定网格与同层端点](free-track-creation-design.md#point-contract)。此时单击终点仅固定预览，再次悬停不替换，确认按钮才提交；切换吸附模式清掉画布终点。未启用时维持原有直接点击行为。两种模式下面板均不吸附。
+画布默认按原始浮点坐标逆变换取点，不进行隐含取整。以下取点行为针对**默认单段**。0.13 可显式启用[固定网格与同层端点](free-track-creation-design.md#point-contract)。此时单击终点仅固定预览，再次悬停不替换，确认按钮才提交；切换吸附模式清掉画布终点。未启用时维持原有直接点击行为。两种模式下面板均不吸附。
 
 <a id="panel-repick"></a>
 

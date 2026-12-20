@@ -279,10 +279,10 @@
 
 ### EX-025 交互与自动布线的约束及网络状态机
 
-- 状态：研究中；负责人：alpha14f 同层自由折线；分支：feat/alpha14-polyline；会话／证据：Pi 历史 test/alpha14-polyline-history 01a294b4-5ef4-70aa-ae1d-3c4a658fab9e、写出 test/alpha14-polyline-output 01a294b4-5f2c-710c-9a3f-4888a78372f3，.local-analysis/priority-one/alpha14f/。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：工程设计。依赖：[封装实例契约](reference/board/library-analysis.md#instance-contract)、[EX-024](#ex-024)、[取点与精度契约](reference/editing/free-track-creation-design.md#point-contract)。
 - 原文细节：[放置约束](reference/editing/free-track-creation-design.md#explore-ex-025)；[布线契约](reference/editing/free-track-creation-design.md#route-contract)。
-- 已知：固定 MNU 选项及部分预布整理已有静态证据；新版单网只读候选设计、离散搜索和跨网反例已记录。产品仍只放置自由单段，[面板终点](reference/editing/track-placement-ui.md#panel-end-source)不再被悬停替换。
+- 已知：固定 MNU 选项及部分预布整理已有静态证据；新版单网只读候选设计、离散搜索和跨网反例已记录。产品默认自由单段的[面板终点](reference/editing/track-placement-ui.md#panel-end-source)不被悬停替换；0.14 开发版另有[同层八方向自由折线](reference/editing/free-track-creation-design.md#polyline)，可退点、整笔提交和撤销，只核自身中心线，不处理网属、间距、避障或插孔。
 - 要回答：原软件连续第二段如何接续、捕捉，换层是否插孔？手动与自动模式如何处理网属、避障、回退、无解和中止后的部分结果？这些差异如何限制新版设计？
 - 完成条件：沉淀具体命令与工具状态、几何／电气约束及参考用例，再确定实现边界；不能把可新增一段自由线当布线完成。
 
