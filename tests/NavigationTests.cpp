@@ -548,6 +548,8 @@ private slots:
                 QVERIFY(check->isEnabled());
 
                 const auto summary = QStringLiteral("同网断开 1");
+                auto* policy = live->findChild<QLabel*>(QStringLiteral("componentMoveConditions"));
+                QVERIFY(policy && !policy->text().contains(QStringLiteral("符合")));
                 check->click();
                 QVERIFY(!check->isEnabled());
                 dy->setText(QStringLiteral("-120"));
@@ -557,7 +559,10 @@ private slots:
                 QVERIFY(result->toolTip().isEmpty());
                 QTest::mouseClick(check, Qt::LeftButton);
                 QTRY_VERIFY(live && live->isVisible() && result && result->text().contains(summary));
+                QVERIFY(policy->text().contains(QStringLiteral("预检未通过")));
+                QVERIFY(policy->text().contains(embedded ? QStringLiteral("NETDEF") : QStringLiteral("改变")));
                 dy->setText(QStringLiteral("-120"));
+                QVERIFY(!policy->text().contains(QStringLiteral("未通过")));
                 QVERIFY(live && live->isVisible() && result && !result->text().contains(summary));
                 if (embedded) source->setCurrentIndex(source->findData(1));
                 else browser->clearExternal();

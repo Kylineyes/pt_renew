@@ -218,6 +218,8 @@ ninja --version
 
 Windows 图形程序的 `--version` 验收应重定向输出、读取进程退出码并设超时，不以 PowerShell 返回提示符为准。0.14 首次在 PowerShell 直接启动离屏开发版 `--version` 后，终端命令已返回但该进程仍驻留；核实为独立版本查询后清理。重测仅在子进程环境设 `QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES=1`，捕获到 `pt-renew 0.14.0-dev`，退出 0。候选部署的 `--version`、`--help` 使用独立等待和输出捕获，均正常退出。
 
+[元件位移受限预检](reference/editing/pcb-save-as.md#component-preflight)开发提交 `9627ba32` 在两棵独立 Release 树验证，`0.14.0-dev`、非发行构建，走线入口开／关分别 28/28 组、1,704／1,651 项。新增 21 项铜／字段和 4 项事务回归，含 252 个半 mil 边界对照；导航测试另核预检提示作废。途中禁复制导致会话隐式移动赋值不再生成，原放置控制器测试构建报 C2280；显式恢复移动构造和赋值后原 16 个上下文失效场景全部通过。两轮开发 EXE 离屏交互，最终 8 图，初次复核误将第 20 行读作走线；原图复读、控件和源板一致为 CP 第 20 行、FT 第 24 行。见 `.local-analysis/priority-one/layout5/` 下 `first-build-failure.txt`、`third.xml`、`final/receipt.json`、`audit.json`。不代表可见桌面、原版往返或元件落盘验证。
+
 [元件位移铜连接比较](reference/board/copper-analysis.md#component-impact)开发提交 `ca3e3bbb` 在两个独立的 Release 工作树启用测试，均为 `0.14.0-dev`、非发行配置。走线入口开／关分别通过 28/28 组、1,679／1,626 项，各新增 22 项铜比较与 2 项界面测试。两次实际开发 EXE 离屏操作验证活动来源、相切、拒绝和只读另存重开；最终 7 张截图，原位和目标框完整，视图只适配两框，远处的背景铜在边缘有裁切。材料见 `.local-analysis/priority-one/layout4/audit.json`。不是可见 Windows 桌面或原软件验证。
 
 [元件与走线混合历史](reference/editing/pcb-save-as.md#component-history)开发提交 `82d66e18` 的 Release 双配置均为 `0.14.0-dev`、非发行构建，走线入口开／关分别通过 28/28 组、1,655／1,602 项。新增 8 项测试，包括 24 种交错次序的 288 个状态和外部映射不变而铜分离的对照。真实开发 EXE 两轮离屏操作只验证原有走线历史、另存与元件只读预览；最终 5 张图、3 份 PCB，未开放或实测元件位移落盘。见 `.local-analysis/priority-one/layout3/audit.json`。

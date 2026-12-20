@@ -411,6 +411,7 @@ ComponentCopperImpact compareComponentCopper(const BoardDocument& board, qsizety
             const auto& b = before.at(j);
             const auto from = relation(a, b);
             const auto to = relation(after.at(i), after.at(j));
+            if (a.net != b.net && from == CopperNetState::Connected) ++result.existingCrossNet;
             if (from == CopperNetState::Indeterminate || to == CopperNetState::Indeterminate) {
                 ++result.uncertainPairs;
                 continue;

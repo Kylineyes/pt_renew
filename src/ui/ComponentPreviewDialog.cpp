@@ -1,6 +1,6 @@
 #include "ui/ComponentPreviewDialog.h"
+#include "application/ComponentMovePreflight.h"
 #include "geometry/BoardGeometry.h"
-#include "geometry/CopperConnectivity.h"
 #include "ui/BoardRenderer.h"
 #include <QFutureWatcher>
 #include <QSemaphore>
@@ -74,11 +74,17 @@ private:
 };
 
 class CopperCheck final : public QWidget {
+    struct Report {
+        ComponentCopperImpact impact;
+        QString restriction;
+    };
 public:
-    CopperCheck(std::shared_ptr<const BoardDocument> board, qsizetype index,
-                std::shared_ptr<const Netlist> network, QWidget* parent) : QWidget(parent) {
-        auto* row = new QHBoxLayout(this);
-        row->setContentsMargins(0, 0, 0, 0);
+    CopperCheck(std::shared_ptr<const BoardDocument> original, std::shared_ptr<const BoardDocument> board,
+                qsizetype index, std::shared_ptr<const Netlist> network, QWidget* parent) : QWidget(parent) {
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        auto* row = new QHBoxLayout;
+        layout->addLayout(row);
         m_check = new QPushButton(QStringLiteral("比较铜连接"), this);
         m_check->setObjectName(QStringLiteral("componentCopperCheck"));
         m_check->setAutoDefault(false);
@@ -89,7 +95,13 @@ public:
         m_result->setTextFormat(Qt::PlainText);
         m_result->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         row->addWidget(m_result, 1);
+        m_policy = new QLabel(this);
+        m_policy->setObjectName(QStringLiteral("componentMoveConditions"));
+        m_policy->setWordWrap(true);
+        m_policy->setTextFormat(Qt::PlainText);
+        layout->addWidget(m_policy);
         if (!network) {
+            m_policy->setText(QStringLiteral("移动预检需要外部 NET，当前仅可查看位移。"));
             m_check->setEnabled(false);
             m_result->setText(QStringLiteral("无活动网表。请先载入 NET 或使用板内 NETDEF。"));
             return;
@@ -97,8 +109,9 @@ public:
         m_source = network->embedded ? QStringLiteral("板内 NETDEF") : QStringLiteral("外部 NET");
         m_check->setToolTip(QStringLiteral("%1 · 工作修订 %2\n网表 SHA-256：%3")
             .arg(m_source).arg(board->workingRevision).arg(network->sha256));
-        connect(m_check, &QPushButton::clicked, this, [this, board, index, network] {
+        connect(m_check, &QPushButton::clicked, this, [this, original, board, index, network] {
             if (m_pending || m_delta.isNull()) return;
+            m_policy->clear();
             // 关闭对话框不会中断正在求交的任务，入队前限流，避免反复打开积压板图快照。
             static QSemaphore slot(1);
             if (!slot.tryAcquire()) {
@@ -112,16 +125,23 @@ public:
             m_result->setToolTip({});
             m_result->setText(m_source + QStringLiteral("：正在比较原位与目标……"));
             m_check->setEnabled(false);
-            m_watcher.setFuture(QtConcurrent::run([board, index, network, delta, permit = QSemaphoreReleaser(slot)]() mutable {
+            const auto line = board->components.at(index).sourceLine;
+            m_watcher.setFuture(QtConcurrent::run([original, board, line, network, delta, permit = QSemaphoreReleaser(slot)]() mutable {
                 auto release = std::move(permit);
-                return compareComponentCopper(*board, index, delta, *network);
+                const auto plan = ComponentMovePreflight::check(original, board, network, line, delta);
+                return Report{plan.impact(), plan.error()};
             }));
         });
-        connect(&m_watcher, &QFutureWatcher<ComponentCopperImpact>::finished, this, [this] {
+        connect(&m_watcher, &QFutureWatcher<Report>::finished, this, [this] {
             m_pending = false;
             if (m_stale) setDelta(m_delta);
             else {
-                showImpact(m_watcher.result());
+                const auto report = m_watcher.result();
+                showImpact(report.impact);
+                m_policy->setText(report.restriction.isEmpty()
+                    ? QStringLiteral("符合受限移动模型。仅供预检，不能提交或保存元件位移。")
+                    : report.restriction == report.impact.error ? QStringLiteral("移动预检未通过，原因见上。")
+                    : QStringLiteral("移动预检未通过：") + report.restriction);
                 m_check->setEnabled(!m_delta.isNull());
             }
         });
@@ -131,6 +151,7 @@ public:
         if (m_source.isEmpty()) return;
         m_delta = delta;
         m_stale = true;
+        m_policy->setText(QStringLiteral("点击“比较铜连接”也会检查移动条件（只读）。"));
         m_result->setToolTip({});
         m_result->setText(m_source + (delta.isNull() ? QStringLiteral("：请输入有效的非零位移。")
             : m_pending ? QStringLiteral("：位移已变，等待上次计算结束。") : QStringLiteral("：尚未比较当前位移。")));
@@ -153,16 +174,18 @@ private:
         m_result->setText(text);
     }
 
-    QFutureWatcher<ComponentCopperImpact> m_watcher;
+    QFutureWatcher<Report> m_watcher;
     QPushButton* m_check;
     QLabel* m_result;
+    QLabel* m_policy;
     QString m_source;
     QPoint m_delta;
     bool m_pending = false, m_stale = false;
 };
 }
 
-ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocument> document,
+ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocument> original,
+                                               std::shared_ptr<const BoardDocument> document,
                                                qsizetype index, std::shared_ptr<const Netlist> network,
                                                QWidget* parent) : QDialog(parent) {
     setObjectName(QStringLiteral("componentPreviewDialog"));
@@ -217,7 +240,7 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     layout->addWidget(target);
     auto* view = new OffsetView(document, std::move(*projection), this);
     layout->addWidget(view, 1);
-    auto* copper = new CopperCheck(std::move(document), index, std::move(network), this);
+    auto* copper = new CopperCheck(std::move(original), std::move(document), index, std::move(network), this);
     layout->addWidget(copper);
     auto* note = new QLabel(QStringLiteral("蓝虚线为原位，黄色为目标，十字为原点。显示所有图层，文字用近似框。自由走线不跟随。\n"
         "仅读取当前网表，比较受限模型内的连接变化。零变化不表示安全；不查间距，不做 DRC，不修改板图。"), this);
