@@ -29,6 +29,8 @@ public:
     static std::optional<QPointF> suggestedSplitPoint(const Track& track);
     static bool isSplitPoint(const Track& track, QPointF point);
     bool splitTrack(PrimitiveId id, quint64 revision, QPointF point, QString* error = nullptr);
+    std::optional<Track> previewJoin(const QList<qsizetype>& indices, quint64 revision, QString* error = nullptr);
+    bool joinTracks(const QList<qsizetype>& indices, quint64 revision, QString* error = nullptr);
     TrackEdits trackEdits() const;
     bool deleteTrack(PrimitiveId id, quint64 revision);
     // 核心编辑不承诺可写出；正式入口另按原输入、编码和全板记录数限制新增。
@@ -43,7 +45,7 @@ private:
         // 分段的后段几何可由前后值还原；仅保留追加身份，重做不能重新分配。
         quint64 splitSequence = 0;
     };
-    enum class BlockAction { Move, Copy, Delete };
+    enum class BlockAction { Move, Copy, Delete, Join };
     struct BlockEdit {
         struct Target { qsizetype index; Track before; };
         BlockAction action;

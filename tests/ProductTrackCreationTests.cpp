@@ -233,6 +233,69 @@ private slots:
         QCOMPARE(w.editSession().document()->tracks.size(), 3);
     }
 
+    void joinRequiresTwoTracksAndCurrentConfirmation() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto input = dir.filePath("pair.pcb");
+        const auto raw = header + "FT\r\n0 0 200 100 12 1 1\r\nFT\r\n0 0 -200 -100 12 1 1\r\n" + endTag;
+        QVERIFY(writeFile(input,raw));
+        pt::MainWindow w; QVERIFY(w.inspectFile(input)); expose(w);
+        auto* c = canvas(w);
+        auto* join = action(w,"block.join");
+        QVERIFY(join && !join->isEnabled());
+        QCOMPARE(join->shortcutContext(), Qt::WidgetShortcut);
+        const auto select = [&] {
+            action(w,"block.define")->trigger();
+            QApplication::processEvents();
+            QTest::mousePress(c,Qt::LeftButton,{},QPoint(4,4));
+            QTest::mouseRelease(c,Qt::LeftButton,{},c->rect().bottomRight() - QPoint(4,4));
+        };
+        const auto original = w.editSession().document();
+        for (int i = 0; i < 5; ++i) {
+            c->setLayerVisible(1,true);
+            select();
+            QVERIFY(join->isEnabled());
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box || box->objectName() != "joinBlockDialog") return;
+                QTimer::singleShot(1000,box,&QDialog::reject);
+                QCOMPARE(box->buttonRole(box->defaultButton()), QMessageBox::RejectRole);
+                QCOMPARE(box->escapeButton(),box->defaultButton());
+                QVERIFY(box->text().contains(QStringLiteral("(-200, -100) → (200, 100)")));
+                QVERIFY(box->text().contains(QStringLiteral("公共端点：(0, 0)")));
+                QVERIFY(box->text().contains(QStringLiteral("保留走线 #1，移除 #2")));
+                seen = true;
+                if (i == 0) { QTest::keyClick(box,Qt::Key_Return); return; }
+                if (i == 1) c->clearSelection();
+                if (i == 2) c->setLayerVisible(1,false);
+                if (i == 3) QVERIFY(w.saveAsFile(dir.filePath("before.pcb")));
+                for (auto* button : box->buttons())
+                    if (box->buttonRole(button) == QMessageBox::AcceptRole) { button->click(); return; }
+                QFAIL("缺少合并按钮");
+            });
+            join->trigger();
+            QVERIFY(seen);
+            if (i < 4) QCOMPARE(w.editSession().document(),original);
+        }
+        QVERIFY(!join->isEnabled());
+        QCOMPARE(w.editSession().revision(),original->workingRevision + 1);
+        QCOMPARE(w.editSession().document()->tracks.size(),1);
+        select();
+        QVERIFY(!join->isEnabled());
+        action(w,"edit.undo")->trigger();
+        QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo());
+        QCOMPARE(readFile(dir.filePath("before.pcb")),raw);
+        const auto angled = dir.filePath("angle.pcb");
+        QVERIFY(writeFile(angled,header + nativeTrack + "FT\r\n1000 1025 1100 1025 12 1 1\r\n" + endTag));
+        QVERIFY(w.inspectFile(angled));
+        select();
+        QVERIFY(join->isEnabled());
+        join->trigger();
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("共线")));
+        QCOMPARE(c->selectedTracks().size(),2);
+        QVERIFY(!w.editSession().canUndo());
+    }
+
     void blockCopyAndDeleteBindConfirmation() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         const auto input = dir.filePath("copy.pcb");
@@ -1222,6 +1285,13 @@ private slots:
         QVERIFY(!session.splitTrack({pt::PrimitiveKind::Track,0},session.revision(),{1000,1010}));
         QCOMPARE(session.document(),full); QVERIFY(!session.canUndo());
         QVERIFY(action(w, "block.define")->isEnabled());
+        QVERIFY(session.moveTracks({0}, session.revision(), {-1000,-1000}));
+        QVERIFY(session.moveTracks({199998}, session.revision(), {-1000,-975}));
+        QVERIFY(session.joinTracks({0,199998}, session.revision()));
+        QCOMPARE(session.document()->tracks.size(),199998);
+        QCOMPARE(session.document()->tracks[0].end,QPointF(0,50));
+        QVERIFY(session.undo() && session.undo() && session.undo());
+        QCOMPARE(session.document()->tracks.last().identity,full->tracks.last().identity);
         QList<qsizetype> all;
         all.reserve(full->tracks.size());
         for (qsizetype i = 0; i < full->tracks.size(); ++i) all.append(i);
@@ -1339,6 +1409,7 @@ private slots:
         QVERIFY(!action(w,"block.move")->isEnabled());
         QVERIFY(!action(w,"block.copy")->isEnabled());
         QVERIFY(!action(w,"block.delete")->isEnabled());
+        QVERIFY(!action(w,"block.join")->isEnabled());
         QVERIFY(QMetaObject::invokeMethod(action(w,"place.track"),"triggered",Qt::DirectConnection,Q_ARG(bool,false)));
         QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("规范 CRLF")));
         const auto output = dir.filePath(QStringLiteral("OUTPUT.PCB")); QString error;

@@ -11,7 +11,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | [公开下载 v0.11.0-alpha](docs/releases/v0.11.0-alpha.md) | 有 | 无 | 无 |
 | [0.12 标签](docs/releases/v0.12.0-alpha.md) | 有 | 有 | 用户入口禁用 |
 | [main 的 0.13 合并版](docs/releases/v0.13.0-alpha.md#merged) | 有 | 有 | 规范简单板可新建、放置、吸附 |
-| 0.14.0-dev 源码 | 有 | 有 | 同上，另支持[连续自由折线](docs/usage.md#polyline)、[端点编辑、拖动、顶底换层](docs/usage.md#track-endpoint)、[分段](docs/usage.md#split-track)和[框选移动、复制及删除](docs/usage.md#block-move) |
+| 0.14.0-dev 源码 | 有 | 有 | 同上，另支持[连续自由折线](docs/usage.md#polyline)、[端点编辑、拖动、顶底换层](docs/usage.md#track-endpoint)、[分段](docs/usage.md#split-track)和[框选移动、复制、合并及删除](docs/usage.md#block-move) |
 
 0.13 合并提交 `14981d6b` 已独立完成 Windows x64 打包、27 组测试及部署程序离屏验证，不是已发布标签。可按[开发环境](docs/qt-development.md#build-presets)构建。历史候选的 48 项窗口验收不覆盖后续版本。
 

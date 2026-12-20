@@ -71,7 +71,7 @@ private:
     bool confirmDiscard();
     bool selectedTrackEditable() const;
     bool blockSelectionAvailable() const;
-    enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, DeleteBlock };
+    enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };
     void trackActionDialog(TrackAction action);
     void splitTrackDialog();
     bool selectedSimpleTrackEditable() const;

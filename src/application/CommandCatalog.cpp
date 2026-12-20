@@ -29,6 +29,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("block.define", "框选自由走线(&D)", {"Ctrl+D"}, trackPlacementUserEntryAvailable()),
             command("block.move", "移动框选走线(&M)", {"Ctrl+Shift+B"}, trackPlacementUserEntryAvailable()),
             command("block.copy", "复制框选走线(&C)", {"Ctrl+Shift+C"}, trackPlacementUserEntryAvailable()),
+            command("block.join", "合并两段共线走线(&J)", {"Ctrl+Shift+J"}, trackPlacementUserEntryAvailable()),
             command("block.delete", "删除框选走线(&X)", {"Ctrl+Delete"}, trackPlacementUserEntryAvailable()),
             command("block.read", "读取块(&R)"),
             command("block.write", "写出块(&W)")}},
