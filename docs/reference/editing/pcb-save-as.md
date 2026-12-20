@@ -146,7 +146,7 @@ Shift 加左键仅在已选走线中判定起拖端：10 个逻辑像素内必�
 
 ### 只读元件的整块保护（v69）
 
-[探索 EX-043](../../exploration-backlog.md#ex-043) 仍缺属性和各图元原软件往返。现在可定位[六行头字段与成员区间](../board/pcb-layout-analysis.md#component-layout)，但所有 COMP 字段和成员仍禁止修改。[元件位移预览](../board/library-analysis.md#component-preview)只在独立视图绘制偏移轮廓，不向写出器提交变化。不能从 `BoardDocument::texts` 重建隐藏标签，也不能从规范矩形、替代字符或近似渲染还原原字节。
+[探索 EX-043](../../exploration-backlog.md#ex-043) 仍缺属性和各图元原软件往返。现在可定位[六行头字段与成员区间](../board/pcb-layout-analysis.md#component-layout)，但用户路径仍禁止修改任何 COMP 字段和成员。[元件位移预览](../board/library-analysis.md#component-preview)只在独立视图绘制偏移轮廓，不向写出器提交变化。不能从 `BoardDocument::texts` 重建隐藏标签，也不能从规范矩形、替代字符或近似渲染还原原字节。
 
 [写出器](../../../src/io/LegacyPcbWriter.cpp)在原有身份、语义和重解析校验之外，逐块比较重读结果中的 COMP 与基准原字节，直接比较完整区间，不靠摘要。默认 `prepare` 用冻结原件；`prepareWithCreated` 的基础字节先过默认校验，追加后再与 `plan.baseLayout` 和 `plan.baseBytes` 比较。两个布局分别确定块的位置，允许前面删线或变长的坐标使它整体移动。比对失败不创建目标。没有新增绕过产品策略的入口。
 
@@ -157,6 +157,18 @@ Shift 加左键仅在已选走线中判定起拖端：10 个逻辑像素内必�
 另以 `block.cpp` 在内存直接调用同一候选的内部 `verifyOutput`，分别替换两种隐藏标签位置、备注及盘名高位字节、填充角点次序、块内空白、COMP 换行、ENDCOMP 缩进、盘宽拼写。9 例均能重读且显示几何比较相同，但新整块核对全部拒绝，返回空字节和空摘要；只在块前插入空行的正对照通过。这不开放内部接口或修改文件。
 
 统一候选 `a52a746a` 重跑 127 次 CLI 和 3 次离屏主入口，`layout-combined.jsonl` 与分支回执 SHA-256 一致，`combined.png` 已核对。CTest 26/26，QtTest 1350 项、Python 31 项，另测打包 23、库目录 6、假接口 14、心跳和上传 22 项，无失败。没有改变产品可写范围。
+
+<a id="component-translation"></a>
+
+### 按 COMP 来源行平移的内存对照（仅 dev，不是保存入口）
+
+[探索 EX-043](../../exploration-backlog.md#ex-043) 的 `LegacyPcbWriter::prepareComponentTranslation(original, componentLine, delta)` 只对冻结原板进行内存实验。`componentLine` 是原始 `COMP` 标签物理行，不是标号、显示行或修订间共享的身份。拒绝非零工作修订、库预览、内嵌 NETDEF、零位移、错行及与冻结字节重解析不符的模型、摘要或长度。函数不接收目标路径，失败不返回部分内容、路径或摘要。界面[只读预览](../board/library-analysis.md#component-preview)与普通 `prepare`、`saveAs` 都不调用它。
+
+- [读取器](../../../src/io/LegacyPcbReader.cpp)保留[两个标签锚点、显隐位和来源行](../board/pcb-layout-analysis.md#component-layout)。普通另存拒绝篡改任一值，工作副本按冻结来源校验。前方删除 FT 会改变重开后的物理行，原会话不跟着改号；新板重新绑定。普通写出仍按上述规则逐块比较 COMP。
+- [内存对照](../../../src/io/LegacyPcbWriter.cpp)重建严格布局，只改选中块备注几何、标号几何、放置行的前两词，以及 CT、CF 前四词，CP、CV、CA、CS 前两词。只替换非零位移轴；在原字节中按序拼接，保留空白、换行、未动词的正负号和前导零、原始角点次序、走线附加词、续行、高位字节与 DOS EOF。以宽整数做加法，每个结果必须在 ±1000000 mil 内，不能靠整数回绕通过。限制总字节并严格重读，按原模型归属逐项推导比较标签、坐标、来源、身份及未改属性。
+- 模型一致和本程序重读不证明旧软件允许平移任意 `placement`、附加字段或网络关联。没有开通元件写文件、跨操作历史或自由走线联动。实际提交前仍须把原件和工作修订绑定到同一事务，核对网络与原软件另名保存往返。
+
+[写出回归](../../../tests/WritingTests.cpp)中两个同名元件的原标签分别在第 5 和 28 行，仅第二个横移 15 mil。手写预期保留第一块、反序填充、Y 轴正号和前导零、CP 名高位字节、CS 正文 `CT`、混合换行及尾部 DOS EOF。另用标号与备注各自空／非空、显示／隐藏的 16 种组合，分别取 X ∈ {−120, 0, 93}、Y ∈ {−80, 0, 5} 去掉零向量的 8 种偏移，128 个独立模板逐字节及摘要吻合。末个成员第二端点或角点越界、补丁使单行超过 64 KiB 均无部分输出。普通另存另拒伪造来源行、隐藏坐标微小变化及显隐位改变，删去前方 FT 的正例重开后两个 COMP 均提前两行。
 
 <a id="free-text-preservation"></a>
 

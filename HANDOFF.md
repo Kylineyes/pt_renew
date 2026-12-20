@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：dev 元件位移只读预览 `925b055f`；0.14 RC1 `04280b2f` 未发。043 待隐藏标签及 W14/W20 往返。H2 未启。
+[进度](PROGRESS.md)：dev 元件标签限位及内存对照 `1b053333`，未开放移动；0.14 RC1 `04280b2f` 未发。043 待事务与原版往返。H2 未启。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：`layout1/` 预览；`alpha14d/` 线宽；`alpha14h/` RC1。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：`layout2/` 元件；`alpha14d/` 线宽；`alpha14h/` RC1。旧回放 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 
