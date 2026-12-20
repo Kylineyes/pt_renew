@@ -216,6 +216,8 @@ ninja --version
 
 **[0.14 发行候选](releases/v0.14.0-alpha.md)**：保留 0.13 的 `track_creation=true` 和 `track_creation_scope=simple-pcb-file-4-only`；生成配置、构建回执和 ZIP 元数据还须有 `track_editing_scope=simple-ft-12mil-top-bottom-v1`，限定新增的折线、单端、换层、打断和框选操作，不缩小原有单线平移／删除范围。元数据显式区分可编辑、可另存与不支持覆盖保存、改宽或电气布线。发行脚本拒绝旧版和开发版回执、范围缺失或互换、非布尔能力声明、错误版本的包内指南。此标识是范围约束，不能替代实际运行。
 
+Windows 图形程序的 `--version` 验收应重定向输出、读取进程退出码并设超时，不以 PowerShell 返回提示符为准。0.14 首次在 PowerShell 直接启动离屏开发版 `--version` 后，终端命令已返回但该进程仍驻留；核实为独立版本查询后清理。重测仅在子进程环境设 `QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES=1`，捕获到 `pt-renew 0.14.0-dev`，退出 0。候选部署的 `--version`、`--help` 使用独立等待和输出捕获，均正常退出。
+
 折线开发提交 `7979d8fe` 在两棵独立工作树以 Release、`BUILD_TESTING=ON`、`PT_RENEW_RELEASE_BUILD=OFF` 验证。`PT_RENEW_TRACK_CREATION` 开启时 28/28 组、1,597 项；关闭时 28/28 组、1,545 项。两边各含 24 套 QtTest 和 4 套 Python；关闭对照验证入口限制，不是发行构建。见[真实程序离屏验证](reference/editing/track-placement-ui.md#restricted-product-candidate)及 `.local-analysis/priority-one/alpha14f/audit.json`。
 
 **[0.13 基础绘制合并版](releases/v0.13.0-alpha.md#merged)**：普通构建 `PT_RENEW_TRACK_CREATION` 默认 ON，可设 OFF 做关闭对照。发行构建 `PT_RENEW_RELEASE_BUILD=ON` 固定打开受限新增，不沿用关闭缓存。生成头宏须为 1、配置为 ON，回执和 ZIP 的 `track_creation` 须为布尔真、`track_creation_scope` 须为 `simple-pcb-file-4-only`。不声明覆盖保存、通用原软件往返或干净机验证。0.12 与 0.13 回执不可互用。
