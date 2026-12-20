@@ -286,7 +286,9 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
     }
     if (!result.limitReached && result.pairChecks>0) contactTimeExceeded();
     const auto mapping=mapNetlist(netlist,&board);
-    QHash<qsizetype,QSet<QString>> componentNets;QHash<qsizetype,QList<qsizetype>> componentPads;
+    struct AssignedPad { qsizetype index,definiteRoot; QString net; };
+    using Groups=QHash<qsizetype,QList<AssignedPad>>;
+    Groups definitePads,possiblePads;
     for (qsizetype i=0;i<mapping.nets.size();++i) {
         const auto& net=mapping.nets[i];const auto& declaration=netlist.nets[i];
         CopperNetResult item;item.name=net.name;item.padCount=net.uniquePads.size();
@@ -295,9 +297,10 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         QSet<qsizetype> definiteRoots,possibleRoots;
         for (const auto pad:net.uniquePads) {
             if (!padElements.contains(pad)) { mappedAll=false;continue; }
-            const auto element=padElements.value(pad),root=definite.find(element);
-            definiteRoots.insert(root);possibleRoots.insert(possible.find(element));
-            componentNets[root].insert(net.name);componentPads[root].append(pad);
+            const auto element=padElements.value(pad),root=definite.find(element),outer=possible.find(element);
+            definiteRoots.insert(root);possibleRoots.insert(outer);
+            const AssignedPad assigned{pad,root,net.name};
+            definitePads[root].append(assigned);possiblePads[outer].append(assigned);
         }
         item.definiteGroups=definiteRoots.size();item.possibleGroups=possibleRoots.size();
         if (!mappedAll) item.reason=QStringLiteral("节点缺失、歧义、冲突、未支持焊盘或未解释 NETDEF 元数据。");
@@ -309,20 +312,35 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,c
         else item.reason=QStringLiteral("连接依赖相切、数值边界或内外轮廓差异，需要精确对照。");
         result.nets.append(item);
     }
-    for (auto it=componentNets.cbegin();it!=componentNets.cend();++it) if (it.value().size()>1) {
-        auto names=it.value().values();std::sort(names.begin(),names.end());
-        auto pads=componentPads.value(it.key());std::sort(pads.begin(),pads.end());
-        QStringList identities;
-        for (const auto index:pads) {
-            const auto& pad=board.pads[index];
-            const auto owner=pad.source.component;
-            identities.append(owner>=0 && owner<board.components.size()
-                ? board.components[owner].designator+QLatin1Char('-')+pad.name
-                : QStringLiteral("自由焊盘[%1]").arg(index+1));
+    const auto collectGroups=[&](Groups& groups,bool uncertain) {
+        QList<CopperContact> contacts;
+        for (auto& pads:groups) {
+            if (pads.size()<2) continue;
+            // 同一可能组必须横跨多个明确组才有额外的不确定关系，不重复报告单一明确组。
+            if (uncertain && std::all_of(pads.cbegin(),pads.cend(),[root=pads.constFirst().definiteRoot](const auto& p) {
+                return p.definiteRoot==root;
+            })) continue;
+            QSet<QString> names;
+            for (const auto& p:pads) names.insert(p.net);
+            if (names.size()<2) continue;
+            CopperContact group;
+            group.nets=names.values();std::sort(group.nets.begin(),group.nets.end());
+            std::sort(pads.begin(),pads.end(),[](const auto& a,const auto& b){return a.index<b.index;});
+            for (const auto& p:pads) {
+                const auto& pad=board.pads[p.index];
+                const auto owner=pad.source.component;
+                group.pads.append(p.index);group.padNets.append(p.net);
+                group.identities.append(owner>=0 && owner<board.components.size()
+                    ? board.components[owner].designator+QLatin1Char('-')+pad.name
+                    : QStringLiteral("自由焊盘[%1]").arg(p.index+1));
+            }
+            contacts.append(std::move(group));
         }
-        result.crossNetContacts.append({names,pads,identities});
-    }
-    std::sort(result.crossNetContacts.begin(),result.crossNetContacts.end(),[](const CopperContact& a,const CopperContact& b) { return a.pads.first()<b.pads.first(); });
+        std::sort(contacts.begin(),contacts.end(),[](const auto& a,const auto& b){return a.pads.first()<b.pads.first();});
+        return contacts;
+    };
+    result.crossNetContacts=collectGroups(definitePads,false);
+    result.uncertainCrossNetContacts=collectGroups(possiblePads,true);
     result.limitations=unsupported.values();std::sort(result.limitations.begin(),result.limitations.end());
     result.limitations.prepend(QStringLiteral("按六个铜层及理想镀通孔筒建模；多层有孔焊盘和有效过孔假设为镀通，不验证实际镀层、盲埋孔或负片平面。"));
     result.limitations.append(QStringLiteral("圆/长圆、钻孔及圆弧用 64 边内接/外接包络；圆弧按象限拆分并假设圆头端帽；仅明确正面积接触确认为连接。0.0001 mil 数值带用于可能接触图及孔环、圆弧的连续性保护。钻孔只从所属图元扣除，不模拟贯穿其他图元的钻削。未做生产精度或完整 DRC 验收。"));
@@ -344,19 +362,29 @@ QString copperAnalysisText(const CopperAnalysis& analysis) {
         else if (net.state==CopperNetState::Separated) ++separated;
         else ++indeterminate;
     }
-    result+=QStringLiteral("网络汇总：支持模型内连接 %1，仍分离 %2，无法确定 %3\n跨网铜接触候选组 %4（未确认短路，清单见报告下方）\n\n")
-        .arg(connected).arg(separated).arg(indeterminate).arg(analysis.crossNetContacts.size());
+    result+=QStringLiteral("网络汇总：支持模型内连接 %1，仍分离 %2，无法确定 %3\n明确跨网接触候选 %4 组，跨网接触无法确定 %5 组（非短路结论，见下方清单）\n\n")
+        .arg(connected).arg(separated).arg(indeterminate).arg(analysis.crossNetContacts.size()).arg(analysis.uncertainCrossNetContacts.size());
     result+=QStringLiteral("覆盖诊断：%1 条，列出 %2 条，省略 %3 条。达到资源限制时不代表已扫描所有图元。\n")
         .arg(analysis.coverageIssueCount).arg(analysis.coverageIssues.size()).arg(analysis.coverageIssueCount-analysis.coverageIssues.size());
     for (const auto& issue:analysis.coverageIssues) result+=copperCoverageIssueText(issue)+QLatin1Char('\n');
     result+=QLatin1Char('\n');
     for (const auto& net:analysis.nets) result+=QStringLiteral("%1：%2；有效焊盘 %3；明确铜组 %4 / 可能铜组 %5\n%6\n\n")
         .arg(net.name,stateText(net.state)).arg(net.padCount).arg(net.definiteGroups).arg(net.possibleGroups).arg(net.reason);
+    const auto listGroups=[&](const QList<CopperContact>& groups) {
+        for (const auto& contact:groups) {
+            QStringList identities;
+            for (qsizetype i=0;i<contact.identities.size();++i) {
+                if (i>=12) { identities.append(QStringLiteral("……"));break; }
+                identities.append(QStringLiteral("%1 [%2]").arg(contact.identities[i],contact.padNets.value(i)));
+            }
+            result+=contact.nets.join(QStringLiteral("、"))+QStringLiteral("；焊盘 [网络]：")+identities.join(QStringLiteral(", "))+QLatin1Char('\n');
+        }
+    };
     result+=QStringLiteral("跨网络明确铜接触候选组：%1\n").arg(analysis.crossNetContacts.size());
-    for (const auto& contact:analysis.crossNetContacts) {
-        QStringList identities;
-        for (const auto pad:contact.identities) { if (identities.size()>=12) { identities.append(QStringLiteral("……"));break; } identities.append(pad); }
-        result+=contact.nets.join(QStringLiteral(" ↔ "))+QStringLiteral("；焊盘 %1（接触候选，需人工核查，不等于已确认短路）\n").arg(identities.join(QStringLiteral(", ")));
+    listGroups(analysis.crossNetContacts);
+    if (!analysis.uncertainCrossNetContacts.isEmpty()) {
+        result+=QStringLiteral("跨网接触无法确定：可能包络连接了不同明确铜组，不能据此确认接触或隔离。\n");
+        listGroups(analysis.uncertainCrossNetContacts);
     }
     result+=QStringLiteral("\n模型假设与限制：\n");
     for (const auto& limitation:analysis.limitations) result+=limitation+QLatin1Char('\n');

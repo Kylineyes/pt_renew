@@ -15,7 +15,8 @@ struct CopperNetResult {
 struct CopperContact {
     QStringList nets;
     QList<qsizetype> pads;
-    QStringList identities;
+    // nets 是去重后的网络集合；逐盘归属按 pads 和 identities 的顺序记录。
+    QStringList identities,padNets;
 };
 struct CopperCoverageIssue {
     PrimitiveId primitive;
@@ -28,7 +29,7 @@ struct CopperAnalysis {
     QList<CopperNetResult> nets;
     QList<CopperCoverageIssue> coverageIssues;
     qsizetype coverageIssueCount=0;
-    QList<CopperContact> crossNetContacts;
+    QList<CopperContact> crossNetContacts,uncertainCrossNetContacts;
     QStringList limitations;
     qsizetype copperElements=0,pairChecks=0;
     bool coverageComplete=true;

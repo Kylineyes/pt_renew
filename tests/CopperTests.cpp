@@ -41,6 +41,16 @@ QByteArray pcbBytes() {
            "COMP\nU2\nDIP\nV\n200 0 10 0 1 7\n200 0 10 0 1 7\n200 0 2 2 2\nCP\n200 0 40 40 2 0 1 1\n1\nENDCOMP\nFT\n0 0 200 0 10 1\nENDPCB\n";
 }
 QByteArray netBytes() { return "(\nA\nU1-1\nU2-1\n)\n"; }
+QByteArray crossNetBoard(int dx,int dy,int secondLayer=1) {
+    QByteArray data="PCB FILE 4\n";
+    const auto addPad=[&](int id,int x,int y,int layer) {
+        data+="COMP\nU"+QByteArray::number(id)+"\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCP\n";
+        data+=QByteArray::number(x)+' '+QByteArray::number(y)+" 2000 2000 1 0 1 "+QByteArray::number(layer)+"\n1\nENDCOMP\n";
+    };
+    addPad(1,-100,0,1); addPad(2,dx,dy,secondLayer);
+    addPad(3,0,0,1); addPad(4,dx+100,dy,secondLayer);
+    return data+"NETDEF\nZ\n(\nU1-1\nU3-1\n)\nNETDEF\nA\n(\nU2-1\nU4-1\n)\nENDPCB\n";
+}
 }
 class CopperTests final:public QObject {
     Q_OBJECT
@@ -844,6 +854,91 @@ private slots:
         browser->runCopperAnalysis();browser->setBoard(nullptr);QTRY_VERIFY(!browser->copperAnalysisRunning());
         QCOMPARE(finished.size(),3);QVERIFY(!text->toPlainText().contains(QStringLiteral("支持模型内已连接")));
         QVERIFY(pcb.open(QIODevice::ReadOnly));QCOMPARE(pcb.readAll(),input);
+    }
+    void mixedCrossNetGroupsKeepIndependentEvidence() {
+        const auto parsed=pt::LegacyPcbReader::parse(crossNetBoard(1997,98));
+        QVERIFY(parsed.document && parsed.document->embeddedNetlist);
+        const auto& b=*parsed.document;
+        auto n=*b.embeddedNetlist;
+        // 两个明确组各含一对跨网焊盘，组间仅存在可能路径。
+        n.nets[0].nodes.swapItemsAt(0,1);
+        std::swap(n.nets[0].nodes[0],n.nets[1].nodes[0]);
+        const auto mixed=pt::analyzeCopper(b,n);
+        QCOMPARE(mixed.crossNetContacts.size(),2);
+        QCOMPARE(mixed.crossNetContacts[0].pads,QList<qsizetype>({0,2}));
+        QCOMPARE(mixed.crossNetContacts[1].pads,QList<qsizetype>({1,3}));
+        QCOMPARE(mixed.uncertainCrossNetContacts.size(),1);
+        QCOMPARE(mixed.uncertainCrossNetContacts.first().padNets,QStringList({"Z","Z","A","A"}));
+        n.nets[0].nodes.append(n.nets[0].nodes.first());
+        const auto repeated=pt::analyzeCopper(b,n);
+        QCOMPARE(repeated.uncertainCrossNetContacts.first().pads,QList<qsizetype>({0,1,2,3}));
+        n.nets[1].nodes.append(n.nets[0].nodes.first());
+        const auto conflict=pt::analyzeCopper(b,n);
+        QCOMPARE(conflict.crossNetContacts.size(),1);
+        QCOMPARE(conflict.uncertainCrossNetContacts.size(),1);
+        QCOMPARE(conflict.uncertainCrossNetContacts.first().pads,QList<qsizetype>({0,2,3}));
+        n.nets[1].name=n.nets[0].name;
+        const auto ambiguous=pt::analyzeCopper(b,n);
+        QVERIFY(ambiguous.crossNetContacts.isEmpty()); QVERIFY(ambiguous.uncertainCrossNetContacts.isEmpty());
+        QCOMPARE(ambiguous.nets.first().state,pt::CopperNetState::Indeterminate);
+    }
+    void uncertainCrossNetReportInWindow() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("oblique.pcb")));
+        const auto input=crossNetBoard(1997,98);
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(input),input.size()); file.close();
+        pt::MainWindow window; window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(file.fileName()));
+        auto* browser=window.findChild<pt::NetlistBrowser*>(); QVERIFY(browser);
+        auto* button=browser->findChild<QPushButton*>(QStringLiteral("copperAnalyze")); QVERIFY(button && button->isEnabled());
+        auto* details=browser->findChild<QPlainTextEdit*>(QStringLiteral("netlistDetails")); QVERIFY(details);
+        QSignalSpy done(browser,&pt::NetlistBrowser::copperAnalysisFinished);
+        QTest::mouseClick(button,Qt::LeftButton); QTRY_COMPARE(done.size(),1);
+        const auto text=details->toPlainText();
+        QVERIFY(text.contains(QStringLiteral("明确跨网接触候选 0 组，跨网接触无法确定 1 组")));
+        QVERIFY(text.contains(QStringLiteral("A、Z；焊盘 [网络]：U1-1 [Z], U2-1 [A], U3-1 [Z], U4-1 [A]")));
+        browser->setBoard(nullptr);
+        QVERIFY(!details->toPlainText().contains(QStringLiteral("跨网接触无法确定")));
+    }
+    void crossNetEnvelopeCli_data() {
+        QTest::addColumn<int>("dx"); QTest::addColumn<int>("dy"); QTest::addColumn<int>("layer");
+        QTest::addColumn<int>("code"); QTest::addColumn<int>("definite"); QTest::addColumn<int>("uncertain");
+        QTest::newRow("overlap") << 1977 << 98 << 1 << 2 << 1 << 0;
+        QTest::newRow("oblique") << 1997 << 98 << 1 << 3 << 0 << 1;
+        QTest::newRow("tangent") << 2000 << 0 << 1 << 3 << 0 << 1;
+        QTest::newRow("envelope-gap") << 2001 << 0 << 1 << 3 << 0 << 1;
+        QTest::newRow("clear") << 2005 << 98 << 1 << 0 << 0 << 0;
+        QTest::newRow("other-layer") << 1977 << 98 << 6 << 0 << 0 << 0;
+    }
+    void crossNetEnvelopeCli() {
+        QFETCH(int,dx); QFETCH(int,dy); QFETCH(int,layer);
+        QFETCH(int,code); QFETCH(int,definite); QFETCH(int,uncertain);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("contact.pcb")));
+        const auto bytes=crossNetBoard(dx,dy,layer);
+        QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        const auto executable=QStandardPaths::findExecutable(QStringLiteral("pt-copper-check"),{QCoreApplication::applicationDirPath()});
+        QVERIFY(!executable.isEmpty());
+        QProcess process; process.start(executable,{file.fileName()}); QVERIFY(process.waitForFinished(15000));
+        QCOMPARE(process.exitCode(),code);
+        const auto report=QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        QCOMPARE(report["connected"].toInt(),2); QCOMPARE(report["indeterminate"].toInt(-1),0);
+        const auto nets=report["nets"].toArray(); QCOMPARE(nets.size(),2);
+        QCOMPARE(nets[0].toObject()["source_line"].toInt(),47);
+        QCOMPARE(nets[1].toObject()["source_line"].toInt(),53);
+        QVERIFY(report["coverage_complete"].toBool());
+        QCOMPARE(report["cross_net_contact_groups"].toInt(-1),definite);
+        QCOMPARE(report["uncertain_cross_net_groups"].toInt(-1),uncertain);
+        QCOMPARE(report["cross_net_contacts"].toArray().size(),definite);
+        QCOMPARE(report["uncertain_cross_net_contacts"].toArray().size(),uncertain);
+        if (definite || uncertain) {
+            const auto group=report[definite?"cross_net_contacts":"uncertain_cross_net_contacts"].toArray().first().toObject();
+            QCOMPARE(group["nets"].toArray(),QJsonArray({"A","Z"}));
+            QCOMPARE(group["pad_numbers_1_based"].toArray(),QJsonArray({1,2,3,4}));
+            QCOMPARE(group["pad_identities"].toArray(),QJsonArray({"U1-1","U2-1","U3-1","U4-1"}));
+            QCOMPARE(group["pad_nets"].toArray(),QJsonArray({"Z","A","Z","A"}));
+        }
+        QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),bytes);
     }
     void cliReportsModelStateAndInvalidInputs() {
         QTemporaryDir dir;QFile pcb(dir.filePath(QStringLiteral("board.pcb")));QVERIFY(pcb.open(QIODevice::WriteOnly));pcb.write(pcbBytes());pcb.close();
