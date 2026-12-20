@@ -143,8 +143,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     cancel->setObjectName(QStringLiteral("trackPlacementCancel")); trackLayout->addRow(cancel);
     connect(cancel, &QPushButton::clicked, this, &MainWindow::cancelInteraction);
     const auto pointEdited = [this] {
-        if (trackPlacement().state() != TrackPlacementState::WaitingForEnd || m_trackPointPending) return;
-        m_trackPointPending = true;
+        if (trackPlacement().state() != TrackPlacementState::WaitingForEnd || m_endInput == EndInput::PanelEditing) return;
+        m_endInput = EndInput::PanelEditing;
         m_trackPlacement.clearEndPreview();
         syncTrackPlacement();
     };
@@ -159,7 +159,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             error = QStringLiteral("请输入 ±1000000 范围内的整数 mil，不接受小数或非有限值。");
         else if (trackPlacement().state() == TrackPlacementState::WaitingForStart)
             setTrackPlacementStart({qreal(px), qreal(py)}, &error);
-        else previewTrackPlacementEnd({qreal(px), qreal(py)}, &error);
+        else previewEndFrom({qreal(px), qreal(py)}, EndInput::PanelPicked, &error);
         if (!error.isEmpty()) {
             syncTrackPlacement();
             m_trackStatus->setText(m_trackStatus->text() + QLatin1Char('\n') + error);
@@ -187,12 +187,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_canvas, &BoardCanvas::trackPlacementPointPicked, this, [this](QPointF point) {
         QString error;
         if (!pickTrackPlacementPoint(point, &error)) {
-            const auto message = error + QStringLiteral(" 请在走线取点面板输入明确的整数 mil；画布没有网格捕捉或取整。");
-            m_trackStatus->setText(message); statusBar()->showMessage(message, 10000);
+            const auto message = error + QStringLiteral(" 画布没有网格捕捉或取整。");
+            m_trackStatus->setText(m_trackStatus->text() + QLatin1Char('\n') + message);
+            statusBar()->showMessage(message, 10000);
         }
     });
     connect(m_canvas, &BoardCanvas::trackPlacementEndPreviewed, this, [this](QPointF point) {
-        if (!m_trackPointPending && trackPlacement().state() == TrackPlacementState::WaitingForEnd)
+        if (m_endInput == EndInput::Canvas && trackPlacement().state() == TrackPlacementState::WaitingForEnd)
             previewTrackPlacementEnd(point);
     });
     connect(m_canvas,&BoardCanvas::measurementChanged,this,&MainWindow::updateMeasurementInfo);
@@ -254,7 +255,7 @@ void MainWindow::cancelInteraction() {
 void MainWindow::syncTrackPlacement() {
     const auto& placement = trackPlacement();
     const bool active = placement.state() != TrackPlacementState::Idle;
-    if (placement.state() != TrackPlacementState::WaitingForEnd) m_trackPointPending = false;
+    if (placement.state() != TrackPlacementState::WaitingForEnd) m_endInput = EndInput::Canvas;
     m_canvas->setTrackPlacementPreview(active, placement.width(), placement.layer(),
                                       placement.startPoint(), placement.previewEndPoint());
     if (m_trackStatus) {
@@ -265,8 +266,11 @@ void MainWindow::syncTrackPlacement() {
             : QStringLiteral("放置已结束；没有待提交预览。");
         const auto pointText = [](QPointF p) { return QStringLiteral("(%1, %2) mil").arg(p.x(), 0, 'f', 0).arg(p.y(), 0, 'f', 0); };
         if (placement.startPoint()) text += QStringLiteral("\n起点：") + pointText(*placement.startPoint());
-        if (m_trackPointPending) text += QStringLiteral("\n请点“使用此点”重新预览；悬停不会替换输入。");
-        if (placement.previewEndPoint()) text += QStringLiteral("\n预览终点：") + pointText(*placement.previewEndPoint());
+        if (m_endInput == EndInput::PanelEditing) text += QStringLiteral("\n请点“使用此点”重新预览；悬停不会替换输入。");
+        if (placement.previewEndPoint()) {
+            text += QStringLiteral("\n预览终点：") + pointText(*placement.previewEndPoint());
+            if (m_endInput == EndInput::PanelPicked) text += QStringLiteral("（面板已选定，悬停不改变）");
+        }
         m_trackStatus->setText(text);
     }
     if (m_trackDock) {
@@ -305,15 +309,19 @@ bool MainWindow::setTrackPlacementStart(QPointF point, QString* error) {
     if (error) error->clear();
     if (!checkTrackPlacementContext(error)) return false;
     const bool success = m_trackPlacement.setStart(point, true, error);
-    if (success) m_trackPointPending = false;
+    if (success) m_endInput = EndInput::Canvas;
     syncTrackPlacement(); return success;
 }
 
 bool MainWindow::previewTrackPlacementEnd(QPointF point, QString* error) {
+    return previewEndFrom(point, EndInput::Canvas, error);
+}
+
+bool MainWindow::previewEndFrom(QPointF point, EndInput input, QString* error) {
     if (error) error->clear();
     if (!checkTrackPlacementContext(error)) return false;
     const bool success = m_trackPlacement.previewEnd(point, true, error);
-    if (success) m_trackPointPending = false;
+    if (success) m_endInput = input;
     syncTrackPlacement(); return success;
 }
 

@@ -189,6 +189,51 @@ private slots:
         QCOMPARE(loaded.identity,pt::TrackIdentity::loaded(2 + 2*index)); QCOMPARE(loaded.extra,std::optional<int>(1));
     }
 
+    void panelEndpointSurvivesCanvasMotion_data() {
+        QTest::addColumn<int>("layer"); QTest::addColumn<int>("operation");
+        for (int layer : {1,6}) for (int operation : {0,1,2,3})
+            QTest::newRow(qPrintable(QStringLiteral("layer-%1-case-%2").arg(layer).arg(operation))) << layer << operation;
+    }
+    void panelEndpointSurvivesCanvasMotion() {
+        QFETCH(int,layer); QFETCH(int,operation);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto input=dir.filePath(QStringLiteral("INPUT.PCB"));
+        const auto raw=header+nativeTrack+topTrack+endTag;
+        QVERIFY(writeFile(input,raw));
+        pt::MainWindow w; QVERIFY(w.inspectFile(input)); expose(w);
+        auto* c=canvas(w);
+        auto* commit=w.findChild<QPushButton*>(QStringLiteral("trackPlacementCommit"));
+        auto* status=w.findChild<QLabel*>(QStringLiteral("trackPlacementStatus"));
+        const auto revision=w.editSession().revision();
+        useParameters(w,[&]{QTest::keyClick(c,Qt::Key_F3);},[&](QDialog& dialog){acceptLayer(dialog,layer);});
+        setPanelPoint(w,1000,1000); setPanelPoint(w,1030,1010);
+        c->centerOn({1050,1015});
+        const auto send=[&](QEvent::Type type,QPointF target) {
+            const auto screen=c->boardToScreen(target);
+            const auto button=type==QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+            QMouseEvent event(type,screen,c->mapToGlobal(screen),button,button,Qt::NoModifier);
+            QApplication::sendEvent(c,&event);
+        };
+        if (operation==1) send(QEvent::MouseButtonPress,{1050,1012.5});
+        else send(QEvent::MouseMove,{1050,1015});
+        QCOMPARE(w.trackPlacement().previewEndPoint(),std::optional<QPointF>({1030,1010}));
+        QVERIFY(status->text().contains(QStringLiteral("预览终点：(1030, 1010)")));
+        QVERIFY(commit->isEnabled()); QCOMPARE(w.editSession().revision(),revision);
+        if (operation==2) send(QEvent::MouseButtonPress,{1050,1015});
+        else if (operation==3) {
+            c->setLayerVisible(layer,false); checkIdle(w); c->setLayerVisible(layer,true);
+            QVERIFY(!w.editSession().canUndo()); QVERIFY(!commit->isEnabled());
+            QVERIFY(w.beginTrackPlacement(12,layer)); QVERIFY(w.setTrackPlacementStart({1000,1000}));
+            send(QEvent::MouseMove,{1050,1015}); QVERIFY(commit->isEnabled()); commit->click();
+        } else commit->click();
+        checkIdle(w); QCOMPARE(w.editSession().revision(),revision+1);
+        const auto& added=w.editSession().document()->tracks.last();
+        QCOMPARE(added.end,operation>=2 ? QPointF(1050,1015) : QPointF(1030,1010));
+        QCOMPARE(added.layer,layer); QCOMPARE(added.identity,pt::TrackIdentity::created(1));
+        action(w,"edit.undo")->trigger(); QVERIFY(!w.editSession().dirty());
+        QCOMPARE(readFile(input),raw);
+    }
+
     void editingPanelInvalidatesPreviewUntilExplicitPick() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         const auto input = dir.filePath(QStringLiteral("INPUT.PCB"));
