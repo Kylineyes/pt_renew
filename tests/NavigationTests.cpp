@@ -7,15 +7,22 @@
 #include "ui/MainWindow.h"
 #include <QAccessible>
 #include <QAction>
+#include <QApplication>
+#include <QDialog>
 #include <QFile>
+#include <QKeySequence>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTableView>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest/QTest>
 
 class NavigationTests final : public QObject {
@@ -286,6 +293,120 @@ private slots:
         QVERIFY(!canvas->measurement()); QVERIFY(!canvas->focusedComponent());
         QVERIFY(!window.findChild<QAction*>(QStringLiteral("jump.component"))->isEnabled());
         QVERIFY(!window.findChild<QAction*>(QStringLiteral("measure.toggle"))->isEnabled());
+    }
+    void componentMovePreviewIsReadOnly() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath(QStringLiteral("board.pcb"));
+        auto bytes = fileBytes();
+        // 使用非零原点，避免把位移误当成目标原点也能通过。
+        bytes.replace("0 0 2 2 2\n", "10 20 2 2 2\n");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), qint64(bytes.size()));
+        file.close();
+
+        pt::MainWindow window;
+        expose(window);
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        const auto command = QStringLiteral("move.preview");
+        auto* preview = window.findChild<QAction*>(command);
+        QVERIFY(canvas && preview);
+        QVERIFY(!preview->isEnabled());
+        QVERIFY(canvas->actions().contains(preview));
+        QCOMPARE(preview->shortcutContext(), Qt::WidgetShortcut);
+        QVERIFY(preview->shortcuts().contains(QKeySequence(QStringLiteral("Ctrl+Alt+M"))));
+        QVERIFY(window.inspectFile(path));
+        QVERIFY(!preview->isEnabled());
+
+        auto* search = window.findChild<QLineEdit*>(QStringLiteral("componentSearch"));
+        QVERIFY(search);
+        canvas->setFocus();
+        QTest::keyClick(canvas, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(search->hasFocus());
+        QTest::keyClicks(search, "r7");
+        QTest::keyClick(search, Qt::Key_Return);
+        const auto component = canvas->focusedComponent();
+        QVERIFY(component && *component == 0);
+        QVERIFY(canvas->hasFocus());
+        // 无论构建是否开放走线放置，定位元件后都应启用预览。
+        QVERIFY(preview->isEnabled());
+
+        const auto& session = window.editSession();
+        const auto snapshot = session.document();
+        QVERIFY(snapshot);
+        const auto origin = snapshot->components.at(*component).origin;
+        const auto revision = session.revision();
+        const auto selection = canvas->selection();
+        const auto dialogName = QStringLiteral("componentPreviewDialog");
+        QPointer<QDialog> opened;
+        int dialogCount = 0;
+        int cleared = 0;
+        QTimer modal;
+        connect(&modal, &QTimer::timeout, &window, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            const QPointer<QDialog> live(dialog);
+            // 断言提前返回或重入时误弹对话框，也必须退出模态事件循环。
+            const auto rejectOnExit = qScopeGuard([live] { if (live && live->isVisible()) live->reject(); });
+            ++dialogCount;
+            QCOMPARE(dialogCount, 1);
+            opened = dialog;
+            QCOMPARE(dialog->objectName(), dialogName);
+            auto* dx = dialog->findChild<QLineEdit*>(QStringLiteral("componentDx"));
+            auto* dy = dialog->findChild<QLineEdit*>(QStringLiteral("componentDy"));
+            auto* target = dialog->findChild<QLabel*>(QStringLiteral("componentTarget"));
+            QVERIFY(dx && dy && target);
+
+            const auto expected = QStringLiteral("(25, -30)");
+            const auto enter = [](QLineEdit* field, const char* text) {
+                field->setFocus();
+                field->selectAll();
+                QTest::keyClicks(field, text);
+            };
+            enter(dx, "15");
+            enter(dy, "-50");
+            QVERIFY(target->text().contains(expected));
+            enter(dx, "1000000");
+            QVERIFY(target->text().contains(QStringLiteral("超出")));
+            QVERIFY(!target->text().contains(expected));
+            enter(dx, "15");
+            QVERIFY(target->text().contains(expected));
+            dx->selectAll();
+            QTest::keyClick(dx, Qt::Key_Backspace);
+            QVERIFY(dx->text().isEmpty());
+            QVERIFY(!target->text().contains(expected));
+
+            QTest::keyClick(dx, Qt::Key_Escape);
+            QVERIFY(!live || !live->isVisible());
+        });
+        modal.start(10);
+        QTest::keyClick(canvas, Qt::Key_M, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(dialogCount, 1);
+        QVERIFY(opened.isNull());
+        QCOMPARE(session.document(), snapshot);
+        QCOMPARE(canvas->document(), snapshot.get());
+        QCOMPARE(snapshot->components.at(*component).origin, origin);
+        QCOMPARE(session.revision(), revision);
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        QCOMPARE(canvas->focusedComponent(), component);
+        QCOMPARE(canvas->selection(), selection);
+
+        canvas->clearSelection();
+        QVERIFY(!preview->isEnabled());
+        QVERIFY(canvas->focusComponent(*component));
+        QVERIFY(preview->isEnabled());
+        connect(&window, &pt::MainWindow::commandInvoked, &modal, [&](const QString& id) {
+            if (id != command) return;
+            ++cleared;
+            canvas->clearSelection();
+        }, Qt::DirectConnection);
+        preview->trigger();
+        QApplication::processEvents();
+        QCOMPARE(cleared, 1);
+        QVERIFY(!canvas->focusedComponent() && !preview->isEnabled());
+        QCOMPARE(dialogCount, 1);
+        QVERIFY(!window.findChild<QDialog*>(dialogName));
     }
     void emptyBoardAndTextFocus() {
         pt::MainWindow window; expose(window);
