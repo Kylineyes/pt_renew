@@ -4,7 +4,7 @@
 
 [文档导航](README.md) · [当前能力](../PROGRESS.md) · [探索待办](exploration-backlog.md) · [维护规则](exploration-workflow.md)
 
-共 **157 篇**。不计导航、操作指南、主题页、待办和维护规则。按目录归组，组内按路径排序。
+共 **158 篇**。不计导航、操作指南、主题页、待办和维护规则。按目录归组，组内按路径排序。
 
 历史计划、失败和验收只适用于当时的目标与条件，不是当前授权。本机证据不随仓库分发，入口见[交接](../HANDOFF.md#evidence)。
 
@@ -19,7 +19,7 @@
 | [原软件与兼容验收](#verification-legacy) | 7 |
 | [异步验证方法](#verification-async) | 12 |
 | [桌面观测与控制工具](#verification-control) | 8 |
-| [版本与发布](#releases) | 7 |
+| [版本与发布](#releases) | 8 |
 | [历史：编辑与集成](#history-editing) | 15 |
 | [历史：原软件现场](#history-legacy) | 18 |
 | [历史：异步实验](#history-async) | 11 |
@@ -163,6 +163,7 @@
 - [v0.12.0-alpha 真实窗口验收记录](releases/v0.12.0-alpha-verification.md)
 - [PT Renew v0.12.0-alpha：轻量编辑测试版](releases/v0.12.0-alpha.md)
 - [PT Renew v0.13.0-alpha：基础绘制测试版](releases/v0.13.0-alpha.md)
+- [PT Renew v0.14.0-alpha：自由走线编辑测试版](releases/v0.14.0-alpha.md)
 
 <a id="history-editing"></a>
 

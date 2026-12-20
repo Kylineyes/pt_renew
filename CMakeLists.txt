@@ -1,10 +1,13 @@
 cmake_minimum_required(VERSION 3.24)
 project(PtRenew VERSION 0.14.0 LANGUAGES CXX)
-set(PT_RENEW_VERSION "${PROJECT_VERSION}-dev")
+option(PT_RENEW_RELEASE_BUILD "构建固定能力范围的 Windows 发行候选" OFF)
 option(PT_RENEW_TRACK_CREATION "开放规范简单板的新建、单段与折线放置、端点编辑、换层、分段与框选编辑" ON)
 if(PT_RENEW_RELEASE_BUILD)
-    # 沿用上一版的发行配置做回归，开发版身份不匹配 0.13 打包器。
+    set(PT_RENEW_VERSION "${PROJECT_VERSION}-alpha")
+    # 只覆盖本次发行配置，不改普通构建的缓存选项。
     set(PT_RENEW_TRACK_CREATION ON)
+else()
+    set(PT_RENEW_VERSION "${PROJECT_VERSION}-dev")
 endif()
 configure_file(src/application/Version.h.in generated/application/Version.h @ONLY)
 
@@ -21,6 +24,7 @@ if(PT_RENEW_RELEASE_BUILD)
     file(WRITE "${CMAKE_BINARY_DIR}/generated/release-config.txt"
         "version=${PT_RENEW_VERSION}\nconfiguration=${CMAKE_BUILD_TYPE}\n"
         "qt_version=${Qt6_VERSION}\nqt_dir=${Qt6_DIR}\ntrack_creation=${PT_RENEW_TRACK_CREATION}\n"
+        "track_editing_scope=simple-ft-12mil-top-bottom-v1\n"
         "compiler=${CMAKE_CXX_COMPILER_ID}\ncompiler_version=${CMAKE_CXX_COMPILER_VERSION}\n"
         "toolset=$ENV{VCToolsVersion}\nwindows_sdk=$ENV{WindowsSDKVersion}\n")
 endif()

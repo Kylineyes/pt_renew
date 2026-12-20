@@ -43,12 +43,14 @@ class PackageTests(unittest.TestCase):
         self.archive = self.root / 'package.zip'
         self.exe = image(dll=False)
         self.digest = hashlib.sha256(self.exe).hexdigest()
-        info = dict(build_commit='b' * 40, build_tree='c' * 40, version='0.13.0-alpha', architecture='windows-x64',
+        info = dict(build_commit='b' * 40, build_tree='c' * 40, version='0.14.0-alpha', architecture='windows-x64',
                     qt_version=release.QT_VERSION, executable_sha256=self.digest, track_creation=True,
-                    track_creation_scope='simple-pcb-file-4-only', clean_windows_verified=False,
+                    track_creation_scope='simple-pcb-file-4-only', track_editing_scope='simple-ft-12mil-top-bottom-v1',
+                    readonly=False, editing=True, saving=True,
+                    track_width_editing=False, network_routing=False, clean_windows_verified=False,
                     overwrite_saving=False, original_autotrax_roundtrip_verified=False)
         receipt_keys = ('build_commit', 'build_tree', 'version', 'architecture', 'qt_version', 'executable_sha256',
-                        'track_creation', 'track_creation_scope')
+                        'track_creation', 'track_creation_scope', 'track_editing_scope')
         receipt = json.dumps(dict({key: info[key] for key in receipt_keys}, configuration='Release',
                                   qt_core_sha256=hashlib.sha256(image()).hexdigest())).encode()
         info['build_receipt_sha256'] = hashlib.sha256(receipt).hexdigest()
@@ -56,6 +58,7 @@ class PackageTests(unittest.TestCase):
             'pt-renew.exe': self.exe, 'Qt6Core.dll': image(), 'Qt6Gui.dll': image(), 'Qt6Widgets.dll': image(),
             'platforms/qwindows.dll': image(), 'vc_redist.x64.exe': image(0x14c, 0x10b, False),
             'qt.conf': b'[Paths]\r\nPrefix=.\r\nPlugins=.\r\n', 'licenses/含 空格.txt': b'license',
+            'README.md': '# PT Renew v0.14.0-alpha：合成发行指南\n'.encode('utf-8'),
             'release-info.json': json.dumps(info).encode(), release.RECEIPT: receipt,
         }
 
@@ -96,6 +99,22 @@ class PackageTests(unittest.TestCase):
         del self.files[release.RECEIPT]
         with self.assertRaisesRegex(ValueError, 'release-build.json'):
             self.build()
+
+    def test_rejects_missing_or_wrong_packaged_readme(self):
+        cases = (None, '', '# PT Renew v0.13.0-alpha：旧版指南\n', '# PT Renew v0.14.0-dev：开发指南\n',
+                 '# PT Renew v0.14.0-alpha：指南\n<!-- 发行包说明结束 -->\n验收记录',
+                 '# PT Renew v0.14.0-alpha: 半角冒号\n', '\n# PT Renew v0.14.0-alpha：标题不在首行\n')
+        for index, guide in enumerate(cases):
+            with self.subTest(guide=guide):
+                self.stage = self.root / f'package-{index}'
+                self.archive = self.stage.with_suffix('.zip')
+                if guide is None:
+                    del self.files['README.md']
+                else:
+                    self.files['README.md'] = guide.encode('utf-8')
+                with self.assertRaisesRegex(ValueError, r'README\.md'):
+                    self.build()
+                self.assertFalse(self.archive.exists())
 
     def test_matching_manifest_does_not_hide_wrong_build_commit(self):
         info = json.loads(self.files['release-info.json'])
@@ -214,13 +233,15 @@ class PackageTests(unittest.TestCase):
         header = build / 'generated/application/Version.h'
         header.parent.mkdir(parents=True)
         header.write_text('#define PT_RENEW_TRACK_CREATION 1\n'
-                          'inline constexpr char ApplicationVersion[] = "0.13.0-alpha";\n', encoding='utf-8')
+                          'inline constexpr char ApplicationVersion[] = "0.14.0-alpha";\n', encoding='utf-8')
         (build / 'pt-renew.exe').write_bytes(self.exe)
         (self.root / 'bin').mkdir()
         (self.root / 'bin/Qt6Core.dll').write_bytes(self.files['Qt6Core.dll'])
         (build / 'generated/release-config.txt').write_text(
-            f'version=0.13.0-alpha\nconfiguration=Release\ntrack_creation=ON\nqt_version={release.QT_VERSION}\n'
-            f'qt_dir={self.root / "lib/cmake/Qt6"}\ncompiler=MSVC\ncompiler_version=19.44.35230.0\n'
+            'version=0.14.0-alpha\nconfiguration=Release\ntrack_creation=ON\n'
+            'track_editing_scope=simple-ft-12mil-top-bottom-v1\n'
+            f'qt_version={release.QT_VERSION}\nqt_dir={self.root / "lib/cmake/Qt6"}\n'
+            'compiler=MSVC\ncompiler_version=19.44.35230.0\n'
             'toolset=14.44.35207\nwindows_sdk=10.0.26100.0\\\n', encoding='utf-8')
         with patch.object(release, 'git', return_value='c' * 40):
             facts = release.build_facts(build, self.root.resolve(), 'b' * 40)
@@ -233,8 +254,8 @@ class PackageTests(unittest.TestCase):
         # 只使用合成发行材料，不依赖正式说明或示例是否已入树。
         repo = self.root / 'repo'
         (repo / 'docs/releases').mkdir(parents=True)
-        (repo / 'docs/releases/v0.13.0-alpha.md').write_text(
-            '# 合成发行说明\n\n<!-- 发行包说明结束 -->\n', encoding='utf-8')
+        (repo / 'docs/releases/v0.14.0-alpha.md').write_text(
+            '# PT Renew v0.14.0-alpha：合成发行说明\n\n<!-- 发行包说明结束 -->\n', encoding='utf-8')
         (repo / 'LICENSE').write_text('合成许可', encoding='utf-8')
         (repo / 'examples').mkdir()
         (repo / 'examples/preview.pcb').write_bytes(b'PCB FILE 4\r\nENDPCB\r\n')
@@ -269,8 +290,10 @@ class PackageTests(unittest.TestCase):
             data = json.loads(receipt.read_bytes())
             for field, value in [('configuration', 'Debug'), ('architecture', 'windows-arm64'), ('build_tree', 'a' * 40),
                                  ('qt_version', '6.11.0'), ('target', 'pt-writing-tests'), ('executable_bytes', 1),
-                                 ('version', '0.12.0-alpha'), ('track_creation', False), ('track_creation', 1),
-                                 ('track_creation_scope', 'all-boards'), ('track_creation_scope', None)]:
+                                 ('version', '0.13.0-alpha'), ('version', '0.14.0-dev'),
+                                 ('track_creation', False), ('track_creation', 1),
+                                 ('track_creation_scope', 'all-boards'), ('track_creation_scope', None),
+                                 ('track_editing_scope', 'simple-pcb-file-4-only'), ('track_editing_scope', None)]:
                 with self.subTest(field=field, value=value):
                     modified = {**data, field: value}
                     if value is None:
@@ -286,9 +309,17 @@ class PackageTests(unittest.TestCase):
         cases = [
             ('回执', 'track_creation', False), ('元数据', 'track_creation', 1),
             ('回执', 'track_creation_scope', 'all-boards'), ('元数据', 'track_creation_scope', None),
-            ('两者', 'version', '0.12.0-alpha'), ('回执', 'configuration', 'Debug'),
+            ('回执', 'track_editing_scope', None), ('元数据', 'track_editing_scope', None),
+            ('回执', 'track_editing_scope', 'simple-pcb-file-4-only'),
+            ('元数据', 'track_editing_scope', 'simple-pcb-file-4-only'),
+            ('两者', 'track_editing_scope', 'simple-pcb-file-4-only'),
+            ('两者', 'track_creation_scope', 'simple-ft-12mil-top-bottom-v1'),
+            ('两者', 'version', '0.13.0-alpha'), ('两者', 'version', '0.14.0-dev'), ('回执', 'configuration', 'Debug'),
+            ('元数据', 'readonly', True), ('元数据', 'editing', 1), ('元数据', 'saving', False),
             ('元数据', 'overwrite_saving', True), ('元数据', 'clean_windows_verified', True),
             ('元数据', 'original_autotrax_roundtrip_verified', True),
+            *(('元数据', field, value) for field in ('track_width_editing', 'network_routing')
+              for value in (True, 0, None)),
         ]
         for index, (target, field, value) in enumerate(cases):
             with self.subTest(target=target, field=field, value=value):
@@ -311,16 +342,21 @@ class PackageTests(unittest.TestCase):
 
     def test_rejects_wrong_release_configuration_or_header(self):
         build, _ = self.candidate()
+        scope = 'track_editing_scope=simple-ft-12mil-top-bottom-v1'
         cases = [
             ('release-config.txt', 'track_creation=ON', 'track_creation=OFF', '受限新增走线'),
             ('release-config.txt', 'track_creation=ON', '', '受限新增走线'),
             ('release-config.txt', 'track_creation=ON', 'track_creation=OFF\ntrack_creation=ON', '重复键'),
-            ('release-config.txt', '0.13.0-alpha', '0.12.0-alpha', '构建版本'),
+            ('release-config.txt', '0.14.0-alpha', '0.13.0-alpha', '构建版本'),
+            ('release-config.txt', '0.14.0-alpha', '0.14.0-dev', '构建版本'),
+            ('release-config.txt', scope, '', 'track_editing_scope'),
+            ('release-config.txt', scope, 'track_editing_scope=simple-pcb-file-4-only', 'track_editing_scope'),
             ('application/Version.h', 'TRACK_CREATION 1', 'TRACK_CREATION 0', '受限新增走线'),
             ('application/Version.h', '#define PT_RENEW_TRACK_CREATION 1', '// 未生成宏', '受限新增走线'),
             ('application/Version.h', 'TRACK_CREATION 1', 'TRACK_CREATION 1\n#define PT_RENEW_TRACK_CREATION 0',
              '受限新增走线'),
-            ('application/Version.h', '0.13.0-alpha', '0.12.0-alpha', '构建版本头'),
+            ('application/Version.h', '0.14.0-alpha', '0.13.0-alpha', '构建版本头'),
+            ('application/Version.h', '0.14.0-alpha', '0.14.0-dev', '构建版本头'),
         ]
         for name, field, changed, error in cases:
             path = build / 'generated' / name
@@ -366,11 +402,12 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(result['packaging_commit'], 'a' * 40)
         self.assertEqual(result['build_commit'], 'b' * 40)
         self.assertEqual(result['build_tree'], 'c' * 40)
-        self.assertEqual(result['version'], '0.13.0-alpha')
         with zipfile.ZipFile(result['zip']) as archive:
             self.assertEqual(result['package_files'], len(archive.infolist()))
             prefix = Path(result['package']).name + '/'
-            self.assertEqual(prefix, 'pt-renew-v0.13.0-alpha-windows-x64/')
+            self.assertEqual(prefix, 'pt-renew-v0.14.0-alpha-windows-x64/')
+            first_line = archive.read(prefix + 'README.md').decode('utf-8').partition('\n')[0]
+            self.assertTrue(first_line.startswith('# PT Renew v0.14.0-alpha：'), first_line)
             receipt = archive.read(prefix + release.RECEIPT)
             self.assertEqual(hashlib.sha256(receipt).hexdigest(), result['build_receipt_sha256'])
             facts = json.loads(receipt)
@@ -378,8 +415,14 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(facts['configuration'], 'Release')
             info = json.loads(archive.read(prefix + 'release-info.json'))
             for data in (facts, info, result):
+                self.assertEqual(data['version'], '0.14.0-alpha')
                 self.assertIs(data['track_creation'], True)
                 self.assertEqual(data['track_creation_scope'], 'simple-pcb-file-4-only')
+                self.assertEqual(data['track_editing_scope'], 'simple-ft-12mil-top-bottom-v1')
+            for key in ('track_width_editing', 'network_routing'):
+                self.assertNotIn(key, facts)
+                self.assertIs(info[key], False)
+                self.assertIs(result[key], False)
             for key in ('overwrite_saving', 'original_autotrax_roundtrip_verified', 'clean_windows_verified'):
                 self.assertIs(info[key], False)
 

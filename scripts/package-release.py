@@ -14,12 +14,14 @@ import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.13.0-alpha'
+VERSION = '0.14.0-alpha'
 QT_VERSION = '6.12.0'
 # 只声明产品门限制的规范简单板，不代表通用 PCB 新增或原软件往返兼容。
 TRACK_CREATION_SCOPE = 'simple-pcb-file-4-only'
-PACKAGE_LIMITS = dict(clean_windows_verified=False, overwrite_saving=False,
-                      original_autotrax_roundtrip_verified=False)
+TRACK_EDITING_SCOPE = 'simple-ft-12mil-top-bottom-v1'
+PACKAGE_CAPABILITIES = dict(readonly=False, editing=True, saving=True, clean_windows_verified=False,
+                            overwrite_saving=False, original_autotrax_roundtrip_verified=False,
+                            track_width_editing=False, network_routing=False)
 RECEIPT = 'release-build.json'
 RELEASE_TARGET = 'pt-renew'
 QT_SOURCE_HASHES = {
@@ -37,7 +39,7 @@ def sha256(path):
 IMPORTS = 'release-imports.json'
 REQUIRED_DEPLOYMENT = {
     'pt-renew.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'platforms/qwindows.dll',
-    'qt.conf', 'vc_redist.x64.exe', 'release-info.json', RECEIPT, IMPORTS, 'FILES.sha256',
+    'qt.conf', 'vc_redist.x64.exe', 'README.md', 'release-info.json', RECEIPT, IMPORTS, 'FILES.sha256',
 }
 # 本版允许依赖的外部组件；列入清单不代表目标 Windows 已提供这些模块。
 WINDOWS_DLLS = {name + '.dll' for name in (
@@ -135,9 +137,15 @@ def check_x64_image(source, size, name):
         raise ValueError('不是预期的 x64 PE32+ 映像：' + name)
 
 
-def has_release_track_creation(data):
+def has_release_track_policy(data):
     return (isinstance(data, dict) and data.get('track_creation') is True
-            and data.get('track_creation_scope') == TRACK_CREATION_SCOPE)
+            and data.get('track_creation_scope') == TRACK_CREATION_SCOPE
+            and data.get('track_editing_scope') == TRACK_EDITING_SCOPE)
+
+
+def check_guide(guide):
+    if not guide.startswith(f'# PT Renew v{VERSION}：') or '<!-- 发行包说明结束 -->' in guide:
+        raise ValueError('README.md 发行版本不符或包含内部验收记录')
 
 
 def verify_zip(archive, root, expected):
@@ -162,16 +170,17 @@ def verify_zip(archive, root, expected):
                     source.seek(0)
                 if hashlib.file_digest(source, 'sha256').hexdigest() != expected[name]:
                     raise ValueError('ZIP 成员摘要不符：' + name)
+        check_guide(zipped.read(root + '/README.md').decode('utf-8'))
         imports = json.loads(zipped.read(root + '/' + IMPORTS))
         if imports['external'] != external_dependencies(imports['images'], expected):
             raise ValueError('ZIP 内导入记录的外部依赖分类不一致')
         info = json.loads(zipped.read(root + '/release-info.json'))
         receipt = json.loads(zipped.read(root + '/' + RECEIPT))
         shared = ('build_commit', 'build_tree', 'version', 'architecture', 'qt_version', 'executable_sha256')
-        if (not has_release_track_creation(info) or not has_release_track_creation(receipt)
+        if (not has_release_track_policy(info) or not has_release_track_policy(receipt)
                 or receipt.get('version') != VERSION or receipt.get('configuration') != 'Release'
                 or receipt.get('architecture') != 'windows-x64' or receipt.get('qt_version') != QT_VERSION
-                or any(info.get(key) is not value for key, value in PACKAGE_LIMITS.items())
+                or any(info.get(key) is not value for key, value in PACKAGE_CAPABILITIES.items())
                 or info.get('build_receipt_sha256') != expected[RECEIPT]
                 or receipt.get('executable_sha256') != expected['pt-renew.exe']
                 or receipt.get('qt_core_sha256') != expected['Qt6Core.dll']
@@ -252,7 +261,9 @@ def build_facts(build, qt, commit):
     header = (build / 'generated/application/Version.h').read_text(encoding='utf-8')
     defines = re.findall(r'^[ \t]*#[ \t]*define[ \t]+PT_RENEW_TRACK_CREATION\b(.*)$', header, re.MULTILINE)
     if facts.get('track_creation') != 'ON' or [value.strip() for value in defines] != ['1']:
-        raise ValueError('0.13 发行必须启用简单板的受限新增走线（配置 ON，生成宏为 1）')
+        raise ValueError('0.14 发行必须启用简单板的受限新增走线（配置 ON，生成宏为 1）')
+    if facts.get('track_editing_scope') != TRACK_EDITING_SCOPE:
+        raise ValueError('构建配置中的受限走线编辑范围不符：track_editing_scope')
     if f'inline constexpr char ApplicationVersion[] = "{VERSION}";' not in header.splitlines():
         raise ValueError('构建版本头与发布版本不一致')
     facts['track_creation'] = True
@@ -294,7 +305,7 @@ def verify_build(build, qt, expected_commit, receipt_sha256):
         raise ValueError('构建回执与指定候选摘要不一致')
     facts = build_facts(build, qt, expected_commit)
     receipt = json.loads(raw)
-    if not has_release_track_creation(receipt) or receipt != facts:
+    if not has_release_track_policy(receipt) or receipt != facts:
         raise ValueError('构建回执与预期提交、工具链、受限新增范围或 EXE 不一致')
     return facts
 
@@ -305,6 +316,9 @@ def package(build, output, qt, sources, expected_commit, receipt_sha256):
         raise ValueError('发布输出必须是全新目录，不能覆盖既有候选')
     packaging_commit = clean_head()
     facts = verify_build(build, qt, expected_commit, receipt_sha256)
+    notes = (ROOT / f'docs/releases/v{VERSION}.md').read_text(encoding='utf-8')
+    guide, _ = notes.split('<!-- 发行包说明结束 -->')
+    check_guide(guide)
     for module, expected in QT_SOURCE_HASHES.items():
         archive = sources / f'{module}-everywhere-src-{QT_VERSION}.tar.xz'
         if sha256(archive) != expected:
@@ -324,8 +338,6 @@ def package(build, output, qt, sources, expected_commit, receipt_sha256):
         subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
     (stage / 'qt.conf').write_text('[Paths]\nPrefix=.\nPlugins=.\n', encoding='utf-8')
     shutil.copyfile(ROOT / 'LICENSE', stage / 'LICENSE.txt')
-    notes = (ROOT / f'docs/releases/v{VERSION}.md').read_text(encoding='utf-8')
-    guide, _ = notes.split('<!-- 发行包说明结束 -->')
     (stage / 'README.md').write_text(guide.rstrip() + '\n', encoding='utf-8')
     (stage / 'examples').mkdir()
     shutil.copyfile(ROOT / 'examples/preview.pcb', stage / 'examples/preview.pcb')
@@ -374,8 +386,9 @@ windeployqt收集的vc_redist.x64.exe是Microsoft Visual C++运行库安装器�
     metadata = dict(version=VERSION, architecture='windows-x64', packaging_commit=packaging_commit,
                     source_commit=packaging_commit, build_commit=facts['build_commit'], build_tree=facts['build_tree'],
                     build_receipt_sha256=receipt_sha256, qt_version=QT_VERSION,
-                    readonly=False, editing=True, saving=True, **PACKAGE_LIMITS,
+                    **PACKAGE_CAPABILITIES,
                     track_creation=facts['track_creation'], track_creation_scope=facts['track_creation_scope'],
+                    track_editing_scope=facts['track_editing_scope'],
                     qt_source_sha256=QT_SOURCE_HASHES, executable_sha256=input_digest, license_files=counts)
     (stage / 'release-info.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding='utf-8')
     archive = output / (stage.name + '.zip')

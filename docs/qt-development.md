@@ -212,7 +212,11 @@ ninja --version
 
 公开 v0.11.0-alpha 的固定 ZIP 与未公开 v0.12.0-alpha C 候选均只代表各自的 Windows 11 本机有限验证，不能外推当前 dev。
 
-**0.14.0-dev**：普通构建打开 `PT_RENEW_TRACK_CREATION` 时提供[同层自由折线](usage.md#polyline)、[受限单端编辑、拖动和顶底换层](usage.md#track-endpoint)、[自由走线分段](usage.md#split-track)及[框选移动、复制、合并与删除](usage.md#block-move)。开发标识与仍固定在 0.13 的发行打包器不匹配，不能用本分支生成冒充 0.13 的成品。要重建 0.13，请使用下述合并提交；后续候选还须独立核定能力与回执。
+**0.14.0-dev**：普通构建打开 `PT_RENEW_TRACK_CREATION` 时提供[同层自由折线](usage.md#polyline)、[受限单端编辑、拖动和顶底换层](usage.md#track-endpoint)、[自由走线分段](usage.md#split-track)及[框选移动、复制、合并与删除](usage.md#block-move)。普通构建即使选择 Release 优化也仍为 `-dev`。只有 `PT_RENEW_RELEASE_BUILD=ON` 使用 `0.14.0-alpha`，强制开启上述规范简单板编辑，不改普通构建的缓存选项。要重建 0.13，使用下述合并提交和该版本的打包器。
+
+**[0.14 发行候选](releases/v0.14.0-alpha.md)**：保留 0.13 的 `track_creation=true` 和 `track_creation_scope=simple-pcb-file-4-only`；生成配置、构建回执和 ZIP 元数据还须有 `track_editing_scope=simple-ft-12mil-top-bottom-v1`，限定新增的折线、单端、换层、打断和框选操作，不缩小原有单线平移／删除范围。元数据显式区分可编辑、可另存与不支持覆盖保存、改宽或电气布线。发行脚本拒绝旧版和开发版回执、范围缺失或互换、非布尔能力声明、错误版本的包内指南。此标识是范围约束，不能替代实际运行。
+
+Windows 图形程序的 `--version` 验收应重定向输出、读取进程退出码并设超时，不以 PowerShell 返回提示符为准。0.14 首次在 PowerShell 直接启动离屏开发版 `--version` 后，终端命令已返回但该进程仍驻留；核实为独立版本查询后清理。重测仅在子进程环境设 `QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES=1`，捕获到 `pt-renew 0.14.0-dev`，退出 0。候选部署的 `--version`、`--help` 使用独立等待和输出捕获，均正常退出。
 
 折线开发提交 `7979d8fe` 在两棵独立工作树以 Release、`BUILD_TESTING=ON`、`PT_RENEW_RELEASE_BUILD=OFF` 验证。`PT_RENEW_TRACK_CREATION` 开启时 28/28 组、1,597 项；关闭时 28/28 组、1,545 项。两边各含 24 套 QtTest 和 4 套 Python；关闭对照验证入口限制，不是发行构建。见[真实程序离屏验证](reference/editing/track-placement-ui.md#restricted-product-candidate)及 `.local-analysis/priority-one/alpha14f/audit.json`。
 
@@ -257,7 +261,7 @@ python -I -B scripts/package-release.py --verify-only --build $build --qt $qt `
 正式打包需在同一开发环境中保留这四个参数，把 `--verify-only` 换成 `--output <全新输出目录> --qt-sources <官方对应源码目录>`。只有经独立核定的发行源码和能力清单才适用，不将 dev 构建当作已验发行候选。`--verify-only` 不启动程序、部署或生成发行附件。
 
 - `--build-only` 检查构建前后 Git 工作树和 HEAD，全新 Ninja 目录只构建 `pt-renew` Release。CMake 写入产品和 Qt 版本、Qt 配置目录、编译器及版本，工具集和 SDK 版本取自该次开发环境。脚本检查配置及 PE 头，在 `release-build.json` 记录提交、tree、目标、相对文件名、字节数、EXE 与 Qt6Core 摘要。构建失败不签发回执。
-- 打包前核验指定回执摘要、提交与 tree、生成配置、版本头、EXE 和 Qt6Core。`packaging_commit` 与兼容字段 `source_commit` 表示打包树 HEAD；真实构建来源看 `build_commit`、`build_tree` 与 `build_receipt_sha256`。ZIP 必须带回执，读回时交叉核对发行元数据和部署字节。17 项打包回归覆盖脏树、旧目录、构建失败、同版本换 EXE、错误配置、回执缺失与成品不一致等。
+- 打包前核验指定回执摘要、提交与 tree、生成配置、版本头、EXE 和 Qt6Core。`packaging_commit` 与兼容字段 `source_commit` 表示打包树 HEAD；真实构建来源看 `build_commit`、`build_tree` 与 `build_receipt_sha256`。ZIP 必须带回执，读回时交叉核对发行元数据和部署字节。26 项打包回归覆盖脏树、旧目录、构建失败、同版本换 EXE、错误配置、回执缺失、能力与说明混用、成品不一致等。
 - 可信边界是本机受控构建和独立保存的候选记录。回执不是签名；前后 Git 检查不能证明构建期间完全没有瞬时修改或忽略文件影响。SDK 环境版本不等于逐个验证实际头文件、库和加载路径。未从 PE 版本资源反推应用版本。
 
 **本机诊断**：构建提交 `6dfd36ef1d3f40de41687df8a331cfecccd3234f`，tree `e4f975f53c268d4b9f0357f2f6d105bcb6bd2911`，Qt 6.12.0、MSVC 19.44.35230.0、工具集 14.44.35207、SDK 10.0.26100.0。EXE 721,920 字节，SHA-256 `4a8d54ca67bfe4d9e70151133b42b3e359eab21ee17a2335e9828412e06ed3af`，回执 SHA-256 `f48f9cb434f7b7f34c3c98b1bd834b465c6119b68005c155760e44e0009e8f66`。CLI 正例通过，传相同版本旧提交 `c61bac8b` 拒绝。用 `f0083ea3` 的脚本、真实 `windeployqt` 和诊断元数据读回 22 项，ZIP SHA-256 `e2ed593dbf2f166be09e24dba2997ae12aa1a7b15c0d10371d90c6012616e213`；临时包已清理，清单见 `.local-analysis/priority-one/v59/deployment-e2ed593dbf2f.json`。该构建不含并行的网表修复。未打正式许可及源码附件，未做[独立干净机验收](exploration-backlog.md#ex-040)。

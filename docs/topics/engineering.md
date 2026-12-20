@@ -26,7 +26,7 @@
 
 在独立 PowerShell 终端按[统一构建步骤](../qt-development.md#build-presets)运行。配置与编译都要放在 `-BuildAction` 回调里。每个工作树的构建目录独立，勿覆盖冻结产物。环境与旧工具链的差异见[实机记录](../qt-development.md#msvc-build-verified)。
 
-桌面程序无需 Python；Python 用于研究和诊断。发布包使用方法见[发布说明](../releases/v0.11.0-alpha.md)，打包步骤见[构建与打包](../releases/v0.11.0-alpha-build.md)。main 的基础编辑和 dev 的受限新增都不在已发布的只读压缩包中。
+桌面程序无需 Python；Python 用于研究、测试和打包。公开只读包见[0.11 发布说明](../releases/v0.11.0-alpha.md)。[0.14 候选](../releases/v0.14.0-alpha.md#rc1)的独立构建和[回执检查](../qt-development.md#release-receipt-v59)与已发布版本分开，不把本机离屏交互当成干净机验证。
 
 ## 第三层分析：怎样解释“通过”
 
