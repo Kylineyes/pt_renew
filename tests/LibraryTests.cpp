@@ -218,6 +218,66 @@ private slots:
         QVERIFY(result.succeeded()); QVERIFY(!result.library->entries[0].preview); QVERIFY(!result.library->entries[0].error.isEmpty());
         QVERIFY(result.library->entries[1].preview);
     }
+    void entryErrorLocatesRecordNotJustStart_data() {
+        QTest::addColumn<int>("offset"); QTest::addColumn<int>("value");
+        QTest::newRow("via-first-byte") << 112 << 13;
+        QTest::newRow("via-flag-zero") << 120 << 0;
+        QTest::newRow("via-flag-high") << 120 << 255;
+        QTest::newRow("via-reserved") << 121 << 1;
+        QTest::newRow("text-direction") << 89 << 20;
+        QTest::newRow("text-continuation") << 97 << 4;
+        QTest::newRow("pad-shape") << 44 << 6;
+        QTest::newRow("pad-name-length") << 50 << 14;
+        QTest::newRow("pad-name-control") << 51 << 1;
+        QTest::newRow("missing-via") << -1 << 0;
+        QTest::newRow("missing-text-continuation") << -2 << 0;
+    }
+    void entryErrorLocatesRecordNotJustStart() {
+        QFETCH(int,offset); QFETCH(int,value);
+        auto body=allPrimitives();
+        if (offset<0) body.chop(-offset*16);
+        else body[offset]=char(value);
+        const auto bytes=library({{5,"P%1",6,body},{0,"GOOD",1,track()}});
+        const auto result=pt::LegacyLibraryReader::parse(bytes); QVERIFY(result.succeeded());
+        const auto& bad=result.library->entries.last(); QVERIFY(!bad.preview);
+        QCOMPARE(bad.endRecord,0u); QVERIFY(result.library->entries.first().preview);
+        QCOMPARE(result.library->sourceBytes,bytes);
+        const auto recordNumber=401+(offset<0 ? body.size() : offset)/16;
+        const auto location=QStringLiteral("%1 %2（字节偏移 0x%3）").arg(
+            offset<0 ? QStringLiteral("读取上界") : QStringLiteral("出错记录"),
+            QString::number(recordNumber),QString::number(recordNumber*16,16));
+        QVERIFY2(bad.error.contains(location),qPrintable(bad.error));
+        if (offset<0) QVERIFY(!bad.error.contains(QStringLiteral("出错记录")));
+        QVERIFY(bad.error.startsWith(QStringLiteral("封装 P%1（起始记录 401）")));
+    }
+    void rawPlaneAndTextVariants_data() {
+        QTest::addColumn<int>("plane"); QTest::addColumn<int>("direction");
+        for (int plane:{0,1,2,255}) for (int direction:{0,1,2,3,16,17,18,19})
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(plane).arg(direction))) << plane << direction;
+    }
+    void rawPlaneAndTextVariants() {
+        QFETCH(int,plane); QFETCH(int,direction);
+        auto body=allPrimitives(); body[45]=char(plane); body[89]=char(direction);
+        const auto bytes=library({{1,"ALL",6,body}});
+        const auto result=pt::LegacyLibraryReader::parse(bytes); QVERIFY(result.succeeded());
+        const auto doc=result.library->entries.first().preview; QVERIFY(doc);
+        QCOMPARE(doc->pads.first().planeFlags,plane); QCOMPARE(doc->pads.first().source.byteOffset,6448);
+        const auto& text=doc->texts.first(); QCOMPARE(text.direction,direction%4);
+        QCOMPARE(text.mirrored,direction>=16); QCOMPARE(text.source.byteOffset,6496);
+        QCOMPARE(doc->vias.first().source.byteOffset,6528);
+        QCOMPARE(result.library->sourceBytes,bytes);
+    }
+    void entryLimitIsNotAnInvalidRecord() {
+        const auto oversized=pt::LegacyLibraryReader::parse(library({{0,"TOO_BIG",20001,track()}}));
+        QVERIFY(oversized.succeeded());
+        const auto& error=oversized.library->entries.first().error;
+        QVERIFY(error.contains(QStringLiteral("20000")));
+        QVERIFY(!error.contains(QStringLiteral("出错记录"))); QVERIFY(!error.contains(QStringLiteral("读取上界")));
+        const auto shortLib=pt::LegacyLibraryReader::parse(library({{0,"END",2,track()}}));
+        QVERIFY(shortLib.succeeded()); const auto& entry=shortLib.library->entries.first();
+        QVERIFY(!entry.preview); QCOMPARE(entry.endRecord,0u);
+        QVERIFY(entry.error.contains(QStringLiteral("读取上界 402（字节偏移 0x1920）")));
+    }
     void directoryFlagsAndStringOverflowAreVisibleErrors() {
         auto bytes=library({{0,"OWN_TEST",6,allPrimitives()}}); bytes[38]=1;
         auto result=pt::LegacyLibraryReader::parse(bytes); QVERIFY(result.succeeded()); QVERIFY(!result.library->entries[0].preview);
