@@ -213,6 +213,77 @@ private:
     std::optional<QPointF> m_target;
 };
 
+// 关闭窗口不会中断正在求交的任务，单步与整板共用一个入队名额。
+QSemaphore& comparisonSlot() {
+    static QSemaphore slot(1);
+    return slot;
+}
+
+class LayoutCheck final : public QWidget {
+    using Preview = ComponentMovePreflight::Preview;
+public:
+    explicit LayoutCheck(QWidget* parent) : QWidget(parent) {
+        auto* row = new QHBoxLayout(this);
+        row->setContentsMargins(0, 0, 0, 0);
+        m_check = new QPushButton(QStringLiteral("复核整板试摆"), this);
+        m_check->setObjectName(QStringLiteral("componentVerifyLayout"));
+        m_check->setAutoDefault(false);
+        m_check->setToolTip(QStringLiteral("仅复核已接受的净变化：重读内存候选，与打开时的工作板比较铜连接并检查全部焊盘外框。"));
+        row->addWidget(m_check);
+        m_result = new QLabel(this);
+        m_result->setObjectName(QStringLiteral("componentLayoutResult"));
+        m_result->setWordWrap(true);
+        m_result->setTextFormat(Qt::PlainText);
+        m_result->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        row->addWidget(m_result, 1);
+        setBase({});
+        connect(m_check, &QPushButton::clicked, this, [this] {
+            if (!m_base || m_pending) return;
+            m_result->setToolTip({});
+            auto& slot = comparisonSlot();
+            if (!slot.tryAcquire()) {
+                m_result->setText(QStringLiteral("另有铜比较正在结束，请稍后重新复核。"));
+                return;
+            }
+            m_pending = true;
+            m_stale = false;
+            m_check->setEnabled(false);
+            m_result->setText(QStringLiteral("正在复核已接受的整板试摆……"));
+            m_watcher.setFuture(QtConcurrent::run([base = m_base, permit = QSemaphoreReleaser(slot)]() mutable {
+                auto release = std::move(permit);
+                return base->verifyLayout();
+            }));
+        });
+        connect(&m_watcher, &QFutureWatcher<Preview::LayoutReport>::finished, this, [this] {
+            m_pending = false;
+            m_check->setEnabled(bool(m_base));
+            if (m_stale) return;
+            const auto result = m_watcher.result();
+            if (!result.passed()) {
+                m_result->setText(QStringLiteral("整板复核未通过。") + result.error);
+                return;
+            }
+            m_result->setText(QStringLiteral("受限复核通过：%1 件变化，%2 个焊盘外框隔离，铜关系未变。\n内存候选 %3 字节，未写入文件。不代替 DRC。")
+                .arg(result.changedComponents).arg(result.impact.declaredPads).arg(result.byteSize));
+            m_result->setToolTip(QStringLiteral("内存候选 SHA-256：%1").arg(result.sha256));
+        });
+    }
+    void setBase(std::shared_ptr<const Preview> base) {
+        m_stale = true;
+        m_base = std::move(base);
+        m_check->setEnabled(m_base && !m_pending);
+        m_result->setToolTip({});
+        m_result->setText(m_base ? QStringLiteral("已接受的布局尚未复核。不查移动路径或制造间距。")
+                                 : QStringLiteral("没有需要复核的净变化。"));
+    }
+private:
+    QPushButton* m_check;
+    QLabel* m_result;
+    std::shared_ptr<const Preview> m_base;
+    QFutureWatcher<Preview::LayoutReport> m_watcher;
+    bool m_pending = false, m_stale = false;
+};
+
 class CopperCheck final : public QWidget {
     using Preview = ComponentMovePreflight::Preview;
     using Report = Preview::Report;
@@ -255,8 +326,7 @@ public:
             if (m_pending || !canCompare()) return;
             clearNext();
             m_policy->clear();
-            // 关闭对话框不会中断正在求交的任务，入队前限流，避免反复打开积压板图快照。
-            static QSemaphore slot(1);
+            auto& slot = comparisonSlot();
             if (!slot.tryAcquire()) {
                 m_result->setToolTip({});
                 m_result->setText(m_source + QStringLiteral("：上一项比较仍在结束，请稍后重试。"));
@@ -298,6 +368,7 @@ public:
     }
 
     const Preview& base() const { return *m_base; }
+    std::shared_ptr<const Preview> snapshot() const { return m_base; }
     bool advance() { return changeBase(m_next); }
     bool reset() { return changeBase(m_start); }
     bool undo() { return changeBase(m_base->undo()); }
@@ -475,12 +546,19 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     table->horizontalHeader()->setResizeContentsPrecision(-1);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table->horizontalHeader()->setMinimumSectionSize(72);
-    summaryLayout->addWidget(table);
+    // 汇总表可滚动；不能用整张表的首选高度抬高画布和复核报告的最小高度。
+    table->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+    table->setMinimumHeight(table->horizontalHeader()->sizeHint().height() + 3 * table->verticalHeader()->defaultSectionSize());
+    summaryLayout->addWidget(table, 1);
     auto* locate = new QPushButton(QStringLiteral("查看所选元件"), summaryPage);
     locate->setObjectName(QStringLiteral("componentLocateChange"));
     locate->setAutoDefault(false);
     locate->setToolTip(QStringLiteral("查看其他元件会清空尚未继续的本步输入。"));
-    summaryLayout->addWidget(locate, 0, Qt::AlignRight);
+    auto* summaryActions = new QHBoxLayout;
+    auto* layoutCheck = new LayoutCheck(summaryPage);
+    summaryActions->addWidget(layoutCheck, 1);
+    summaryActions->addWidget(locate);
+    summaryLayout->addLayout(summaryActions);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     auto* summary = buttons->addButton(QString{}, QDialogButtonBox::ActionRole);
     summary->setObjectName(QStringLiteral("componentSummary"));
@@ -607,6 +685,7 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
         }
         showSelection();
         changes->setChanges(copper->base().changes());
+        layoutCheck->setBase(changes->rowCount() ? copper->snapshot() : nullptr);
         showSummary();
         dx->selectAll();
         if (summary->isChecked()) table->setFocus();

@@ -1068,6 +1068,101 @@ private slots:
         QCOMPARE(working->components.at(1).origin, QPointF(200, 0));
     }
 
+    void previewVerifiesOnlyTheAcceptedLayout() {
+        auto bytes = componentPreflightBoardBytes(false);
+        bytes.replace("PCB FILE 4\n", "PCB FILE 4\nFT\n500 500 600 500 10 1\n");
+        const auto pcb = pt::LegacyPcbReader::parse(bytes);
+        const auto net = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        const auto renamed = pt::LegacyNetlistReader::parse("(\nB\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded() && renamed.succeeded());
+        auto active = std::make_shared<pt::Netlist>(*net.netlist);
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        // 删除元件前的走线，候选重读时元件和焊盘的物理行会前移。
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        const auto working = session.document();
+        const auto revision = session.revision();
+        const auto u1 = working->components.at(0).sourceLine;
+        const auto u2 = working->components.at(1).sourceLine;
+        using Preview = pt::ComponentMovePreflight::Preview;
+        const Preview initial(session.original(), working, active, u1);
+        const auto reject = [](const Preview::LayoutReport& report) {
+            QVERIFY(!report.passed());
+            QVERIFY(!report.error.isEmpty());
+            QCOMPARE(report.byteSize, qsizetype(0));
+            QVERIFY(report.sha256.isEmpty());
+        };
+        reject(initial.verifyLayout());
+
+        const auto move = initial.compare({0, 80}, 0);
+        QVERIFY2(move.next, qPrintable(move.restriction));
+        const auto single = move.next->verifyLayout();
+        QVERIFY2(single.passed(), qPrintable(single.error));
+        QCOMPARE(single.changedComponents, qsizetype(1));
+        const auto selected = move.next->selectComponent(u2);
+        QVERIFY(selected);
+        const auto second = selected->compare({0, 90}, 1);
+        QVERIFY2(second.next, qPrintable(second.restriction));
+        const auto accepted = second.next->document();
+        const auto both = second.next->verifyLayout();
+        QVERIFY2(both.passed(), qPrintable(both.error));
+        QCOMPARE(both.changedComponents, qsizetype(2));
+        QCOMPARE(both.impact.declaredPads, qsizetype(2));
+        QCOMPARE(both.impact.lostSameNet, qsizetype(0));
+        QCOMPARE(both.impact.gainedSameNet, qsizetype(0));
+        QVERIFY(both.byteSize > 0);
+        QCOMPARE(both.sha256.size(), qsizetype(64));
+        QVERIFY(both.sha256 != single.sha256);
+        active->nets[0].nodes[0].sourceLine++;
+        reject(second.next->verifyLayout());
+        *active = *net.netlist;
+
+        const auto back = second.next->undo();
+        QVERIFY(back && back->canRedo());
+        const auto undone = back->verifyLayout();
+        QVERIFY2(undone.passed(), qPrintable(undone.error));
+        QCOMPARE(undone.changedComponents, qsizetype(1));
+        QCOMPARE(undone.sha256, single.sha256);
+        const auto fork = back->compare({0, 60}, 1);
+        QVERIFY2(fork.next, qPrintable(fork.restriction));
+        const auto forked = fork.next->verifyLayout();
+        QVERIFY2(forked.passed(), qPrintable(forked.error));
+        QCOMPARE(forked.changedComponents, qsizetype(2));
+        QVERIFY(forked.sha256 != both.sha256);
+        QVERIFY(!fork.next->canRedo());
+        const auto replayed = back->redo();
+        QVERIFY(replayed);
+        const auto replay = replayed->verifyLayout();
+        QVERIFY2(replay.passed(), qPrintable(replay.error));
+        QCOMPARE(replay.sha256, both.sha256);
+        QCOMPARE(replay.byteSize, both.byteSize);
+
+        const auto returnSecond = second.next->compare({0, -90}, 3);
+        QVERIFY2(returnSecond.next, qPrintable(returnSecond.restriction));
+        const auto firstAgain = returnSecond.next->selectComponent(u1);
+        QVERIFY(firstAgain);
+        const auto reset = firstAgain->compare({0, -80}, 0);
+        QVERIFY2(reset.next, qPrintable(reset.restriction));
+        QVERIFY(reset.next->canUndo());
+        reject(reset.next->verifyLayout());
+
+        pt::CopperAnalysisLimits limits;
+        limits.maximumElements = 1;
+        reject(second.next->verifyLayout(limits));
+        *active = *renamed.netlist;
+        reject(second.next->verifyLayout());
+        *active = *net.netlist;
+        const auto restored = second.next->verifyLayout();
+        QVERIFY2(restored.passed(), qPrintable(restored.error));
+        QCOMPARE(restored.sha256, both.sha256);
+        QCOMPARE(second.next->document(), accepted);
+        QCOMPARE(session.document(), working);
+        QCOMPARE(session.revision(), revision);
+        QVERIFY(session.dirty() && session.canUndo() && !session.canRedo());
+        QCOMPARE(working->components.at(0).origin, QPointF(0, 0));
+        QCOMPARE(working->components.at(1).origin, QPointF(200, 0));
+    }
+
     void previewReplayReleasesIntermediateBoardsAndRequiresSameNetDigest() {
         auto bytes = componentPreflightBoardBytes(false);
         bytes.replace("200 0 40 40 2 0 1 1", "230 10 40 20 2 0 1 1");

@@ -18,7 +18,7 @@
 
 **引脚匹配不保证铜仍然连通。** [元件平移事务对照](../reference/editing/pcb-save-as.md#component-history)中，外部 NET 的两个节点仍各自匹配同一焊盘，但一个焊盘移离原自由走线后，重算由连接变为分离，撤销后恢复。该测试不开放元件修改，也不把外部声明写入板图。
 
-**预览位移与旋转时可按焊盘对比较。** 在[元件预览](../usage.md#component-preview)中点击“比较铜连接”，按当前选择的网表重算本步起点和目标。[连续试摆](../reference/editing/pcb-save-as.md#component-sequence)只比较相邻两步，不把每步的计数相加。换件、撤销或重做后以下次比较时的整板布局为准，不复用上次报告。元件腾出的原位置不再占用，它在新位置的铜仍参与分析。即使整网前后都分离，也可发现其中部分引脚失去或获得接触路径。显示的是[受限模型内的变化](../reference/board/copper-analysis.md#component-impact)，不是所有已有故障，也不能据此提交移动。另列的[平移与旋转预检](../reference/editing/pcb-save-as.md#component-preflight)还检查既有跨网关系、漏盘和外框接触。例如矩形焊盘转 90° 后即使中心不动，宽高互换也可能碰到一条孤立自由线，而声明焊盘对的关系没有变化。
+**预览位移与旋转时可按焊盘对比较。** 在[元件预览](../usage.md#component-preview)中点击“比较铜连接”，按当前选择的网表重算本步起点和目标。[连续试摆](../reference/editing/pcb-save-as.md#component-sequence)的单步比较只看相邻布局；汇总中的[整板复核](../reference/editing/pcb-save-as.md#layout-review)直接比较打开时的工作板和已接受布局的内存重读结果，不把每步的计数相加。换件、撤销或重做后以下次比较时的整板布局为准，不复用上次报告。元件腾出的原位置不再占用，它在新位置的铜仍参与分析。即使整网前后都分离，也可发现其中部分引脚失去或获得接触路径。显示的是[受限模型内的变化](../reference/board/copper-analysis.md#component-impact)，不是所有已有故障，也不能据此提交移动。另列的[平移与旋转预检](../reference/editing/pcb-save-as.md#component-preflight)还检查既有跨网关系、漏盘和外框接触。例如矩形焊盘转 90° 后即使中心不动，宽高互换也可能碰到一条孤立自由线，而声明焊盘对的关系没有变化。
 
 **无跨网组不代表可以布线。** [同一几何对照](../reference/editing/free-track-creation-design.md#route-contract)中，两条相交路径各有明确网络时报告跨网；删除第二网的声明但不改任何铜，CLI 退出 0。另一个 1 mil 净距样例也退出 0，不能由此认定满足 2 mil 的间距要求。布线候选仍需独立查明障碍归属和规则。
 

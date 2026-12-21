@@ -1224,6 +1224,38 @@ private slots:
         QCOMPARE(original.sourceBytes, raw);
     }
 
+    void layoutReviewChecksUnmovedPadsAgainstOpeningTracks() {
+        const QByteArray raw = "PCB FILE 4\nFT\n-100 0 100 0 10 1\n"
+            "COMP\nU1\nDIP\nA\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCP\n0 0 40 20 2 0 1 1\n1\nENDCOMP\n"
+            "COMP\nU2\nDIP\nB\n500 0 10 0 1 7\n500 0 10 0 1 7\n500 0 2 2 2\nCP\n500 0 40 20 2 0 1 1\n1\nENDCOMP\nENDPCB\n";
+        const auto pcb = pt::LegacyPcbReader::parse(raw);
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        const auto proposal = [&] {
+            pt::ComponentMovePreflight::Preview start(session.original(), session.document(), net.netlist, 15);
+            return start.compare({10, 0}, 0).next;
+        };
+        const auto blocked = proposal();
+        QVERIFY(blocked);
+        const auto rejected = blocked->verifyLayout();
+        QVERIFY(!rejected.passed() && rejected.error.startsWith(QStringLiteral("原位：")));
+        QVERIFY(rejected.error.contains(QStringLiteral("U1 第 11 行焊盘与第 2 行自由走线")));
+        QCOMPARE(rejected.impact.declaredPads, 2);
+        QCOMPARE(rejected.impact.gainedSameNet, 0);
+        QVERIFY(rejected.sha256.isEmpty() && !rejected.byteSize);
+        QVERIFY(session.moveTrack({pt::PrimitiveKind::Track, 0}, session.revision(), {0, 16}));
+        const auto clear = proposal();
+        QVERIFY(clear);
+        const auto report = clear->verifyLayout();
+        QVERIFY2(report.passed(), qPrintable(report.error));
+        auto expected = raw;
+        expected.replace("-100 0 100 0", "-100 16 100 16").replace("500 0", "510 0");
+        QCOMPARE(report.sha256, QString::fromLatin1(QCryptographicHash::hash(expected, QCryptographicHash::Sha256).toHex()));
+        QVERIFY(!blocked->verifyLayout().passed());
+    }
+
     void checkedSequenceUsesFrozenFieldsAcrossBothInstances() {
         const QByteArray head = "PCB FILE 4\r\n", ft = "FT\n900 500 950 500 12 1\n", tail = "ENDPCB\r\n\x1a";
         const QByteArray a = "COMP\nU1\nDIP\nA\n+0010 0 10 0 1 7\n0 -5 10 0 1 7\n0 0 2 2 2\n"
@@ -1242,8 +1274,24 @@ private slots:
         pt::BoardEditSession session;
         session.reset(pcb.document);
         QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        auto preview = std::make_shared<const pt::ComponentMovePreflight::Preview>(
+            session.original(), session.document(), net.netlist, 4);
         const auto step = [&](int index, QPoint delta, int turns, const QByteArray& expected) {
             const auto line = pcb.document->components.at(index).sourceLine;
+            const auto selected = preview->selectComponent(line);
+            QVERIFY(selected);
+            preview = selected->compare(delta, turns).next;
+            QVERIFY(preview);
+            const auto report = preview->verifyLayout();
+            if (expected == a + b) {
+                QVERIFY(!report.passed() && !report.error.isEmpty());
+                QVERIFY(report.sha256.isEmpty() && report.byteSize == 0);
+            } else {
+                QVERIFY2(report.passed(), qPrintable(report.error));
+                const auto raw = head + expected + tail;
+                QCOMPARE(report.byteSize, raw.size());
+                QCOMPARE(report.sha256, QString::fromLatin1(QCryptographicHash::hash(raw, QCryptographicHash::Sha256).toHex()));
+            }
             const auto plan = pt::ComponentMovePreflight::check(session, net.netlist, line, delta, turns);
             QVERIFY2(plan.ready(), qPrintable(plan.error()));
             QVERIFY(plan.apply(session, net.netlist));
