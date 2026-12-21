@@ -980,6 +980,8 @@ private slots:
                     QCOMPARE(state->redoSteps(), quint64(4 - count));
                     QCOMPARE(state->componentLine(), 4 + 11 * ((first + 3 + direction * index) % 3));
                     QVERIFY(state->document()->tracks.isEmpty());
+                    const auto changes = state->changes();
+                    int changed = 0;
                     for (int j = 0; j < 3; ++j) {
                         const int order = (3 + direction * (j - first)) % 3;
                         const bool moved = order < count && !(order == 0 && count == 4);
@@ -990,7 +992,16 @@ private slots:
                         QCOMPARE(c.designatorLabel.direction, angle);
                         QCOMPARE(state->netQuarterTurns(j), angle);
                         QCOMPARE(state->document()->pads.at(j).center, c.origin);
+                        if (!moved) continue;
+                        QVERIFY(changed < changes.size());
+                        const auto& entry = changes.at(changed++);
+                        QCOMPARE(entry.sourceLine, 4 + 11 * j);
+                        QCOMPARE(entry.designator, QStringLiteral("U%1").arg(j + 1));
+                        QCOMPARE(entry.before, QPoint(200 * j, 0));
+                        QCOMPARE(entry.after, entry.before + shift);
+                        QCOMPARE(entry.quarterTurns, angle);
                     }
+                    QCOMPARE(changes.size(), changed);
                     ++checks;
                 }
             }
@@ -998,6 +1009,63 @@ private slots:
         QCOMPARE(checks, 4608);
         QCOMPARE(session.document(), working);
         QVERIFY(session.undo() && !session.dirty());
+    }
+
+    void previewSummarizesNetChangesByFrozenLine() {
+        auto bytes = componentPreflightBoardBytes(false);
+        bytes.replace("PCB FILE 4\n", "PCB FILE 4\nFT\n500 500 600 500 10 1\n");
+        const auto pcb = pt::LegacyPcbReader::parse(bytes);
+        const auto net = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        const auto working = session.document();
+        const auto revision = session.revision();
+        constexpr qsizetype u1 = 4, u2 = 15;
+        using Preview = pt::ComponentMovePreflight::Preview;
+        const Preview initial(session.original(), working, net.netlist, u2);
+        QVERIFY(initial.changes().isEmpty());
+        const auto expect = [](const auto& change, qsizetype line, QPoint before, QPoint after, int turns) {
+            QCOMPARE(change.sourceLine, line);
+            QCOMPARE(change.before, before);
+            QCOMPARE(change.after, after);
+            QCOMPARE(change.quarterTurns, turns);
+        };
+
+        // 先转后件：对称焊盘的外形和原点不变，净转角仍须入表。
+        const auto turn = initial.compare({}, 1);
+        QVERIFY2(turn.next, qPrintable(turn.restriction));
+        QCOMPARE(turn.next->changes().size(), 1);
+        expect(turn.next->changes().at(0), u2, {200, 0}, {200, 0}, 1);
+        const auto selected = turn.next->selectComponent(u1);
+        QVERIFY(selected);
+        const auto move = selected->compare({7, 11}, 2);
+        QVERIFY2(move.next, qPrintable(move.restriction));
+        const auto again = move.next->compare({-3, -5}, 1);
+        QVERIFY2(again.next, qPrintable(again.restriction));
+        const auto rows = again.next->changes();
+        QCOMPARE(rows.size(), 2);
+        expect(rows.at(0), u1, {0, 0}, {4, 6}, 3);
+        expect(rows.at(1), u2, {200, 0}, {200, 0}, 1);
+
+        const auto cancel = again.next->compare({-4, -6}, 1);
+        QVERIFY2(cancel.next, qPrintable(cancel.restriction));
+        QCOMPARE(cancel.next->changes().size(), 1);
+        expect(cancel.next->changes().at(0), u2, {200, 0}, {200, 0}, 1);
+        const auto back = cancel.next->undo();
+        QVERIFY(back);
+        QCOMPARE(back->changes().size(), 2);
+        expect(back->changes().at(0), u1, {0, 0}, {4, 6}, 3);
+        const auto replayed = back->redo();
+        QVERIFY(replayed);
+        QCOMPARE(replayed->changes().size(), 1);
+        expect(replayed->changes().at(0), u2, {200, 0}, {200, 0}, 1);
+        QCOMPARE(session.document(), working);
+        QCOMPARE(session.revision(), revision);
+        QVERIFY(session.dirty() && session.canUndo() && !session.canRedo());
+        QCOMPARE(working->components.at(0).origin, QPointF(0, 0));
+        QCOMPARE(working->components.at(1).origin, QPointF(200, 0));
     }
 
     void previewReplayReleasesIntermediateBoardsAndRequiresSameNetDigest() {

@@ -895,6 +895,155 @@ private slots:
         QCOMPARE(session.revision(), revision);
         QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
     }
+    void multiComponentPreviewSummarizesAcceptedChanges() {
+        const auto pcb = previewBoardWithTrack();
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        pt::ComponentPreviewDialog dialog(session.original(), session.document(), 1, net.netlist, nullptr);
+        auto* instances = dialog.findChild<QComboBox*>(QStringLiteral("componentInstance"));
+        auto* angle = dialog.findChild<QComboBox*>(QStringLiteral("componentRotation"));
+        auto* dx = dialog.findChild<QLineEdit*>(QStringLiteral("componentDx"));
+        auto* dy = dialog.findChild<QLineEdit*>(QStringLiteral("componentDy"));
+        auto* check = dialog.findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+        auto* advance = dialog.findChild<QPushButton*>(QStringLiteral("componentAdvance"));
+        auto* undo = dialog.findChild<QPushButton*>(QStringLiteral("componentUndo"));
+        auto* redo = dialog.findChild<QPushButton*>(QStringLiteral("componentRedo"));
+        auto* reset = dialog.findChild<QPushButton*>(QStringLiteral("componentReset"));
+        auto* base = dialog.findChild<QLabel*>(QStringLiteral("componentBase"));
+        auto* canvas = dialog.findChild<QWidget*>(QStringLiteral("componentOffsetView"));
+        auto* summary = dialog.findChild<QPushButton*>(QStringLiteral("componentSummary"));
+        auto* changes = dialog.findChild<QTableView*>(QStringLiteral("componentChanges"));
+        auto* locate = dialog.findChild<QPushButton*>(QStringLiteral("componentLocateChange"));
+        QVERIFY(instances && angle && dx && dy && check && advance && undo && redo && reset && base);
+        QVERIFY(canvas && summary && changes && locate && changes->model());
+        const auto countShown = [&](int count) {
+            auto text = summary->text();
+            text.remove(u' ').remove(u'件');
+            return text.contains(QStringLiteral("(%1)").arg(count)) || text.contains(QStringLiteral("（%1）").arg(count));
+        };
+        const auto rows = [&] { return changes->model()->rowCount(); };
+        const auto rowText = [&](int row) {
+            QStringList cells;
+            for (int column = 0; column < changes->model()->columnCount(); ++column)
+                cells.append(changes->model()->index(row, column).data().toString());
+            return cells;
+        };
+        const auto u2Line = pcb.document->components.at(0).sourceLine;
+        const auto u1Line = pcb.document->components.at(1).sourceLine;
+        const QStringList u2{QStringLiteral("U2"), QString::number(u2Line), QStringLiteral("(0, 0)"),
+                             QStringLiteral("(7, 0)"), QStringLiteral("(7, 0)"), QStringLiteral("180°")};
+        const QStringList u1{QStringLiteral("U1"), QString::number(u1Line), QStringLiteral("(200, 0)"),
+                             QStringLiteral("(200, -1)"), QStringLiteral("(0, -1)"), QStringLiteral("90°")};
+
+        QVERIFY(summary->isCheckable() && summary->isEnabled() && countShown(0));
+        QCOMPARE(rows(), 0);
+        summary->click();
+        QVERIFY(summary->isChecked() && changes->isVisibleTo(&dialog) && !canvas->isVisibleTo(&dialog));
+        summary->click();
+        QVERIFY(!summary->isChecked() && !changes->isVisibleTo(&dialog) && canvas->isVisibleTo(&dialog));
+
+        // 先接受 U1，汇总仍须按原板的 U2、U1 顺序排列。
+        dy->setText(QStringLiteral("-1"));
+        angle->setCurrentIndex(1);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        QCOMPARE(rows(), 0);
+        advance->click();
+        instances->setCurrentIndex(0);
+        dx->setText(QStringLiteral("7"));
+        angle->setCurrentIndex(2);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        QCOMPARE(rows(), 1);
+        QCOMPARE(rowText(0), u1);
+        advance->click();
+        QCOMPARE(rows(), 2);
+        QCOMPARE(rowText(0), u2);
+        QCOMPARE(rowText(1), u1);
+        QCOMPARE(changes->model()->index(0, 0).data(Qt::UserRole).toLongLong(), u2Line);
+        QCOMPARE(changes->model()->index(1, 0).data(Qt::UserRole).toLongLong(), u1Line);
+
+        dx->setText(QStringLiteral("9"));
+        dy->setText(QStringLiteral("3"));
+        angle->setCurrentIndex(1);
+        const auto twoSteps = QStringLiteral("已试摆 2 步");
+        QVERIFY(base->text().contains(twoSteps) && countShown(2));
+        summary->click();
+        changes->selectRow(1);
+        QVERIFY(locate->isEnabled());
+        locate->click();
+        QCOMPARE(instances->currentIndex(), 1);
+        QVERIFY(!summary->isChecked() && !changes->isVisibleTo(&dialog) && canvas->isVisibleTo(&dialog));
+        QVERIFY(base->text().contains(twoSteps));
+        QCOMPARE(dx->text(), QStringLiteral("0"));
+        QCOMPARE(dy->text(), QStringLiteral("0"));
+        QCOMPARE(angle->currentIndex(), 0);
+        QCOMPARE(rows(), 2);
+
+        undo->click();
+        QCOMPARE(rows(), 1);
+        QCOMPARE(rowText(0), u1);
+        redo->click();
+        QCOMPARE(rows(), 2);
+        QCOMPARE(rowText(0), u2);
+        QCOMPARE(rowText(1), u1);
+        reset->click();
+        QCOMPARE(rows(), 0);
+        QVERIFY(summary->isEnabled() && countShown(0));
+    }
+    void previewSummaryEnterStaysInDialogAndOnlySwitchingDiscardsCandidate() {
+        const auto pcb = previewBoardWithTrack();
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        pt::ComponentPreviewDialog dialog(session.original(), session.document(), 1, net.netlist, nullptr);
+        auto* summary = dialog.findChild<QPushButton*>(QStringLiteral("componentSummary"));
+        auto* changes = dialog.findChild<QTableView*>(QStringLiteral("componentChanges"));
+        auto* locate = dialog.findChild<QPushButton*>(QStringLiteral("componentLocateChange"));
+        auto* instance = dialog.findChild<QComboBox*>(QStringLiteral("componentInstance"));
+        auto* dx = dialog.findChild<QLineEdit*>(QStringLiteral("componentDx"));
+        auto* check = dialog.findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+        auto* advance = dialog.findChild<QPushButton*>(QStringLiteral("componentAdvance"));
+        QVERIFY(summary && changes && locate && instance && dx && check && advance);
+        dialog.resize(510, 500);
+        dialog.show();
+        summary->click();
+        QVERIFY(!locate->isEnabled());
+        QTest::keyClick(changes, Qt::Key_Return);
+        QVERIFY(dialog.isVisible() && changes->isVisible());
+        summary->click();
+        dx->setText(QStringLiteral("25"));
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+        dx->setText(QStringLiteral("10"));
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        summary->click();
+        QCOMPARE(changes->model()->index(0, 3).data().toString(), QStringLiteral("(225, 0)"));
+        changes->clearSelection();
+        QVERIFY(!locate->isEnabled());
+        QTest::keyClick(changes, Qt::Key_Return);
+        QVERIFY(dialog.isVisible() && summary->isChecked());
+        changes->selectRow(0);
+        QVERIFY(locate->isEnabled());
+        QTest::keyClick(changes, Qt::Key_Enter);
+        QVERIFY(dialog.isVisible() && !summary->isChecked() && advance->isEnabled());
+        QCOMPARE(dx->text(), QStringLiteral("10"));
+        instance->setCurrentIndex(0);
+        dx->setText(QStringLiteral("-30"));
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        summary->click();
+        QTest::keyClick(changes, Qt::Key_Return);
+        QVERIFY(dialog.isVisible() && !summary->isChecked() && !advance->isEnabled());
+        QCOMPARE(instance->currentIndex(), 1);
+        QCOMPARE(dx->text(), QStringLiteral("0"));
+        QVERIFY(!session.dirty());
+    }
     void previewSwitchesDuplicateNamesByFrozenLineWithoutNetwork() {
         const auto pcb = pt::LegacyPcbReader::parse(
             "PCB FILE 4\nFT\n50 500 60 500 10 1\n"
@@ -955,7 +1104,7 @@ private slots:
         dx->setText(QStringLiteral("-100"));
         check->click();
         QTRY_VERIFY(result->text().contains(QStringLiteral("接通 1")));
-        QTRY_VERIFY(view->geometry().bottom() < result->mapTo(&dialog, QPoint()).y());
+        QTRY_VERIFY(view->mapTo(&dialog, view->rect().bottomLeft()).y() < result->mapTo(&dialog, QPoint()).y());
         QVERIFY(!advance->isEnabled());
         dx->setText(QStringLiteral("100"));
         angle->setCurrentIndex(3);
