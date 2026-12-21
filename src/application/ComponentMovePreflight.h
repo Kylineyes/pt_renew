@@ -44,6 +44,7 @@ public:
     };
     Preview(std::shared_ptr<const BoardDocument> original, std::shared_ptr<const BoardDocument> current,
             std::shared_ptr<const Netlist> network, qsizetype componentLine);
+    std::shared_ptr<const Preview> selectComponent(qsizetype componentLine) const;
     Report compare(QPoint delta, int quarterTurns) const;
     const std::shared_ptr<const BoardDocument>& document() const { return m_current; }
     quint64 steps() const { return m_steps; }

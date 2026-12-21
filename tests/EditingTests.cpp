@@ -930,6 +930,54 @@ private slots:
         }
     }
 
+    void previewInterleavesThreeInstancesWithoutLosingTheirPoses() {
+        auto bytes = componentPreflightBoardBytes(false);
+        bytes.replace("ENDPCB", "COMP\nU3\nDIP\nV\n400 0 10 0 1 7\n400 0 10 0 1 7\n400 0 2 2 2\n"
+                                "CP\n400 0 40 40 2 0 1 1\n1\nENDCOMP\nENDPCB");
+        bytes.replace("PCB FILE 4\n", "PCB FILE 4\nFT\n500 500 600 500 10 1\n");
+        const auto pcb = pt::LegacyPcbReader::parse(bytes);
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\nU3-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        const auto working = session.document();
+        using Preview = pt::ComponentMovePreflight::Preview;
+        const auto initial = std::make_shared<const Preview>(session.original(), working, net.netlist, 4);
+        int checks = 0;
+        for (int first = 0; first < 3; ++first) for (int direction : {-1, 1}) {
+            for (int sequence = 0; sequence < 64; ++sequence) {
+                auto state = initial;
+                int angles[3] = {};
+                QPoint shifts[3];
+                for (int i = 0; i < 4; ++i) {
+                    const int row = (first + 3 + direction * (i % 3)) % 3;
+                    const auto selected = state->selectComponent(4 + 11 * row);
+                    QVERIFY(selected && selected->document() == state->document());
+                    QCOMPARE(selected->steps(), quint64(i));
+                    const int turn = i == 3 ? (4 - angles[row]) % 4 : (sequence >> (2 * i)) & 3;
+                    const QPoint delta = i == 3 ? -shifts[row] : QPoint(i + 1, 10 * (row + 1));
+                    const auto report = selected->compare(delta, turn);
+                    QVERIFY2(report.next, qPrintable(report.restriction));
+                    state = report.next;
+                    shifts[row] += delta;
+                    angles[row] = (angles[row] + turn) % 4;
+                    for (int j = 0; j < 3; ++j) {
+                        const auto& c = state->document()->components.at(j);
+                        QCOMPARE(c.origin, QPointF(200 * j, 0) + shifts[j]);
+                        QCOMPARE(c.designatorLabel.direction, angles[j]);
+                        QCOMPARE(state->netQuarterTurns(j), angles[j]);
+                        QCOMPARE(state->document()->pads.at(j).center, c.origin);
+                    }
+                    ++checks;
+                }
+            }
+        }
+        QCOMPARE(checks, 1536);
+        QCOMPARE(session.document(), working);
+        QVERIFY(session.undo() && !session.dirty());
+    }
+
     void uncheckedHistoryCannotResumeThroughIdenticalGeometry() {
         const auto input = pt::LegacyPcbReader::parse(componentPreflightBoardBytes(true));
         const auto nets = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);

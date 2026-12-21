@@ -27,6 +27,7 @@
 #include <QSignalSpy>
 #include <QTableView>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QTimer>
 #include <QtTest/QTest>
 
@@ -722,6 +723,161 @@ private slots:
         QCOMPARE(session.document(), before);
         QCOMPARE(session.revision(), before->workingRevision);
         QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
+    }
+    void multiComponentPreviewKeepsIndependentPoses() {
+        const auto pcb = pt::LegacyPcbReader::parse(
+            "PCB FILE 4\nCOMP\nU2\nDIP\nV\n0 0 10 0 1 7\n10 5 10 0 1 7\n0 0 2 2 2\nCP\n0 0 60 20 2 0 1 1\n1\nENDCOMP\n"
+            "COMP\nU1\nDIP\nV\n200 0 10 0 1 7\n210 5 10 0 1 7\n200 0 2 2 2\nCP\n200 0 60 20 2 0 1 1\n1\nENDCOMP\n"
+            "FT\n500 0 600 0 10 1\nENDPCB\n");
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        const pt::PrimitiveId line{pt::PrimitiveKind::Track, 0};
+        QVERIFY(session.moveTrack(line, session.revision(), {10, 0}));
+        QVERIFY(session.deleteTrack(line, session.revision()) && session.undo());
+        const auto snapshot = session.document();
+        const auto revision = session.revision();
+        pt::ComponentPreviewDialog dialog(session.original(), snapshot, 1, net.netlist, nullptr);
+        auto* instances = dialog.findChild<QComboBox*>(QStringLiteral("componentInstance"));
+        auto* angle = dialog.findChild<QComboBox*>(QStringLiteral("componentRotation"));
+        auto* dx = dialog.findChild<QLineEdit*>(QStringLiteral("componentDx"));
+        auto* dy = dialog.findChild<QLineEdit*>(QStringLiteral("componentDy"));
+        auto* check = dialog.findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+        auto* advance = dialog.findChild<QPushButton*>(QStringLiteral("componentAdvance"));
+        auto* reset = dialog.findChild<QPushButton*>(QStringLiteral("componentReset"));
+        auto* base = dialog.findChild<QLabel*>(QStringLiteral("componentBase"));
+        auto* labels = dialog.findChild<QLabel*>(QStringLiteral("componentTargetLabels"));
+        auto* result = dialog.findChild<QLabel*>(QStringLiteral("componentCopperResult"));
+        QVERIFY(instances && angle && dx && dy && check && advance && reset && base && labels && result);
+        const auto incrementsCleared = [&] {
+            return dx->text() == QStringLiteral("0") && dy->text() == QStringLiteral("0") && angle->currentIndex() == 0;
+        };
+        QCOMPARE(instances->count(), 2);
+        QCOMPARE(instances->currentIndex(), 1);
+        const auto openingBase = base->text(), openingLabels = labels->text();
+        QVERIFY(openingLabels.contains(QStringLiteral("(210, 5) 0→0")));
+        dy->setText(QStringLiteral("-1"));
+        angle->setCurrentIndex(1);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+
+        // 已算完但未继续的候选不能随切换带到另一元件。
+        dx->setText(QStringLiteral("11"));
+        dy->setText(QStringLiteral("3"));
+        angle->setCurrentIndex(2);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        instances->setCurrentIndex(0);
+        QVERIFY(incrementsCleared() && !check->isEnabled() && !advance->isEnabled());
+        QVERIFY(base->text().contains(QStringLiteral("已试摆 1 步")));
+        QVERIFY(base->text().contains(QStringLiteral("累计位移 (0, 0) mil，逆时针 0°")));
+        QVERIFY(labels->text().contains(QStringLiteral("(10, 5) 0→0")));
+
+        dx->setText(QStringLiteral("7"));
+        angle->setCurrentIndex(2);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+        QVERIFY(base->text().contains(QStringLiteral("已试摆 2 步")));
+        QVERIFY(base->text().contains(QStringLiteral("累计位移 (7, 0) mil，逆时针 180°")));
+        QVERIFY(labels->text().contains(QStringLiteral("(-3, -5) 2→2")));
+
+        // 在事件循环交付比较结果前换件，再等待后台任务和回调结束。
+        dx->setText(QStringLiteral("9"));
+        check->click();
+        QVERIFY(result->text().contains(QStringLiteral("正在比较")));
+        instances->setCurrentIndex(1);
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        QApplication::processEvents();
+        QVERIFY(incrementsCleared() && !check->isEnabled() && !advance->isEnabled());
+        QVERIFY(!result->text().contains(QStringLiteral("按对计")));
+        QVERIFY(base->text().contains(QStringLiteral("已试摆 2 步")));
+        QVERIFY(base->text().contains(QStringLiteral("累计位移 (0, -1) mil，逆时针 90°")));
+        QVERIFY(labels->text().contains(QStringLiteral("(195, 9) 1→1")));
+
+        instances->setCurrentIndex(0);
+        reset->click();
+        QCOMPARE(instances->currentIndex(), 1);
+        QCOMPARE(base->text(), openingBase);
+        QCOMPARE(labels->text(), openingLabels);
+        instances->setCurrentIndex(0);
+        QVERIFY(!base->text().contains(QStringLiteral("已试摆")));
+        QVERIFY(labels->text().contains(QStringLiteral("(10, 5) 0→0")));
+        QCOMPARE(session.document(), snapshot);
+        QCOMPARE(session.revision(), revision);
+        QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
+    }
+    void previewSwitchesDuplicateNamesByFrozenLineWithoutNetwork() {
+        const auto pcb = pt::LegacyPcbReader::parse(
+            "PCB FILE 4\nFT\n50 500 60 500 10 1\n"
+            "COMP\nU1\nDIP\nA\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCP\n0 0 20 20 2 0 1 1\n1\nENDCOMP\n"
+            "COMP\nU1\nDIP\nB\n999999 1 10 0 1 7\n5 0 10 0 1 7\n500 20 2 2 2\nENDCOMP\nENDPCB\n");
+        QVERIFY2(pcb.succeeded(), qPrintable(pcb.error));
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track, 0}, session.revision()));
+        pt::ComponentPreviewDialog dialog(session.original(), session.document(), 0, {}, nullptr);
+        auto* choice = dialog.findChild<QComboBox*>(QStringLiteral("componentInstance"));
+        auto* dx = dialog.findChild<QLineEdit*>(QStringLiteral("componentDx"));
+        auto* target = dialog.findChild<QLabel*>(QStringLiteral("componentTarget"));
+        auto* base = dialog.findChild<QLabel*>(QStringLiteral("componentBase"));
+        auto* check = dialog.findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+        auto* next = dialog.findChild<QPushButton*>(QStringLiteral("componentAdvance"));
+        QVERIFY(choice && dx && target && base && check && next);
+        QCOMPARE(choice->currentData().toLongLong(), 4);
+        QVERIFY(choice->itemText(0) != choice->itemText(1));
+        dx->setText(QStringLiteral("2"));
+        QVERIFY(target->text().contains(QStringLiteral("(2, 0)")));
+        choice->setCurrentIndex(1);
+        QCOMPARE(choice->currentData().toLongLong(), 15);
+        QCOMPARE(dx->text(), QStringLiteral("0"));
+        QVERIFY(base->text().contains(QStringLiteral("0 个模型图元")));
+        dx->setText(QStringLiteral("2"));
+        QVERIFY(target->text().contains(QStringLiteral("超出")));
+        choice->setCurrentIndex(0);
+        QVERIFY(base->text().contains(QStringLiteral("1 个模型图元")));
+        QVERIFY(target->text().contains(QStringLiteral("(0, 0)")));
+        QVERIFY(!check->isEnabled() && !next->isEnabled());
+    }
+    void multiPreviewKeepsWrappedResultBelowCanvas() {
+        const auto pcb = pt::LegacyPcbReader::parse(
+            "PCB FILE 4\nCOMP\nU1\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCP\n0 0 60 20 2 0 1 1\n1\nENDCOMP\n"
+            "COMP\nU2\nDIP\nV\n200 0 10 0 1 7\n210 5 10 0 1 7\n200 0 2 2 2\nCP\n200 0 60 20 2 0 1 1\n1\nENDCOMP\nENDPCB\n");
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        pt::ComponentPreviewDialog dialog(session.original(), session.document(), 1, net.netlist, nullptr);
+        auto* instance = dialog.findChild<QComboBox*>(QStringLiteral("componentInstance"));
+        auto* angle = dialog.findChild<QComboBox*>(QStringLiteral("componentRotation"));
+        auto* dx = dialog.findChild<QLineEdit*>(QStringLiteral("componentDx"));
+        auto* check = dialog.findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+        auto* advance = dialog.findChild<QPushButton*>(QStringLiteral("componentAdvance"));
+        auto* result = dialog.findChild<QLabel*>(QStringLiteral("componentCopperResult"));
+        auto* view = dialog.findChild<QWidget*>(QStringLiteral("componentOffsetView"));
+        QVERIFY(instance && angle && dx && check && advance && result && view);
+        dialog.resize(510, 500);
+        dialog.show();
+        dx->setText(QStringLiteral("-100"));
+        angle->setCurrentIndex(1);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+        QVERIFY(instance->currentText().contains(QStringLiteral("已调整")));
+        dx->setText(QStringLiteral("-100"));
+        check->click();
+        QTRY_VERIFY(result->text().contains(QStringLiteral("接通 1")));
+        QTRY_VERIFY(view->geometry().bottom() < result->mapTo(&dialog, QPoint()).y());
+        QVERIFY(!advance->isEnabled());
+        dx->setText(QStringLiteral("100"));
+        angle->setCurrentIndex(3);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+        QVERIFY(!instance->currentText().contains(QStringLiteral("已调整")));
+        QVERIFY(!session.dirty());
     }
     void emptyBoardAndTextFocus() {
         pt::MainWindow window; expose(window);
