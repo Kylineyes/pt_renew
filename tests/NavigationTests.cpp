@@ -993,6 +993,57 @@ private slots:
         QCOMPARE(rows(), 0);
         QVERIFY(summary->isEnabled() && countShown(0));
     }
+    void previewSummaryEnterStaysInDialogAndOnlySwitchingDiscardsCandidate() {
+        const auto pcb = previewBoardWithTrack();
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        pt::ComponentPreviewDialog dialog(session.original(), session.document(), 1, net.netlist, nullptr);
+        auto* summary = dialog.findChild<QPushButton*>(QStringLiteral("componentSummary"));
+        auto* changes = dialog.findChild<QTableView*>(QStringLiteral("componentChanges"));
+        auto* locate = dialog.findChild<QPushButton*>(QStringLiteral("componentLocateChange"));
+        auto* instance = dialog.findChild<QComboBox*>(QStringLiteral("componentInstance"));
+        auto* dx = dialog.findChild<QLineEdit*>(QStringLiteral("componentDx"));
+        auto* check = dialog.findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+        auto* advance = dialog.findChild<QPushButton*>(QStringLiteral("componentAdvance"));
+        QVERIFY(summary && changes && locate && instance && dx && check && advance);
+        dialog.resize(510, 500);
+        dialog.show();
+        summary->click();
+        QVERIFY(!locate->isEnabled());
+        QTest::keyClick(changes, Qt::Key_Return);
+        QVERIFY(dialog.isVisible() && changes->isVisible());
+        summary->click();
+        dx->setText(QStringLiteral("25"));
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+        dx->setText(QStringLiteral("10"));
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        summary->click();
+        QCOMPARE(changes->model()->index(0, 3).data().toString(), QStringLiteral("(225, 0)"));
+        changes->clearSelection();
+        QVERIFY(!locate->isEnabled());
+        QTest::keyClick(changes, Qt::Key_Return);
+        QVERIFY(dialog.isVisible() && summary->isChecked());
+        changes->selectRow(0);
+        QVERIFY(locate->isEnabled());
+        QTest::keyClick(changes, Qt::Key_Enter);
+        QVERIFY(dialog.isVisible() && !summary->isChecked() && advance->isEnabled());
+        QCOMPARE(dx->text(), QStringLiteral("10"));
+        instance->setCurrentIndex(0);
+        dx->setText(QStringLiteral("-30"));
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        summary->click();
+        QTest::keyClick(changes, Qt::Key_Return);
+        QVERIFY(dialog.isVisible() && !summary->isChecked() && !advance->isEnabled());
+        QCOMPARE(instance->currentIndex(), 1);
+        QCOMPARE(dx->text(), QStringLiteral("0"));
+        QVERIFY(!session.dirty());
+    }
     void previewSwitchesDuplicateNamesByFrozenLineWithoutNetwork() {
         const auto pcb = pt::LegacyPcbReader::parse(
             "PCB FILE 4\nFT\n50 500 60 500 10 1\n"
@@ -1053,7 +1104,7 @@ private slots:
         dx->setText(QStringLiteral("-100"));
         check->click();
         QTRY_VERIFY(result->text().contains(QStringLiteral("接通 1")));
-        QTRY_VERIFY(view->geometry().bottom() < result->mapTo(&dialog, QPoint()).y());
+        QTRY_VERIFY(view->mapTo(&dialog, view->rect().bottomLeft()).y() < result->mapTo(&dialog, QPoint()).y());
         QVERIFY(!advance->isEnabled());
         dx->setText(QStringLiteral("100"));
         angle->setCurrentIndex(3);

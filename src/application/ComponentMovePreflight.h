@@ -44,6 +44,13 @@ public:
     };
     Preview(std::shared_ptr<const BoardDocument> original, std::shared_ptr<const BoardDocument> current,
             std::shared_ptr<const Netlist> network, qsizetype componentLine);
+    struct Change {
+        qsizetype sourceLine;
+        QString designator;
+        QPoint before, after;
+        int quarterTurns;
+    };
+    QList<Change> changes() const;
     std::shared_ptr<const Preview> selectComponent(qsizetype componentLine) const;
     Report compare(QPoint delta, int quarterTurns) const;
     const std::shared_ptr<const BoardDocument>& document() const { return m_current; }

@@ -121,6 +121,21 @@ ComponentMovePreflight::Preview::Preview(std::shared_ptr<const BoardDocument> or
     : m_original(std::move(original)), m_current(std::move(current)), m_network(std::move(network)),
       m_line(componentLine) {}
 
+QList<ComponentMovePreflight::Preview::Change> ComponentMovePreflight::Preview::changes() const {
+    QList<Change> result;
+    if (!m_position) return result;
+    // 首步预检已确认工作板与冻结原板的元件逐一相同；前置自由线编辑不改变元件顺序。
+    for (qsizetype i = 0; i < m_current->components.size(); ++i) {
+        const auto& c = m_current->components.at(i);
+        const auto before = m_original->components.at(i).origin.toPoint();
+        const auto after = c.origin.toPoint();
+        const auto turns = netQuarterTurns(i);
+        if (before != after || turns)
+            result.append({c.sourceLine, c.designator, before, after, turns});
+    }
+    return result;
+}
+
 std::shared_ptr<const ComponentMovePreflight::Preview>
 ComponentMovePreflight::Preview::selectComponent(qsizetype componentLine) const {
     if (!m_current || componentLine <= 0) return {};

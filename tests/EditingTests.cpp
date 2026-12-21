@@ -980,6 +980,8 @@ private slots:
                     QCOMPARE(state->redoSteps(), quint64(4 - count));
                     QCOMPARE(state->componentLine(), 4 + 11 * ((first + 3 + direction * index) % 3));
                     QVERIFY(state->document()->tracks.isEmpty());
+                    const auto changes = state->changes();
+                    int changed = 0;
                     for (int j = 0; j < 3; ++j) {
                         const int order = (3 + direction * (j - first)) % 3;
                         const bool moved = order < count && !(order == 0 && count == 4);
@@ -990,7 +992,16 @@ private slots:
                         QCOMPARE(c.designatorLabel.direction, angle);
                         QCOMPARE(state->netQuarterTurns(j), angle);
                         QCOMPARE(state->document()->pads.at(j).center, c.origin);
+                        if (!moved) continue;
+                        QVERIFY(changed < changes.size());
+                        const auto& entry = changes.at(changed++);
+                        QCOMPARE(entry.sourceLine, 4 + 11 * j);
+                        QCOMPARE(entry.designator, QStringLiteral("U%1").arg(j + 1));
+                        QCOMPARE(entry.before, QPoint(200 * j, 0));
+                        QCOMPARE(entry.after, entry.before + shift);
+                        QCOMPARE(entry.quarterTurns, angle);
                     }
+                    QCOMPARE(changes.size(), changed);
                     ++checks;
                 }
             }

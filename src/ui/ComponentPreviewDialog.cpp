@@ -6,7 +6,11 @@
 #include <QComboBox>
 #include <QEvent>
 #include <QFutureWatcher>
+#include <QHeaderView>
+#include <QKeyEvent>
 #include <QSemaphore>
+#include <QStackedWidget>
+#include <QTableView>
 #include <QSignalBlocker>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QDialogButtonBox>
@@ -52,6 +56,61 @@ public:
 private:
     std::shared_ptr<const BoardDocument> m_opening;
     QSet<int> m_changed;
+};
+
+class ChangeTable final : public QAbstractTableModel {
+    using Change = ComponentMovePreflight::Preview::Change;
+public:
+    using QAbstractTableModel::QAbstractTableModel;
+    int rowCount(const QModelIndex& parent = {}) const override {
+        return parent.isValid() ? 0 : int(m_changes.size());
+    }
+    int columnCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : 6; }
+    QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
+        if (orientation != Qt::Horizontal || role != Qt::DisplayRole) return {};
+        static const QStringList titles{QStringLiteral("标号"), QStringLiteral("原板行"), QStringLiteral("初始原点"),
+                                        QStringLiteral("试摆原点"), QStringLiteral("净位移"), QStringLiteral("逆时针")};
+        return titles.value(section);
+    }
+    QVariant data(const QModelIndex& index, int role) const override {
+        if (!checkIndex(index, CheckIndexOption::IndexIsValid | CheckIndexOption::ParentIsInvalid)) return {};
+        const auto& c = m_changes.at(index.row());
+        if (role == Qt::UserRole) return c.sourceLine;
+        if (role == Qt::ToolTipRole && index.column() == 0) return c.designator.toHtmlEscaped();
+        if (role != Qt::DisplayRole) return {};
+        auto xy = [](QPoint p) { return QStringLiteral("(%1, %2)").arg(p.x()).arg(p.y()); };
+        switch (index.column()) {
+        case 0: return c.designator;
+        case 1: return c.sourceLine;
+        case 2: return xy(c.before);
+        case 3: return xy(c.after);
+        case 4: return xy(c.after - c.before);
+        case 5: return QStringLiteral("%1°").arg(90 * c.quarterTurns);
+        default: return {};
+        }
+    }
+    void setChanges(QList<Change> changes) {
+        beginResetModel();
+        m_changes = std::move(changes);
+        endResetModel();
+    }
+private:
+    QList<Change> m_changes;
+};
+
+class ChangeView final : public QTableView {
+public:
+    using QTableView::QTableView;
+protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        // 表内回车只用于定位，不能继续传给对话框的默认关闭按钮。
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            event->accept();
+            if (!event->isAutoRepeat() && currentIndex().isValid()) emit activated(currentIndex());
+            return;
+        }
+        QTableView::keyPressEvent(event);
+    }
 };
 
 class OffsetView final : public QWidget {
@@ -393,8 +452,41 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     labels->setToolTip(QStringLiteral("方向码 0–3 表示普通文字，16–19 表示镜像文字。仅按预览模型计算，不改原始记录。"));
     layout->addWidget(labels);
     auto* view = new OffsetView(document, std::move(*projection), this);
-    layout->addWidget(view, 1);
+    auto* pages = new QStackedWidget(this);
+    layout->addWidget(pages, 1);
+    pages->addWidget(view);
+    auto* summaryPage = new QWidget(pages);
+    pages->addWidget(summaryPage);
+    auto* summaryLayout = new QVBoxLayout(summaryPage);
+    summaryLayout->setContentsMargins(0, 0, 0, 0);
+    auto* summaryNote = new QLabel(summaryPage);
+    summaryNote->setWordWrap(true);
+    summaryLayout->addWidget(summaryNote);
+    auto* table = new ChangeView(summaryPage);
+    table->setObjectName(QStringLiteral("componentChanges"));
+    auto* changes = new ChangeTable(table);
+    table->setModel(changes);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setAlternatingRowColors(true);
+    table->verticalHeader()->hide();
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setResizeContentsPrecision(-1);
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    table->horizontalHeader()->setMinimumSectionSize(72);
+    summaryLayout->addWidget(table);
+    auto* locate = new QPushButton(QStringLiteral("查看所选元件"), summaryPage);
+    locate->setObjectName(QStringLiteral("componentLocateChange"));
+    locate->setAutoDefault(false);
+    locate->setToolTip(QStringLiteral("查看其他元件会清空尚未继续的本步输入。"));
+    summaryLayout->addWidget(locate, 0, Qt::AlignRight);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    auto* summary = buttons->addButton(QString{}, QDialogButtonBox::ActionRole);
+    summary->setObjectName(QStringLiteral("componentSummary"));
+    summary->setCheckable(true);
+    summary->setAutoDefault(false);
+    summary->setToolTip(QStringLiteral("查看相对打开窗口时仍有变化的元件，不含本步待选目标。"));
     auto* advance = buttons->addButton(QStringLiteral("从目标继续预览"), QDialogButtonBox::ActionRole);
     advance->setObjectName(QStringLiteral("componentAdvance"));
     advance->setAutoDefault(false);
@@ -411,6 +503,47 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     buttons->button(QDialogButtonBox::Close)->setText(QStringLiteral("关闭"));
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
+    auto* selection = table->selectionModel();
+    connect(selection, &QItemSelectionModel::selectionChanged, this, [=] {
+        locate->setEnabled(selection->hasSelection());
+    });
+    auto selectSummaryRow = [=] {
+        if (!changes->rowCount()) {
+            locate->setEnabled(false);
+            return;
+        }
+        const auto line = copper->base().componentLine();
+        const auto match = changes->match(changes->index(0, 0), Qt::UserRole, line, 1, Qt::MatchExactly);
+        table->selectRow(match.isEmpty() ? 0 : match.first().row());
+    };
+    auto showSummary = [=] {
+        const int count = changes->rowCount();
+        summary->setText((summary->isChecked() ? QStringLiteral("返回画布 (%1)") : QStringLiteral("试摆汇总 (%1)")).arg(count));
+        summaryNote->setText(count
+            ? QStringLiteral("已调整 %1 个元件 · 坐标和位移单位为 mil。只列已接受的净变化，不含本步目标和待重做步骤。").arg(count)
+            : QStringLiteral("当前没有净变化。仅比较目标不会计入汇总，恢复初始位置和方向的元件也不列出。"));
+        selectSummaryRow();
+    };
+    const auto canvasNote = note->text();
+    connect(summary, &QPushButton::toggled, this, [=](bool checked) {
+        pages->setCurrentWidget(checked ? summaryPage : view);
+        note->setText(checked
+            ? QStringLiteral("选中一行按 Enter 查看元件；换件会清空本步输入。仅返回画布会保留输入。\n比较和继续仍针对顶部的试摆元件，不针对表格选中行。关闭即丢弃全部试摆。")
+            : canvasNote);
+        showSummary();
+        if (checked) table->setFocus();
+        else dx->setFocus();
+    });
+    auto locateChange = [=] {
+        const auto rows = selection->selectedRows();
+        if (rows.size() != 1) return;
+        const int row = instance->findData(rows.first().data(Qt::UserRole));
+        if (row < 0) return;
+        instance->setCurrentIndex(row);
+        summary->setChecked(false);
+    };
+    connect(locate, &QPushButton::clicked, this, locateChange);
+    connect(table, &QTableView::activated, this, locateChange);
     auto showBase = [=] {
         const auto& base = copper->base();
         undo->setText(QStringLiteral("撤销试摆 (%1)").arg(base.steps()));
@@ -463,6 +596,7 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
         }
         m_selected = row;
         showSelection();
+        if (summary->isChecked()) selectSummaryRow();
     });
     auto showStep = [=](int row) {
         if (row < 0) { reject(); return; }
@@ -472,8 +606,11 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
             instance->setCurrentIndex(row);
         }
         showSelection();
+        changes->setChanges(copper->base().changes());
+        showSummary();
         dx->selectAll();
-        dx->setFocus();
+        if (summary->isChecked()) table->setFocus();
+        else dx->setFocus();
     };
     connect(advance, &QPushButton::clicked, this, [=] {
         if (copper->advance()) showStep(m_selected);
@@ -490,6 +627,7 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     connect(undo, &QPushButton::clicked, this, [replay] { replay(false); });
     connect(redo, &QPushButton::clicked, this, [replay] { replay(true); });
     showBase();
+    showSummary();
     connect(turns, &QComboBox::currentIndexChanged, this, refresh);
     connect(dx, &QLineEdit::textChanged, this, refresh);
     connect(dy, &QLineEdit::textChanged, this, refresh);
