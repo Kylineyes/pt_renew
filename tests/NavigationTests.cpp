@@ -1037,6 +1037,10 @@ private slots:
         QTRY_VERIFY(verify->isEnabled());
         QCOMPARE(result->toolTip(), digest);
         QVERIFY(advance->isEnabled());
+        QApplication::processEvents();
+        QVERIFY2(dialog.height() - table->height() < 640, qPrintable(QString::number(dialog.height())));
+        QVERIFY(table->height() <= table->minimumHeight() + 150);
+        QVERIFY(result->height() >= result->heightForWidth(result->width()));
         advance->click();
         QVERIFY(result->toolTip().isEmpty() && result->text().contains(QStringLiteral("尚未复核")));
         verify->click();

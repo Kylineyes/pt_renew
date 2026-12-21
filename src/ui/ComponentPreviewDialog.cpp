@@ -546,7 +546,10 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     table->horizontalHeader()->setResizeContentsPrecision(-1);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table->horizontalHeader()->setMinimumSectionSize(72);
-    summaryLayout->addWidget(table);
+    // 汇总表可滚动；不能用整张表的首选高度抬高画布和复核报告的最小高度。
+    table->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+    table->setMinimumHeight(table->horizontalHeader()->sizeHint().height() + 3 * table->verticalHeader()->defaultSectionSize());
+    summaryLayout->addWidget(table, 1);
     auto* locate = new QPushButton(QStringLiteral("查看所选元件"), summaryPage);
     locate->setObjectName(QStringLiteral("componentLocateChange"));
     locate->setAutoDefault(false);
