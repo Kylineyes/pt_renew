@@ -81,6 +81,92 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void layoutCopperComparesCombinedChangesAfterTrackDeletion() {
+        const auto parseLayout = [](const std::array<int, 4>& centers, bool withTrack) {
+            QByteArray bytes = "PCB FILE 4\n";
+            if (withTrack) bytes += "FT\n600 100 650 100 10 1\n";
+            for (int i = 0; i < 4; ++i) {
+                const auto x = QByteArray::number(centers[i]);
+                bytes += "COMP\nU" + QByteArray::number(i + 1) + "\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n"
+                         + x + " 0 2 2 2\nCP\n" + x + " 0 40 40 2 0 1 1\n1\nENDCOMP\n";
+            }
+            return pt::LegacyPcbReader::parse(bytes + "ENDPCB\n");
+        };
+        const auto source = parseLayout({0, 30, 200, 300}, true);
+        const auto target = parseLayout({90, 255, 280, 310}, false);
+        QVERIFY2(source.succeeded(), qPrintable(source.error));
+        QVERIFY2(target.succeeded(), qPrintable(target.error));
+        QVERIFY(source.document->components[0].sourceLine != target.document->components[0].sourceLine);
+        QVERIFY(source.document->pads[0].source.line != target.document->pads[0].source.line);
+        auto nets = netlist();
+        nets.nets.append({QStringLiteral("B"), {{QStringLiteral("U3-1"), 3}, {QStringLiteral("U4-1"), 4}}, 2, {}});
+
+        // 删除的是远处的自由线。试摆后 A 网断开、B 网接通，U2 经 U3 也连到 U4。
+        const auto impact = pt::compareLayoutCopper(*source.document, *target.document, nets);
+        QVERIFY2(impact.error.isEmpty(), qPrintable(impact.error));
+        QCOMPARE(impact.declaredPads, 4);
+        QCOMPARE(impact.lostSameNet, 1);
+        QCOMPARE(impact.gainedSameNet, 1);
+        QCOMPARE(impact.addedCrossNet, 2);
+        QCOMPARE(impact.removedCrossNet, 0);
+        QCOMPARE(impact.uncertainPairs, 0);
+
+        const auto reverse = pt::compareLayoutCopper(*target.document, *source.document, nets);
+        QVERIFY2(reverse.error.isEmpty(), qPrintable(reverse.error));
+        QCOMPARE(reverse.addedCrossNet, 0);
+        QCOMPARE(reverse.removedCrossNet, 2);
+        QCOMPARE(reverse.existingCrossNet, 2);
+    }
+    void layoutCopperDistinguishesTangencyFromTargetBudgetFailure() {
+        const auto source = board();
+        auto target = source;
+        target.components[0].origin = target.pads[0].center = QPointF(80, 0);
+        target.components[1].origin = target.pads[1].center = QPointF(120, 0);
+        const auto nets = netlist();
+        // 两个 40 mil 方盘恰好相切，只能构成可能连接。
+        const auto impact = pt::compareLayoutCopper(source, target, nets);
+        QVERIFY2(impact.error.isEmpty(), qPrintable(impact.error));
+        QCOMPARE(impact.declaredPads, 2);
+        QCOMPARE(impact.lostSameNet, 0);
+        QCOMPARE(impact.gainedSameNet, 0);
+        QCOMPARE(impact.uncertainPairs, 1);
+
+        pt::CopperAnalysisLimits limits;
+        limits.maximumPairChecks = 0;
+        const auto exhausted = pt::compareLayoutCopper(source, target, nets, limits);
+        QVERIFY(!exhausted.error.isEmpty());
+        QCOMPARE(exhausted.declaredPads, 0);
+        QCOMPARE(exhausted.uncertainPairs, 0);
+        // 目标增加 1 mil 间隙后，两侧均无需候选对检查。
+        target.components[1].origin = target.pads[1].center = QPointF(121, 0);
+        const auto separated = pt::compareLayoutCopper(source, target, nets, limits);
+        QVERIFY2(separated.error.isEmpty(), qPrintable(separated.error));
+        QCOMPARE(separated.uncertainPairs, 0);
+    }
+    void layoutCopperRejectsSwappedDeclarations() {
+        auto source = board();
+        source.pads.append({{250, 0}, 40, 40, 2, 0, 1, 1, QStringLiteral("2"), {0, 1}});
+        auto nets = netlist();
+        nets.nets[0].nodes.append({QStringLiteral("U2-2"), 3});
+        auto moved = source;
+        moved.components[0].origin = moved.pads[0].center = QPointF(0, 100);
+        const auto valid = pt::compareLayoutCopper(source, moved, nets);
+        QVERIFY2(valid.error.isEmpty(), qPrintable(valid.error));
+
+        auto target = moved;
+        // 完整引脚标识仍映射到原焊盘下标，但元件顺序和焊盘归属已换。
+        std::swap(target.components[0].designator, target.components[1].designator);
+        for (auto& pad : target.pads) pad.source.component = 1 - pad.source.component;
+        const auto swappedOwners = pt::compareLayoutCopper(source, target, nets);
+        QVERIFY(!swappedOwners.error.isEmpty());
+        QCOMPARE(swappedOwners.declaredPads, 0);
+
+        target = moved;
+        std::swap(target.pads[1].name, target.pads[2].name);
+        const auto swappedPins = pt::compareLayoutCopper(source, target, nets);
+        QVERIFY(!swappedPins.error.isEmpty());
+        QCOMPARE(swappedPins.declaredPads, 0);
+    }
     void componentCopperImpactCountsDeclaredPairs_data() {
         QTest::addColumn<int>("startX");
         QTest::addColumn<QPoint>("delta");
