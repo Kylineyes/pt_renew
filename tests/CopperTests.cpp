@@ -771,6 +771,84 @@ private slots:
         QVERIFY(session.document() == live);
         QCOMPARE(session.revision(), revision);
     }
+    void componentPreviewReplaysAcrossInstancesAndKeepsBranches() {
+        auto bytes = rotationPreflightPcb();
+        bytes.replace("ENDPCB", "FT\n190 409 210 409 10 1\nENDPCB");
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        const auto net = pt::LegacyNetlistReader::parse(netBytes());
+        QVERIFY(input.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto live = session.document();
+        const auto u1 = live->components[0].sourceLine;
+        const auto u2 = live->components[1].sourceLine;
+        const pt::ComponentMovePreflight::Preview initial(session.original(), live, net.netlist, u1);
+        QVERIFY(!initial.canUndo() && !initial.canRedo() && !initial.undo() && !initial.redo());
+
+        const auto first = initial.compare({0, 200}, 0);
+        QVERIFY2(first.next, qPrintable(first.restriction));
+        const auto selected = first.next->selectComponent(u2);
+        QVERIFY(selected);
+        QCOMPARE(selected->componentLine(), u2);
+        QCOMPARE(selected->steps(), quint64(1));
+        const auto second = selected->compare({}, 1);
+        QVERIFY2(second.next, qPrintable(second.restriction));
+        const auto other = second.next->selectComponent(u1);
+        QVERIFY(other && other->canUndo() && !other->canRedo() && !other->redo());
+        QCOMPARE(other->steps(), quint64(2));
+
+        const auto rewind = other->undo();
+        QVERIFY(rewind && rewind->canUndo() && rewind->canRedo());
+        QCOMPARE(rewind->componentLine(), u2);
+        QCOMPARE(rewind->steps(), quint64(1));
+        QCOMPARE(rewind->document()->pads[0].center, QPointF(200, 309));
+        QCOMPARE(rewind->document()->pads[1].center, QPointF(260, 0));
+        QCOMPARE(rewind->netQuarterTurns(1), 0);
+        // U2 从撤销后的姿态旋转再平移，盘心到 (200,260)，接通已移动的 U1。
+        const auto contact = rewind->compare({0, 200}, 1);
+        QVERIFY(!contact.next && contact.impact.error.isEmpty());
+        QCOMPARE(contact.impact.gainedSameNet, 1);
+        QVERIFY(rewind->canRedo());
+        const auto fork = rewind->compare({100, 0}, 1);
+        QVERIFY2(fork.next, qPrintable(fork.restriction));
+        QCOMPARE(fork.next->steps(), quint64(2));
+        QCOMPARE(fork.next->document()->pads[1].center, QPointF(300, 60));
+        QVERIFY(fork.next->canUndo() && !fork.next->canRedo() && !fork.next->redo());
+
+        const auto root = rewind->undo();
+        QVERIFY(root && !root->canUndo() && !root->undo() && root->canRedo());
+        QCOMPARE(root->componentLine(), u1);
+        QCOMPARE(root->steps(), quint64(0));
+        QVERIFY(root->compare({0, 100}, 0).next);
+        const auto rootU2 = root->selectComponent(u2);
+        QVERIFY(rootU2 && rootU2->canRedo());
+        QCOMPARE(rootU2->steps(), quint64(0));
+        const auto replayU1 = rootU2->redo();
+        QVERIFY(replayU1 && replayU1->canRedo());
+        QCOMPARE(replayU1->componentLine(), u1);
+        QCOMPARE(replayU1->steps(), quint64(1));
+        // 同一增量在初始位置可用，重做 U1 后落到孤立走线处，因碰撞被拒绝。
+        const auto collision = replayU1->compare({0, 100}, 0);
+        QVERIFY(!collision.next && collision.impact.error.isEmpty());
+        QCOMPARE(collision.impact.gainedSameNet, 0);
+        QVERIFY2(collision.restriction.startsWith(QStringLiteral("目标：")), qPrintable(collision.restriction));
+        const auto replayU2 = replayU1->redo();
+        QVERIFY(replayU2 && !replayU2->canRedo());
+        QCOMPARE(replayU2->componentLine(), u2);
+        QCOMPARE(replayU2->steps(), quint64(2));
+        QCOMPARE(replayU2->netQuarterTurns(1), 1);
+        QCOMPARE(replayU2->document()->pads[1].center, QPointF(200, 60));
+        const auto repeatedContact = replayU2->compare({0, 200}, 0);
+        QVERIFY(!repeatedContact.next && repeatedContact.impact.error.isEmpty());
+        QCOMPARE(repeatedContact.impact.gainedSameNet, 1);
+
+        QVERIFY(rewind->canRedo() && !initial.canRedo());
+        QCOMPARE(other->componentLine(), u1);
+        QCOMPARE(other->document()->pads[1].center, QPointF(200, 60));
+        QCOMPARE(live->pads[0].center, QPointF(200, 109));
+        QCOMPARE(live->pads[1].center, QPointF(260, 0));
+        QVERIFY(session.document() == live);
+    }
     void componentSequenceUsesOnlySurvivingTracks() {
         auto bytes = pcbBytes();
         bytes.replace("ENDPCB", "FT\n190 200 210 200 10 1\nENDPCB");

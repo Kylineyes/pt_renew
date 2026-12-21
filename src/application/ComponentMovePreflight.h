@@ -1,9 +1,9 @@
 #pragma once
 
+#include "application/BoardEditSession.h"
 #include "geometry/CopperConnectivity.h"
 
 namespace pt {
-class BoardEditSession;
 
 // 仅验证受限的内部平移或旋转事务，不授予文件写出权限。
 class ComponentMovePreflight final {
@@ -47,16 +47,25 @@ public:
     std::shared_ptr<const Preview> selectComponent(qsizetype componentLine) const;
     Report compare(QPoint delta, int quarterTurns) const;
     const std::shared_ptr<const BoardDocument>& document() const { return m_current; }
-    quint64 steps() const { return m_steps; }
+    qsizetype componentLine() const { return m_line; }
+    quint64 steps() const { return quint64(m_position); }
+    bool canUndo() const { return m_position > 0; }
+    quint64 redoSteps() const { return quint64(m_history.size() - m_position); }
+    bool canRedo() const { return redoSteps() != 0; }
+    std::shared_ptr<const Preview> undo() const { return replay(false); }
+    std::shared_ptr<const Preview> redo() const { return replay(true); }
     int netQuarterTurns(qsizetype index) const { return m_checkedTurns ? m_checkedTurns->value(index) : 0; }
 private:
     friend class ComponentMovePreflight;
     ComponentMovePreflight evaluate(QPoint delta, int quarterTurns, Preview* next = nullptr) const;
+    std::shared_ptr<const Preview> replay(bool forward) const;
+    QList<int> updatedTurns(qsizetype index, int quarterTurns) const;
     std::shared_ptr<const BoardDocument> m_original, m_current;
     std::shared_ptr<const Netlist> m_network;
     qsizetype m_line;
     std::optional<QList<int>> m_checkedTurns;
     QString m_networkDigest;
-    quint64 m_steps = 0;
+    QList<BoardEditSession::ComponentMove> m_history;
+    qsizetype m_position = 0;
 };
 }

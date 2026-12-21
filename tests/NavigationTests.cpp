@@ -46,6 +46,12 @@ private:
         return "PCB FILE 4\nCOMP\nR7\nAXIAL\n4k7\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
                "CP\n0 0 60 60 1 20 1 13\n1\nENDCOMP\nFT\n0 0 300 400 10 1\nENDPCB\n";
     }
+    static auto previewBoardWithTrack() {
+        return pt::LegacyPcbReader::parse(
+            "PCB FILE 4\nCOMP\nU2\nDIP\nV\n0 0 10 0 1 7\n10 5 10 0 1 7\n0 0 2 2 2\nCP\n0 0 60 20 2 0 1 1\n1\nENDCOMP\n"
+            "COMP\nU1\nDIP\nV\n200 0 10 0 1 7\n210 5 10 0 1 7\n200 0 2 2 2\nCP\n200 0 60 20 2 0 1 1\n1\nENDCOMP\n"
+            "FT\n500 0 600 0 10 1\nENDPCB\n");
+    }
     static void expose(pt::MainWindow& window) {
         window.show(); window.activateWindow();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -725,10 +731,7 @@ private slots:
         QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
     }
     void multiComponentPreviewKeepsIndependentPoses() {
-        const auto pcb = pt::LegacyPcbReader::parse(
-            "PCB FILE 4\nCOMP\nU2\nDIP\nV\n0 0 10 0 1 7\n10 5 10 0 1 7\n0 0 2 2 2\nCP\n0 0 60 20 2 0 1 1\n1\nENDCOMP\n"
-            "COMP\nU1\nDIP\nV\n200 0 10 0 1 7\n210 5 10 0 1 7\n200 0 2 2 2\nCP\n200 0 60 20 2 0 1 1\n1\nENDCOMP\n"
-            "FT\n500 0 600 0 10 1\nENDPCB\n");
+        const auto pcb = previewBoardWithTrack();
         const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
         QVERIFY(pcb.succeeded() && net.succeeded());
         pt::BoardEditSession session;
@@ -809,6 +812,89 @@ private slots:
         QCOMPARE(session.revision(), revision);
         QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
     }
+    void multiComponentPreviewReplaysLocalHistory() {
+        const auto pcb = previewBoardWithTrack();
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        const pt::PrimitiveId line{pt::PrimitiveKind::Track, 0};
+        QVERIFY(session.moveTrack(line, session.revision(), {10, 0}));
+        QVERIFY(session.deleteTrack(line, session.revision()) && session.undo());
+        QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
+        const auto snapshot = session.document();
+        const auto revision = session.revision();
+        pt::ComponentPreviewDialog dialog(session.original(), snapshot, 1, net.netlist, nullptr);
+        auto* instances = dialog.findChild<QComboBox*>(QStringLiteral("componentInstance"));
+        auto* angle = dialog.findChild<QComboBox*>(QStringLiteral("componentRotation"));
+        auto* dx = dialog.findChild<QLineEdit*>(QStringLiteral("componentDx"));
+        auto* dy = dialog.findChild<QLineEdit*>(QStringLiteral("componentDy"));
+        auto* check = dialog.findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+        auto* advance = dialog.findChild<QPushButton*>(QStringLiteral("componentAdvance"));
+        auto* undo = dialog.findChild<QPushButton*>(QStringLiteral("componentUndo"));
+        auto* redo = dialog.findChild<QPushButton*>(QStringLiteral("componentRedo"));
+        auto* reset = dialog.findChild<QPushButton*>(QStringLiteral("componentReset"));
+        auto* base = dialog.findChild<QLabel*>(QStringLiteral("componentBase"));
+        auto* result = dialog.findChild<QLabel*>(QStringLiteral("componentCopperResult"));
+        QVERIFY(instances && angle && dx && dy && check && advance && undo && redo && reset && base && result);
+        const auto openingBase = base->text();
+        const auto marked = [&](int row) { return instances->itemText(row).contains(QStringLiteral("已调整")); };
+        QVERIFY(!undo->isEnabled() && !redo->isEnabled());
+
+        dy->setText(QStringLiteral("-1"));
+        angle->setCurrentIndex(1);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+        instances->setCurrentIndex(0);
+        dx->setText(QStringLiteral("7"));
+        angle->setCurrentIndex(2);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+        QVERIFY(undo->isEnabled() && !redo->isEnabled() && marked(0) && marked(1));
+        QVERIFY(base->text().contains(QStringLiteral("已试摆 2 步")));
+
+        // 不换件直接撤销，确认回放本身会丢弃已比较但未接受的候选。
+        dx->setText(QStringLiteral("9"));
+        dy->setText(QStringLiteral("3"));
+        angle->setCurrentIndex(1);
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        undo->click();
+        QCOMPARE(instances->currentIndex(), 0);
+        QVERIFY(undo->isEnabled() && redo->isEnabled() && !marked(0) && marked(1));
+        QCOMPARE(dx->text(), QStringLiteral("0"));
+        QCOMPARE(dy->text(), QStringLiteral("0"));
+        QCOMPARE(angle->currentIndex(), 0);
+        QVERIFY(!check->isEnabled() && !advance->isEnabled());
+        QVERIFY(!result->text().contains(QStringLiteral("按对计")));
+        QVERIFY(base->text().contains(QStringLiteral("已试摆 1 步 · 本件累计位移 (0, 0) mil，逆时针 0°")));
+
+        undo->click();
+        QCOMPARE(instances->currentIndex(), 1);
+        QCOMPARE(base->text(), openingBase);
+        QVERIFY(!undo->isEnabled() && redo->isEnabled() && !marked(0) && !marked(1));
+        instances->setCurrentIndex(0);
+        QVERIFY(!undo->isEnabled() && redo->isEnabled());
+        redo->click();
+        QCOMPARE(instances->currentIndex(), 1);
+        QVERIFY(undo->isEnabled() && redo->isEnabled() && !marked(0) && marked(1));
+        QVERIFY(base->text().contains(QStringLiteral("已试摆 1 步 · 本件累计位移 (0, -1) mil，逆时针 90°")));
+        redo->click();
+        QCOMPARE(instances->currentIndex(), 0);
+        QVERIFY(undo->isEnabled() && !redo->isEnabled() && marked(0) && marked(1));
+        QVERIFY(base->text().contains(QStringLiteral("已试摆 2 步 · 本件累计位移 (7, 0) mil，逆时针 180°")));
+
+        undo->click();
+        reset->click();
+        QCOMPARE(instances->currentIndex(), 1);
+        QCOMPARE(base->text(), openingBase);
+        QVERIFY(!undo->isEnabled() && !redo->isEnabled() && !marked(0) && !marked(1));
+        QCOMPARE(session.document(), snapshot);
+        QCOMPARE(session.revision(), revision);
+        QVERIFY(session.dirty() && session.canUndo() && session.canRedo());
+    }
     void previewSwitchesDuplicateNamesByFrozenLineWithoutNetwork() {
         const auto pcb = pt::LegacyPcbReader::parse(
             "PCB FILE 4\nFT\n50 500 60 500 10 1\n"
@@ -878,6 +964,51 @@ private slots:
         advance->click();
         QVERIFY(!instance->currentText().contains(QStringLiteral("已调整")));
         QVERIFY(!session.dirty());
+    }
+    void previewReplayInvalidatesPendingComparisonAndForksOnlyOnAdvance() {
+        const auto pcb = previewBoardWithTrack();
+        const auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        pt::ComponentPreviewDialog dialog(session.original(), session.document(), 1, net.netlist, nullptr);
+        auto* dx = dialog.findChild<QLineEdit*>(QStringLiteral("componentDx"));
+        auto* check = dialog.findChild<QPushButton*>(QStringLiteral("componentCopperCheck"));
+        auto* advance = dialog.findChild<QPushButton*>(QStringLiteral("componentAdvance"));
+        auto* undo = dialog.findChild<QPushButton*>(QStringLiteral("componentUndo"));
+        auto* redo = dialog.findChild<QPushButton*>(QStringLiteral("componentRedo"));
+        auto* result = dialog.findChild<QLabel*>(QStringLiteral("componentCopperResult"));
+        auto* base = dialog.findChild<QLabel*>(QStringLiteral("componentBase"));
+        QVERIFY(dx && check && advance && undo && redo && result && base);
+        dx->setText(QStringLiteral("-100"));
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        advance->click();
+        undo->click();
+        dx->setText(QStringLiteral("-200"));
+        check->click();
+        QTRY_VERIFY(result->text().contains(QStringLiteral("接通 1")));
+        QVERIFY(!advance->isEnabled() && redo->isEnabled());
+        dx->setText(QStringLiteral("40"));
+        check->click();
+        redo->click();
+        undo->click();
+        dx->setText(QStringLiteral("40"));
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY(!advance->isEnabled() && redo->isEnabled());
+        QVERIFY(result->text().contains(QStringLiteral("尚未比较")));
+        check->click();
+        QTRY_VERIFY(advance->isEnabled());
+        QVERIFY(redo->isEnabled());
+        auto* policy = dialog.findChild<QLabel*>(QStringLiteral("componentMoveConditions"));
+        QVERIFY(policy && policy->text().contains(QStringLiteral("继续将清除可重做的 1 步")));
+        QVERIFY(redo->text().contains(QStringLiteral("(1)")));
+        advance->click();
+        QVERIFY(!redo->isEnabled() && redo->text().contains(QStringLiteral("(0)")));
+        undo->click();
+        redo->click();
+        QVERIFY(base->text().contains(QStringLiteral("原点：(240, 0)")));
+        QVERIFY(!session.canUndo() && !session.dirty());
     }
     void emptyBoardAndTextFocus() {
         pt::MainWindow window; expose(window);
