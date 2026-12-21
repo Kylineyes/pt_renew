@@ -971,11 +971,68 @@ private slots:
                     }
                     ++checks;
                 }
+                for (int step = 0; step < 8; ++step) {
+                    state = step < 4 ? state->undo() : state->redo();
+                    QVERIFY(state);
+                    const int count = step < 4 ? 3 - step : step - 3;
+                    const int index = step < 4 ? count : count - 1;
+                    QCOMPARE(state->steps(), quint64(count));
+                    QCOMPARE(state->redoSteps(), quint64(4 - count));
+                    QCOMPARE(state->componentLine(), 4 + 11 * ((first + 3 + direction * index) % 3));
+                    QVERIFY(state->document()->tracks.isEmpty());
+                    for (int j = 0; j < 3; ++j) {
+                        const int order = (3 + direction * (j - first)) % 3;
+                        const bool moved = order < count && !(order == 0 && count == 4);
+                        const int angle = moved ? (sequence >> (2 * order)) & 3 : 0;
+                        const auto shift = moved ? QPoint(order + 1, 10 * (j + 1)) : QPoint();
+                        const auto& c = state->document()->components.at(j);
+                        QCOMPARE(c.origin, QPointF(200 * j, 0) + shift);
+                        QCOMPARE(c.designatorLabel.direction, angle);
+                        QCOMPARE(state->netQuarterTurns(j), angle);
+                        QCOMPARE(state->document()->pads.at(j).center, c.origin);
+                    }
+                    ++checks;
+                }
             }
         }
-        QCOMPARE(checks, 1536);
+        QCOMPARE(checks, 4608);
         QCOMPARE(session.document(), working);
         QVERIFY(session.undo() && !session.dirty());
+    }
+
+    void previewReplayReleasesIntermediateBoardsAndRequiresSameNetDigest() {
+        auto bytes = componentPreflightBoardBytes(false);
+        bytes.replace("200 0 40 40 2 0 1 1", "230 10 40 20 2 0 1 1");
+        const auto pcb = pt::LegacyPcbReader::parse(bytes);
+        const auto net = pt::LegacyNetlistReader::parse(componentPreflightNetBytes);
+        const auto other = pt::LegacyNetlistReader::parse("(\nB2\nU1-1\nU2-1\n)\n");
+        QVERIFY(pcb.succeeded() && net.succeeded() && other.succeeded());
+        pt::BoardEditSession session;
+        session.reset(pcb.document);
+        auto active = std::make_shared<pt::Netlist>(*net.netlist);
+        using Preview = pt::ComponentMovePreflight::Preview;
+        const Preview initial(session.original(), session.document(), active, 13);
+        auto state = initial.compare({-15, 9}, 1).next;
+        QVERIFY(state);
+        const std::weak_ptr<const pt::BoardDocument> middle = state->document();
+        state = state->compare({3, -8}, 3).next;
+        QVERIFY(state && middle.expired());
+        const auto back = state->undo();
+        QVERIFY(back);
+        QCOMPARE(back->document()->pads.at(1).center, QPointF(175, 39));
+        QCOMPARE(back->document()->pads.at(1).width, 20);
+        const auto start = back->undo();
+        QVERIFY(start && start->canRedo());
+        QCOMPARE(start->document()->pads.at(1).center, QPointF(230, 10));
+        *active = *other.netlist;
+        QVERIFY(!back->undo() && !back->redo() && !start->redo());
+        QVERIFY(!start->compare({3, 2}, 0).next);
+        *active = *net.netlist;
+        const auto restored = back->redo();
+        QVERIFY(restored && !restored->canRedo());
+        QCOMPARE(restored->document()->pads.at(1).center, QPointF(218, 11));
+        QCOMPARE(restored->document()->pads.at(1).width, 40);
+        QVERIFY(restored->compare({4, 5}, 1).next);
     }
 
     void uncheckedHistoryCannotResumeThroughIdenticalGeometry() {

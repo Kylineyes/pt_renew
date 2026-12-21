@@ -136,6 +136,32 @@ ComponentMovePreflight::Preview::selectComponent(qsizetype componentLine) const 
     return selected;
 }
 
+std::shared_ptr<const ComponentMovePreflight::Preview>
+ComponentMovePreflight::Preview::replay(bool forward) const {
+    if (forward ? !canRedo() : !canUndo()) return {};
+    const auto& step = m_history.at(forward ? m_position : m_position - 1);
+    if (!m_network || step.checkedNetwork.lock() != m_network || step.networkDigest != m_network->sha256) return {};
+    auto board = std::make_shared<BoardDocument>(*m_current);
+    if (!step.replay(*board, forward)) return {};
+    auto next = std::make_shared<Preview>(*this);
+    next->m_current = std::move(board);
+    next->m_line = step.sourceLine;
+    next->m_position += forward ? 1 : -1;
+    // 撤回第一步后，新分支仍须按未试摆的工作板检查；纯平移前缀则是已检查的空转数表。
+    if (!next->m_position) next->m_checkedTurns.reset();
+    else next->m_checkedTurns = updatedTurns(step.index, step.turns(forward));
+    return next;
+}
+
+QList<int> ComponentMovePreflight::Preview::updatedTurns(qsizetype index, int quarterTurns) const {
+    auto turns = m_checkedTurns.value_or(QList<int>{});
+    if (quarterTurns) {
+        if (turns.isEmpty()) turns.fill(0, m_current->components.size());
+        turns[index] = (turns.at(index) + quarterTurns) % 4;
+    }
+    return turns;
+}
+
 ComponentMovePreflight::Preview::Report ComponentMovePreflight::Preview::compare(QPoint delta, int quarterTurns) const {
     auto next = std::make_shared<Preview>(*this);
     const auto result = evaluate(delta, quarterTurns, next.get());
@@ -154,7 +180,7 @@ ComponentMovePreflight ComponentMovePreflight::Preview::evaluate(QPoint delta, i
     };
     if (!current || m_line <= 0 || !network)
         return fail(QStringLiteral("缺少板图、有效元件行或活动网表。"));
-    if (m_checkedTurns && network->sha256 != m_networkDigest)
+    if ((m_checkedTurns || canRedo()) && network->sha256 != m_networkDigest)
         return fail(QStringLiteral("连续预检的网表摘要已改变。"));
     if (quarterTurns < 0 || quarterTurns > 3 || (!quarterTurns && delta.isNull()))
         return fail(QStringLiteral("转角无效，或位移与转角同时为零。"));
@@ -185,18 +211,17 @@ ComponentMovePreflight ComponentMovePreflight::Preview::evaluate(QPoint delta, i
     BoardDocument target = *current;
     if (!transformComponentGeometry(target, index, delta, quarterTurns)) return fail(QStringLiteral("变换后坐标无效。"));
     if (const auto reason = checkIsolation(target, index); !reason.isEmpty()) return fail(QStringLiteral("目标：") + reason);
-    auto turns = m_checkedTurns.value_or(QList<int>{});
-    if (quarterTurns) {
-        if (turns.isEmpty()) turns.fill(0, target.components.size());
-        turns[index] = (turns.at(index) + quarterTurns) % 4;
-    }
+    auto turns = updatedTurns(index, quarterTurns);
     const auto output = LegacyPcbWriter::prepareComponentState(*original, target, turns);
     if (!output.succeeded()) return fail(output.error);
     if (next) {
         next->m_current = std::make_shared<const BoardDocument>(std::move(target));
         next->m_checkedTurns = std::move(turns);
         next->m_networkDigest = network->sha256;
-        ++next->m_steps;
+        next->m_history.resize(m_position);
+        next->m_history.append(BoardEditSession::ComponentMove{index, m_line, current->components.at(index).origin,
+                                                               delta, quarterTurns, network, network->sha256});
+        ++next->m_position;
     }
     result.m_original = original;
     result.m_current = current;

@@ -225,7 +225,9 @@ public:
                 if (report.next) {
                     m_next = report.next;
                     m_advance->setEnabled(true);
-                    m_policy->setText(QStringLiteral("符合受限%1模型。可从目标继续预览，不能提交或保存元件变换。").arg(action));
+                    const auto hint = m_base->canRedo() ? QStringLiteral("继续将清除可重做的 %1 步").arg(m_base->redoSteps())
+                                                       : QStringLiteral("可从目标继续预览");
+                    m_policy->setText(QStringLiteral("符合受限%1模型。%2，不能提交或保存元件变换。").arg(action, hint));
                 } else {
                     m_policy->setText(action + (report.restriction == report.impact.error
                         ? QStringLiteral("预检未通过，原因见上。")
@@ -237,22 +239,11 @@ public:
     }
 
     const Preview& base() const { return *m_base; }
-    bool changeBase(bool reset) {
-        if (!reset && !m_next) return false;
-        m_base = reset ? m_start : m_next;
-        clearNext();
-        m_stale = true;
-        return true;
-    }
-
-    bool selectComponent(qsizetype line) {
-        const auto selected = m_base->selectComponent(line);
-        if (!selected) return false;
-        m_stale = true;
-        clearNext();
-        m_base = selected;
-        return true;
-    }
+    bool advance() { return changeBase(m_next); }
+    bool reset() { return changeBase(m_start); }
+    bool undo() { return changeBase(m_base->undo()); }
+    bool redo() { return changeBase(m_base->redo()); }
+    bool selectComponent(qsizetype line) { return changeBase(m_base->selectComponent(line)); }
 
     void setPose(std::optional<QPoint> delta, int turns) {
         if (m_source.isEmpty()) return;
@@ -271,6 +262,13 @@ public:
     }
 
 private:
+    bool changeBase(std::shared_ptr<const Preview> base) {
+        if (!base) return false;
+        m_stale = true;
+        clearNext();
+        m_base = std::move(base);
+        return true;
+    }
     bool canCompare() const { return m_delta && (m_turns || !m_delta->isNull()); }
     void showImpact(const ComponentCopperImpact& impact) {
         if (!impact.error.isEmpty()) {
@@ -340,6 +338,15 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     instanceLabel->setBuddy(instance);
     chooser->addWidget(instanceLabel);
     chooser->addWidget(instance, 1);
+    auto* undo = new QPushButton(this);
+    auto* redo = new QPushButton(this);
+    undo->setObjectName(QStringLiteral("componentUndo"));
+    redo->setObjectName(QStringLiteral("componentRedo"));
+    for (auto* button : {undo, redo}) {
+        button->setAutoDefault(false);
+        button->setToolTip(QStringLiteral("按全板试摆顺序回放，切到该步元件并清空本步输入，不改变工作板历史。"));
+        chooser->addWidget(button);
+    }
     auto* origin = new QLabel(this);
     origin->setObjectName(QStringLiteral("componentBase"));
     origin->setWordWrap(true);
@@ -406,6 +413,10 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     layout->addWidget(buttons);
     auto showBase = [=] {
         const auto& base = copper->base();
+        undo->setText(QStringLiteral("撤销试摆 (%1)").arg(base.steps()));
+        redo->setText(QStringLiteral("重做试摆 (%1)").arg(base.redoSteps()));
+        undo->setEnabled(base.canUndo());
+        redo->setEnabled(base.canRedo());
         const auto& c = base.document()->components.at(m_selected);
         const auto offset = c.origin - instances->openingOrigin(m_selected);
         const auto angle = 90 * base.netQuarterTurns(m_selected);
@@ -453,20 +464,31 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
         m_selected = row;
         showSelection();
     });
-    auto changeBase = [=](bool restart) {
-        if (!copper->changeBase(restart)) return;
-        if (restart) {
+    auto showStep = [=](int row) {
+        if (row < 0) { reject(); return; }
+        {
             const QSignalBlocker block(instance);
-            m_selected = int(index);
-            instance->setCurrentIndex(m_selected);
-            instances->clearMarks();
+            m_selected = row;
+            instance->setCurrentIndex(row);
         }
         showSelection();
         dx->selectAll();
         dx->setFocus();
     };
-    connect(advance, &QPushButton::clicked, this, [changeBase] { changeBase(false); });
-    connect(reset, &QPushButton::clicked, this, [changeBase] { changeBase(true); });
+    connect(advance, &QPushButton::clicked, this, [=] {
+        if (copper->advance()) showStep(m_selected);
+    });
+    connect(reset, &QPushButton::clicked, this, [=] {
+        copper->reset();
+        instances->clearMarks();
+        showStep(int(index));
+    });
+    auto replay = [=](bool forward) {
+        if (forward ? copper->redo() : copper->undo())
+            showStep(instance->findData(copper->base().componentLine()));
+    };
+    connect(undo, &QPushButton::clicked, this, [replay] { replay(false); });
+    connect(redo, &QPushButton::clicked, this, [replay] { replay(true); });
     showBase();
     connect(turns, &QComboBox::currentIndexChanged, this, refresh);
     connect(dx, &QLineEdit::textChanged, this, refresh);
