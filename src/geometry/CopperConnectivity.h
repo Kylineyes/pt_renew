@@ -60,6 +60,9 @@ struct ComponentCopperImpact {
 ComponentCopperImpact compareComponentCopper(const BoardDocument& board, qsizetype index, QPoint delta,
                                              const Netlist& netlist, const CopperAnalysisLimits& limits = {},
                                              int quarterTurns = 0);
+// 前后布局须保持元件及焊盘顺序与归属；前置走线删除可使重读行号变化。
+ComponentCopperImpact compareLayoutCopper(const BoardDocument& board, const BoardDocument& target,
+                                          const Netlist& netlist, const CopperAnalysisLimits& limits = {});
 QString copperCoverageIssueText(const CopperCoverageIssue& issue);
 QString copperAnalysisText(const CopperAnalysis& analysis);
 

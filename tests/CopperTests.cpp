@@ -275,7 +275,7 @@ private slots:
             source.components.append({QStringLiteral("U%1").arg(i), {}, {}, QPoint(start[i], 0)});
             source.pads.append({QPoint(start[i], 0), 40, 40, 2, 0, 1, 1, QStringLiteral("1"), {0, i}});
         }
-        int checked = 0;
+        int checked = 0, layouts = 0;
         for (int mask = 0; mask < 16; mask += 2) {
             pt::Netlist nets;
             nets.nets.append({QStringLiteral("A")});
@@ -283,29 +283,43 @@ private slots:
             auto net = [mask](int i) { return (mask >> i) & 1; };
             for (int i = 0; i < 4; ++i)
                 nets.nets[net(i)].nodes.append({QStringLiteral("U%1-1").arg(i)});
-            for (int x = -60; x <= 210; x += 10) {
-                if (x == start[1]) continue;
-                auto target = start;
-                target[1] = x;
-                int lost = 0, gained = 0, added = 0, removed = 0, uncertain = 0;
+            auto verify = [&](const Centers& target, const pt::ComponentCopperImpact& impact) {
+                int lost = 0, gained = 0, added = 0, removed = 0, uncertain = 0, existing = 0;
                 for (int i = 0; i < 4; ++i) for (int j = i + 1; j < 4; ++j) {
                     const auto a = relation(start, i, j), b = relation(target, i, j);
+                    if (a > 0 && net(i) != net(j)) ++existing;
                     if (!a || !b) ++uncertain;
                     else if (a != b && net(i) == net(j)) a > b ? ++lost : ++gained;
                     else if (a != b) a > b ? ++removed : ++added;
                 }
-                const auto impact = pt::compareComponentCopper(source, 1, QPoint(x - start[1], 0), nets);
                 QVERIFY2(impact.error.isEmpty(), qPrintable(impact.error));
+                QCOMPARE(impact.existingCrossNet, existing);
                 QCOMPARE(impact.declaredPads, 4);
                 QCOMPARE(impact.lostSameNet, lost);
                 QCOMPARE(impact.gainedSameNet, gained);
                 QCOMPARE(impact.addedCrossNet, added);
                 QCOMPARE(impact.removedCrossNet, removed);
                 QCOMPARE(impact.uncertainPairs, uncertain);
+            };
+            for (int x = -60; x <= 210; x += 10) {
+                if (x == start[1]) continue;
+                auto target = start;
+                target[1] = x;
+                verify(target, pt::compareComponentCopper(source, 1, QPoint(x - start[1], 0), nets));
                 ++checked;
+            }
+            for (int x : {-41, -40, -39, 39, 40, 41, 110, 150}) {
+                for (int y : {0, 39, 40, 41, 109, 110, 111, 191}) {
+                    auto board = source;
+                    board.components[1].origin = board.pads[1].center = QPoint(x, 0);
+                    board.components[2].origin = board.pads[2].center = QPoint(y, 0);
+                    verify({0, x, y, 150}, pt::compareLayoutCopper(source, board, nets));
+                    ++layouts;
+                }
             }
         }
         QCOMPARE(checked, 216);
+        QCOMPARE(layouts, 512);
     }
     void componentImpactIncludesBridgeWithoutDeclaredPins() {
         auto source = board();

@@ -50,6 +50,13 @@ public:
         QPoint before, after;
         int quarterTurns;
     };
+    struct LayoutReport {
+        QString error, sha256;
+        qsizetype changedComponents = 0, byteSize = 0;
+        ComponentCopperImpact impact;
+        bool passed() const { return error.isEmpty() && !sha256.isEmpty(); }
+    };
+    LayoutReport verifyLayout(const CopperAnalysisLimits& limits = {}) const;
     QList<Change> changes() const;
     std::shared_ptr<const Preview> selectComponent(qsizetype componentLine) const;
     Report compare(QPoint delta, int quarterTurns) const;
@@ -67,7 +74,7 @@ private:
     ComponentMovePreflight evaluate(QPoint delta, int quarterTurns, Preview* next = nullptr) const;
     std::shared_ptr<const Preview> replay(bool forward) const;
     QList<int> updatedTurns(qsizetype index, int quarterTurns) const;
-    std::shared_ptr<const BoardDocument> m_original, m_current;
+    std::shared_ptr<const BoardDocument> m_original, m_opening, m_current;
     std::shared_ptr<const Netlist> m_network;
     qsizetype m_line;
     std::optional<QList<int>> m_checkedTurns;

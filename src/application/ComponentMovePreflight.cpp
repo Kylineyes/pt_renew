@@ -25,6 +25,17 @@ bool frozenNodes(const Netlist& network) {
     return true;
 }
 
+QString copperRestriction(const ComponentCopperImpact& impact, qsizetype padCount) {
+    if (!impact.error.isEmpty()) return impact.error;
+    if (impact.declaredPads != padCount) return QStringLiteral("外部 NET 未逐一覆盖全部焊盘。");
+    if (impact.existingCrossNet)
+        return QStringLiteral("原位已存在跨网连接：%1 对，即使数量不变也不接受。").arg(impact.existingCrossNet);
+    if (impact.uncertainPairs) return QStringLiteral("原位或目标有无法确定的焊盘对。");
+    if (impact.addedCrossNet || impact.removedCrossNet || impact.lostSameNet || impact.gainedSameNet)
+        return QStringLiteral("变换会改变声明焊盘之间的连接。");
+    return {};
+}
+
 QString checkFields(const BoardDocument& original) {
     const auto& raw = original.sourceBytes;
     const auto read = LegacyPcbReader::parseWithLayout(raw, original.filePath);
@@ -70,18 +81,23 @@ bool touches(const QRectF& a, const QRectF& b) {
 QRectF padBox(const Pad& p) {
     return {p.center - QPointF(p.width / 2.0, p.height / 2.0), QSizeF(p.width, p.height)};
 }
-QString checkIsolation(const BoardDocument& board, qsizetype index) {
+QString checkIsolation(const BoardDocument& board, std::optional<qsizetype> index = std::nullopt) {
     for (const auto& pad : board.pads) {
-        if (pad.source.component != index) continue;
+        if (index && pad.source.component != *index) continue;
         const auto box = padBox(pad);
+        const auto padLabel = [&] {
+            const auto& owner = board.components.at(pad.source.component);
+            const auto name = owner.designator.size() > 24 ? owner.designator.left(24) + QStringLiteral("…") : owner.designator;
+            return QStringLiteral("%1 第 %2 行焊盘").arg(name, QString::number(pad.source.line));
+        };
         for (const auto& other : board.pads)
             if (&pad != &other && touches(box, padBox(other)))
-                return QStringLiteral("第 %1 行焊盘与第 %2 行焊盘外框接触或重叠。").arg(pad.source.line).arg(other.source.line);
+                return padLabel() + QStringLiteral("与第 %1 行焊盘外框接触或重叠。").arg(other.source.line);
         for (const auto& t : board.tracks) {
             const auto radius = t.width / 2.0;
             const auto bounds = QRectF(t.start, t.end).normalized().adjusted(-radius, -radius, radius, radius);
             if (touches(box, bounds))
-                return QStringLiteral("第 %1 行焊盘与第 %2 行自由走线外框接触或重叠。").arg(pad.source.line).arg(t.source.line);
+                return padLabel() + QStringLiteral("与第 %1 行自由走线外框接触或重叠。").arg(t.source.line);
         }
     }
     return {};
@@ -118,8 +134,49 @@ ComponentMovePreflight ComponentMovePreflight::check(const BoardEditSession& ses
 ComponentMovePreflight::Preview::Preview(std::shared_ptr<const BoardDocument> original,
                                          std::shared_ptr<const BoardDocument> current,
                                          std::shared_ptr<const Netlist> network, qsizetype componentLine)
-    : m_original(std::move(original)), m_current(std::move(current)), m_network(std::move(network)),
+    : m_original(std::move(original)), m_opening(current), m_current(std::move(current)), m_network(std::move(network)),
       m_line(componentLine) {}
+
+ComponentMovePreflight::Preview::LayoutReport
+ComponentMovePreflight::Preview::verifyLayout(const CopperAnalysisLimits& limits) const {
+    LayoutReport report;
+    const auto fail = [&](const QString& reason) {
+        report.error = reason;
+        return report;
+    };
+    if (!m_position || !m_checkedTurns) return fail(QStringLiteral("没有已接受的试摆步骤。"));
+    if (!m_network || m_network->sha256 != m_networkDigest || !frozenNodes(*m_network))
+        return fail(QStringLiteral("外部 NET 与试摆时的声明或摘要不一致。"));
+    if (!m_opening->workingRevision || m_current->workingRevision != m_opening->workingRevision)
+        return fail(QStringLiteral("工作修订已改变。"));
+    {
+        const auto start = LegacyPcbWriter::prepare(*m_original, *m_opening);
+        if (!start.succeeded()) return fail(start.error);
+    }
+    if (const auto reason = checkFields(*m_original); !reason.isEmpty()) return fail(reason);
+    if (m_opening->tracks.size() != m_current->tracks.size()) return fail(QStringLiteral("试摆期间走线数量改变。"));
+    for (qsizetype i = 0; i < m_opening->tracks.size(); ++i) {
+        const auto& a = m_opening->tracks.at(i);
+        const auto& b = m_current->tracks.at(i);
+        if (a.identity != b.identity || a.start.x() != b.start.x() || a.start.y() != b.start.y()
+            || a.end.x() != b.end.x() || a.end.y() != b.end.y())
+            return fail(QStringLiteral("试摆期间走线身份或端点改变。"));
+    }
+    report.changedComponents = changes().size();
+    if (!report.changedComponents) return fail(QStringLiteral("试摆没有净变化。"));
+    const auto output = LegacyPcbWriter::prepareComponentState(*m_original, *m_current, *m_checkedTurns);
+    if (!output.succeeded()) return fail(output.error);
+    const auto read = LegacyPcbReader::parse(output.bytes, m_original->filePath);
+    if (!read.succeeded()) return fail(read.error);
+    // 对照实际重读的候选；隔离诊断保留工作快照上的原板行，不采用删线后重排的行号。
+    report.impact = compareLayoutCopper(*m_opening, *read.document, *m_network, limits);
+    if (const auto reason = copperRestriction(report.impact, m_opening->pads.size()); !reason.isEmpty()) return fail(reason);
+    if (const auto reason = checkIsolation(*m_opening); !reason.isEmpty()) return fail(QStringLiteral("原位：") + reason);
+    if (const auto reason = checkIsolation(*m_current); !reason.isEmpty()) return fail(QStringLiteral("目标：") + reason);
+    report.byteSize = output.bytes.size();
+    report.sha256 = output.sha256;
+    return report;
+}
 
 QList<ComponentMovePreflight::Preview::Change> ComponentMovePreflight::Preview::changes() const {
     QList<Change> result;
@@ -210,12 +267,7 @@ ComponentMovePreflight ComponentMovePreflight::Preview::evaluate(QPoint delta, i
     if (!original || original->workingRevision || !current->workingRevision)
         return fail(QStringLiteral("缺少冻结原板或当前工作修订。"));
     if (!frozenNodes(*network)) return fail(QStringLiteral("仅预检与冻结字节一致、只含节点声明的外部 NET。"));
-    if (impact.declaredPads != current->pads.size()) return fail(QStringLiteral("外部 NET 未逐一覆盖全部焊盘。"));
-    if (impact.existingCrossNet)
-        return fail(QStringLiteral("原位已存在跨网连接：%1 对，即使数量不变也不接受。").arg(impact.existingCrossNet));
-    if (impact.uncertainPairs) return fail(QStringLiteral("原位或目标有无法确定的焊盘对。"));
-    if (impact.addedCrossNet || impact.removedCrossNet || impact.lostSameNet || impact.gainedSameNet)
-        return fail(QStringLiteral("变换会改变声明焊盘之间的连接。"));
+    if (const auto reason = copperRestriction(impact, current->pads.size()); !reason.isEmpty()) return fail(reason);
     {
         const auto base = m_checkedTurns ? LegacyPcbWriter::prepareComponentState(*original, *current, *m_checkedTurns)
                                          : LegacyPcbWriter::prepare(*original, *current);

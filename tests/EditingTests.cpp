@@ -1113,6 +1113,9 @@ private slots:
         QVERIFY(both.byteSize > 0);
         QCOMPARE(both.sha256.size(), qsizetype(64));
         QVERIFY(both.sha256 != single.sha256);
+        active->nets[0].nodes[0].sourceLine++;
+        reject(second.next->verifyLayout());
+        *active = *net.netlist;
 
         const auto back = second.next->undo();
         QVERIFY(back && back->canRedo());

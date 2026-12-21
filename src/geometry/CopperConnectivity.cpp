@@ -390,6 +390,22 @@ ComponentCopperImpact compareComponentCopper(const BoardDocument& board, qsizety
     BoardDocument target = board;
     if (!transformComponentGeometry(target, index, delta, quarterTurns))
         return {QStringLiteral("元件、位移或转角无效。")};
+    return compareLayoutCopper(board, target, netlist, limits);
+}
+
+ComponentCopperImpact compareLayoutCopper(const BoardDocument& board, const BoardDocument& target,
+                                          const Netlist& netlist, const CopperAnalysisLimits& limits) {
+    if (board.components.size() != target.components.size() || board.pads.size() != target.pads.size())
+        return {QStringLiteral("前后元件或焊盘数量不一致。")};
+    for (qsizetype i = 0; i < board.components.size(); ++i)
+        if (board.components.at(i).designator != target.components.at(i).designator)
+            return {QStringLiteral("前后元件标号或顺序不一致。")};
+    for (qsizetype i = 0; i < board.pads.size(); ++i) {
+        const auto& a = board.pads.at(i);
+        const auto& b = target.pads.at(i);
+        if (a.source.component != b.source.component || a.name != b.name)
+            return {QStringLiteral("前后焊盘归属或引脚名不一致。")};
+    }
     QList<PinGroup> before, after;
     if (const auto error = collectPins(board, netlist, limits, before); !error.isEmpty())
         return {QStringLiteral("原位：") + error};
