@@ -121,6 +121,21 @@ ComponentMovePreflight::Preview::Preview(std::shared_ptr<const BoardDocument> or
     : m_original(std::move(original)), m_current(std::move(current)), m_network(std::move(network)),
       m_line(componentLine) {}
 
+std::shared_ptr<const ComponentMovePreflight::Preview>
+ComponentMovePreflight::Preview::selectComponent(qsizetype componentLine) const {
+    if (!m_current || componentLine <= 0) return {};
+    bool found = false;
+    for (const auto& component : m_current->components) {
+        if (component.sourceLine != componentLine) continue;
+        if (found) return {};
+        found = true;
+    }
+    if (!found) return {};
+    auto selected = std::make_shared<Preview>(*this);
+    selected->m_line = componentLine;
+    return selected;
+}
+
 ComponentMovePreflight::Preview::Report ComponentMovePreflight::Preview::compare(QPoint delta, int quarterTurns) const {
     auto next = std::make_shared<Preview>(*this);
     const auto result = evaluate(delta, quarterTurns, next.get());

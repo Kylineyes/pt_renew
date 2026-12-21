@@ -2,7 +2,9 @@
 #include "application/ComponentMovePreflight.h"
 #include "geometry/BoardGeometry.h"
 #include "ui/BoardRenderer.h"
+#include <QAbstractListModel>
 #include <QComboBox>
+#include <QEvent>
 #include <QFutureWatcher>
 #include <QSemaphore>
 #include <QSignalBlocker>
@@ -16,6 +18,42 @@
 
 namespace pt {
 namespace {
+class InstanceList final : public QAbstractListModel {
+public:
+    InstanceList(std::shared_ptr<const BoardDocument> opening, QObject* parent)
+        : QAbstractListModel(parent), m_opening(std::move(opening)) {}
+
+    int rowCount(const QModelIndex& parent = {}) const override {
+        return parent.isValid() ? 0 : int(m_opening->components.size());
+    }
+    QVariant data(const QModelIndex& index, int role) const override {
+        if (!index.isValid() || index.row() < 0 || index.row() >= rowCount()) return {};
+        const auto& c = m_opening->components.at(index.row());
+        if (role == Qt::UserRole) return c.sourceLine;
+        if (role != Qt::DisplayRole && role != Qt::ToolTipRole) return {};
+        const auto line = c.sourceLine > 0 ? QStringLiteral(" · 第 %1 行").arg(c.sourceLine) : QString{};
+        const auto mark = m_changed.contains(index.row()) ? QStringLiteral(" · 已调整") : QString{};
+        const auto text = QStringLiteral("%1 · #%2%3%4 · %5")
+            .arg(c.designator, QString::number(index.row() + 1), line, mark, c.footprint);
+        return role == Qt::ToolTipRole ? text.toHtmlEscaped() : text;
+    }
+    QPointF openingOrigin(int row) const { return m_opening->components.at(row).origin; }
+    void updateMark(int row, bool changed) {
+        if (m_changed.contains(row) == changed) return;
+        if (changed) m_changed.insert(row);
+        else m_changed.remove(row);
+        emit dataChanged(index(row), index(row));
+    }
+    void clearMarks() {
+        if (m_changed.isEmpty()) return;
+        m_changed.clear();
+        emit dataChanged(index(0), index(rowCount() - 1));
+    }
+private:
+    std::shared_ptr<const BoardDocument> m_opening;
+    QSet<int> m_changed;
+};
+
 class OffsetView final : public QWidget {
 public:
     OffsetView(std::shared_ptr<const BoardDocument> document, ComponentProjection projection, QWidget* parent)
@@ -25,10 +63,14 @@ public:
         m_background.setDocument(m_document);
     }
 
+    qsizetype memberCount() const { return m_projection.members.size(); }
+
     void setBase(std::shared_ptr<const BoardDocument> document, ComponentProjection projection) {
-        m_document = std::move(document);
+        if (m_document != document) {
+            m_document = std::move(document);
+            m_background.setDocument(m_document);
+        }
         m_projection = std::move(projection);
-        m_background.setDocument(m_document);
     }
 
     QString preview(const QString& x, const QString& y, int turns, QLabel* limits) {
@@ -203,6 +245,15 @@ public:
         return true;
     }
 
+    bool selectComponent(qsizetype line) {
+        const auto selected = m_base->selectComponent(line);
+        if (!selected) return false;
+        m_stale = true;
+        clearNext();
+        m_base = selected;
+        return true;
+    }
+
     void setPose(std::optional<QPoint> delta, int turns) {
         if (m_source.isEmpty()) return;
         clearNext();
@@ -253,6 +304,16 @@ private:
 };
 }
 
+bool ComponentPreviewDialog::event(QEvent* event) {
+    const bool handled = QDialog::event(event);
+    // 顶层布局的默认最小高度不计入换行，窄窗口中画布可能覆盖下方的预检报告。
+    if (layout() && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize)) {
+        const auto minimum = layout()->totalHeightForWidth(width());
+        if (minimum > 0 && minimum != minimumHeight()) setMinimumHeight(minimum);
+    }
+    return handled;
+}
+
 ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocument> original,
                                                std::shared_ptr<const BoardDocument> document,
                                                qsizetype index, std::shared_ptr<const Netlist> network,
@@ -263,20 +324,29 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     auto projection = componentProjection(*document, index);
     if (!projection) return;
     auto* layout = new QVBoxLayout(this);
-    const auto& component = document->components[index];
-    auto* name = new QLabel(this);
-    name->setTextFormat(Qt::PlainText);
-    name->setText(QStringLiteral("元件 #%1  ·  %2  ·  %3").arg(index + 1).arg(component.designator, component.footprint));
-    name->setToolTip(name->text().toHtmlEscaped());
-    name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    layout->addWidget(name);
+    auto* chooser = new QHBoxLayout;
+    layout->addLayout(chooser);
+    auto* instance = new QComboBox(this);
+    auto* instances = new InstanceList(document, instance);
+    instance->setObjectName(QStringLiteral("componentInstance"));
+    instance->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    instance->setMinimumContentsLength(16);
+    instance->setModel(instances);
+    m_selected = int(index);
+    instance->setCurrentIndex(m_selected);
+    instance->setEnabled(instance->count() > 1 && document->components.at(index).sourceLine > 0);
+    instance->setToolTip(QStringLiteral("切换元件会清空本步输入，只保留已点“从目标继续预览”的试摆。"));
+    auto* instanceLabel = new QLabel(QStringLiteral("试摆元件"), this);
+    instanceLabel->setBuddy(instance);
+    chooser->addWidget(instanceLabel);
+    chooser->addWidget(instance, 1);
     auto* origin = new QLabel(this);
     origin->setObjectName(QStringLiteral("componentBase"));
     origin->setWordWrap(true);
     layout->addWidget(origin);
     QLabel* limits = nullptr;
     QLabel* anchors = nullptr;
-    if (component.sourceLine > 0) {
+    if (document->components.at(index).sourceLine > 0) {
         anchors = new QLabel(this);
         anchors->setObjectName(QStringLiteral("componentAnchors"));
         anchors->setWordWrap(true);
@@ -312,11 +382,9 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     auto* labels = new QLabel(this);
     labels->setObjectName(QStringLiteral("componentTargetLabels"));
     labels->setWordWrap(true);
-    labels->setVisible(component.sourceLine > 0);
+    labels->setVisible(anchors != nullptr);
     labels->setToolTip(QStringLiteral("方向码 0–3 表示普通文字，16–19 表示镜像文字。仅按预览模型计算，不改原始记录。"));
     layout->addWidget(labels);
-    const auto openingOrigin = component.origin;
-    const auto memberCount = projection->members.size();
     auto* view = new OffsetView(document, std::move(*projection), this);
     layout->addWidget(view, 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
@@ -338,14 +406,16 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     layout->addWidget(buttons);
     auto showBase = [=] {
         const auto& base = copper->base();
-        const auto& c = base.document()->components.at(index);
-        const auto offset = c.origin - openingOrigin;
+        const auto& c = base.document()->components.at(m_selected);
+        const auto offset = c.origin - instances->openingOrigin(m_selected);
+        const auto angle = 90 * base.netQuarterTurns(m_selected);
+        instances->updateMark(m_selected, !offset.isNull() || angle != 0);
         const auto prefix = base.steps()
-            ? QStringLiteral("已试摆 %1 步 · 累计位移 (%2, %3) mil，逆时针 %4° · 本步")
-                .arg(base.steps()).arg(int(offset.x())).arg(int(offset.y())).arg(90 * base.netQuarterTurns(index))
+            ? QStringLiteral("全板已试摆 %1 步 · 本件累计位移 (%2, %3) mil，逆时针 %4° · 本步")
+                .arg(base.steps()).arg(int(offset.x())).arg(int(offset.y())).arg(angle)
             : QString{};
         origin->setText(prefix + QStringLiteral("原点：(%1, %2) mil  ·  %3 个模型图元  ·  X 向右，Y 向上")
-            .arg(int(c.origin.x())).arg(int(c.origin.y())).arg(memberCount));
+            .arg(int(c.origin.x())).arg(int(c.origin.y())).arg(view->memberCount()));
         if (!anchors) return;
         auto label = [](const ComponentLabel& anchor, const QString& text) {
             const auto state = anchor.visible ? QStringLiteral("显示") : QStringLiteral("隐藏");
@@ -357,13 +427,12 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
     };
     auto refresh = [=] {
         target->setText(view->preview(dx->text(), dy->text(), turns->currentIndex(), limits));
-        labels->setText(view->targetLabels(copper->base().document()->components.at(index)));
+        labels->setText(view->targetLabels(copper->base().document()->components.at(m_selected)));
         copper->setPose(view->delta(), turns->currentIndex());
     };
-    auto changeBase = [=](bool restart) {
-        if (!copper->changeBase(restart)) return;
+    auto showSelection = [=] {
         const auto& board = copper->base().document();
-        auto next = componentProjection(*board, index);
+        auto next = componentProjection(*board, m_selected);
         if (!next) { reject(); return; }
         view->setBase(board, std::move(*next));
         {
@@ -374,6 +443,25 @@ ComponentPreviewDialog::ComponentPreviewDialog(std::shared_ptr<const BoardDocume
         }
         showBase();
         refresh();
+    };
+    connect(instance, &QComboBox::currentIndexChanged, this, [=](int row) {
+        if (row < 0 || !copper->selectComponent(instance->itemData(row).toLongLong())) {
+            const QSignalBlocker block(instance);
+            instance->setCurrentIndex(m_selected);
+            return;
+        }
+        m_selected = row;
+        showSelection();
+    });
+    auto changeBase = [=](bool restart) {
+        if (!copper->changeBase(restart)) return;
+        if (restart) {
+            const QSignalBlocker block(instance);
+            m_selected = int(index);
+            instance->setCurrentIndex(m_selected);
+            instances->clearMarks();
+        }
+        showSelection();
         dx->selectAll();
         dx->setFocus();
     };
