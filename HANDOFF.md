@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：dev 跨元件试摆可撤销重做 `8dc0a249`，只读；0.14 RC1 `04280b2f` 未发。043 待原版往返和正式写出。H2 未启。
+[进度](PROGRESS.md)：dev 试摆汇总与定位 `c983451e`，只读；0.14 RC1 `04280b2f` 未发。043 待原版往返和正式写出。H2 未启。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：`layout11/` 元件；`alpha14d/` 线宽；`alpha14h/` RC1。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/`：`layout12/` 元件；`alpha14d/` 线宽；`alpha14h/` RC1。旧回放 `.local-analysis/v47-modal/`。
 
 <a id="history"></a>
 
