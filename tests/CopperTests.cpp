@@ -706,6 +706,71 @@ private slots:
         QCOMPARE(session.document()->pads[1].center, QPointF(200, 60));
         QCOMPARE(session.document()->pads[0].center, QPointF(200, 309));
     }
+    void componentPreviewSwitchesBetweenMovedInstances() {
+        auto bytes = rotationPreflightPcb();
+        bytes.replace("200 109 20 20 2", "200 109 30 20 2");
+        const auto input = pt::LegacyPcbReader::parse(bytes);
+        const auto net = pt::LegacyNetlistReader::parse(netBytes());
+        QVERIFY(input.succeeded() && net.succeeded());
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto live = session.document();
+        const auto revision = session.revision();
+        const auto u1 = input.document->components[0].sourceLine;
+        const auto u2 = input.document->components[1].sourceLine;
+        const pt::ComponentMovePreflight::Preview initial(session.original(), live, net.netlist, u1);
+
+        // U2 转后盘心为 (200,60)，另加 200 mil 纵移则只碰到 U1 试摆后的新位置。
+        const auto originalU2 = initial.selectComponent(u2);
+        QVERIFY(originalU2);
+        const auto oldContact = originalU2->compare({}, 1);
+        QVERIFY(oldContact.impact.error.isEmpty());
+        QCOMPARE(oldContact.impact.gainedSameNet, 1);
+        QVERIFY(!oldContact.next);
+
+        const auto first = initial.compare({0, 200}, 3);
+        QVERIFY2(first.next, qPrintable(first.restriction));
+        const auto selectU2 = first.next->selectComponent(u2);
+        QVERIFY(selectU2);
+        QCOMPARE(selectU2->steps(), quint64(1));
+        QVERIFY(!selectU2->selectComponent(-1));
+        QVERIFY(!selectU2->selectComponent(0));
+        QVERIFY(!selectU2->selectComponent(u2 + 1)); // 位号行不是 COMP 行。
+        const auto newContact = selectU2->compare({0, 200}, 1);
+        QVERIFY(newContact.impact.error.isEmpty());
+        QCOMPARE(newContact.impact.gainedSameNet, 1);
+        QVERIFY(!newContact.next);
+        QCOMPARE(selectU2->steps(), quint64(1));
+        QCOMPARE(selectU2->netQuarterTurns(1), 0);
+        QCOMPARE(selectU2->document()->pads[1].center, QPointF(260, 0));
+
+        const auto second = selectU2->compare({}, 1);
+        QVERIFY2(second.next, qPrintable(second.restriction));
+        QCOMPARE(second.impact.gainedSameNet, 0);
+        const auto selectU1 = second.next->selectComponent(u1);
+        QVERIFY(selectU1);
+        QCOMPARE(selectU1->steps(), quint64(2));
+        QCOMPARE(selectU1->netQuarterTurns(0), 3);
+        QCOMPARE(selectU1->netQuarterTurns(1), 1);
+        const auto third = selectU1->compare({}, 1);
+        QVERIFY2(third.next, qPrintable(third.restriction));
+        const auto finalU2 = third.next->selectComponent(u2);
+        QVERIFY(finalU2);
+        QCOMPARE(finalU2->steps(), quint64(3));
+        QCOMPARE(finalU2->netQuarterTurns(0), 0);
+        QCOMPARE(finalU2->netQuarterTurns(1), 1);
+        QCOMPARE(finalU2->document()->pads[0].center, QPointF(200, 309));
+        QCOMPARE(finalU2->document()->pads[0].width, 30);
+        QCOMPARE(finalU2->document()->pads[1].center, QPointF(200, 60));
+        QCOMPARE(finalU2->document()->pads[1].width, 20);
+        QCOMPARE(selectU1->netQuarterTurns(0), 3);
+        QCOMPARE(selectU1->document()->pads[0].width, 20);
+        QCOMPARE(initial.steps(), quint64(0));
+        QCOMPARE(live->pads[0].center, QPointF(200, 109));
+        QCOMPARE(live->pads[1].center, QPointF(260, 0));
+        QVERIFY(session.document() == live);
+        QCOMPARE(session.revision(), revision);
+    }
     void componentSequenceUsesOnlySurvivingTracks() {
         auto bytes = pcbBytes();
         bytes.replace("ENDPCB", "FT\n190 200 210 200 10 1\nENDPCB");
