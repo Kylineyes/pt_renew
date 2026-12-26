@@ -150,7 +150,7 @@ QString StudioDocument::validate() const {
     if (texts.size() > 1024) return QStringLiteral("文字上限为 1024 条。");
     for (const auto& t : texts) {
         if (!t.id || ids.contains(t.id) || t.height < 1 || t.height > 1000 || t.stroke < 1 || t.stroke > 200
-            || t.direction < 0 || t.direction > 3 || (t.layer != 1 && t.layer != 6 && t.layer != 7 && t.layer != 8))
+            || t.direction < 0 || t.direction > 3 || (t.layer < 1 || t.layer > 8))
             return QStringLiteral("文字的图层、方向或尺寸不符合规范。");
         if (t.value.trimmed().isEmpty() || t.value.size() > 32 || std::any_of(t.value.cbegin(), t.value.cend(),
                 [](QChar c) { return c.unicode() < 32 || c.unicode() > 126; }))
@@ -161,14 +161,14 @@ QString StudioDocument::validate() const {
     if (arcs.size() > 1024) return QStringLiteral("圆弧上限为 1024 条。");
     for (const auto& a : arcs) {
         if (!a.id || ids.contains(a.id) || a.radius <= 0 || a.radius > 50000 || a.width < 1 || a.width > 200
-            || (a.layer != 1 && a.layer != 6 && a.layer != 13) || a.quadrants < 1 || a.quadrants > 15)
+            || (!signalLayer(a.layer) && a.layer != 13) || a.quadrants < 1 || a.quadrants > 15)
             return QStringLiteral("圆弧须有正半径、1–200 mil 线宽和至少一个象限，位于顶、底或多层。");
         if (!QRectF(0, 0, width, height).contains(a.bounds())) return QStringLiteral("圆弧含线宽超出画板。");
         ids.insert(a.id);
     }
     if (zones.size() > 256) return QStringLiteral("矩形铜区上限为 256 个。");
     for (const auto& z : zones) {
-        if (!z.id || ids.contains(z.id) || (z.layer != 1 && z.layer != 6)) return QStringLiteral("铜区身份或图层无效。");
+        if (!z.id || ids.contains(z.id) || !signalLayer(z.layer)) return QStringLiteral("铜区身份或图层无效。");
         ids.insert(z.id);
         if (!inside(z.low, width, height) || !inside(z.high, width, height)
             || z.low.x() >= z.high.x() || z.low.y() >= z.high.y())
@@ -194,8 +194,8 @@ QString StudioDocument::validate() const {
         const auto& track = tracks.at(i);
         if (!track.id || ids.contains(track.id)) return QStringLiteral("自由走线身份为空或重复。");
         ids.insert(track.id);
-        if (track.width < 1 || track.width > 200 || (track.layer != 1 && track.layer != 6))
-            return QStringLiteral("独立画板只允许 1 至 200 mil 顶层或底层自由走线。");
+        if (track.width < 1 || track.width > 200 || !signalLayer(track.layer))
+            return QStringLiteral("独立画板只允许 1 至 200 mil 信号层自由走线。");
         if (track.start == track.end) return QStringLiteral("不允许零长度走线。");
         if (!inside(track.start, width, height) || !inside(track.end, width, height)
             || !QRectF(QPoint(0, 0), QSizeF(width, height)).contains(strokeBounds(track)))
@@ -287,8 +287,8 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
     for (qsizetype i = 4; i < all.size(); ++i) {
         const auto& source = all.at(i);
         if (source.source.component >= 0) continue;
-        if (source.extra.has_value() || (source.layer != 1 && source.layer != 6))
-            return fail(QStringLiteral("独立画板只接受六字段顶层或底层自由 FT。"));
+        if (source.extra.has_value() || !signalLayer(source.layer))
+            return fail(QStringLiteral("独立画板只接受六字段信号层自由 FT。"));
         result.tracks.append({source.start.toPoint(), source.end.toPoint(), quint64(result.tracks.size() + 1), source.width, source.layer});
     }
     qsizetype padIndex = 0, viaIndex = 0;

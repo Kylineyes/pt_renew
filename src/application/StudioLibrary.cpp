@@ -80,7 +80,7 @@ QString StudioPart::validateInstance(int width, int height) const {
 
 bool StudioPart::hit(QPointF point, int layer, double tolerance) const {
     const auto b = placed();
-    const int silk = layer == 1 ? 7 : 8;
+    const int silk = overlayFor(layer);
     for (const auto& pin : b.pads) if ((pin.layer == 13 || pin.layer == layer) && padHit(pin,point,tolerance)) return true;
     for (const auto& t : b.tracks) if (t.layer == silk && segmentDistance(point,t.start,t.end) <= tolerance+t.width/2.0) return true;
     for (const auto& a : b.arcs) if (a.layer == silk && arcHit(a,point,tolerance)) return true;

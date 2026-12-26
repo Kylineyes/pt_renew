@@ -63,6 +63,26 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void innerLayers() {
+        pt::StudioSession s;
+        for (int l=2; l<=5; ++l) {
+            QVERIFY(s.addRoute({100,100*l},{500,100*l},12,l));
+            QVERIFY(s.addZone({800,800},{900,900},l));
+            QVERIFY(s.addArc({{1000,1000},100,1,10,l}));
+            QVERIFY(s.addText({{1300,1100},QStringLiteral("A"),60,0,10,l}));
+            QVERIFY(!s.addPad({{200,400},60,0,false,0,60,1,l}));
+        }
+        QVERIFY(s.load(s.document().encode()));
+        QCOMPARE(s.document().hits({300,300},3,0).size(),1);
+        QCOMPARE(s.document().hits({300,300},2,0).size(),0);
+        QCOMPARE(s.document().hits({850,850},4,0).size(),1);
+        QCOMPARE(s.document().hits({850,850},6,0).size(),0);
+        QCOMPARE(s.document().snap({102,300},3,5),QPoint(100,300));
+        QCOMPARE(s.document().snap({102,300},1,5),QPoint(102,300));
+        QVERIFY(!s.addTrack({100,100},{200,100},10,9));
+        QVERIFY(!s.addZone({100,100},{200,200},10));
+    }
+
     void boardLabels() {
         pt::StudioSession s;
         QVERIFY(!s.addText({{100,100},QStringLiteral("中文")}));
@@ -178,7 +198,9 @@ private slots:
         QVERIFY(s.addTrack({100,100},{500,500},20,1));
         QCOMPARE(s.document().hits({100,100},1,0), QList<qsizetype>({1,0,3}));
         QCOMPARE(s.document().hits({100,100},6,0), QList<qsizetype>({1}));
-        QCOMPARE(s.document().hits({600,500},6,0), QList<qsizetype>({2}));
+        QVERIFY(s.document().hits({600,500},6,0).isEmpty());
+        QCOMPARE(s.document().hits({500,500},6,0), QList<qsizetype>({2}));
+        QCOMPARE(s.document().hits({600,500},1,0), QList<qsizetype>({2,3}));
         QCOMPARE(s.document().hits({100,400},1,0), QList<qsizetype>({3}));
         auto before = s.document().encode();
         const auto stale = s.revision();
