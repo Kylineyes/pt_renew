@@ -54,6 +54,7 @@ private:
     void designReport();
     void inspectSpacingRules();
     void inspectProject();
+    void deleteItem(qsizetype row, quint64 revision);
     void updateBoardSize();
     StudioSession m_session;
     NetlistBrowser* m_network = nullptr;
