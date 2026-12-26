@@ -157,6 +157,33 @@ private slots:
         QVERIFY2(uncertain.error.contains(QStringLiteral("不确定")),qPrintable(uncertain.error));
     }
 
+    void customLayerRouting() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({400,500}));
+        QVERIFY(s.addPart({1700,500}));
+        QVERIFY(s.addPart({400,1500}));
+        pt::Netlist net;
+        net.nets.append({"H",{{"R1-2"},{"R2-1"}}});
+        net.nets.append({"V",{{"R1-1"},{"R3-1"}}});
+        pt::RouterOptions options;
+        options.layers = {2,5};
+        options.layerBias = {{2,pt::WireBias::Vertical},{5,pt::WireBias::Horizontal}};
+        const auto first = pt::routeStudio(s,net,options);
+        QVERIFY2(first.preview,qPrintable(first.error));
+        QCOMPARE(first.tracks.size(),2);
+        QCOMPARE(first.tracks.first().layer,5);
+        QCOMPARE(first.tracks.last().layer,2);
+        options.net = 1;
+        options.layers = {5};
+        QVERIFY(!pt::routeStudio(s,net,options).preview);
+        options.layerBias.remove(2);
+        const auto one = pt::routeStudio(s,net,options);
+        QVERIFY2(one.preview,qPrintable(one.error));
+        for (const auto& t : one.tracks) QCOMPARE(t.layer,5);
+        options.layers = {5,5};
+        QVERIFY(!pt::routeStudio(s,net,options).preview);
+    }
+
     void routePrefersFewerVias() {
         auto pcb = pt::StudioDocument{}.encode();
         QByteArray parts;

@@ -7,6 +7,7 @@
 #include <QComboBox>
 #include <QFormLayout>
 #include <QFutureWatcher>
+#include <QGridLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
@@ -199,7 +200,25 @@ void StudioDialog::autoRoute() {
     auto* mode = new QComboBox(&dialog);
     mode->setObjectName(QStringLiteral("routeLayers"));
     mode->addItems({QStringLiteral("仅当前层"),QStringLiteral("顶底层，允许换层"),QStringLiteral("六层，允许换层")});
+    mode->addItem(QStringLiteral("自定义信号层和方向"));
     form->addRow(QStringLiteral("可用层"),mode);
+    auto* custom = new QWidget(&dialog);
+    auto* layers = new QGridLayout(custom);
+    layers->setContentsMargins(0,0,0,0);
+    QList<QComboBox*> directions;
+    for (int layer = 1; layer <= 6; ++layer) {
+        auto* choice = new QComboBox(custom);
+        choice->setObjectName(QStringLiteral("routeLayer%1").arg(layer));
+        choice->addItems({QStringLiteral("不用"), QStringLiteral("不限方向"), QStringLiteral("偏水平"), QStringLiteral("偏垂直")});
+        choice->setCurrentIndex(layer == 1 ? 2 : layer == 6 ? 3 : 0);
+        directions.append(choice);
+        const int column = ((layer-1)/3)*2;
+        layers->addWidget(new QLabel(layerName(layer),custom),(layer-1)%3,column);
+        layers->addWidget(choice,(layer-1)%3,column+1);
+    }
+    form->addRow(custom);
+    custom->hide();
+    connect(mode,&QComboBox::currentIndexChanged,&dialog,[custom](int i) { custom->setVisible(i == 3); });
     auto* grid = new QSpinBox(&dialog);
     grid->setRange(25,500); grid->setValue(50);
     form->addRow(QStringLiteral("网格 (mil)"),grid);
@@ -232,6 +251,7 @@ void StudioDialog::autoRoute() {
     };
     const auto current = [&] { return m_netBoard == board && m_network->activeFor(board.get()) == net && m_wires == wires; };
     for (auto* combo : {scope,mode}) connect(combo,&QComboBox::currentIndexChanged,&dialog,clear);
+    for (auto* choice : directions) connect(choice,&QComboBox::currentIndexChanged,&dialog,clear);
     connect(fewerVias,&QCheckBox::toggled,&dialog,clear);
     connect(grid,&QSpinBox::valueChanged,&dialog,clear);
     connect(calculate,&QPushButton::clicked,&dialog,[&] {
@@ -239,6 +259,17 @@ void StudioDialog::autoRoute() {
         clear();
         RouterOptions options;
         options.preferFewerVias = fewerVias->isChecked();
+        if (mode->currentIndex() == 3) {
+            options.layers.clear();
+            for (int layer = 1; layer <= 6; ++layer) {
+                const int preference = directions.at(layer-1)->currentIndex();
+                if (!preference) continue;
+                options.layers.append(layer);
+                options.layerBias.insert(layer, static_cast<WireBias>(preference-1));
+            }
+            if (options.layers.isEmpty()) { notice->setText(QStringLiteral("至少启用一个信号层。")); return; }
+        }
+        custom->setEnabled(false);
         fewerVias->setEnabled(false);
         options.width = m_trackWidth->value();
         options.step = grid->value();
@@ -246,8 +277,10 @@ void StudioDialog::autoRoute() {
         options.drill = findChild<QSpinBox*>(QStringLiteral("studioHole"))->value();
         options.bias = static_cast<WireBias>(m_wireBias->currentIndex());
         options.spacing = m_spacing;
-        options.layers = mode->currentIndex()==0 ? QList<int>{m_layer->currentData().toInt()}
-                       : mode->currentIndex()==1 ? QList<int>{1,6} : QList<int>{1,2,3,4,5,6};
+        if (mode->currentIndex() != 3) {
+            options.layers = mode->currentIndex()==0 ? QList<int>{m_layer->currentData().toInt()}
+                           : mode->currentIndex()==1 ? QList<int>{1,6} : QList<int>{1,2,3,4,5,6};
+        }
         if (scope->currentIndex()>=offset) options.wire=scope->currentIndex()-offset;
         else if (scope->currentIndex()!=0) options.net=selected;
         calculate->setEnabled(false); grid->setEnabled(false); mode->setEnabled(false); scope->setEnabled(false);
@@ -257,6 +290,7 @@ void StudioDialog::autoRoute() {
     connect(&watcher,&QFutureWatcher<RouterResult>::finished,&dialog,[&] {
         if (!current()) { dialog.reject(); return; }
         result=watcher.result();
+        custom->setEnabled(true);
         fewerVias->setEnabled(true);
         calculate->setEnabled(true); grid->setEnabled(true); mode->setEnabled(true); scope->setEnabled(true);
         if (!result.preview) { notice->setText(result.error); return; }
