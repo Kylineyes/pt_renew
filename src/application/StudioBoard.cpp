@@ -364,13 +364,13 @@ std::shared_ptr<const BoardDocument> StudioSession::snapshot() const {
 bool StudioSession::dirty() const { return m_stateId != m_savedState; }
 void StudioSession::advance() { ++m_revision; }
 
-bool StudioSession::commit(StudioDocument candidate, QString* error) {
+bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow) {
     if (error) error->clear();
     if (const auto reason = candidate.validate(); !reason.isEmpty()) {
         if (error) *error = reason;
         return false;
     }
-    if (m_dragPins) {
+    if (follow && m_dragPins) {
         if (const auto reason = followPins(candidate); !reason.isEmpty()) {
             if (error) *error = reason;
             return false;

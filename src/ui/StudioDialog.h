@@ -28,6 +28,7 @@ private:
     void openProject();
     void populateFromNet();
     void placeLibraryPart(QPoint point);
+    void editBlock(QRectF area);
     void editItem(qsizetype row, quint64 revision);
     void showProperties(qsizetype row, quint64 revision, StudioObject object);
     SpacingRules m_spacing;

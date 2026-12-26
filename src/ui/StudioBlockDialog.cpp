@@ -1,0 +1,67 @@
+#include "ui/StudioDialog.h"
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QSpinBox>
+
+namespace pt {
+void StudioDialog::editBlock(QRectF area) {
+    area = area.normalized();
+    const auto revision = m_session.revision();
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("studioBlock"));
+    dialog.setWindowTitle(QStringLiteral("块操作 · %1 × %2 mil").arg(area.width()).arg(area.height()));
+    auto* form = new QFormLayout(&dialog);
+    auto* action = new QComboBox(&dialog);
+    action->setObjectName(QStringLiteral("blockAction"));
+    action->addItems({QStringLiteral("移动框内"),QStringLiteral("复制框内"),QStringLiteral("删除框内"),QStringLiteral("删除框外")});
+    form->addRow(QStringLiteral("操作"),action);
+    auto* layers = new QComboBox(&dialog);
+    layers->setObjectName(QStringLiteral("blockLayers"));
+    layers->addItem(QStringLiteral("全部层（含元件、通孔及禁布区）"),0);
+    layers->addItem(QStringLiteral("仅当前层及同侧丝印，不含元件与跨层对象"),m_layer->currentData());
+    form->addRow(QStringLiteral("范围"),layers);
+    const auto spin = [&](const char* name, QString label, int min, int max, int value) {
+        auto* field = new QSpinBox(&dialog);
+        field->setObjectName(QString::fromLatin1(name));
+        field->setRange(min,max); field->setValue(value);
+        form->addRow(label,field);
+        return field;
+    };
+    auto* x = spin("blockX",QStringLiteral("X 偏移 (mil)"),-50000,50000,100);
+    auto* y = spin("blockY",QStringLiteral("Y 偏移 (mil)"),-50000,50000,0);
+    auto* count = spin("blockCount",QStringLiteral("新增副本数"),1,256,1);
+    auto* summary = new QLabel(&dialog);
+    summary->setObjectName(QStringLiteral("blockSummary"));
+    form->addRow(summary);
+    form->addRow(new QLabel(QStringLiteral("跨界对象不处理。整块移动不牵引框外走线。副本使用新位号，不复制网络。"), &dialog));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,&dialog);
+    auto* ok = buttons->button(QDialogButtonBox::Ok);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    form->addRow(buttons);
+    QList<qsizetype> rows;
+    const auto selection = [&] {
+        const int mode = action->currentIndex();
+        rows = m_session.document().blockRows(area,layers->currentData().toInt(),mode == 3);
+        x->setEnabled(mode < 2); y->setEnabled(mode < 2); count->setEnabled(mode == 1);
+        summary->setText(QStringLiteral("%1对象 %2 项").arg(mode == 3 ? QStringLiteral("框外") : QStringLiteral("框内")).arg(rows.size()));
+        ok->setEnabled(!rows.isEmpty());
+        ok->setText(mode >= 2 ? QStringLiteral("确认删除 %1 项").arg(rows.size()) : QStringLiteral("确定"));
+        if (mode >= 2) buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    };
+    for (auto* choice : {action,layers}) connect(choice,&QComboBox::currentIndexChanged,&dialog,selection);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
+        const int mode = action->currentIndex();
+        const auto kind = mode == 0 ? BlockAction::Move : mode == 1 ? BlockAction::Copy : BlockAction::Remove;
+        QString error;
+        if (m_session.editBlock(rows,revision,kind,{x->value(),y->value()},mode == 1 ? count->value() : 1,&error)) dialog.accept();
+        else summary->setText(error);
+    });
+    selection();
+    dialog.exec();
+    refresh();
+}
+}
