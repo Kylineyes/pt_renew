@@ -17,6 +17,12 @@ public:
         m_zoom = 1;
         m_center = {m_board.width() / 2.0, m_board.height() / 2.0};
     }
+    void setOrigin(QPoint origin) { m_origin = origin; m_relative = true; }
+    void setRelative(bool relative) { m_relative = relative; }
+    bool relative() const { return m_relative; }
+    QPoint origin() const { return m_origin; }
+    QPoint coordinates(QPoint absolute) const { return m_relative ? absolute-m_origin : absolute; }
+    QPoint absolute(QPoint coordinates) const { return m_relative ? coordinates+m_origin : coordinates; }
     qreal zoom() const { return m_zoom; }
     qreal scale() const {
         return m_zoom * qMin(m_view.width() / m_board.width(), m_view.height() / m_board.height());
@@ -48,6 +54,8 @@ private:
     QRectF m_view{0, 0, 1, 1};
     QSize m_board{1, 1};
     QPointF m_center{0.5, 0.5};
+    QPoint m_origin;
+    bool m_relative = false;
     qreal m_zoom = 1;
 };
 

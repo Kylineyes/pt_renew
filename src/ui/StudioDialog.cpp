@@ -16,6 +16,8 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QKeyEvent>
@@ -47,6 +49,7 @@ public:
             m_corners.clear();
         }
         m_revision = revision;
+        if (document.width != m_document.width || document.height != m_document.height) resetOrigin();
         m_document = document;
         configureView();
         m_layer = layer;
@@ -87,6 +90,64 @@ public:
     QPoint boardPoint(QPoint point) const {
         const auto raw = m_view.unproject(point).toPoint();
         return m_document.snap(raw, m_layer, m_routing ? qBound(5, qRound(9 / m_view.scale()), 60) : -1, m_grid);
+    }
+    void resetOrigin() { m_view.setOrigin({}); m_view.setRelative(false); update(); }
+    void jump() {
+        QDialog dialog(this);
+        dialog.setObjectName(QStringLiteral("studioJump"));
+        dialog.setWindowTitle(QStringLiteral("跳转 · mil"));
+        auto* form = new QFormLayout(&dialog);
+        auto* targets = new QComboBox(&dialog);
+        targets->setObjectName(QStringLiteral("jumpTargets"));
+        targets->addItem(QStringLiteral("输入坐标"));
+        targets->addItem(QStringLiteral("板图原点"),QPoint());
+        for (const auto& p : m_document.parts) {
+            const auto ref = p.designator();
+            targets->addItem(ref,p.origin);
+            if (p.definition) {
+                const auto geometry = p.placed();
+                for (const auto& pin : geometry.pads) targets->addItem(ref + '-' + pin.name,pin.center.toPoint());
+            } else {
+                targets->addItem(ref + "-1",p.origin);
+                targets->addItem(ref + "-2",p.second());
+            }
+        }
+        for (const auto& h : m_document.holes)
+            targets->addItem((h.via ? QStringLiteral("过孔") : QStringLiteral("焊盘 ")+h.name) +
+                QStringLiteral(" (%1,%2)").arg(h.center.x()).arg(h.center.y()), h.center);
+        for (const auto& text : m_document.texts) targets->addItem(QStringLiteral("文字 ") + text.value,text.position);
+        form->addRow(QStringLiteral("目标"),targets);
+        auto* relative = new QCheckBox(QStringLiteral("相对坐标 · 原点 (%1, %2)").arg(m_view.origin().x()).arg(m_view.origin().y()),&dialog);
+        relative->setChecked(m_view.relative());
+        form->addRow(relative);
+        auto* x = new QSpinBox(&dialog);
+        auto* y = new QSpinBox(&dialog);
+        x->setObjectName(QStringLiteral("jumpX")); y->setObjectName(QStringLiteral("jumpY"));
+        form->addRow(QStringLiteral("X"),x); form->addRow(QStringLiteral("Y"),y);
+        const auto setCoordinates = [&](QPoint p) {
+            const auto origin = relative->isChecked() ? m_view.origin() : QPoint();
+            x->setRange(-origin.x(),m_document.width-origin.x());
+            y->setRange(-origin.y(),m_document.height-origin.y());
+            x->setValue(p.x()-origin.x()); y->setValue(p.y()-origin.y());
+        };
+        setCoordinates(m_hover.value_or(QPoint()));
+        connect(targets,&QComboBox::currentIndexChanged,&dialog,[&](int index) {
+            x->setEnabled(!index); y->setEnabled(!index);
+            if (index) setCoordinates(targets->currentData().toPoint());
+        });
+        connect(relative,&QCheckBox::toggled,&dialog,[&](bool on) {
+            setCoordinates(QPoint(x->value(),y->value()) + (on ? QPoint() : m_view.origin()));
+        });
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+        buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("居中"));
+        buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+        form->addRow(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        const auto revision = m_revision;
+        if (dialog.exec()!=QDialog::Accepted || revision!=m_revision) return;
+        m_view.setRelative(relative->isChecked());
+        centerOn(m_view.absolute({x->value(),y->value()}));
     }
     void fit() { m_view.fit(); viewChanged(); }
     void zoom(qreal factor) { m_view.zoomBy(factor); viewChanged(); }
@@ -142,6 +203,12 @@ protected:
         if (event->key() == Qt::Key_0 && event->modifiers() == Qt::ControlModifier) { fit(); return; }
         if (!event->modifiers()) {
             switch (event->key()) {
+            case Qt::Key_O:
+                if (m_hover && QRectF(0,0,m_document.width,m_document.height).contains(*m_hover)) m_view.setOrigin(*m_hover);
+                update(); return;
+            case Qt::Key_A: m_view.setRelative(!m_view.relative()); update(); return;
+            case Qt::Key_J: jump(); return;
+            case Qt::Key_Home: centerOn(m_view.absolute({})); return;
             case Qt::Key_Left: m_view.pan({48, 0}); break;
             case Qt::Key_Right: m_view.pan({-48, 0}); break;
             case Qt::Key_Up: m_view.pan({0, 48}); break;
@@ -352,7 +419,18 @@ protected:
         painter.setPen(palette().text().color());
         QString caption = QStringLiteral("网格 %1 mil · Y 向上").arg(m_grid);
         if (!m_path.isEmpty()) caption += QStringLiteral(" · 预览 %1 段（Enter 提交）").arg(m_path.size()-1);
-        if (m_hover) caption += QStringLiteral(" · (%1, %2)").arg(m_hover->x()).arg(m_hover->y());
+        if (m_view.relative()) {
+            const auto origin = m_view.project(m_view.origin());
+            painter.setPen(QPen(QColor(255,192,74),2));
+            painter.drawLine(origin-QPointF(9,0),origin+QPointF(9,0));
+            painter.drawLine(origin-QPointF(0,9),origin+QPointF(0,9));
+            painter.setPen(palette().text().color());
+            caption += QStringLiteral(" · 相对原点 (%1, %2)").arg(m_view.origin().x()).arg(m_view.origin().y());
+        } else caption += QStringLiteral(" · 绝对");
+        if (m_hover) {
+            const auto position = m_view.coordinates(*m_hover);
+            caption += QStringLiteral(" · (%1, %2)").arg(position.x()).arg(position.y());
+        }
         if (!m_hits.isEmpty()) caption += QStringLiteral(" · 清单第 %1 项 · 命中 %2 项 · 位移 (%3, %4)")
             .arg(m_hits.first()+1).arg(m_hits.size()).arg(m_delta.x()).arg(m_delta.y());
         painter.drawText(QRect(8, 2, width()-16, 26), Qt::AlignLeft | Qt::AlignVCenter, caption);
@@ -633,6 +711,11 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* showNet = new QPushButton(QStringLiteral("项目网表"), this);
     showNet->setObjectName(QStringLiteral("studioNet"));
     showNet->setCheckable(true);
+    auto* jump = new QPushButton(QStringLiteral("跳转"),this);
+    jump->setObjectName(QStringLiteral("studioJumpButton"));
+    jump->setToolTip(QStringLiteral("J 跳转，O 设浮动原点，A 切换绝对／相对坐标，Home 返回原点。"));
+    connect(jump,&QPushButton::clicked,m_canvas,&StudioCanvas::jump);
+    header->addWidget(jump);
     header->addWidget(showNet);
     auto* split = new QSplitter(Qt::Horizontal, this);
     split->addWidget(m_canvas);
@@ -885,6 +968,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
 }
 
 void StudioDialog::syncNetwork(bool newProject) {
+    if (newProject) m_canvas->resetOrigin();
     if (!newProject && !m_netBoard && m_network->isHidden()) return;
     if (!newProject && m_netBoard && m_netBoard->workingRevision == m_session.revision()) return;
     m_netBoard = newProject && m_network->isHidden() ? nullptr : m_session.snapshot();
