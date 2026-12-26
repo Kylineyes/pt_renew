@@ -59,6 +59,8 @@ private:
     void designReport();
     void generateNetlist();
     void inspectSpacingRules();
+    void reviewLayers();
+    unsigned m_hiddenReviewLayers = 0;
     void inspectProject();
     void deleteItem(qsizetype row, quint64 revision);
     void updateBoardSize();
