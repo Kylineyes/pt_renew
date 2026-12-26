@@ -63,6 +63,30 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void keepout() {
+        pt::StudioSession s;
+        QVERIFY(s.addZone({500,500},{900,900},12));
+        const auto bytes = s.document().encode();
+        QVERIFY(bytes.contains("FF\r\n500 500 900 900 12\r\n"));
+        QVERIFY(s.load(bytes));
+        QCOMPARE(s.document().inspect().violations,0);
+        for (int layer=1; layer<=6; ++layer) {
+            QVERIFY(!s.addTrack({200,700},{1100,700},10,layer));
+            QVERIFY(!s.addTrack({200,495},{1100,495},10,layer));
+            QCOMPARE(s.document().hits({700,700},layer,0).size(),1);
+        }
+        QVERIFY(!s.addZone({600,600},{1200,1000},2));
+        QVERIFY(!s.addHole({480,700},40,20,true));
+        QVERIFY(!s.addPart({300,700}));
+        QVERIFY(!s.addRoute({200,200},{700,1000},12,6));
+        QCOMPARE(s.document().encode(),bytes);
+        QVERIFY(s.addTrack({200,494},{1100,494},10,4));
+        QVERIFY(!s.moveItem(1,s.revision(),{0,-1}));
+        QVERIFY(s.removeItem(1,s.revision()));
+        QVERIFY(s.undo());
+        QVERIFY(s.load(s.document().encode()));
+    }
+
     void concaveBoard() {
         pt::StudioSession s;
         const QList<QPoint> points{{0,0},{1000,0},{1000,1000},{600,1000},{600,400},{400,400},{400,1000},{0,1000}};
