@@ -3,6 +3,7 @@
 #include "application/NetlistMapping.h"
 #include "io/LegacyNetlistReader.h"
 
+#include <QLineF>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
@@ -86,6 +87,31 @@ private slots:
         QCOMPARE(conflict.conflicting,2);
         QCOMPARE(conflict.nets.first().uniquePads.size(),1);
         QVERIFY(!s.document().encode().contains("NETDEF"));
+    }
+
+    void roundedRoutes() {
+        int mask = 1;
+        for (auto d : {QPoint(400,-400),QPoint(-400,-400),QPoint(-400,400),QPoint(400,400)}) {
+            pt::StudioSession s;
+            const QPoint start(1000,1000);
+            QVERIFY(s.addRoundedRoute(start,start+d,100,20,2));
+            QCOMPARE(s.document().tracks.size(),2);
+            const auto& arc = s.document().arcs.first();
+            QCOMPARE(arc.quadrants,mask);
+            QCOMPARE(QLineF(s.document().tracks.at(0).end,arc.center).length(),100.0);
+            QCOMPARE(QLineF(s.document().tracks.at(1).start,arc.center).length(),100.0);
+            mask <<= 1;
+            const auto bytes = s.document().encode();
+            QVERIFY(s.undo());
+            QVERIFY(!s.dirty());
+            QVERIFY(!s.addRoundedRoute(start,start+d,401,20,2));
+            QVERIFY(s.redo());
+            QVERIFY(s.load(bytes));
+        }
+        pt::StudioSession s;
+        QVERIFY(s.addRoundedRoute({200,200},{300,300},100,12,1));
+        QVERIFY(s.document().tracks.isEmpty());
+        QCOMPARE(s.document().arcs.size(),1);
     }
 
     void continuousRouting() {

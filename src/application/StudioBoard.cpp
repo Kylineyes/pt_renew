@@ -485,6 +485,33 @@ bool StudioSession::addPolyline(const QList<StudioVertex>& path, int width, int 
     return true;
 }
 
+std::optional<StudioArc> roundedBend(QPoint a, QPoint b, int radius, int width, int layer) {
+    const auto dx = qint64(b.x())-a.x(), dy = qint64(b.y())-a.y();
+    if (radius <= 0 || qAbs(dx) < radius || qAbs(dy) < radius || qint64(radius)*2 <= width) return {};
+    const QPoint center(b.x() + (dx > 0 ? -radius : radius), a.y() + (dy > 0 ? radius : -radius));
+    const int mask = dx > 0 ? (dy > 0 ? 8 : 1) : (dy > 0 ? 4 : 2);
+    return StudioArc{center,radius,mask,width,layer};
+}
+
+bool StudioSession::addRoundedRoute(QPoint a, QPoint b, int radius, int width, int layer, QString* error) {
+    if (a.x() == b.x() || a.y() == b.y()) return addTrack(a,b,width,layer,error);
+    auto arc = roundedBend(a,b,radius,width,layer);
+    if (!arc) {
+        if (error) *error = QStringLiteral("圆角半径须大于半线宽，且不得超过水平或垂直跨度。");
+        return false;
+    }
+    auto candidate = m_document;
+    auto id = m_nextId;
+    const QPoint first(arc->center.x(),a.y()), last(b.x(),arc->center.y());
+    if (a != first) candidate.tracks.append({a,first,id++,width,layer});
+    if (b != last) candidate.tracks.append({last,b,id++,width,layer});
+    arc->id = id++;
+    candidate.arcs.append(*arc);
+    if (!commit(std::move(candidate),error)) return false;
+    m_nextId = id;
+    return true;
+}
+
 bool StudioSession::addRoute(QPoint start, QPoint end, int width, int layer, QString* error) {
     if (start.x() == end.x() || start.y() == end.y()) return addTrack(start, end, width, layer, error);
     const QPoint corner(end.x(), start.y());

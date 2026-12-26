@@ -71,6 +71,7 @@ public:
         m_selecting = enabled;
         clearSelection();
     }
+    void setBend(int radius, int width) { m_bend = radius; m_bendWidth = width; update(); }
     void setRouting(bool routing, int grid, bool continuous) {
         if (!continuous || grid != m_grid) m_path.clear();
         m_continuous = continuous;
@@ -310,9 +311,18 @@ protected:
             painter.setPen(QPen(QColor(255, 220, 77), 2, Qt::DashLine));
             painter.drawEllipse(map(*m_start), 5, 5);
             if (m_routing && m_hover) {
-                const auto corner = map({m_hover->x(), m_start->y()});
-                painter.drawLine(map(*m_start), corner);
-                painter.drawLine(corner, map(*m_hover));
+                const auto arc = roundedBend(*m_start,*m_hover,m_bend,m_bendWidth,m_layer);
+                if (arc) {
+                    painter.drawLine(map(*m_start), map({arc->center.x(),m_start->y()}));
+                    painter.drawPath(boardTransform.map(arcCenterline(arc->arc())));
+                    painter.drawLine(map({m_hover->x(),arc->center.y()}),map(*m_hover));
+                } else {
+                    if (m_bend && m_start->x() != m_hover->x() && m_start->y() != m_hover->y())
+                        painter.setPen(QPen(Qt::red,2,Qt::DashLine));
+                    const auto corner = map({m_hover->x(), m_start->y()});
+                    painter.drawLine(map(*m_start), corner);
+                    painter.drawLine(corner, map(*m_hover));
+                }
             }
         }
         painter.restore();
@@ -422,6 +432,7 @@ private:
     }
     void cancelDrag() { m_dragStart.reset(); m_delta = {}; update(); }
     void clearSelection() { m_hits.clear(); cancelDrag(); }
+    int m_bend = 0, m_bendWidth = 0;
     bool m_continuous = false;
     QList<StudioVertex> m_path;
     bool m_outlineTool = false;
@@ -658,6 +669,22 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tool->addItem(QStringLiteral("自由板框"));
     tool->addItem(QStringLiteral("禁布区"));
     tool->addItem(QStringLiteral("连续布线"));
+    tool->addItem(QStringLiteral("圆角布线"));
+    auto* radius = new QSpinBox(this);
+    radius->setObjectName(QStringLiteral("routeRadius"));
+    radius->setPrefix(QStringLiteral("半径 "));
+    radius->setRange(1,50000);
+    radius->setValue(100);
+    tools->insertWidget(6,radius);
+    radius->hide();
+    const auto syncBend = [=] {
+        const bool active = tool->currentIndex() == 15;
+        radius->setVisible(active);
+        m_canvas->setBend(active ? radius->value() : 0, m_trackWidth->value());
+    };
+    connect(tool, &QComboBox::currentIndexChanged, this, syncBend);
+    connect(radius, &QSpinBox::valueChanged, this, syncBend);
+    connect(m_trackWidth, &QSpinBox::valueChanged, this, syncBend);
     connect(m_canvas, &StudioCanvas::polylineRequested, this, [=](const QList<StudioVertex>& path) {
         QString error;
         if (m_session.addPolyline(path, m_trackWidth->value(), diameter->value(), drill->value(), &error)) refresh();
@@ -682,7 +709,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("点击落点后选择 LIB 文件、目录槽、锚点引脚和位号。"),
             QStringLiteral("点选 3–128 个顶点，Enter 或点击首点闭合，Backspace 退点。"),
             QStringLiteral("点击对角两点放置全信号层禁布矩形。"),
-            QStringLiteral("水平、垂直或 45°；换层自动加孔。Backspace 退点，Enter 提交。")};
+            QStringLiteral("水平、垂直或 45°；换层自动加孔。Backspace 退点，Enter 提交。"),
+            QStringLiteral("选择圆角半径，依次点击起点和终点。红色折线表示半径不可用。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不继承主窗口的板图或网表。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -705,10 +733,13 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             showProperties(-1, m_session.revision(), StudioText{point, {}, 100, 0, 6, overlay ? overlay : layer, layer == 6});
             return;
         }
-        if (tool->currentIndex() == 9) {
+        if (tool->currentIndex() == 15) {
             if (!m_start) { m_start = point; refresh(); return; }
-            const int radius = qRound(QLineF(*m_start, point).length());
-            m_session.addArc({*m_start, radius, 15, m_trackWidth->value(), m_layer->currentData().toInt()}, &error);
+            m_session.addRoundedRoute(*m_start, point, radius->value(), m_trackWidth->value(), m_layer->currentData().toInt(), &error);
+        } else if (tool->currentIndex() == 9) {
+            if (!m_start) { m_start = point; refresh(); return; }
+            const int arcRadius = qRound(QLineF(*m_start, point).length());
+            m_session.addArc({*m_start, arcRadius, 15, m_trackWidth->value(), m_layer->currentData().toInt()}, &error);
         } else if (tool->currentIndex() == 0 || tool->currentIndex() == 5 || tool->currentIndex() == 6 || tool->currentIndex() == 13) {
             if (!m_start) { m_start = point; refresh(); return; }
             const auto layer = m_layer->currentData().toInt();
@@ -742,7 +773,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         m_start.reset();
         m_canvas->setOutlineTool(tool->currentIndex() == 12);
         m_canvas->setSelecting(tool->currentIndex() == 7);
-        m_canvas->setRouting(tool->currentIndex() == 5, grid->currentData().toInt(), tool->currentIndex() == 14);
+        m_canvas->setRouting(tool->currentIndex() == 5 || tool->currentIndex() == 15, grid->currentData().toInt(), tool->currentIndex() == 14);
         refresh();
     };
     for (auto* choice : {tool, grid, m_layer}) connect(choice, &QComboBox::currentIndexChanged, this, changeTool);
