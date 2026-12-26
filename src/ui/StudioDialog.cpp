@@ -19,6 +19,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace pt {
 
@@ -147,6 +148,14 @@ protected:
         }
         const auto map = [&](QPoint p) { return QPointF(board.left() + p.x() * scale, board.bottom() - p.y() * scale); };
         for (const auto& z : m_document.zones) {
+            if (z.layer == 12) {
+                painter.save();
+                painter.setPen(QPen(layerColor(12), 2, Qt::DashLine));
+                painter.setBrush(QBrush(layerColor(12), Qt::BDiagPattern));
+                painter.drawRect(QRectF(map(z.low), map(z.high)).normalized());
+                painter.restore();
+                continue;
+            }
             if (z.layer != m_layer) continue;
             auto color = layerColor(z.layer);
             color.setAlpha(175);
@@ -509,6 +518,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tool->addItem(QStringLiteral("文字"));
     tool->addItem(QStringLiteral("库元件"));
     tool->addItem(QStringLiteral("自由板框"));
+    tool->addItem(QStringLiteral("禁布区"));
     connect(m_canvas, &StudioCanvas::outlineRequested, this, [this](const QList<QPoint>& points) {
         QString error;
         if (m_session.setOutline(points, &error)) { refresh(); m_canvas->fit(); }
@@ -526,7 +536,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("依次点击圆心和圆周。用选择工具双击弧线设置象限。"),
             QStringLiteral("点击锚点，填写文字并选择丝印或铜层。系统字体仅近似显示。"),
             QStringLiteral("点击落点后选择 LIB 文件、目录槽、锚点引脚和位号。"),
-            QStringLiteral("点选 3–128 个顶点，Enter 或点击首点闭合，Backspace 退点。")};
+            QStringLiteral("点选 3–128 个顶点，Enter 或点击首点闭合，Backspace 退点。"),
+            QStringLiteral("点击对角两点放置全信号层禁布矩形。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不关联旧板或 NET。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -553,10 +564,11 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             if (!m_start) { m_start = point; refresh(); return; }
             const int radius = qRound(QLineF(*m_start, point).length());
             m_session.addArc({*m_start, radius, 15, m_trackWidth->value(), m_layer->currentData().toInt()}, &error);
-        } else if (tool->currentIndex() == 0 || tool->currentIndex() == 5 || tool->currentIndex() == 6) {
+        } else if (tool->currentIndex() == 0 || tool->currentIndex() == 5 || tool->currentIndex() == 6 || tool->currentIndex() == 13) {
             if (!m_start) { m_start = point; refresh(); return; }
             const auto layer = m_layer->currentData().toInt();
-            if (tool->currentIndex() == 6) m_session.addZone(*m_start, point, layer, &error);
+            if (tool->currentIndex() == 13) m_session.addZone(*m_start, point, 12, &error);
+            else if (tool->currentIndex() == 6) m_session.addZone(*m_start, point, layer, &error);
             else if (tool->currentIndex() == 5) m_session.addRoute(*m_start, point, m_trackWidth->value(), layer, &error);
             else m_session.addTrack(*m_start, point, m_trackWidth->value(), layer, &error);
         } else if (tool->currentIndex() == 3) {
@@ -615,8 +627,10 @@ void StudioDialog::refresh() {
     m_status->setText(QStringLiteral("独立画板 · %1 × %2 mil · %3 条自由走线 · 修订 %4 · %5")
         .arg(m_session.document().width).arg(m_session.document().height).arg(m_session.document().tracks.size())
         .arg(m_session.revision()).arg(m_session.dirty() ? QStringLiteral("未保存") : QStringLiteral("无未保存修改")));
-    m_status->setText(m_status->text() + QStringLiteral(" · 焊盘与过孔 %1 · 铜区 %2")
-        .arg(m_session.document().holes.size()).arg(m_session.document().zones.size()));
+    const auto& zones = m_session.document().zones;
+    const auto keepouts = std::count_if(zones.cbegin(), zones.cend(), [](const StudioZone& z) { return z.layer == 12; });
+    m_status->setText(m_status->text() + QStringLiteral(" · 焊盘与过孔 %1 · 铜区 %2 · 禁布 %3")
+        .arg(m_session.document().holes.size()).arg(zones.size()-keepouts).arg(keepouts));
     m_status->setText(m_status->text() + QStringLiteral(" · 圆弧 %1 · 文字 %2")
         .arg(m_session.document().arcs.size()).arg(m_session.document().texts.size()));
     const auto count = m_session.document().outline.size();

@@ -168,7 +168,7 @@ QString StudioDocument::validate() const {
     }
     if (zones.size() > 256) return QStringLiteral("矩形铜区上限为 256 个。");
     for (const auto& z : zones) {
-        if (!z.id || ids.contains(z.id) || !signalLayer(z.layer)) return QStringLiteral("铜区身份或图层无效。");
+        if (!z.id || ids.contains(z.id) || (!signalLayer(z.layer) && z.layer != 12)) return QStringLiteral("矩形身份或图层无效。");
         ids.insert(z.id);
         if (!inside(z.low, width, height) || !inside(z.high, width, height)
             || z.low.x() >= z.high.x() || z.low.y() >= z.high.y())
@@ -201,7 +201,8 @@ QString StudioDocument::validate() const {
             || !QRectF(QPoint(0, 0), QSizeF(width, height)).contains(strokeBounds(track)))
             return QStringLiteral("走线含宽外框超出画板边界。");
     }
-    return validateOutline();
+    if (const auto reason = validateOutline(); !reason.isEmpty()) return reason;
+    return validateKeepouts();
 }
 
 QByteArray StudioDocument::encode() const {

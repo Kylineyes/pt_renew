@@ -78,6 +78,11 @@ StudioInspection StudioDocument::inspect() const {
         hole(name + QStringLiteral("-2 ") + xy(p.second()), p.second(), 80, 30);
     }
     for (const auto& z : zones) {
+        if (z.layer == 12) {
+            report.items.append(QStringLiteral("禁布区 %1 · 全信号层 · %2 至 %3")
+                .arg(report.items.size()+1).arg(xy(z.low), xy(z.high)));
+            continue;
+        }
         const auto label = QStringLiteral("铜区 %1 · 层 %2 · %3 至 %4")
             .arg(report.items.size()+1).arg(z.layer).arg(xy(z.low), xy(z.high));
         report.items.append(label);

@@ -34,7 +34,7 @@ QList<qsizetype> StudioDocument::hits(QPointF point, int layer, double tolerance
     }
     for (qsizetype i = zones.size(); i-- > 0;) {
         const auto& z = zones.at(i);
-        if (z.layer == layer && expanded(z.low, z.high, tolerance).contains(point)) rows.append(row + i);
+        if ((z.layer == layer || z.layer == 12) && expanded(z.low, z.high, tolerance).contains(point)) rows.append(row + i);
     }
     for (qsizetype i = 0; i < arcs.size(); ++i) {
         const auto& a = arcs.at(i);

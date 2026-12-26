@@ -176,7 +176,8 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
     } else if (auto* z = std::get_if<StudioZone>(object)) {
         position(QStringLiteral("左下角"), z->low);
         position(QStringLiteral("右上角"), z->high, true);
-        layer(z->layer);
+        if (z->layer == 12) form->addRow(new QLabel(QStringLiteral("禁布区 · 全信号层"), &dialog));
+        else layer(z->layer);
     }
     auto* message = new QLabel(&dialog);
     message->setObjectName(QStringLiteral("itemError"));

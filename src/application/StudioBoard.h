@@ -90,6 +90,7 @@ using StudioObject = std::variant<StudioItem, StudioHole, StudioPart, StudioZone
 struct StudioDocument {
     QList<QPoint> outline;
     QList<QPoint> perimeter() const;
+    QString validateKeepouts() const;
     QString validateOutline() const;
     double edgeClearance(QPointF a, QPointF b) const;
     double edgeClearance(QRectF bounds) const;

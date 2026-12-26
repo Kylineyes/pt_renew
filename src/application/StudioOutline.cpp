@@ -43,6 +43,36 @@ double StudioDocument::edgeClearance(QRectF box) const {
                      edgeClearance(box.bottomRight(),box.bottomLeft()),edgeClearance(box.bottomLeft(),box.topLeft())});
 }
 
+QString StudioDocument::validateKeepouts() const {
+    QList<QRectF> forbidden;
+    for (const auto& zone : zones) if (zone.layer == 12) forbidden.append(QRectF(zone.low, zone.high));
+    if (forbidden.isEmpty()) return {};
+    for (const auto& line : tracks) {
+        const auto r = line.width / 2.0;
+        const auto bounds = QRectF(line.start,line.end).normalized().adjusted(-r,-r,r,r);
+        for (const auto& box : std::as_const(forbidden)) {
+            if (bounds.right() < box.left() || bounds.left() > box.right() || bounds.bottom() < box.top() || bounds.top() > box.bottom()) continue;
+            if (box.contains(line.start) || box.contains(line.end)
+                || separation(line.start,line.end,box.topLeft(),box.topRight()) <= r
+                || separation(line.start,line.end,box.topRight(),box.bottomRight()) <= r
+                || separation(line.start,line.end,box.bottomRight(),box.bottomLeft()) <= r
+                || separation(line.start,line.end,box.bottomLeft(),box.topLeft()) <= r)
+                return QStringLiteral("走线含线宽触及禁布区，操作已取消。");
+        }
+    }
+    const auto firstZone = firstArc() - zones.size();
+    for (qsizetype row = tracks.size(); row < firstText() + texts.size(); ++row) {
+        if (row >= firstZone && row < firstArc() && zones.at(row-firstZone).layer == 12) continue;
+        if (row >= firstText() && !signalLayer(texts.at(row-firstText()).layer)) continue;
+        const auto bounds = itemBounds(row);
+        for (const auto& box : std::as_const(forbidden)) {
+            if (bounds.right() >= box.left() && bounds.left() <= box.right() && bounds.bottom() >= box.top() && bounds.top() <= box.bottom())
+                return QStringLiteral("清单第 %1 项外框触及禁布区，操作已取消。").arg(row+1);
+        }
+    }
+    return {};
+}
+
 QString StudioDocument::validateOutline() const {
     if (outline.isEmpty()) return {};
     const auto count = outline.size();
