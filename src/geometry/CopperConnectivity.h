@@ -2,6 +2,7 @@
 
 #include "application/NetlistMapping.h"
 #include <optional>
+#include <utility>
 
 namespace pt {
 
@@ -63,6 +64,13 @@ struct CopperAnalysisLimits {
 // 用内接/外接多边形建立两个接触图；边界接触只进入“可能图”，避免近似误报通过。
 CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,
                             const CopperAnalysisLimits& limits={});
+struct CopperOwnership {
+    QString error;
+    QMap<std::pair<PrimitiveKind,qsizetype>,qsizetype> owners;
+    qsizetype owner(PrimitiveId id) const { return owners.value({id.kind,id.index},-1); }
+};
+CopperOwnership copperOwnership(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits = {});
+
 struct CopperNetlistDraft {
     QByteArray bytes;
     QString error;

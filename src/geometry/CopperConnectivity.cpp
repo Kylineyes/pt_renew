@@ -25,6 +25,7 @@ struct Element {
     qsizetype pad=-1;
     bool bandApplied=false;
     double centerlineMil=0;
+    PrimitiveId primitive;
 };
 struct DisjointSet {
     explicit DisjointSet(qsizetype count):parent(count) { std::iota(parent.begin(),parent.end(),qsizetype(0)); }
@@ -148,7 +149,8 @@ struct LineTotals {
 };
 
 CopperAnalysis analyzeCopperImpl(const BoardDocument& board, const Netlist& netlist,
-                                 const CopperAnalysisLimits& limits, QList<PinGroup>* pins, LineTotals* lines = nullptr) {
+                                 const CopperAnalysisLimits& limits, QList<PinGroup>* pins, LineTotals* lines = nullptr,
+                                 CopperOwnership* ownership = nullptr) {
     CopperAnalysis result;QElapsedTimer timer;timer.start();
     QList<Element> elements;QHash<qsizetype,qsizetype> padElements;
     QSet<QString> unsupported;
@@ -192,6 +194,7 @@ CopperAnalysis analyzeCopperImpl(const BoardDocument& board, const Netlist& netl
         }
         if (primitive.kind==PrimitiveKind::Pad || primitive.kind==PrimitiveKind::Via)
             result.modeledPadsAndVias.append(primitive);
+        item.primitive = primitive;
         elements.append(std::move(item));
     };
     for (qsizetype i=0;i<board.tracks.size();++i) {
@@ -318,6 +321,36 @@ CopperAnalysis analyzeCopperImpl(const BoardDocument& board, const Netlist& netl
         }
     }
     const auto mapping=mapNetlist(netlist,&board);
+    if (ownership && result.coverageComplete) {
+        const auto assign = [&]() -> QString {
+            if (mapping.missing || mapping.ambiguous || mapping.conflicting || mapping.duplicates)
+                return QStringLiteral("网表有缺失、歧义、冲突或重复节点，不能推断铜归属。");
+            QHash<qsizetype,qsizetype> nets, inner;
+            for (qsizetype n = 0; n < mapping.nets.size(); ++n) {
+                const auto& declared = netlist.nets.at(n);
+                if (!declared.metadata.isEmpty() || !declared.metadataBlocks.isEmpty() || declared.nodes.isEmpty())
+                    return QStringLiteral("存在空网络或未解释的网络元数据。");
+                for (const auto pad : mapping.nets.at(n).uniquePads) {
+                    if (!padElements.contains(pad)) return QStringLiteral("有未纳入铜模型的网络引脚。");
+                    const auto root = definite.find(padElements.value(pad));
+                    if (nets.value(root,n) != n) return QStringLiteral("同一铜组连接了多个网络，请先复核。");
+                    nets.insert(root,n);
+                }
+            }
+            for (qsizetype i = 0; i < elements.size(); ++i) {
+                const auto root = definite.find(i), outer = possible.find(i);
+                if (inner.value(outer,root) != root) return QStringLiteral("存在相切或不确定铜接触，不能可靠划分铜组。");
+                inner.insert(outer,root);
+                const auto id = elements.at(i).primitive;
+                const auto key = std::make_pair(id.kind,id.index);
+                const auto net = nets.value(root,-1);
+                if (ownership->owners.value(key,net) != net) return QStringLiteral("同一图元各段归属不同，不能整件处理。");
+                ownership->owners.insert(key,net);
+            }
+            return {};
+        };
+        ownership->error = assign();
+    }
     struct AssignedPad { qsizetype index,definiteRoot; QString net; };
     using Groups=QHash<qsizetype,QList<AssignedPad>>;
     Groups definitePads,possiblePads;
@@ -404,6 +437,15 @@ CopperNetState relation(const PinGroup& a, const PinGroup& b) {
     if (a.possible != b.possible) return CopperNetState::Separated;
     return CopperNetState::Indeterminate;
 }
+}
+
+CopperOwnership copperOwnership(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits) {
+    CopperOwnership result;
+    const auto analysis = analyzeCopperImpl(board, netlist, limits, nullptr, nullptr, &result);
+    if (!analysis.coverageComplete || analysis.limitReached)
+        result.error = QStringLiteral("铜分析不完整：") + analysis.coverageIssues.value(0).reason;
+    if (!result.error.isEmpty()) result.owners.clear();
+    return result;
 }
 
 CopperNetlistDraft deriveCopperNetlist(const BoardDocument& board, const CopperAnalysisLimits& limits) {

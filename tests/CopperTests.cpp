@@ -1,5 +1,6 @@
 #include "geometry/CopperConnectivity.h"
 #include "geometry/StudioClearance.h"
+#include "geometry/StudioPlane.h"
 #include "geometry/StudioRouter.h"
 #include "application/StudioBoard.h"
 #include "io/NewFile.h"
@@ -155,6 +156,58 @@ private slots:
         const auto uncertain = pt::deriveCopperNetlist(bad);
         QVERIFY(uncertain.bytes.isEmpty());
         QVERIFY2(uncertain.error.contains(QStringLiteral("不确定")),qPrintable(uncertain.error));
+    }
+
+    void signalPlaneMesh() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        QVERIFY(s.addZone({1300,100},{1500,1900},12));
+        pt::Netlist net;
+        net.nets.append({"GND",{{"R1-1"},{"R2-1"}}});
+        net.nets.append({"SIG",{{"R1-2"},{"R2-2"}}});
+        pt::PlaneOptions opt;
+        opt.area = QRectF(200,200,2200,1600);
+        const auto bytes = s.document().encode();
+        for (int layer = 1; layer <= 6; ++layer) {
+            opt.layer = layer;
+            const auto isolated = pt::externalPlanePlan(s,nullptr,opt);
+            QVERIFY2(isolated.preview,qPrintable(isolated.error));
+            const auto check = pt::analyzeCopper(*isolated.preview,net);
+            QCOMPARE(check.nets.first().state,pt::CopperNetState::Separated);
+            QCOMPARE(check.nets.last().state,pt::CopperNetState::Separated);
+            for (const auto& t : isolated.tracks) QCOMPARE(t.layer,layer);
+        }
+        opt.layer = 2;
+        opt.net = 0;
+        const auto result = pt::externalPlanePlan(s,&net,opt);
+        QVERIFY2(result.preview,qPrintable(result.error));
+        QCOMPARE(result.anchors,2);
+        QVERIFY(result.removed > 0);
+        QCOMPARE(s.document().encode(),bytes);
+        for (const auto& t : result.tracks) {
+            QVERIFY(t.start.x() < 1300 && t.end.x() < 1300);
+            QVERIFY(opt.area.contains(t.start) && opt.area.contains(t.end));
+        }
+        const auto check = pt::analyzeCopper(*result.preview,net);
+        QCOMPARE(check.nets.first().state,pt::CopperNetState::Connected);
+        QCOMPARE(check.nets.last().state,pt::CopperNetState::Separated);
+        QVERIFY(check.crossNetContacts.isEmpty() && check.uncertainCrossNetContacts.isEmpty());
+        QVERIFY(s.appendRouting(s.revision(),result.tracks,{}));
+        QVERIFY(pt::StudioDocument::decode(s.document().encode()));
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),bytes);
+        opt.layer = 9;
+        QVERIFY(!pt::externalPlanePlan(s,&net,opt).preview);
+        opt.layer = 1;
+        opt.area = QRectF(1700,300,600,1200);
+        QVERIFY(!pt::externalPlanePlan(s,&net,opt).preview);
+        opt.area = QRectF(0,0,3000,2000);
+        opt.grid = 10;
+        QVERIFY(!pt::externalPlanePlan(s,&net,opt).preview);
+        opt.grid = 100;
+        net.nets[1].nodes[0].token = "R1-1";
+        QVERIFY(!pt::externalPlanePlan(s,&net,opt).preview);
     }
 
     void customLayerRouting() {
