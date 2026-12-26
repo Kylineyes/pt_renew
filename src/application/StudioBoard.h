@@ -168,6 +168,8 @@ public:
     bool addArc(StudioArc arc, QString* error = nullptr);
     bool addPad(StudioHole pad, QString* error = nullptr);
     bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
+    bool replaceRouting(quint64 expectedRevision, const QList<qsizetype>& rows, const QList<StudioItem>& tracks,
+                        const QList<StudioHole>& vias, const QByteArray& expectedBytes, QString* error = nullptr);
     bool appendRouting(quint64 expectedRevision, const QList<StudioItem>& tracks, const QList<StudioHole>& vias, QString* error = nullptr);
     bool addPolyline(const QList<StudioVertex>& path, int width, int diameter, int drill, QString* error = nullptr);
     bool addRoundedRoute(QPoint start, QPoint end, int radius, int width, int layer, QString* error = nullptr);
@@ -199,7 +201,7 @@ private:
         QList<StudioObject> deletedBefore, deletedAfter;
     };
     QList<StudioObject> deleted() const;
-    bool commit(StudioDocument candidate, QString* error, bool follow = true, int restore = 0);
+    bool commit(StudioDocument candidate, QString* error, bool follow = true, int restore = 0, bool recordObjects = true);
     void advance();
 
     bool respectsLocks(const StudioDocument& candidate) const;

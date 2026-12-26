@@ -1046,7 +1046,11 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* route = new QPushButton(QStringLiteral("自动布线…"),wireBar);
     route->setObjectName(QStringLiteral("studioRouter"));
     wireLayout->addWidget(route);
-    connect(route,&QPushButton::clicked,this,&StudioDialog::autoRoute);
+    connect(route,&QPushButton::clicked,this,[this] { autoRoute(); });
+    auto* reroute = new QPushButton(QStringLiteral("拆线重布…"),wireBar);
+    reroute->setObjectName(QStringLiteral("studioReroute"));
+    wireLayout->addWidget(reroute);
+    connect(reroute,&QPushButton::clicked,this,[this] { autoRoute(true); });
     connect(populate, &QPushButton::clicked, this, &StudioDialog::populateFromNet);
     auto* cleanup = new QPushButton(QStringLiteral("整理走线…"), wireBar);
     cleanup->setObjectName(QStringLiteral("studioCleanRoutes"));

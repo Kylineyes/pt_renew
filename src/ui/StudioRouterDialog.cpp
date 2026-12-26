@@ -173,29 +173,32 @@ void StudioDialog::improvePlacement() {
     else m_status->setText(error);
 }
 
-void StudioDialog::autoRoute() {
+void StudioDialog::autoRoute(bool reroute) {
     const auto board = m_netBoard;
     const auto net = m_network->activeFor(board.get());
     const auto wires = m_wires;
-    if (!net || !wires || wires->edges.isEmpty() || wires->skipped || !wires->error.isEmpty()) {
-        m_status->setText(QStringLiteral("请先载入无冲突的项目网表并等待飞线计算。仅支持映射完整、铜模型明确的待布连接。"));
+    if (!net || !wires || (!reroute && wires->edges.isEmpty()) || wires->skipped || !wires->error.isEmpty()) {
+        m_status->setText(QStringLiteral("请先载入无冲突的项目网表并等待飞线计算。普通布线须有待布连接，重布允许已接通的网络。"));
         return;
     }
     QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("网格自动布线 · 预览后整批提交"));
+    dialog.setWindowTitle(reroute ? QStringLiteral("自动拆线重布 · 先在副本试算") : QStringLiteral("网格自动布线 · 预览后整批提交"));
     dialog.setObjectName(QStringLiteral("routeDialog"));
     auto* form = new QFormLayout(&dialog);
     auto* scope = new QComboBox(&dialog);
     scope->setObjectName(QStringLiteral("routeScope"));
-    scope->addItem(QStringLiteral("全板待布连接"));
+    scope->addItem(reroute ? QStringLiteral("全板拆线重布") : QStringLiteral("全板待布连接"));
     const int selected = m_network->findChild<QListWidget*>(QStringLiteral("netlistNets"))->currentRow();
-    if (selected >= 0) scope->addItem(QStringLiteral("当前网络：") + net->nets.at(selected).name);
+    if (reroute) {
+        for (const auto& n : net->nets) scope->addItem(QStringLiteral("仅重布：") + n.name);
+        if (selected >= 0) scope->setCurrentIndex(selected+1);
+    } else if (selected >= 0) scope->addItem(QStringLiteral("当前网络：") + net->nets.at(selected).name);
     const int offset = scope->count();
     const auto name = [&](qsizetype index) {
         const auto& pin = board->pads.at(index);
         return board->components.at(pin.source.component).designator + '-' + pin.name;
     };
-    for (const auto& edge : wires->edges) scope->addItem(net->nets.at(edge.net).name + " : " + name(edge.a) + " — " + name(edge.b));
+    if (!reroute) for (const auto& edge : wires->edges) scope->addItem(net->nets.at(edge.net).name + " : " + name(edge.a) + " — " + name(edge.b));
     form->addRow(QStringLiteral("范围"),scope);
     auto* mode = new QComboBox(&dialog);
     mode->setObjectName(QStringLiteral("routeLayers"));
@@ -226,6 +229,7 @@ void StudioDialog::autoRoute() {
     fewerVias->setObjectName(QStringLiteral("routeFewerVias"));
     form->addRow(fewerVias);
     auto* notice = new QLabel(QStringLiteral("采用当前线宽、过孔参数、飞线偏好和间距规则。已布铜及禁布区作为障碍。\n限 30 万网格状态和搜索预算。不会拆除既有线，不代表生产检查。"),&dialog);
+    if (reroute) notice->setText(QStringLiteral("仅在副本中拆除目标网的明确走线和换层孔，按当前尺寸重新寻路。\n可能改变层、线宽、孔位和长度。预览成功后须确认替换，取消不改原板。"));
     notice->setWordWrap(true); notice->setTextFormat(Qt::PlainText); notice->setObjectName(QStringLiteral("routeNotice"));
     form->addRow(notice);
     auto* preview = new BoardCanvas(&dialog);
@@ -236,6 +240,11 @@ void StudioDialog::autoRoute() {
     auto* calculate = new QPushButton(QStringLiteral("计算候选"),&dialog);
     auto* apply = new QPushButton(QStringLiteral("整批提交"),&dialog);
     auto* cancel = new QPushButton(QStringLiteral("取消"),&dialog);
+    if (reroute) {
+        apply->setText(QStringLiteral("确认拆除并重布"));
+        apply->setAutoDefault(false);
+        cancel->setDefault(true);
+    }
     calculate->setObjectName(QStringLiteral("calculateRoute"));
     apply->setObjectName(QStringLiteral("applyRoute"));
     apply->setEnabled(false);
@@ -281,11 +290,14 @@ void StudioDialog::autoRoute() {
             options.layers = mode->currentIndex()==0 ? QList<int>{m_layer->currentData().toInt()}
                            : mode->currentIndex()==1 ? QList<int>{1,6} : QList<int>{1,2,3,4,5,6};
         }
-        if (scope->currentIndex()>=offset) options.wire=scope->currentIndex()-offset;
+        if (reroute) options.net=scope->currentIndex()-1;
+        else if (scope->currentIndex()>=offset) options.wire=scope->currentIndex()-offset;
         else if (scope->currentIndex()!=0) options.net=selected;
         calculate->setEnabled(false); grid->setEnabled(false); mode->setEnabled(false); scope->setEnabled(false);
         notice->setText(QStringLiteral("正在搜索并复核候选，尚未改动画板…"));
-        watcher.setFuture(QtConcurrent::run([session=m_session,net,options] { return routeStudio(session,*net,options); }));
+        watcher.setFuture(QtConcurrent::run([session=m_session,net,options,reroute] {
+            return reroute ? rerouteStudio(session,*net,options) : routeStudio(session,*net,options);
+        }));
     });
     connect(&watcher,&QFutureWatcher<RouterResult>::finished,&dialog,[&] {
         if (!current()) { dialog.reject(); return; }
@@ -295,14 +307,23 @@ void StudioDialog::autoRoute() {
         calculate->setEnabled(true); grid->setEnabled(true); mode->setEnabled(true); scope->setEnabled(true);
         if (!result.preview) { notice->setText(result.error); return; }
         preview->setDocument(result.preview);
-        notice->setText(QStringLiteral("候选 %1 个连接、%2 段走线、%3 个过孔。请确认后提交。").arg(result.connections).arg(result.tracks.size()).arg(result.vias.size()));
+        if (reroute) {
+            notice->setText(QStringLiteral("将拆除 %1 段走线、%2 个过孔；新增 %3 段走线、%4 个过孔。\n拆线网络：%5。请核对层、孔和线宽后确认。")
+                .arg(result.removedRows.size()-result.removedVias).arg(result.removedVias)
+                .arg(result.tracks.size()).arg(result.vias.size()).arg(result.replacedNets.join(QStringLiteral("、"))));
+        } else {
+            notice->setText(QStringLiteral("候选 %1 个连接、%2 段走线、%3 个过孔。请确认后提交。").arg(result.connections).arg(result.tracks.size()).arg(result.vias.size()));
+        }
         apply->setEnabled(true);
     });
     connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
     connect(apply,&QPushButton::clicked,&dialog,&QDialog::accept);
     if (dialog.exec()!=QDialog::Accepted || !current() || !result.preview) return;
     QString error;
-    if (m_session.appendRouting(board->workingRevision,result.tracks,result.vias,&error)) { m_start.reset(); refresh(); }
+    const bool ok = reroute
+        ? m_session.replaceRouting(board->workingRevision,result.removedRows,result.tracks,result.vias,result.preview->sourceBytes,&error)
+        : m_session.appendRouting(board->workingRevision,result.tracks,result.vias,&error);
+    if (ok) { m_start.reset(); refresh(); }
     else m_status->setText(error);
 }
 }
