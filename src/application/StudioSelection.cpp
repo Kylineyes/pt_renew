@@ -41,6 +41,51 @@ QList<qsizetype> StudioDocument::hits(QPointF point, int layer, double tolerance
     return rows;
 }
 
+std::optional<StudioObject> StudioDocument::item(qsizetype row) const {
+    if (row < 0) return {};
+    if (row < tracks.size()) return tracks.at(row);
+    row -= tracks.size();
+    if (row < holes.size()) return holes.at(row);
+    row -= holes.size();
+    if (row < parts.size()) return parts.at(row);
+    row -= parts.size();
+    if (row < zones.size()) return zones.at(row);
+    return {};
+}
+
+bool StudioSession::replaceItem(qsizetype row, quint64 expectedRevision, StudioObject value, QString* error) {
+    if (error) error->clear();
+    const auto current = m_document.item(row);
+    if (expectedRevision != m_revision || !current || current->index() != value.index()) {
+        if (error) *error = QStringLiteral("选中对象已失效，请重新选择。");
+        return false;
+    }
+    auto candidate = m_document;
+    if (auto* t = std::get_if<StudioItem>(&value)) {
+        t->id = candidate.tracks.at(row).id;
+        candidate.tracks[row] = *t;
+    } else if (auto* h = std::get_if<StudioHole>(&value)) {
+        auto& dest = candidate.holes[row - candidate.tracks.size()];
+        h->id = dest.id;
+        h->via = dest.via;
+        dest = *h;
+    } else if (const auto* p = std::get_if<StudioPart>(&value)) {
+        candidate.parts[row - candidate.tracks.size() - candidate.holes.size()] = *p;
+    } else {
+        auto& dest = candidate.zones[row - candidate.tracks.size() - candidate.holes.size() - candidate.parts.size()];
+        auto z = std::get<StudioZone>(value);
+        z.id = dest.id;
+        dest = z;
+    }
+    if (candidate.encode() == m_document.encode()) {
+        if (error) *error = QStringLiteral("属性没有变化。");
+        return false;
+    }
+    if (!commit(std::move(candidate), error)) return false;
+    if (const auto* p = std::get_if<StudioPart>(&value)) m_nextPart = qMax(m_nextPart, p->number + 1);
+    return true;
+}
+
 QRectF StudioDocument::itemBounds(qsizetype row) const {
     if (row < 0) return {};
     if (row < tracks.size()) {

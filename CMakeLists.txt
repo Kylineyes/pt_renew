@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PtRenew VERSION 0.21.1 LANGUAGES CXX)
+project(PtRenew VERSION 0.21.2 LANGUAGES CXX)
 option(PT_RENEW_RELEASE_BUILD "构建固定能力范围的 Windows 发行候选" OFF)
 option(PT_RENEW_TRACK_CREATION "开放规范简单板的新建、单段与折线放置、端点编辑、换层、分段与框选编辑" ON)
 if(PT_RENEW_RELEASE_BUILD)
@@ -93,6 +93,7 @@ add_library(pt_ui STATIC
     src/ui/StudioViewport.h
     src/ui/StudioDialog.h
     src/ui/StudioDialog.cpp
+    src/ui/StudioProperties.cpp
     src/ui/BoardCanvas.cpp
     src/ui/BoardCanvas.h
     src/ui/BoardRenderer.h
