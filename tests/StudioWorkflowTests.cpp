@@ -132,6 +132,19 @@ private slots:
         QVERIFY(pt::gerberOutput(*s.snapshot(),1,true).bytes.isEmpty());
     }
 
+    void customGridAndPresetMacros() {
+        pt::StudioDocument board;
+        QCOMPARE(board.snap({123,456},1,-1,37),QPoint(111,444));
+        QCOMPARE(board.snap({123,456},1,-1,1),QPoint(123,456));
+        pt::StudioMacros macros, loaded;
+        QVERIFY(macros.bind(1,{"grid",{{"studioGrid",2},{"snapGridMil",37}}}).isEmpty());
+        QVERIFY(!macros.bind(2,{"zero",{{"snapGridMil",0}}}).isEmpty());
+        QVERIFY(!macros.bind(2,{"tooLarge",{{"snapGridMil",1001}}}).isEmpty());
+        QVERIFY(!macros.bind(2,{"index",{{"studioGrid",3}}}).isEmpty());
+        QVERIFY(loaded.load(macros.encode(),false).isEmpty());
+        QCOMPARE(loaded.bindings().value(1).steps.last().value,37);
+    }
+
     void commandMacroAllowlist() {
         pt::StudioMacros m,n;
         QVERIFY(m.bind(1,{"test",{{"studioWidth",32},{"studioLayer",5}}}).isEmpty());

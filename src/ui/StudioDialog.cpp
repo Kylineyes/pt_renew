@@ -77,6 +77,21 @@ public:
         ask->setObjectName(QStringLiteral("questionDelete"));
         ask->setChecked(m_questionDelete);
         form->addRow(ask);
+        auto* snap = new QSpinBox(&dialog);
+        snap->setObjectName(QStringLiteral("snapGridMil"));
+        snap->setRange(1, 1000);
+        snap->setValue(m_grid);
+        form->addRow(QStringLiteral("吸附网格 (mil)"), snap);
+        auto* spacing = new QSpinBox(&dialog);
+        spacing->setObjectName(QStringLiteral("visibleGridMil"));
+        spacing->setRange(0, 1000);
+        spacing->setSpecialValueText(QStringLiteral("跟随吸附网格"));
+        spacing->setValue(m_visibleGrid);
+        form->addRow(QStringLiteral("显示网格 (mil)"), spacing);
+        auto* show = new QCheckBox(QStringLiteral("显示网格线（间隔不足 5 像素时自动隐藏）"), &dialog);
+        show->setObjectName(QStringLiteral("showGridLines"));
+        show->setChecked(m_showGrid);
+        form->addRow(show);
         auto colors = m_colors;
         auto* target = new QComboBox(&dialog);
         target->setObjectName(QStringLiteral("colorTarget"));
@@ -118,6 +133,9 @@ public:
         m_colors = colors;
         m_autoPan = pan->isChecked();
         m_questionDelete = ask->isChecked();
+        m_showGrid = show->isChecked();
+        m_visibleGrid = spacing->value();
+        if (snap->value() != m_grid) emit snapGridRequested(snap->value());
         m_cursorStyle = style->currentIndex();
         endPan();
         update();
@@ -238,6 +256,7 @@ public:
     void fit() { m_view.fit(); viewChanged(); }
     void zoom(qreal factor) { m_view.zoomBy(factor); viewChanged(); }
 signals:
+    void snapGridRequested(int mil);
     void zoomChanged(qreal percent);
     void polylineRequested(QList<StudioVertex> path);
     void outlineRequested(QList<QPoint> points);
@@ -323,12 +342,18 @@ protected:
         painter.save();
         painter.setClipPath(perimeter);
         painter.setPen(QPen(layerColor(14), 1));
-        if (scale * m_grid >= 5) {
-            for (int x = 0; x <= m_document.width; x += m_grid) {
+        const int spacing = m_visibleGrid ? m_visibleGrid : m_grid;
+        const bool drawGrid = m_showGrid && scale * spacing >= 5;
+        if (drawGrid) {
+            const auto low = m_view.unproject(rect().bottomLeft());
+            const auto high = m_view.unproject(rect().topRight());
+            const int firstX = qMax(0, qFloor(low.x() / spacing) * spacing);
+            const int firstY = qMax(0, qFloor(low.y() / spacing) * spacing);
+            for (int x = firstX; x <= m_document.width && x <= high.x() + spacing; x += spacing) {
                 const auto px = board.left() + x * scale;
                 painter.drawLine(QPointF(px, board.top()), QPointF(px, board.bottom()));
             }
-            for (int y = 0; y <= m_document.height; y += m_grid) {
+            for (int y = firstY; y <= m_document.height && y <= high.y() + spacing; y += spacing) {
                 const auto py = board.bottom() - y * scale;
                 painter.drawLine(QPointF(board.left(), py), QPointF(board.right(), py));
             }
@@ -510,7 +535,9 @@ protected:
         }
         painter.fillRect(QRect(0, 0, width(), 28), palette().base());
         painter.setPen(palette().text().color());
-        QString caption = QStringLiteral("网格 %1 mil · Y 向上").arg(m_grid);
+        QString caption = QStringLiteral("吸附 %1 mil · %2 · Y 向上").arg(m_grid).arg(drawGrid
+            ? QStringLiteral("显示 %1 mil").arg(spacing)
+            : m_showGrid ? QStringLiteral("网格过密隐藏") : QStringLiteral("网格已关"));
         if (!m_path.isEmpty()) caption += QStringLiteral(" · 预览 %1 段（Enter 提交）").arg(m_path.size()-1);
         if (m_view.relative()) {
             const auto origin = m_view.project(m_view.origin());
@@ -666,6 +693,8 @@ private:
     QList<Pad> m_highlight;
     StudioDocument m_document;
     int m_layer = 1, m_grid = 100;
+    int m_visibleGrid = 0;
+    bool m_showGrid = true;
     bool m_routing = false;
     std::optional<QPoint> m_start, m_hover;
 };
@@ -858,6 +887,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(jump,&QPushButton::clicked,m_canvas,&StudioCanvas::jump);
     auto* settings = new QPushButton(QStringLiteral("画布设置"),this);
     settings->setObjectName(QStringLiteral("studioViewSettings"));
+    connect(m_canvas, &StudioCanvas::snapGridRequested, this, &StudioDialog::selectSnapGrid);
     connect(settings,&QPushButton::clicked,m_canvas,&StudioCanvas::settings);
     header->addWidget(settings);
     header->addWidget(jump);
@@ -1133,6 +1163,17 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(open, &QPushButton::clicked, this, &StudioDialog::openProject);
     connect(close, &QPushButton::clicked, this, &StudioDialog::reject);
     refresh();
+}
+
+void StudioDialog::selectSnapGrid(int mil) {
+    if (mil < 1 || mil > 1000) return;
+    auto* grid = findChild<QComboBox*>(QStringLiteral("studioGrid"));
+    int index = grid->findData(mil);
+    if (index < 0) {
+        index = grid->count();
+        grid->addItem(QStringLiteral("网格 %1 mil").arg(mil), mil);
+    }
+    grid->setCurrentIndex(index);
 }
 
 void StudioDialog::syncNetwork(bool newProject) {
