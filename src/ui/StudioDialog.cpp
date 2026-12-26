@@ -83,6 +83,11 @@ protected:
             }
         }
         const auto map = [&](QPoint p) { return QPointF(board.left() + p.x() * scale, board.bottom() - p.y() * scale); };
+        for (const auto& z : m_document.zones) {
+            if (z.layer != m_layer) continue;
+            painter.fillRect(QRectF(map(z.low), map(z.high)).normalized(),
+                             z.layer == 1 ? QColor(225, 95, 72, 175) : QColor(82, 158, 239, 175));
+        }
         for (const auto& track : m_document.tracks) {
             if (track.layer != m_layer) continue;
             painter.setPen(QPen(track.layer == 1 ? QColor(225, 95, 72) : QColor(82, 158, 239), qMax<qreal>(2, track.width * scale)));
@@ -200,6 +205,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(rotate, &QPushButton::clicked, this, [editPart] { editPart(PartAction::Rotate); });
     connect(remove, &QPushButton::clicked, this, [editPart] { editPart(PartAction::Remove); });
     tool->addItem(QStringLiteral("直角布线"));
+    tool->addItem(QStringLiteral("矩形铜区"));
     auto* grid = new QComboBox(this);
     grid->setObjectName(QStringLiteral("studioGrid"));
     for (const int g : {100, 50, 25}) grid->addItem(QStringLiteral("网格 %1 mil").arg(g), g);
@@ -252,10 +258,11 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     connect(m_canvas, &StudioCanvas::pointPicked, this, [=](QPoint point) {
         QString error;
-        if (tool->currentIndex() == 0 || tool->currentIndex() == 5) {
+        if (tool->currentIndex() == 0 || tool->currentIndex() == 5 || tool->currentIndex() == 6) {
             if (!m_start) { m_start = point; refresh(); return; }
             const auto layer = m_layer->currentData().toInt();
-            if (tool->currentIndex() == 5) m_session.addRoute(*m_start, point, m_trackWidth->value(), layer, &error);
+            if (tool->currentIndex() == 6) m_session.addZone(*m_start, point, layer, &error);
+            else if (tool->currentIndex() == 5) m_session.addRoute(*m_start, point, m_trackWidth->value(), layer, &error);
             else m_session.addTrack(*m_start, point, m_trackWidth->value(), layer, &error);
         } else if (tool->currentIndex() == 3) {
             m_session.addPart(point, &error);
@@ -300,7 +307,8 @@ void StudioDialog::refresh() {
     m_status->setText(QStringLiteral("独立画板 · %1 × %2 mil · %3 条自由走线 · 修订 %4 · %5")
         .arg(m_session.document().width).arg(m_session.document().height).arg(m_session.document().tracks.size())
         .arg(m_session.revision()).arg(m_session.dirty() ? QStringLiteral("未保存") : QStringLiteral("无未保存修改")));
-    m_status->setText(m_status->text() + QStringLiteral(" · 通孔 %1").arg(m_session.document().holes.size()));
+    m_status->setText(m_status->text() + QStringLiteral(" · 通孔 %1 · 铜区 %2")
+        .arg(m_session.document().holes.size()).arg(m_session.document().zones.size()));
     findChild<QPushButton*>(QStringLiteral("studioUndo"))->setEnabled(m_session.canUndo());
     findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());
 }

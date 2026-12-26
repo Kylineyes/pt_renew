@@ -98,6 +98,14 @@ QString StudioDocument::validate() const {
         if (!fits(part.origin) || !fits(part.second())) return QStringLiteral("元件焊盘越界。");
     }
     QSet<quint64> ids;
+    if (zones.size() > 256) return QStringLiteral("矩形铜区上限为 256 个。");
+    for (const auto& z : zones) {
+        if (!z.id || ids.contains(z.id) || (z.layer != 1 && z.layer != 6)) return QStringLiteral("铜区身份或图层无效。");
+        ids.insert(z.id);
+        if (!inside(z.low, width, height) || !inside(z.high, width, height)
+            || z.low.x() >= z.high.x() || z.low.y() >= z.high.y())
+            return QStringLiteral("请在板内选取矩形的两个对角，宽高均须大于零。");
+    }
     if (holes.size() > 2048) return QStringLiteral("独立通孔总数超过 2048 个。");
     for (const auto& hole : holes) {
         if (!hole.id || ids.contains(hole.id)) return QStringLiteral("通孔身份无效。");
@@ -149,6 +157,10 @@ QByteArray StudioDocument::encode() const {
         result += "CP\r\n" + origin + " 80 80 1 30 0 13\r\n1\r\n";
         result += "CP\r\n" + xy(part.second()) + " 80 80 1 30 0 13\r\n2\r\nENDCOMP\r\n";
     }
+    for (const auto& z : zones) {
+        result += "FF\r\n" + QByteArray::number(z.low.x()) + ' ' + QByteArray::number(z.low.y()) + ' '
+            + QByteArray::number(z.high.x()) + ' ' + QByteArray::number(z.high.y()) + ' ' + QByteArray::number(z.layer) + "\r\n";
+    }
     result += "ENDPCB\r\n";
     return result;
 }
@@ -162,9 +174,9 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
     const auto read = LegacyPcbReader::parseWithLayout(bytes);
     if (!read.succeeded()) return fail(read.error);
     if (read.document->components.size() > 512
-        || !read.document->arcs.isEmpty() || !read.document->fills.isEmpty() || !read.document->texts.isEmpty()
+        || !read.document->arcs.isEmpty() || !read.document->texts.isEmpty()
         || read.document->embeddedNetlist || read.document->tracks.size() < 4)
-        return fail(QStringLiteral("仅支持独立画板的矩形框与自由 FT。") );
+        return fail(QStringLiteral("独立板图缺少板框或包含不支持的图元。"));
     const auto& records = read.layout.topLevelRecords;
     if (records.size() < 4 || records[0].tag != "FT" || records[1].tag != "FT"
         || records[2].tag != "FT" || records[3].tag != "FT")
@@ -209,6 +221,8 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
         result.parts.append(p);
         padIndex += 2;
     }
+    for (const auto& f : read.document->fills)
+        result.zones.append({f.rectangle.topLeft().toPoint(), f.rectangle.bottomRight().toPoint(), f.layer, id++});
     if (result.encode() != bytes) return fail(QStringLiteral("文件不是 PT Renew 独立画板规范编码。"));
     return result;
 }
@@ -299,6 +313,16 @@ bool StudioSession::addRoute(QPoint start, QPoint end, int width, int layer, QSt
     return true;
 }
 
+bool StudioSession::addZone(QPoint a, QPoint b, int layer, QString* error) {
+    auto candidate = m_document;
+    const QPoint low(qMin(a.x(), b.x()), qMin(a.y(), b.y()));
+    const QPoint high(qMax(a.x(), b.x()), qMax(a.y(), b.y()));
+    candidate.zones.append({low, high, layer, m_nextId});
+    if (!commit(std::move(candidate), error)) return false;
+    ++m_nextId;
+    return true;
+}
+
 bool StudioSession::undo() {
     if (!canUndo()) return false;
     m_document = m_history.at(m_position - 1).before;
@@ -325,7 +349,7 @@ bool StudioSession::load(const QByteArray& bytes, const QString& path, QString* 
     for (const auto& p : candidate->parts) m_nextPart = qMax(m_nextPart, p.number + 1);
     m_history.clear();
     m_position = 0;
-    m_nextId = quint64(m_document.tracks.size() + m_document.holes.size() + 1);
+    m_nextId = quint64(m_document.tracks.size() + m_document.holes.size() + m_document.zones.size() + 1);
     m_stateId = m_nextState++;
     m_savedState = m_stateId;
     m_path = path;
