@@ -1,5 +1,7 @@
 #include "geometry/CopperConnectivity.h"
 #include "geometry/StudioClearance.h"
+#include "application/StudioBoard.h"
+#include "io/NewFile.h"
 #include "application/BoardEditSession.h"
 #include "application/ComponentMovePreflight.h"
 #include "io/LegacyPcbWriter.h"
@@ -82,6 +84,28 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void projectReport() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({1500,500}));
+        auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n");
+        QVERIFY(net.succeeded());
+        QVERIFY(pt::designReportText(s.document(),*s.snapshot(),nullptr,{}).contains(QStringLiteral("未载入网表")));
+        QVERIFY(pt::designReportText(s.document(),*s.snapshot(),net.netlist.get(),{}).contains(QStringLiteral("仍分离 2")));
+        QVERIFY(s.addTrack({500,500},{800,500},12,1));
+        const auto text = pt::designReportText(s.document(),*s.snapshot(),net.netlist.get(),{});
+        QVERIFY(text.contains(QStringLiteral("明确跨网接触候选 1 组")));
+        QVERIFY(text.contains(net.netlist->sha256));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto file=dir.filePath("report.txt");
+        QVERIFY(pt::writeNewFile(file,"txt",text.toUtf8()).isEmpty());
+        QVERIFY(!pt::writeNewFile(file,"txt","replacement").isEmpty());
+        QVERIFY(!pt::writeNewFile(dir.filePath("CON.txt"),"txt","blocked").isEmpty());
+        QFile saved(file); QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(),text.toUtf8());
+    }
+
     void spacingChecks() {
         pt::SpacingRules rules;
         rules.gaps = {10,11,12,13,14,15};
