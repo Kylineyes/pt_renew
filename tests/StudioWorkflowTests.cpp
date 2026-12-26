@@ -542,6 +542,20 @@ private slots:
         QVERIFY(!s.moveItem(4,s.revision(),{100,100}));
     }
 
+    void relativeCoordinates() {
+        pt::StudioViewport view;
+        view.configure({0,0,600,400},{3000,2000});
+        const auto before=view.project({1200,400});
+        view.setOrigin({1300,100});
+        QCOMPARE(view.coordinates({1200,400}),QPoint(-100,300));
+        QCOMPARE(view.absolute({-100,300}),QPoint(1200,400));
+        QCOMPARE(view.project({1200,400}),before);
+        view.centerOn(view.absolute({-100,300}));
+        QCOMPARE(view.unproject({300,200}),QPointF(1200,400));
+        view.setRelative(false);
+        QCOMPARE(view.coordinates({1200,400}),QPoint(1200,400));
+    }
+
     void navigationKeepsBoardCoordinates() {
         pt::StudioViewport view;
         view.configure({0,0,600,400}, {3000,2000});
