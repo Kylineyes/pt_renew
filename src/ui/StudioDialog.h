@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/StudioBoard.h"
+#include "application/PadProfiles.h"
 #include "geometry/StudioClearance.h"
 #include <QDialog>
 
@@ -43,6 +44,9 @@ private:
     void editItem(qsizetype row, quint64 revision);
     void showProperties(qsizetype row, quint64 revision, StudioObject object);
     SpacingRules m_spacing;
+    PadProfiles m_profiles;
+    QString m_profileName;
+    bool managePads(std::optional<StudioHole> selected);
     void manageLibrary();
     void exportProject();
     void designReport();

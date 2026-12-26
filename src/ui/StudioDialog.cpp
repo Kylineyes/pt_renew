@@ -142,6 +142,12 @@ public:
         m_view.centerOn(p);
         viewChanged();
     }
+    std::optional<StudioHole> selectedPad() const {
+        if (m_hits.isEmpty()) return {};
+        const auto obj = m_document.item(m_hits.first());
+        if (obj) if (const auto* h=std::get_if<StudioHole>(&*obj); h && !h->via) return *h;
+        return {};
+    }
     void setBlockTool(bool on) { m_blockTool = on; }
     void setOutlineTool(bool active) {
         m_outlineTool = active;
@@ -921,6 +927,17 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tool->addItem(QStringLiteral("圆角布线"));
     tool->addItem(QStringLiteral("块操作"));
     tool->addItem(QStringLiteral("插入块"));
+    tool->addItem(QStringLiteral("模板焊盘"));
+    auto* profiles = new QPushButton(QStringLiteral("焊盘模板"),this);
+    profiles->setObjectName(QStringLiteral("studioProfiles"));
+    footer->addWidget(profiles);
+    connect(profiles,&QPushButton::clicked,this,[this,tool] {
+        if (!managePads(m_canvas->selectedPad())) return;
+        const auto pin = m_profiles.entries().value(m_profileName);
+        if (pin.layer!=13) m_layer->setCurrentIndex(m_layer->findData(pin.layer));
+        tool->setCurrentIndex(18);
+        m_status->setText(QStringLiteral("当前模板：") + m_profileName);
+    });
     auto* radius = new QSpinBox(this);
     radius->setObjectName(QStringLiteral("routeRadius"));
     radius->setPrefix(QStringLiteral("半径 "));
@@ -963,7 +980,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("水平、垂直或 45°；换层自动加孔。Backspace 退点，Enter 提交。"),
             QStringLiteral("选择圆角半径，依次点击起点和终点。红色折线表示半径不可用。"),
             QStringLiteral("选择两个对角，操作完整在框内或框外的图元。"),
-            QStringLiteral("点击插入块的左下角，然后选择 .ptblock 文件。")};
+            QStringLiteral("点击插入块的左下角，然后选择 .ptblock 文件。"),
+            QStringLiteral("单击放置当前焊盘模板。先点“焊盘模板”收录或载入。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不继承主窗口的板图或网表。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -1014,6 +1032,15 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     connect(m_canvas, &StudioCanvas::pointPicked, this, [=](QPoint point) {
         QString error;
+        if (tool->currentIndex() == 18) {
+            if (!m_profiles.entries().contains(m_profileName)) { m_status->setText(QStringLiteral("请先选择焊盘模板。")); return; }
+            auto pad=m_profiles.entries().value(m_profileName);
+            if (!pad.visibleOn(m_layer->currentData().toInt())) { m_status->setText(QStringLiteral("该贴片模板不属于当前铜层。")); return; }
+            pad.center=point;
+            if (m_session.addPad(pad,&error)) refresh();
+            else m_status->setText(error);
+            return;
+        }
         if (tool->currentIndex() == 17) {
             const auto revision = m_session.revision();
             const auto path = QFileDialog::getOpenFileName(this, QStringLiteral("插入块"), {}, QStringLiteral("PT Renew 块 (*.ptblock)"));
