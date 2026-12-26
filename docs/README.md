@@ -8,6 +8,7 @@
 
 | 想解决的问题 | 从这里开始 |
 | --- | --- |
+| 独立画板与后续对象边界如何划分？ | [板图与文件模型](topics/board.md#独立画板开发阶段015) · [v0.15 真实离屏验收](verification/product/studio-v0.15.md) |
 | PCB 如何解析、显示并保留原始字节？ | [板图与文件模型](topics/board.md) |
 | 菜单、按键、选择、定位和测量怎么工作？ | [交互与测量](topics/interaction.md) |
 | 哪些板能新增自由走线？如何撤销、另存和保护原件？ | [编辑与保存](topics/editing.md) |

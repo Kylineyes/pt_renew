@@ -1,0 +1,38 @@
+#pragma once
+
+#include "application/StudioBoard.h"
+#include <QDialog>
+
+class QComboBox;
+class QLabel;
+class QSpinBox;
+
+namespace pt {
+class StudioCanvas;
+
+class StudioDialog final : public QDialog {
+    Q_OBJECT
+public:
+    explicit StudioDialog(QWidget* parent = nullptr);
+public slots:
+    void reject() override;
+protected:
+    void closeEvent(QCloseEvent* event) override;
+private:
+    bool confirmDiscard();
+    bool m_confirmedClose = false;
+    void refresh();
+    void saveAs();
+    void openProject();
+    void updateBoardSize();
+    StudioSession m_session;
+    StudioCanvas* m_canvas = nullptr;
+    QSpinBox* m_width = nullptr;
+    QSpinBox* m_height = nullptr;
+    QSpinBox* m_trackWidth = nullptr;
+    QComboBox* m_layer = nullptr;
+    QLabel* m_status = nullptr;
+    std::optional<QPoint> m_start;
+};
+
+}

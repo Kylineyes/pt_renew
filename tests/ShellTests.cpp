@@ -105,6 +105,18 @@ private slots:
         QVERIFY(result.error.contains(QStringLiteral("64 MiB")));
     }
 
+    void independentStudioCommandIsAvailableWithoutOpeningBoard() {
+        pt::MainWindow window;
+        auto* action = window.findChild<QAction*>(QStringLiteral("file.studio"));
+        QVERIFY(action);
+        QVERIFY(action->isEnabled());
+        QCOMPARE(action->text(), QStringLiteral("新建独立画板项目(&I)…"));
+        QCOMPARE(action->shortcuts(), QList<QKeySequence>{QKeySequence(QStringLiteral("Ctrl+Alt+B"))});
+        QVERIFY(action->toolTip().contains(QStringLiteral("隔离")));
+        QCOMPARE(action->statusTip(), action->toolTip());
+        QVERIFY(!window.findChild<QAction*>(QStringLiteral("file.save"))->isEnabled());
+    }
+
     void unimplementedEditingCannotExecute() {
         pt::MainWindow window;
         for (const auto& menu : pt::commandCatalog()) {

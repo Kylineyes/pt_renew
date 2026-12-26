@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/board20/`：两 Pi 身份、分支见 043 状态行；同批续用。
+`.local-analysis/priority-one/board20/`：两 Pi 身份、分支见 043 状态行。用 gate.py 按 05-50 原 JSONL 完整路径续用，08-46 同 ID 异树记录不混用。v015-exe-12 收据事后补录且复跑覆盖，作废。
 
 <a id="history"></a>
 

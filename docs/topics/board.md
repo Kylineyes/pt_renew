@@ -51,6 +51,16 @@
 
 **读入、能改、能新增是三个条件。** [开发版新增策略](../../src/application/TrackCreationPolicy.cpp)重新核对原始字节和记录布局。能显示或移动已有自由线的板，不一定能通过新增检查。空行多、图元少的板也可能有显著解析开销，参见[自然加载分段计时](../verification/product/parallel-save-hardening-live.md#ex030-cli-natural-window)及[规模验证](../verification/product/editing-stability-windows.md#scale-results)。
 
+<a id="独立画板开发阶段015"></a>
+
+## 独立画板开发阶段（0.15）
+
+`StudioDocument` / `StudioSession` 以独立文档和历史实现单用户基础画板，不承接旧工作板的编辑会话。初始尺寸为 3000 × 2000 mil，尺寸范围 200–50000 mil；自有矩形框使用四段 layer 11、8 mil、七字段附加值 0 的 FT。自由线只允许 layer 1 / 6、1–200 mil、六字段 FT，线宽边界也必须位于板界内，最多 4096 条。读取器只接受与规范编码逐字节一致的独立 PCB；覆盖写入、已有路径、设备名和备用数据流均拒绝。Ctrl+Alt+B 在独立模态窗口打开，另存与重开不替换主工作文档或网表。保存点由单调状态身份表示，因此编辑分支即使字节相同，也不会错误命中废弃历史上的保存状态。该能力只覆盖基本自由走线和矩形边界，不包含焊盘、元件、布线算法或 DRC。
+
+本阶段由实际 Qt 离屏 `pt-renew.exe` 回归：顶/底层宽度线绘制、ESC 取消起点、撤销重做、两种关闭路径在取消后保留未保存内容、另存和重开；另核对父窗口文档／修订、NET 状态与实际打开后取消的 `file.save_as`，输入 SHA-256 前后相同。详见 [阶段验收记录](../verification/product/studio-v0.15.md#result)。这不表示 Windows 前景窗口或被动原生布局已验收。
+
+[项目能力概览](../../PROGRESS.md#implemented)。后续焊盘、封装、交互布线、铜区与检查仍按 EX-043 分阶段推进。
+
 ## 下一步怎样推进
 
 已有[原生单线保存与独立重开](../verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)的有限基准；其他图元与布局仍须分别比较字段、布局和显示。编辑与原字节保护见[编辑主题](editing.md)，字形见[原软件研究](legacy.md)。

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PtRenew VERSION 0.14.0 LANGUAGES CXX)
+project(PtRenew VERSION 0.15.0 LANGUAGES CXX)
 option(PT_RENEW_RELEASE_BUILD "构建固定能力范围的 Windows 发行候选" OFF)
 option(PT_RENEW_TRACK_CREATION "开放规范简单板的新建、单段与折线放置、端点编辑、换层、分段与框选编辑" ON)
 if(PT_RENEW_RELEASE_BUILD)
@@ -31,6 +31,8 @@ endif()
 include(CTest)
 
 add_library(pt_core STATIC
+    src/application/StudioBoard.h
+    src/application/StudioBoard.cpp
     src/application/BoardEditSession.h
     src/application/BoardEditSession.cpp
     src/application/TrackPlacementSession.h
@@ -86,6 +88,8 @@ add_library(pt_geometry STATIC
 target_link_libraries(pt_geometry PUBLIC pt_core Qt6::Gui)
 
 add_library(pt_ui STATIC
+    src/ui/StudioDialog.h
+    src/ui/StudioDialog.cpp
     src/ui/BoardCanvas.cpp
     src/ui/BoardCanvas.h
     src/ui/BoardRenderer.h
@@ -158,6 +162,22 @@ if(BUILD_TESTING)
         message(STATUS "未找到 Python 3：跳过覆盖模块、文字、钻孔研究工具及发行打包测试，Qt 应用构建不受影响。")
     endif()
     find_package(Qt6 6.12 REQUIRED COMPONENTS Test)
+    qt_add_executable(pt-studio-tests tests/StudioTests.cpp)
+    set_target_properties(pt-studio-tests PROPERTIES WIN32_EXECUTABLE FALSE)
+    target_link_libraries(pt-studio-tests PRIVATE pt_core Qt6::Test)
+    if(MSVC)
+        target_compile_options(pt-studio-tests PRIVATE /utf-8 /W4 /permissive-)
+    endif()
+    add_test(NAME pt-studio-tests COMMAND pt-studio-tests -o -,txt -o studio-test-results.txt,txt)
+    set_tests_properties(pt-studio-tests PROPERTIES TIMEOUT 60)
+    qt_add_executable(pt-studio-workflow-tests tests/StudioWorkflowTests.cpp)
+    set_target_properties(pt-studio-workflow-tests PROPERTIES WIN32_EXECUTABLE FALSE)
+    target_link_libraries(pt-studio-workflow-tests PRIVATE pt_core Qt6::Test)
+    if(MSVC)
+        target_compile_options(pt-studio-workflow-tests PRIVATE /utf-8 /W4 /permissive-)
+    endif()
+    add_test(NAME pt-studio-workflow-tests COMMAND pt-studio-workflow-tests -o -,txt -o studio-workflow-test-results.txt,txt)
+    set_tests_properties(pt-studio-workflow-tests PROPERTIES TIMEOUT 60)
     qt_add_executable(pt-pcb-check-tests tests/PcbCheckTests.cpp)
     set_target_properties(pt-pcb-check-tests PROPERTIES WIN32_EXECUTABLE FALSE)
     target_link_libraries(pt-pcb-check-tests PRIVATE Qt6::Core Qt6::Test)

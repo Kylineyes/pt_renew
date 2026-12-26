@@ -4,16 +4,19 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 
 [操作指南](docs/usage.md) · [菜单逐项对照](docs/topics/interaction.md#command-coverage) · [开放问题](docs/exploration-backlog.md) · [接手开发](HANDOFF.md)
 
+按 **Ctrl+Alt+B** 打开[独立画板](docs/topics/board.md#独立画板开发阶段015)。独立项目可另存为新 PCB，不改变旧工作板的编辑权限。源码标签与公开下载包分开管理。
+
 ## 按版本选择
 
 | 取得方式 | 查看、测量与受限铜分析 | 移动／删除自由走线、撤销重做、另存 | 新增自由走线 |
 | --- | --- | --- | --- |
+| 当前 0.15.0-dev 源码 | 独立矩形画板项目与顶底层受限走线；[真实 EXE 验收](docs/verification/product/studio-v0.15.md#result) | 独立历史、另存新 PCB 与重开 | 独立编辑器不扩展旧板可写范围 |
 | [公开下载 v0.11.0-alpha](docs/releases/v0.11.0-alpha.md) | 有 | 无 | 无 |
 | [0.12 标签](docs/releases/v0.12.0-alpha.md) | 有 | 有 | 用户入口禁用 |
 | [main 的 0.13 合并版](docs/releases/v0.13.0-alpha.md#merged) | 有 | 有 | 规范简单板可新建、放置、吸附 |
 | 0.14.0-dev 源码与 [0.14 候选](docs/releases/v0.14.0-alpha.md) | 有 | 有 | 同上，另支持[连续自由折线](docs/usage.md#polyline)、[端点编辑、拖动、顶底换层](docs/usage.md#track-endpoint)、[分段](docs/usage.md#split-track)和[框选移动、复制、合并及删除](docs/usage.md#block-move) |
 
-0.13 合并提交 `14981d6b` 已独立完成 Windows x64 打包、27 组测试及部署程序离屏验证，不是已发布标签。可按[开发环境](docs/qt-development.md#build-presets)构建。历史候选的 48 项窗口验收不覆盖后续版本。
+0.13 合并提交 `14981d6b` 已独立完成 Windows x64 打包、27 组测试及部署程序离屏验证，不是已发布标签。0.14 候选仍独立冻结；0.15 是当前开发工作区能力，不意味着改写 0.14 发布状态。可按[开发环境](docs/qt-development.md#build-presets)构建。历史候选的 48 项窗口验收不覆盖后续版本。
 
 <a id="implemented"></a>
 

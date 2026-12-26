@@ -1,0 +1,289 @@
+#include "ui/StudioDialog.h"
+#include "application/Version.h"
+
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPainter>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+namespace pt {
+
+class StudioCanvas final : public QWidget {
+    Q_OBJECT
+public:
+    explicit StudioCanvas(QWidget* parent = nullptr) : QWidget(parent) {
+        setObjectName(QStringLiteral("studioCanvas"));
+        setMinimumSize(520, 340);
+        setFocusPolicy(Qt::StrongFocus);
+        setMouseTracking(true);
+    }
+    void setDocument(const StudioDocument& document, int layer, std::optional<QPoint> start = {}) {
+        m_document = document;
+        m_layer = layer;
+        m_start = start;
+        update();
+    }
+    QPoint boardPoint(QPoint point) const {
+        const auto area = boardArea();
+        const qreal scale = qMin(area.width() / m_document.width, area.height() / m_document.height);
+        if (scale <= 0) return {};
+        const auto topLeft = area.center() - QPointF(m_document.width * scale, m_document.height * scale) / 2.0;
+        return {qBound(0, qRound((point.x() - topLeft.x()) / scale / 100.0) * 100, m_document.width),
+                qBound(0, qRound((topLeft.y() + m_document.height * scale - point.y()) / scale / 100.0) * 100, m_document.height)};
+    }
+signals:
+    void pointPicked(QPoint point);
+    void cancelRequested();
+protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_Escape) {
+            emit cancelRequested();
+            event->accept();
+            return;
+        }
+        QWidget::keyPressEvent(event);
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.fillRect(rect(), palette().base());
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto area = boardArea();
+        const qreal scale = qMin(area.width() / m_document.width, area.height() / m_document.height);
+        const auto size = QSizeF(m_document.width * scale, m_document.height * scale);
+        const QRectF board(area.center() - QPointF(size.width() / 2, size.height() / 2), size);
+        painter.fillRect(board, QColor(33, 38, 44));
+        painter.setPen(QPen(QColor(235, 215, 120), 1.4));
+        painter.drawRect(board);
+        painter.save();
+        painter.setClipRect(board);
+        painter.setPen(QPen(QColor(74, 80, 88), 1));
+        if (scale * 100 >= 8) {
+            for (int x = 0; x <= m_document.width; x += 100) {
+                const auto px = board.left() + x * scale;
+                painter.drawLine(QPointF(px, board.top()), QPointF(px, board.bottom()));
+            }
+            for (int y = 0; y <= m_document.height; y += 100) {
+                const auto py = board.bottom() - y * scale;
+                painter.drawLine(QPointF(board.left(), py), QPointF(board.right(), py));
+            }
+        }
+        const auto map = [&](QPoint p) { return QPointF(board.left() + p.x() * scale, board.bottom() - p.y() * scale); };
+        for (const auto& track : m_document.tracks) {
+            if (track.layer != m_layer) continue;
+            painter.setPen(QPen(track.layer == 1 ? QColor(225, 95, 72) : QColor(82, 158, 239), qMax<qreal>(2, track.width * scale)));
+            painter.drawLine(map(track.start), map(track.end));
+        }
+        if (m_start) {
+            painter.setPen(QPen(QColor(255, 220, 77), 2, Qt::DashLine));
+            painter.drawEllipse(map(*m_start), 5, 5);
+        }
+        painter.restore();
+        painter.setPen(QColor(220, 225, 232));
+        painter.drawText(board.adjusted(8, 6, -8, -6), Qt::AlignLeft | Qt::AlignTop,
+            QStringLiteral("独立画板 · 100 mil 网格 · %1 × %2 mil · Y 向上").arg(m_document.width).arg(m_document.height));
+    }
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() != Qt::LeftButton || m_document.width <= 0 || m_document.height <= 0) return;
+        emit pointPicked(boardPoint(event->position().toPoint()));
+    }
+private:
+    QRectF boardArea() const { return QRectF(rect()).adjusted(24, 30, -24, -24); }
+    StudioDocument m_document;
+    int m_layer = 1;
+    std::optional<QPoint> m_start;
+};
+
+StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
+    setObjectName(QStringLiteral("studioDialog"));
+    setWindowTitle(QStringLiteral("独立画板项目（v%1）").arg(QString::fromLatin1(ApplicationVersion)));
+    setModal(true);
+    resize(920, 720);
+    auto* layout = new QVBoxLayout(this);
+    auto* header = new QHBoxLayout;
+    auto* identity = new QLabel(QStringLiteral("独立项目 · PCB FILE 4"), this);
+    identity->setObjectName(QStringLiteral("studioIdentity"));
+    header->addWidget(identity);
+    auto* sizeLabel = new QLabel(QStringLiteral("画板尺寸 (mil)"), this);
+    header->addWidget(sizeLabel);
+    m_width = new QSpinBox(this);
+    m_width->setObjectName(QStringLiteral("studioBoardWidth"));
+    m_width->setRange(200, 50000);
+    m_width->setValue(3000);
+    header->addWidget(m_width);
+    m_height = new QSpinBox(this);
+    m_height->setObjectName(QStringLiteral("studioBoardHeight"));
+    m_height->setRange(200, 50000);
+    m_height->setValue(2000);
+    header->addWidget(m_height);
+    auto* resize = new QPushButton(QStringLiteral("应用尺寸"), this);
+    resize->setObjectName(QStringLiteral("studioResizeBoard"));
+    header->addWidget(resize);
+    header->addStretch(1);
+    layout->addLayout(header);
+    auto* tools = new QHBoxLayout;
+    auto* modeLabel = new QLabel(QStringLiteral("工具"), this);
+    tools->addWidget(modeLabel);
+    auto* line = new QPushButton(QStringLiteral("自由走线"), this);
+    line->setObjectName(QStringLiteral("studioTrace"));
+    line->setCheckable(true);
+    line->setChecked(true);
+    tools->addWidget(line);
+    auto* layerLabel = new QLabel(QStringLiteral("铜层"), this);
+    tools->addWidget(layerLabel);
+    m_layer = new QComboBox(this);
+    m_layer->setObjectName(QStringLiteral("studioLayer"));
+    m_layer->addItem(QStringLiteral("顶层铜"), 1);
+    m_layer->addItem(QStringLiteral("底层铜"), 6);
+    tools->addWidget(m_layer);
+    auto* widthLabel = new QLabel(QStringLiteral("线宽 (mil)"), this);
+    tools->addWidget(widthLabel);
+    m_trackWidth = new QSpinBox(this);
+    m_trackWidth->setObjectName(QStringLiteral("studioWidth"));
+    m_trackWidth->setRange(1, 200);
+    m_trackWidth->setValue(12);
+    tools->addWidget(m_trackWidth);
+    auto* undo = new QPushButton(QStringLiteral("撤销"), this);
+    undo->setObjectName(QStringLiteral("studioUndo"));
+    tools->addWidget(undo);
+    auto* redo = new QPushButton(QStringLiteral("重做"), this);
+    redo->setObjectName(QStringLiteral("studioRedo"));
+    tools->addWidget(redo);
+    tools->addStretch(1);
+    auto* save = new QPushButton(QStringLiteral("另存新 PCB…"), this);
+    save->setObjectName(QStringLiteral("studioSave"));
+    tools->addWidget(save);
+    auto* open = new QPushButton(QStringLiteral("打开独立板图…"), this);
+    open->setObjectName(QStringLiteral("studioOpen"));
+    tools->addWidget(open);
+    layout->addLayout(tools);
+    m_canvas = new StudioCanvas(this);
+    layout->addWidget(m_canvas, 1);
+    m_status = new QLabel(this);
+    m_status->setObjectName(QStringLiteral("studioStatus"));
+    m_status->setWordWrap(true);
+    layout->addWidget(m_status);
+    auto* footer = new QHBoxLayout;
+    footer->addWidget(new QLabel(QStringLiteral("左键加点：每两次点击新建一段；ESC 取消当前起点。实体应用边界：独立 PCB FILE 4 项目，不接入旧板元件、NET 或原编辑历史。"), this), 1);
+    auto* close = new QPushButton(QStringLiteral("关闭独立项目"), this);
+    close->setObjectName(QStringLiteral("studioClose"));
+    footer->addWidget(close);
+    layout->addLayout(footer);
+    connect(m_canvas, &StudioCanvas::cancelRequested, this, [this] {
+        m_start.reset();
+        refresh();
+    });
+    connect(m_canvas, &StudioCanvas::pointPicked, this, [this, line] (QPoint point) {
+        if (!line->isChecked()) return;
+        if (!m_start) { m_start = point; refresh(); return; }
+        QString error;
+        m_session.addTrack(*m_start, point, m_trackWidth->value(), m_layer->currentData().toInt(), &error);
+        m_start.reset();
+        refresh();
+        if (!error.isEmpty()) m_status->setText(error);
+    });
+    connect(line, &QPushButton::toggled, this, [this](bool active) {
+        if (!active) m_start.reset();
+        m_status->setToolTip(active ? QStringLiteral("点击起点，再点击终点；线段安全校验失败时整段拒绝。") : QString());
+        refresh();
+    });
+    connect(m_layer, &QComboBox::currentIndexChanged, this, [this] { refresh(); });
+    connect(m_trackWidth, &QSpinBox::valueChanged, this, [this] { refresh(); });
+    connect(resize, &QPushButton::clicked, this, &StudioDialog::updateBoardSize);
+    connect(undo, &QPushButton::clicked, this, [this] { m_session.undo(); refresh(); });
+    connect(redo, &QPushButton::clicked, this, [this] { m_session.redo(); refresh(); });
+    connect(save, &QPushButton::clicked, this, &StudioDialog::saveAs);
+    connect(open, &QPushButton::clicked, this, &StudioDialog::openProject);
+    connect(close, &QPushButton::clicked, this, &StudioDialog::reject);
+    refresh();
+}
+
+void StudioDialog::refresh() {
+    m_width->setValue(m_session.document().width);
+    m_height->setValue(m_session.document().height);
+    m_canvas->setDocument(m_session.document(), m_layer->currentData().toInt(), m_start);
+    m_status->setText(QStringLiteral("独立画板 · %1 × %2 mil · %3 条自由走线 · 修订 %4 · %5")
+        .arg(m_session.document().width).arg(m_session.document().height).arg(m_session.document().tracks.size())
+        .arg(m_session.revision()).arg(m_session.dirty() ? QStringLiteral("未保存") : QStringLiteral("无未保存修改")));
+    findChild<QPushButton*>(QStringLiteral("studioUndo"))->setEnabled(m_session.canUndo());
+    findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());
+}
+
+void StudioDialog::updateBoardSize() {
+    QString error;
+    m_start.reset();
+    m_session.resizeBoard(m_width->value(), m_height->value(), &error);
+    refresh();
+    if (!error.isEmpty()) m_status->setText(error);
+}
+
+void StudioDialog::saveAs() {
+    QFileDialog dialog(this, QStringLiteral("另存独立画板为新 PCB"), {}, QStringLiteral("PCB FILE 4 (*.pcb)"));
+    dialog.setObjectName(QStringLiteral("studioSaveDialog"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setFileMode(QFileDialog::AnyFile);
+    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return;
+    QString path = dialog.selectedFiles().first();
+    if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".pcb");
+    const auto error = m_session.saveAs(path);
+    refresh();
+    m_status->setText(error.isEmpty() ? m_status->text() + QStringLiteral(" · 已另存：") + QFileInfo(path).fileName() : error);
+}
+
+void StudioDialog::openProject() {
+    if (m_session.dirty()) {
+        m_status->setText(QStringLiteral("独立项目有未保存修改；请先另存，未保存内容保留在当前窗口。"));
+        return;
+    }
+    QFileDialog dialog(this, QStringLiteral("打开独立画板 PCB"), {}, QStringLiteral("PCB FILE 4 (*.pcb)"));
+    dialog.setObjectName(QStringLiteral("studioOpenDialog"));
+    dialog.setAcceptMode(QFileDialog::AcceptOpen);
+    dialog.setFileMode(QFileDialog::ExistingFile);
+    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return;
+    QString error;
+    if (!m_session.loadFile(dialog.selectedFiles().first(), &error)) {
+        m_status->setText(QStringLiteral("独立板图打开失败：") + error);
+        return;
+    }
+    m_start.reset();
+    refresh();
+    m_status->setText(m_status->text() + QStringLiteral(" · 已重开：") + QFileInfo(m_session.path()).fileName());
+}
+
+bool StudioDialog::confirmDiscard() {
+    if (!m_session.dirty()) return true;
+    QMessageBox prompt(QMessageBox::Warning, QStringLiteral("独立画板有未保存修改"),
+        QStringLiteral("关闭将放弃独立画板的未保存内容。主窗口当前工作副本不受影响。"), QMessageBox::Cancel, this);
+    auto* discard = prompt.addButton(QStringLiteral("放弃独立项目并关闭"), QMessageBox::DestructiveRole);
+    prompt.setDefaultButton(QMessageBox::Cancel);
+    prompt.exec();
+    return prompt.clickedButton() == discard;
+}
+
+void StudioDialog::reject() {
+    if (!m_confirmedClose && !confirmDiscard()) return;
+    m_confirmedClose = false;
+    QDialog::reject();
+}
+
+void StudioDialog::closeEvent(QCloseEvent* event) {
+    if (m_session.dirty() && !confirmDiscard()) {
+        event->ignore();
+        return;
+    }
+    m_confirmedClose = true;
+    QDialog::closeEvent(event);
+    m_confirmedClose = false;
+}
+
+}
+#include "StudioDialog.moc"

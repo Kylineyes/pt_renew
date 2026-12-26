@@ -11,6 +11,7 @@
 #include "ui/ComponentBrowser.h"
 #include "ui/ComponentPreviewDialog.h"
 #include "ui/LibraryBrowser.h"
+#include "ui/StudioDialog.h"
 #include "ui/NetlistBrowser.h"
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
@@ -619,6 +620,9 @@ void MainWindow::createMenus() {
                 if (!command.implemented) {
                     action->setText(command.text + QStringLiteral("（未实现）"));
                     action->setToolTip(QStringLiteral("已保留命令入口，当前阶段尚未实现此业务。"));
+                } else if (command.id == QStringLiteral("file.studio")) {
+                    action->setToolTip(QStringLiteral("打开与当前板图、网表和编辑历史隔离的独立画板项目。"));
+                    action->setStatusTip(action->toolTip());
                 }
                 connect(action, &QAction::triggered, this, [this, id = command.id] { executeCommand(id); });
                 m_actions.insert(command.id, action);
@@ -647,6 +651,14 @@ bool MainWindow::isCurrent(const FileState& state) const {
 }
 
 void MainWindow::executeCommand(const QString& id) {
+    if (id == QStringLiteral("file.studio")) {
+        if (m_loading || m_confirmingDiscard || m_libraryBrowser->isActiveWindow() || QApplication::activeModalWidget()) return;
+        emit commandInvoked(id);
+        if (m_loading || m_confirmingDiscard || QApplication::activeModalWidget()) return;
+        StudioDialog dialog(this);
+        dialog.exec();
+        return;
+    }
     const bool newBoard = id == QStringLiteral("file.new");
     if (newBoard && (!trackPlacementUserEntryAvailable() || m_loading || m_confirmingDiscard
         || m_libraryBrowser->isActiveWindow() || QApplication::activeModalWidget())) return;
