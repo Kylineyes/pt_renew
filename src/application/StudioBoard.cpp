@@ -353,6 +353,14 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
 }
 
 StudioSession::StudioSession() = default;
+std::shared_ptr<const BoardDocument> StudioSession::snapshot() const {
+    const auto result = LegacyPcbReader::parse(m_document.encode());
+    if (!result.succeeded()) return {};
+    auto board = std::make_shared<BoardDocument>(*result.document);
+    board->workingRevision = m_revision;
+    return board;
+}
+
 bool StudioSession::dirty() const { return m_stateId != m_savedState; }
 void StudioSession::advance() { ++m_revision; }
 

@@ -9,6 +9,7 @@ class QSpinBox;
 
 namespace pt {
 class StudioCanvas;
+class NetlistBrowser;
 
 class StudioDialog final : public QDialog {
     Q_OBJECT
@@ -30,6 +31,9 @@ private:
     void inspectProject();
     void updateBoardSize();
     StudioSession m_session;
+    NetlistBrowser* m_network = nullptr;
+    std::shared_ptr<const BoardDocument> m_netBoard;
+    void syncNetwork(bool newProject = false);
     StudioCanvas* m_canvas = nullptr;
     QSpinBox* m_width = nullptr;
     QSpinBox* m_height = nullptr;

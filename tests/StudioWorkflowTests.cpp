@@ -1,5 +1,7 @@
 #include "application/StudioBoard.h"
 #include "ui/StudioViewport.h"
+#include "application/NetlistMapping.h"
+#include "io/LegacyNetlistReader.h"
 
 #include <QFile>
 #include <QTemporaryDir>
@@ -61,6 +63,29 @@ private slots:
         QVERIFY(!session.load(bytes));
         QCOMPARE(session.revision(), revision);
         QVERIFY(!session.dirty());
+    }
+
+    void projectNetworkSnapshot() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        const auto net = pt::LegacyNetlistReader::parse("(\nSIG\nR1-1\nR1-2\n)\n");
+        QVERIFY(net.succeeded());
+        const auto first = s.snapshot();
+        QVERIFY(first);
+        QCOMPARE(first->workingRevision,s.revision());
+        QCOMPARE(pt::mapNetlist(*net.netlist,first.get()).resolved,2);
+        QVERIFY(s.editPart(1,pt::PartAction::Move,{800,700}));
+        QCOMPARE(s.snapshot()->pads.first().center,QPointF(800,700));
+        QCOMPARE(first->pads.first().center,QPointF(500,500));
+        QVERIFY(s.editPart(1,pt::PartAction::Remove));
+        QCOMPARE(pt::mapNetlist(*net.netlist,s.snapshot().get()).missing,2);
+        QVERIFY(s.undo());
+        const auto bad = pt::LegacyNetlistReader::parse("(\nSIG\nR1-1\nR1-2\n)\n(\nGND\nR1-1\n)\n");
+        QVERIFY(bad.succeeded());
+        const auto conflict = pt::mapNetlist(*bad.netlist,s.snapshot().get());
+        QCOMPARE(conflict.conflicting,2);
+        QCOMPARE(conflict.nets.first().uniquePads.size(),1);
+        QVERIFY(!s.document().encode().contains("NETDEF"));
     }
 
     void keepout() {

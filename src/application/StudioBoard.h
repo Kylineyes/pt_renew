@@ -125,6 +125,7 @@ public:
     bool editPart(int number, PartAction action, QPoint origin = {}, QString* error = nullptr);
     StudioSession();
 
+    std::shared_ptr<const BoardDocument> snapshot() const;
     const StudioDocument& document() const { return m_document; }
     const QString& path() const { return m_path; }
     quint64 revision() const { return m_revision; }
