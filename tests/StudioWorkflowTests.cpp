@@ -63,6 +63,29 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void quadrantArcs() {
+        pt::StudioSession s;
+        QVERIFY(!s.addArc({{100,100},200,15,12,1}));
+        QVERIFY(!s.addArc({{100,100},200,0,12,1}));
+        QVERIFY(s.addArc({{100,100},200,1,12,1}));
+        QVERIFY(s.document().hits({100,100},1,0).isEmpty());
+        QVERIFY(s.document().hits({-100,100},1,0).isEmpty());
+        QCOMPARE(s.document().hits({100,300},1,0).size(),1);
+        QCOMPARE(s.document().hits({100,300},6,0).size(),0);
+        QVERIFY(s.moveItem(0,s.revision(),{500,500}));
+        QVERIFY(s.replaceItem(0,s.revision(),pt::StudioArc{{600,600},200,10,6,13}));
+        QCOMPARE(s.document().inspect().violations,1);
+        const auto bytes = s.document().encode();
+        QVERIFY(bytes.endsWith("FA\r\n600 600 200 10 6 13\r\nENDPCB\r\n"));
+        QVERIFY(s.load(bytes));
+        QCOMPARE(s.document().hits({400,600},6,0).size(),1);
+        QVERIFY(s.addTrack({100,100},{300,300},10,1));
+        QVERIFY(s.removeItem(1,s.revision()));
+        QVERIFY(s.document().arcs.isEmpty());
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().arcs.first().quadrants,10);
+    }
+
     void surfacePads() {
         pt::StudioSession s;
         for (int shape = 1; shape <= 4; ++shape) {

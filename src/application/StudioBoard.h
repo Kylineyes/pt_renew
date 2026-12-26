@@ -51,9 +51,20 @@ struct StudioInspection {
     int violations = 0;
 };
 
-using StudioObject = std::variant<StudioItem, StudioHole, StudioPart, StudioZone>;
+struct Arc;
+struct StudioArc {
+    QPoint center;
+    int radius, quadrants, width, layer;
+    quint64 id = 0;
+    QRectF bounds() const;
+    Arc arc() const;
+};
+
+using StudioObject = std::variant<StudioItem, StudioHole, StudioPart, StudioZone, StudioArc>;
 
 struct StudioDocument {
+    QList<StudioArc> arcs;
+    qsizetype firstArc() const { return tracks.size() + holes.size() + parts.size() + zones.size(); }
     std::optional<StudioObject> item(qsizetype row) const;
     StudioInspection inspect() const;
     QList<qsizetype> hits(QPointF point, int layer, double tolerance) const;
@@ -88,6 +99,7 @@ public:
     bool canRedo() const { return m_position < m_history.size(); }
     bool resizeBoard(int width, int height, QString* error = nullptr);
     bool addTrack(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
+    bool addArc(StudioArc arc, QString* error = nullptr);
     bool addPad(StudioHole pad, QString* error = nullptr);
     bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
     bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
