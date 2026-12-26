@@ -81,6 +81,30 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void dynamicAirwires() {
+        auto b = board();
+        auto nets = netlist();
+        auto plan = pt::planAirwires(b,nets);
+        QCOMPARE(plan.edges.size(),1);
+        QCOMPARE(plan.edges.first().a,0);
+        QCOMPARE(plan.edges.first().b,1);
+        b.tracks.append({{0,0},{200,0},12,1,{}});
+        QVERIFY(pt::planAirwires(b,nets).edges.isEmpty());
+        b.components.append({QStringLiteral("U3"),{},{},{},0});
+        b.pads.append({{300,0},40,40,2,0,1,1,QStringLiteral("1"),{0,2}});
+        nets.nets[0].nodes.append({QStringLiteral("U3-1"),3});
+        plan = pt::planAirwires(b,nets);
+        QCOMPARE(plan.edges.size(),1);
+        QCOMPARE(plan.edges.first().a,1);
+        QCOMPARE(plan.edges.first().b,2);
+        nets.nets[0].nodes.append({QStringLiteral("MISSING"),4});
+        plan = pt::planAirwires(b,nets);
+        QVERIFY(plan.edges.isEmpty());
+        QCOMPARE(plan.skipped,1);
+        nets.nets[0].nodes.removeLast();
+        b.pads[1].shape=4;
+        QVERIFY(!pt::planAirwires(b,nets).error.isEmpty());
+    }
     void layoutCopperComparesCombinedChangesAfterTrackDeletion() {
         const auto parseLayout = [](const std::array<int, 4>& centers, bool withTrack) {
             QByteArray bytes = "PCB FILE 4\n";

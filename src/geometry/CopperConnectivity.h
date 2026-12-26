@@ -4,6 +4,17 @@
 
 namespace pt {
 
+enum class WireBias { Shortest, Horizontal, Vertical };
+struct Airwire {
+    qsizetype a, b, net;
+};
+struct AirwirePlan {
+    QList<Airwire> edges;
+    QString error;
+    qsizetype skipped = 0;
+};
+AirwirePlan planAirwires(const BoardDocument& board, const Netlist& netlist, WireBias bias = WireBias::Shortest);
+
 enum class CopperNetState { Connected, Separated, Indeterminate };
 struct CopperNetResult {
     QString name;
