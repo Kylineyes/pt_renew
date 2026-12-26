@@ -62,6 +62,24 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void solidZone() {
+        pt::StudioSession s;
+        QVERIFY(!s.addZone({100,100}, {100,200}, 1));
+        QVERIFY(!s.addZone({100,100}, {200,200}, 11));
+        QVERIFY(!s.addZone({100,100}, {3001,200}, 6));
+        QVERIFY(s.addZone({400,500}, {100,200}, 6));
+        const auto bytes = s.document().encode();
+        QVERIFY(bytes.endsWith("FF\r\n100 200 400 500 6\r\nENDPCB\r\n"));
+        QVERIFY(s.undo());
+        QVERIFY(s.document().zones.isEmpty());
+        QVERIFY(s.redo());
+        QVERIFY(!s.resizeBoard(399, 800));
+        QVERIFY(s.load(bytes));
+        QVERIFY(s.addHole({400, 300}, 60, 20, true));
+        QVERIFY(s.addZone({400,500}, {100,200}, 1));
+        QVERIFY(pt::StudioDocument::decode(s.document().encode()));
+    }
+
     void routeAndSnap() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({120,120}, {500,120}, 12, 1));

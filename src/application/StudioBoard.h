@@ -29,7 +29,14 @@ struct StudioPart {
     QPoint second() const;
 };
 
+struct StudioZone {
+    QPoint low, high;
+    int layer;
+    quint64 id;
+};
+
 struct StudioDocument {
+    QList<StudioZone> zones;
     QList<StudioPart> parts;
     QList<StudioHole> holes;
     int width = 3000, height = 2000;
@@ -61,6 +68,7 @@ public:
     bool addTrack(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
     bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
+    bool addZone(QPoint a, QPoint b, int layer, QString* error = nullptr);
     bool undo();
     bool redo();
     bool load(const QByteArray& bytes, const QString& path = {}, QString* error = nullptr);
