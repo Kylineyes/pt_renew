@@ -1,5 +1,8 @@
 #include "ui/StudioDialog.h"
 #include "io/NewFile.h"
+#include "io/StudioCatalog.h"
+#include <QCheckBox>
+#include <QLineEdit>
 #include <QFileDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -79,6 +82,40 @@ void StudioDialog::editBlock(QRectF area) {
     summary->setObjectName(QStringLiteral("blockSummary"));
     form->addRow(summary);
     form->addRow(new QLabel(QStringLiteral("跨界对象不处理。整块移动不牵引框外走线。副本使用新位号，不复制网络。"), &dialog));
+    auto* makeLib = new QPushButton(QStringLiteral("框内制成新 LIB…"),&dialog);
+    makeLib->setObjectName(QStringLiteral("makeLibrary"));
+    form->addRow(makeLib);
+    connect(makeLib,&QPushButton::clicked,&dialog,[&] {
+        QDialog options(&dialog);
+        options.setWindowTitle(QStringLiteral("新建自定义封装库"));
+        options.setObjectName(QStringLiteral("newCatalog"));
+        auto* fields = new QFormLayout(&options);
+        auto* name = new QLineEdit(&options);
+        name->setObjectName(QStringLiteral("footprintName"));
+        fields->addRow(QStringLiteral("封装名"),name);
+        auto* numbering = new QCheckBox(QStringLiteral("按清单顺序从 1 自动编号"),&options);
+        fields->addRow(numbering);
+        auto* notice = new QLabel(QStringLiteral("提取全部层框内焊盘；线、弧及填充转为顶层丝印，不作为铜。"),&options);
+        notice->setWordWrap(true);
+        fields->addRow(notice);
+        auto* error = new QLabel(&options);
+        error->setTextFormat(Qt::PlainText);
+        fields->addRow(error);
+        auto* save = new QPushButton(QStringLiteral("确认转换并另存新库…"),&options);
+        save->setObjectName(QStringLiteral("saveNewCatalog"));
+        fields->addRow(save);
+        connect(save,&QPushButton::clicked,&options,[&] {
+            const auto output = footprintFromBlock(m_session.document(),area,name->text(),numbering->isChecked());
+            if (!output.error.isEmpty()) { error->setText(output.error); return; }
+            auto path = QFileDialog::getSaveFileName(&options,QStringLiteral("新建封装库"),{},QStringLiteral("封装库 (*.lib)"));
+            if (path.isEmpty() || revision != m_session.revision()) return;
+            if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".lib");
+            const auto reason = writeNewFile(path,QStringLiteral("lib"),output.bytes);
+            if (reason.isEmpty()) options.accept();
+            else error->setText(reason);
+        });
+        if (options.exec()==QDialog::Accepted) dialog.accept();
+    });
     auto* exportBlock = new QPushButton(QStringLiteral("另存框内块…"),&dialog);
     exportBlock->setObjectName(QStringLiteral("exportBlock"));
     form->addRow(exportBlock);
