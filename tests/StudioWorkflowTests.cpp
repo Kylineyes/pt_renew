@@ -227,6 +227,22 @@ private slots:
         QVERIFY(!pt::drillOutput(*s.snapshot(),true,false).error.isEmpty());
     }
 
+    void staleDeleteAfterRowShift() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        const auto before = s.revision();
+        QVERIFY(s.addTrack({200,100},{700,100},12,1));
+        QVERIFY(!s.removeItem(0,before));
+        QCOMPARE(s.deletedCount(),0);
+        QCOMPARE(s.document().tracks.size(),1);
+        QVERIFY(s.removeItem(1,s.revision()));
+        QVERIFY(s.document().parts.isEmpty());
+        QCOMPARE(s.deletedCount(),1);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().parts.first().number,1);
+        QCOMPARE(s.deletedCount(),0);
+    }
+
     void recoverDeletedObjects() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));

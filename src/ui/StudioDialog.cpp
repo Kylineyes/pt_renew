@@ -58,6 +58,7 @@ public:
             update();
         });
     }
+    bool questionDelete() const { return m_questionDelete; }
     void settings() {
         QDialog dialog(this);
         dialog.setWindowTitle(QStringLiteral("画布设置"));
@@ -72,6 +73,10 @@ public:
         pan->setObjectName(QStringLiteral("autoPan"));
         pan->setChecked(m_autoPan);
         form->addRow(pan);
+        auto* ask = new QCheckBox(QStringLiteral("删除单个对象前询问"), &dialog);
+        ask->setObjectName(QStringLiteral("questionDelete"));
+        ask->setChecked(m_questionDelete);
+        form->addRow(ask);
         auto colors = m_colors;
         auto* target = new QComboBox(&dialog);
         target->setObjectName(QStringLiteral("colorTarget"));
@@ -112,6 +117,7 @@ public:
         if (dialog.exec()!=QDialog::Accepted) return;
         m_colors = colors;
         m_autoPan = pan->isChecked();
+        m_questionDelete = ask->isChecked();
         m_cursorStyle = style->currentIndex();
         endPan();
         update();
@@ -637,6 +643,7 @@ private:
     QTimer m_scroll;
     QPoint m_pointer;
     bool m_autoPan = false;
+    bool m_questionDelete = false;
     int m_cursorStyle = 0;
     void endPan() {
         m_scroll.stop();
@@ -756,15 +763,19 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         if (m_session.explodePart(number,&error)) { m_start.reset(); refresh(); }
         else m_status->setText(error);
     });
-    const auto editPart = [this](PartAction action) {
+    connect(rotate, &QPushButton::clicked, this, [this] {
         m_start.reset();
         QString error;
-        m_session.editPart(m_parts->currentData().toInt(), action, {}, &error);
+        m_session.editPart(m_parts->currentData().toInt(), PartAction::Rotate, {}, &error);
         refresh();
         if (!error.isEmpty()) m_status->setText(error);
-    };
-    connect(rotate, &QPushButton::clicked, this, [editPart] { editPart(PartAction::Rotate); });
-    connect(remove, &QPushButton::clicked, this, [editPart] { editPart(PartAction::Remove); });
+    });
+    connect(remove, &QPushButton::clicked, this, [this] {
+        const auto& doc = m_session.document();
+        const int index = m_parts->currentIndex();
+        if (index < 0 || index >= doc.parts.size() || doc.parts.at(index).number != m_parts->currentData().toInt()) return;
+        deleteItem(doc.tracks.size() + doc.holes.size() + index, m_session.revision());
+    });
     tool->addItem(QStringLiteral("直角布线"));
     tool->addItem(QStringLiteral("矩形铜区"));
     auto* grid = new QComboBox(this);
@@ -1104,9 +1115,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         if (m_session.moveItem(row, revision, delta, &error)) refresh();
         else if (!error.isEmpty()) m_status->setText(error);
     });
-    connect(m_canvas, &StudioCanvas::deleteRequested, this, [this](qsizetype row, quint64 revision) {
-        if (m_session.removeItem(row, revision)) refresh();
-    });
+    connect(m_canvas, &StudioCanvas::deleteRequested, this, &StudioDialog::deleteItem);
     const auto changeTool = [=] {
         m_start.reset();
         m_canvas->setBlockTool(tool->currentIndex() == 16);
@@ -1326,10 +1335,37 @@ void StudioDialog::inspectProject() {
     connect(back, &QPushButton::clicked, &dialog, &QDialog::reject);
     actions->addWidget(back);
     layout->addLayout(actions);
-    if (dialog.exec() == QDialog::Accepted && m_session.removeItem(items->currentRow(), revision)) {
-        m_start.reset();
-        refresh();
+    if (dialog.exec() == QDialog::Accepted) deleteItem(items->currentRow(), revision);
+}
+
+void StudioDialog::deleteItem(qsizetype row, quint64 revision) {
+    if (revision != m_session.revision()) return;
+    if (m_canvas->questionDelete()) {
+        const auto object = m_session.document().item(row);
+        if (!object) return;
+        QString target;
+        if (const auto* part = std::get_if<StudioPart>(&*object)) target = QStringLiteral("元件 ") + part->designator();
+        else if (const auto* pad = std::get_if<StudioHole>(&*object)) target = pad->via ? QStringLiteral("过孔") : QStringLiteral("焊盘 ") + pad->name;
+        else if (const auto* zone = std::get_if<StudioZone>(&*object)) target = zone->layer == 12 ? QStringLiteral("禁布区") : QStringLiteral("矩形填充");
+        else if (const auto* text = std::get_if<StudioText>(&*object)) target = QStringLiteral("文字 ") + text->value;
+        else target = std::holds_alternative<StudioArc>(*object) ? QStringLiteral("圆弧") : QStringLiteral("线段");
+        const auto center = m_session.document().itemBounds(row).center();
+        QMessageBox confirm(QMessageBox::Question, QStringLiteral("确认删除"),
+            QStringLiteral("删除清单第 %1 项：%2？").arg(row + 1).arg(target), QMessageBox::Yes | QMessageBox::Cancel, this);
+        confirm.setObjectName(QStringLiteral("studioDeleteConfirm"));
+        confirm.setTextFormat(Qt::PlainText);
+        confirm.setInformativeText(QStringLiteral("外框中心 (%1, %2) mil，可撤销。").arg(center.x()).arg(center.y()));
+        confirm.button(QMessageBox::Yes)->setText(QStringLiteral("删除"));
+        confirm.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+        confirm.setDefaultButton(QMessageBox::Cancel);
+        if (confirm.exec() != QMessageBox::Yes) return;
     }
+    if (!m_session.removeItem(row, revision)) {
+        m_status->setText(QStringLiteral("无法删除该对象，请重新选择。"));
+        return;
+    }
+    m_start.reset();
+    refresh();
 }
 
 void StudioDialog::updateBoardSize() {
