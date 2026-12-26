@@ -925,6 +925,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     m_wireStatus->setWordWrap(true);
     auto* populate = new QPushButton(QStringLiteral("按网表排件…"),wireBar);
     populate->setObjectName(QStringLiteral("studioPopulate"));
+    auto* generate = new QPushButton(QStringLiteral("从铜生成 NET…"), wireBar);
+    generate->setObjectName(QStringLiteral("studioDeriveNet"));
+    wireLayout->addWidget(generate);
+    connect(generate, &QPushButton::clicked, this, &StudioDialog::generateNetlist);
     wireLayout->addWidget(populate);
     auto* route = new QPushButton(QStringLiteral("自动布线…"),wireBar);
     route->setObjectName(QStringLiteral("studioRouter"));
