@@ -90,6 +90,21 @@ private slots:
         QVERIFY(!s.document().encode().contains("NETDEF"));
     }
 
+    void dxfDraft() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({100,100},{1100,100},12,1));
+        QVERIFY(s.addText({{1000,800},QStringLiteral("TEST"),60,1,8,8,true}));
+        QVERIFY(s.addPad({{200,500},100,0,false,0,50,1,6}));
+        const auto board=s.snapshot();
+        const auto bytes=pt::dxfOutput(*board,true).bytes;
+        QVERIFY(bytes.contains("$INSUNITS\r\n70\r\n4\r\n"));
+        QVERIFY(bytes.contains("8\r\nT\r\n100\r\nAcDbLine\r\n10\r\n2.5400000"));
+        QVERIFY(bytes.contains("8\r\nM\r\n100\r\nAcDbText"));
+        QVERIFY(bytes.contains("50\r\n270\r\n71\r\n2\r\n"));
+        QCOMPARE(bytes.count("\r\nARC\r\n"),4);
+        QVERIFY(pt::dxfOutput(*board,false).bytes.contains("$INSUNITS\r\n70\r\n1\r\n"));
+    }
+
     void positiveGerberLayers() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({100,100},{1100,100},12,1));
