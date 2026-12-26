@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/StudioBoard.h"
+#include "geometry/StudioClearance.h"
 #include <QDialog>
 
 class QComboBox;
@@ -29,6 +30,8 @@ private:
     void placeLibraryPart(QPoint point);
     void editItem(qsizetype row, quint64 revision);
     void showProperties(qsizetype row, quint64 revision, StudioObject object);
+    SpacingRules m_spacing;
+    void inspectSpacingRules();
     void inspectProject();
     void updateBoardSize();
     StudioSession m_session;
