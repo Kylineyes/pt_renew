@@ -23,7 +23,10 @@
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
+#include <QSortFilterProxyModel>
+#include <QStandardItemModel>
 #include <QPlainTextEdit>
 #include <QMessageBox>
 #include <QPainter>
@@ -196,12 +199,21 @@ public:
         return m_document.snap(raw, m_layer, m_routing ? qBound(5, qRound(9 / m_view.scale()), 60) : -1, m_grid);
     }
     void resetOrigin() { m_view.setOrigin({}); m_view.setRelative(false); update(); }
-    void jump() {
+    void jump(NetlistBrowser* network, std::shared_ptr<const BoardDocument> board) {
         QDialog dialog(this);
         dialog.setObjectName(QStringLiteral("studioJump"));
+        const auto active = network->activeFor(board.get());
+        connect(network, &NetlistBrowser::activeNetlistChanged, &dialog, &QDialog::reject);
         dialog.setWindowTitle(QStringLiteral("跳转 · mil"));
         auto* form = new QFormLayout(&dialog);
+        auto* search = new QLineEdit(&dialog);
+        search->setObjectName(QStringLiteral("jumpSearch"));
+        search->setClearButtonEnabled(true);
+        search->setPlaceholderText(QStringLiteral("按网络名、元件、引脚或文字筛选"));
+        form->addRow(QStringLiteral("查找"), search);
         auto* targets = new QComboBox(&dialog);
+        auto* source = new QStandardItemModel(&dialog);
+        targets->setModel(source);
         targets->setObjectName(QStringLiteral("jumpTargets"));
         targets->addItem(QStringLiteral("输入坐标"));
         targets->addItem(QStringLiteral("板图原点"),QPoint());
@@ -220,6 +232,23 @@ public:
             targets->addItem((h.via ? QStringLiteral("过孔") : QStringLiteral("焊盘 ")+h.name) +
                 QStringLiteral(" (%1,%2)").arg(h.center.x()).arg(h.center.y()), h.center);
         for (const auto& text : m_document.texts) targets->addItem(QStringLiteral("文字 ") + text.value,text.position);
+        if (active && board->workingRevision == m_revision) {
+            for (const auto& net : network->mapping().nets) {
+                for (const auto index : net.uniquePads) {
+                    const auto& pad = board->pads.at(index);
+                    if (pad.layer != 13 && pad.layer != m_layer) continue;
+                    const auto ref = board->components.at(pad.source.component).designator;
+                    targets->addItem(QStringLiteral("网络 %1 · %2-%3").arg(net.name, ref, pad.name), pad.center.toPoint());
+                }
+            }
+            form->addRow(new QLabel(QStringLiteral("网络仅列当前铜层可见、归属唯一的引脚。"), &dialog));
+        }
+        auto* filter = new QSortFilterProxyModel(&dialog);
+        filter->setSourceModel(source);
+        filter->setFilterCaseSensitivity(Qt::CaseInsensitive);
+        targets->setModel(filter);
+        targets->setMinimumContentsLength(30);
+        targets->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         form->addRow(QStringLiteral("目标"),targets);
         auto* relative = new QCheckBox(QStringLiteral("相对坐标 · 原点 (%1, %2)").arg(m_view.origin().x()).arg(m_view.origin().y()),&dialog);
         relative->setChecked(m_view.relative());
@@ -235,27 +264,38 @@ public:
             x->setValue(p.x()-origin.x()); y->setValue(p.y()-origin.y());
         };
         setCoordinates(m_hover.value_or(QPoint()));
-        connect(targets,&QComboBox::currentIndexChanged,&dialog,[&](int index) {
-            x->setEnabled(!index); y->setEnabled(!index);
-            if (index) setCoordinates(targets->currentData().toPoint());
-        });
+        const auto syncTarget = [&] {
+            const bool manual = targets->currentIndex() >= 0 && !targets->currentData().isValid();
+            x->setEnabled(manual);
+            y->setEnabled(manual);
+            if (targets->currentData().isValid()) setCoordinates(targets->currentData().toPoint());
+        };
+        connect(targets, &QComboBox::currentIndexChanged, &dialog, syncTarget);
         connect(relative,&QCheckBox::toggled,&dialog,[&](bool on) {
             setCoordinates(QPoint(x->value(),y->value()) + (on ? QPoint() : m_view.origin()));
         });
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
         buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("居中"));
+        connect(search, &QLineEdit::textChanged, &dialog, [&](const QString& term) {
+            filter->setFilterFixedString(term.trimmed());
+            targets->setCurrentIndex(targets->count() ? 0 : -1);
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(targets->count() > 0);
+            syncTarget();
+        });
         buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
         form->addRow(buttons);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         const auto revision = m_revision;
-        if (dialog.exec()!=QDialog::Accepted || revision!=m_revision) return;
+        if (dialog.exec()!=QDialog::Accepted || revision!=m_revision || targets->currentIndex() < 0
+            || active != network->activeFor(board.get())) return;
         m_view.setRelative(relative->isChecked());
         centerOn(m_view.absolute({x->value(),y->value()}));
     }
     void fit() { m_view.fit(); viewChanged(); }
     void zoom(qreal factor) { m_view.zoomBy(factor); viewChanged(); }
 signals:
+    void jumpRequested();
     void snapGridRequested(int mil);
     void zoomChanged(qreal percent);
     void polylineRequested(QList<StudioVertex> path);
@@ -312,7 +352,7 @@ protected:
                 if (m_hover && QRectF(0,0,m_document.width,m_document.height).contains(*m_hover)) m_view.setOrigin(*m_hover);
                 update(); return;
             case Qt::Key_A: m_view.setRelative(!m_view.relative()); update(); return;
-            case Qt::Key_J: jump(); return;
+            case Qt::Key_J: emit jumpRequested(); return;
             case Qt::Key_Home: centerOn(m_view.absolute({})); return;
             case Qt::Key_Left: m_view.pan({48, 0}); break;
             case Qt::Key_Right: m_view.pan({-48, 0}); break;
@@ -884,7 +924,9 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* jump = new QPushButton(QStringLiteral("跳转"),this);
     jump->setObjectName(QStringLiteral("studioJumpButton"));
     jump->setToolTip(QStringLiteral("J 跳转，O 设浮动原点，A 切换绝对／相对坐标，Home 返回原点。"));
-    connect(jump,&QPushButton::clicked,m_canvas,&StudioCanvas::jump);
+    const auto jumpToTarget = [this] { m_canvas->jump(m_network, m_netBoard); };
+    connect(jump, &QPushButton::clicked, this, jumpToTarget);
+    connect(m_canvas, &StudioCanvas::jumpRequested, this, jumpToTarget);
     auto* settings = new QPushButton(QStringLiteral("画布设置"),this);
     settings->setObjectName(QStringLiteral("studioViewSettings"));
     connect(m_canvas, &StudioCanvas::snapGridRequested, this, &StudioDialog::selectSnapGrid);
