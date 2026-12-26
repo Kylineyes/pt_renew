@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：[043](docs/exploration-backlog.md#ex-043) 独立画板 0.15–0.18 已推，0.19–0.20 逐项验收，网络错误即停。每目标 Pi 验证后推 dev 和新版本标签，清无用中间产物。勿改 main／发 Release。
+[进度](PROGRESS.md)：[独立画板](docs/topics/board.md#独立项目的扩展记录) 0.15–0.20 已完成分阶段验收，按授权推 dev 与对应 alpha 源码标签。未发 Release，勿改 main。[043](docs/exploration-backlog.md#ex-043) 旧板精确写出与原软件往返仍待领取。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/board20/`：两 Pi 身份、分支见 043 状态行。用 gate.py 按 05-50 原 JSONL 完整路径续用，08-46 同 ID 异树记录不混用。v015-exe-12 收据事后补录且复跑覆盖，作废。
+`.local-analysis/priority-one/board20/`：各阶段 v15a 至 v20a 的 -model、-gui 双配置及离屏证据；v015-exe-12 作废。0.14 RC1 仍冻结。
 
 <a id="history"></a>
 

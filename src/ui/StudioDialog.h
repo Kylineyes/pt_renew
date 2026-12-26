@@ -24,6 +24,7 @@ private:
     void refresh();
     void saveAs();
     void openProject();
+    void inspectProject();
     void updateBoardSize();
     StudioSession m_session;
     StudioCanvas* m_canvas = nullptr;
