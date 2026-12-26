@@ -15,6 +15,93 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace pt {
+void StudioDialog::pruneNetwork() {
+    const auto board = m_netBoard;
+    const auto net = m_network->activeFor(board.get());
+    if (!board || !net || net->nets.isEmpty()) { m_status->setText(QStringLiteral("请先载入项目网表。")); return; }
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("routePrune"));
+    dialog.setWindowTitle(QStringLiteral("网络回路 · 仅限等宽单层端点图"));
+    auto* form = new QFormLayout(&dialog);
+    auto* target = new QComboBox(&dialog);
+    target->setObjectName(QStringLiteral("pruneTarget"));
+    for (const auto& n : net->nets) target->addItem(n.name);
+    target->setCurrentIndex(qMax(0,m_network->findChild<QListWidget*>(QStringLiteral("netlistNets"))->currentRow()));
+    form->addRow(QStringLiteral("网络"),target);
+    auto* warning = new QLabel(QStringLiteral("仅保留连接全部引脚的一棵树。不要用于有意并联、冗余供电、屏蔽或阻抗控制走线。"),&dialog);
+    warning->setWordWrap(true);
+    form->addRow(warning);
+    auto* view = new BoardCanvas(&dialog);
+    view->setMinimumSize(600,300);
+    view->setDocument(board);
+    form->addRow(view);
+    auto* info = new QLabel(&dialog);
+    info->setWordWrap(true);
+    info->setTextFormat(Qt::PlainText);
+    info->setObjectName(QStringLiteral("pruneSummary"));
+    form->addRow(info);
+    auto* rows = new QListWidget(&dialog);
+    rows->setMaximumHeight(90);
+    form->addRow(rows);
+    auto* actions = new QHBoxLayout;
+    auto* calculate = new QPushButton(QStringLiteral("预览整理结果"),&dialog);
+    auto* apply = new QPushButton(QStringLiteral("确认删除"),&dialog);
+    auto* cancel = new QPushButton(QStringLiteral("取消"),&dialog);
+    calculate->setObjectName(QStringLiteral("prunePreview"));
+    apply->setObjectName(QStringLiteral("pruneApply"));
+    apply->setEnabled(false);
+    apply->setAutoDefault(false);
+    cancel->setDefault(true);
+    for (auto* button : {calculate,apply,cancel}) actions->addWidget(button);
+    form->addRow(actions);
+    QFutureWatcher<RoutePrunePlan> watcher;
+    RoutePrunePlan result;
+    int index = -1;
+    const auto current = [&] {
+        return board == m_netBoard && m_session.revision() == board->workingRevision
+            && net == m_network->activeFor(board.get()) && index == target->currentIndex();
+    };
+    const auto clear = [&] {
+        result = {};
+        apply->setEnabled(false);
+        rows->clear();
+        view->setDocument(board);
+        info->clear();
+    };
+    connect(target,&QComboBox::currentIndexChanged,&dialog,clear);
+    connect(calculate,&QPushButton::clicked,&dialog,[&] {
+        clear();
+        index = target->currentIndex();
+        if (!current()) { dialog.reject(); return; }
+        target->setEnabled(false);
+        calculate->setEnabled(false);
+        info->setText(QStringLiteral("正在检查铜归属和端点连接…"));
+        watcher.setFuture(QtConcurrent::run([session=m_session,net,index] { return removeRouteLoops(session,*net,index); }));
+    });
+    connect(&watcher,&QFutureWatcher<RoutePrunePlan>::finished,&dialog,[&] {
+        if (!current()) { dialog.reject(); return; }
+        target->setEnabled(true);
+        calculate->setEnabled(true);
+        result = watcher.result();
+        if (!result.preview) { info->setText(result.error); return; }
+        info->setText(QStringLiteral("拟去除 %1 段，共 %2 mil。候选中目标引脚仍连通，请核对下列原走线。")
+            .arg(result.rows.size()).arg(result.removedMil,0,'f',2));
+        view->setDocument(result.preview);
+        for (const auto row : result.rows) {
+            const auto& t = m_session.document().tracks.at(row);
+            rows->addItem(QStringLiteral("#%1 · 层 %2 · (%3, %4) 至 (%5, %6)").arg(row+1).arg(t.layer)
+                .arg(t.start.x()).arg(t.start.y()).arg(t.end.x()).arg(t.end.y()));
+        }
+        apply->setEnabled(true);
+    });
+    connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
+    connect(apply,&QPushButton::clicked,&dialog,&QDialog::accept);
+    if (dialog.exec() != QDialog::Accepted || !result.preview || !current()) return;
+    QString error;
+    if (m_session.editBlock(result.rows,board->workingRevision,BlockAction::Remove,{},1,&error)) { m_start.reset(); refresh(); }
+    else m_status->setText(error);
+}
+
 void StudioDialog::cleanRoutes() {
     const auto revision = m_session.revision();
     const auto doc = m_session.document();

@@ -24,6 +24,13 @@ struct RouterResult {
     qsizetype removedVias = 0;
     QStringList replacedNets;
 };
+struct RoutePrunePlan {
+    QString error;
+    QList<qsizetype> rows;
+    double removedMil = 0;
+    std::shared_ptr<const BoardDocument> preview;
+};
+RoutePrunePlan removeRouteLoops(StudioSession session, const Netlist& nets, qsizetype net);
 RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
 RouterResult routeStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
 }
