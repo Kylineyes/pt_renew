@@ -394,8 +394,36 @@ bool StudioSession::undelete(int count, QString* error) {
     return commit(std::move(candidate),error,false,count);
 }
 
+bool StudioSession::setPartLocked(int number, bool locked) {
+    if (!locked) return m_locked.remove(number) != 0;
+    for (const auto& part : m_document.parts) {
+        if (part.number != number) continue;
+        m_locked.insert(number, part);
+        return true;
+    }
+    return false;
+}
+
+bool StudioSession::respectsLocks(const StudioDocument& candidate) const {
+    if (m_locked.isEmpty()) return true;
+    qsizetype found = 0;
+    for (const auto& part : candidate.parts) {
+        const auto lock = m_locked.constFind(part.number);
+        if (lock == m_locked.cend()) continue;
+        if (part.origin != lock->origin || part.turns != lock->turns || part.flipped != lock->flipped
+            || part.definition != lock->definition || part.reference != lock->reference
+            || part.footprint != lock->footprint || part.comment != lock->comment) return false;
+        ++found;
+    }
+    return found == m_locked.size();
+}
+
 bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow, int restore) {
     if (error) error->clear();
+    if (!respectsLocks(candidate)) {
+        if (error) *error = QStringLiteral("操作会更改已锁定元件，请先选择位号并解除锁定。");
+        return false;
+    }
     if (const auto reason = candidate.validate(); !reason.isEmpty()) {
         if (error) *error = reason;
         return false;
@@ -676,6 +704,7 @@ bool StudioSession::load(const QByteArray& bytes, const QString& path, QString* 
     m_document = *candidate;
     m_nextPart = 1;
     for (const auto& p : candidate->parts) m_nextPart = qMax(m_nextPart, p.number + 1);
+    m_locked.clear();
     m_history.clear();
     m_position = 0;
     m_nextId = quint64(m_document.tracks.size() + m_document.holes.size() + m_document.zones.size() + m_document.arcs.size() + m_document.texts.size() + 1);

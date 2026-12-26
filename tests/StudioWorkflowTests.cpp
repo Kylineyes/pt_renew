@@ -258,6 +258,40 @@ private slots:
         QVERIFY(!pt::drillOutput(*s.snapshot(),true,false).error.isEmpty());
     }
 
+    void partLocksCoverEditsAndHistory() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        const auto rev = s.revision();
+        const auto board = s.document().encode();
+        QVERIFY(!s.setPartLocked(99,true));
+        QVERIFY(s.setPartLocked(1,true));
+        QVERIFY(!s.canUndo() && !s.undo());
+        QVERIFY(!s.editPart(1,pt::PartAction::Rotate));
+        QVERIFY(!s.moveItem(0,rev,{0,100}));
+        QVERIFY(!s.removeItem(0,rev));
+        QVERIFY(!s.explodePart(1));
+        QCOMPARE(s.revision(),rev);
+        QCOMPARE(s.document().encode(),board);
+        QVERIFY(s.addHole({1100,500},40,20,false));
+        const auto mixed = s.document().encode();
+        QVERIFY(!s.editBlock({0,1},s.revision(),pt::BlockAction::Move,{0,100},1));
+        QVERIFY(!s.editBlock({0,1},s.revision(),pt::BlockAction::Remove,{},1));
+        QCOMPARE(s.document().encode(),mixed);
+        QCOMPARE(s.deletedCount(),0);
+        QVERIFY(s.undo());
+        QVERIFY(!s.canUndo());
+        QVERIFY(s.redo());
+        QVERIFY(s.setPartLocked(1,false));
+        QVERIFY(s.editPart(1,pt::PartAction::Rotate));
+        QVERIFY(s.undo());
+        QVERIFY(s.setPartLocked(1,true));
+        QVERIFY(!s.redo());
+        QVERIFY(!s.load("invalid"));
+        QVERIFY(s.partLocked(1));
+        QVERIFY(s.load(board));
+        QVERIFY(!s.partLocked(1));
+    }
+
     void staleDeleteAfterRowShift() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
