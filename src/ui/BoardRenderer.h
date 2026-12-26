@@ -1,6 +1,7 @@
 #pragma once
 #include "domain/BoardDocument.h"
 #include <QColor>
+#include <QHash>
 #include <QSet>
 
 class QPainter;
@@ -15,8 +16,8 @@ public:
     void setDocument(std::shared_ptr<const BoardDocument> document);
     void draw(QPainter& painter, const QSet<int>& visibleLayers) const;
 private:
-    friend void drawBoard(QPainter&, const BoardDocument&, const QSet<int>&);
-    void drawImpl(QPainter&, const BoardDocument&, const QSet<int>&) const;
+    friend void drawBoard(QPainter&, const BoardDocument&, const QSet<int>&, const QHash<int,QColor>&);
+    void drawImpl(QPainter&, const BoardDocument&, const QSet<int>&, const QHash<int,QColor>& colors = {}) const;
     struct Block { QRectF bounds; unsigned layers=0; };
     static constexpr qsizetype blockSize=64;
     std::shared_ptr<const BoardDocument> m_document;
@@ -24,6 +25,7 @@ private:
 };
 
 // 只负责绘图，不持有文件或编辑状态；外部设置 mil 到屏幕的变换。
-void drawBoard(QPainter& painter, const BoardDocument& board, const QSet<int>& visibleLayers);
+void drawBoard(QPainter& painter, const BoardDocument& board, const QSet<int>& visibleLayers,
+               const QHash<int,QColor>& colors = {});
 
 }
