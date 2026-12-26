@@ -542,6 +542,14 @@ private slots:
         QVERIFY(!s.moveItem(4,s.revision(),{100,100}));
     }
 
+    void edgePanStopsOutsideView() {
+        const QSize size(800,600);
+        QCOMPARE(pt::StudioViewport::edgePan({10,40},size),QPoint(10,10));
+        QCOMPARE(pt::StudioViewport::edgePan({790,590},size),QPoint(-10,-10));
+        for (auto p : {QPoint(400,300),QPoint(0,25),QPoint(800,400),QPoint(-1,400)})
+            QVERIFY(pt::StudioViewport::edgePan(p,size).isNull());
+    }
+
     void relativeCoordinates() {
         pt::StudioViewport view;
         view.configure({0,0,600,400},{3000,2000});
