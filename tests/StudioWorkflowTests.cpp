@@ -63,6 +63,30 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void surfacePads() {
+        pt::StudioSession s;
+        for (int shape = 1; shape <= 4; ++shape) {
+            const QPoint center(shape * 300, 500);
+            QVERIFY(s.addPad({center,120,0,false,0,60,shape,6,QString::number(shape)}));
+            QCOMPARE(s.document().hits(center, 1, 0).size(), 0);
+            QCOMPARE(s.document().hits(center, 6, 0).size(), 1);
+            QCOMPARE(s.document().hits(center+QPoint(59,29), 6, 0).size(), shape == 2 ? 1 : 0);
+        }
+        QCOMPARE(s.document().inspect().violations, 0);
+        QCOMPARE(s.document().snap({303,500}, 1, 9), QPoint(303,500));
+        QCOMPARE(s.document().snap({303,500}, 6, 9), QPoint(300,500));
+        QVERIFY(!s.addPad({{100,100},120,20,false,0,60,2,1,QStringLiteral("A")}));
+        QVERIFY(!s.addPad({{100,100},120,0,false,0,60,2,13,QStringLiteral("A")}));
+        QVERIFY(!s.addPad({{100,100},120,0,false,0,60,2,6,QStringLiteral("A\\n\n")}));
+        QVERIFY(!s.addPad({{100,100},60,0,false,0,300,2,6,QStringLiteral("A")}));
+        const auto bytes = s.document().encode();
+        QVERIFY(bytes.contains("FP\r\n600 500 120 60 2 0 0 6\r\n2\r\n"));
+        QVERIFY(s.load(bytes));
+        QCOMPARE(s.document().holes.at(2).shape, 3);
+        QCOMPARE(s.document().holes.last().sizeY(), 60);
+        QCOMPARE(s.document().encode(),bytes);
+    }
+
     void objectProperties() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({100,100},{500,500},10,1));

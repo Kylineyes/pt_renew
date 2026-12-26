@@ -44,11 +44,17 @@ StudioInspection StudioDocument::inspect() const {
         record(label, QStringLiteral("板边距"), qMin(edge(t.start), edge(t.end)) - t.width / 2.0, 10);
     }
     for (const auto& h : holes) {
-        const auto label = QStringLiteral("%1 %2 · %3 · 外径/孔径 %4/%5")
-            .arg(h.via ? QStringLiteral("过孔") : QStringLiteral("焊盘")).arg(report.items.size()+1)
-            .arg(xy(h.center)).arg(h.diameter).arg(h.drill);
+        const auto label = QStringLiteral("%1 %2 · %3 · %4 × %5 · 孔径 %6 · 层 %7")
+            .arg(h.via ? QStringLiteral("过孔") : QStringLiteral("焊盘 ") + h.name).arg(report.items.size()+1)
+            .arg(xy(h.center)).arg(h.diameter).arg(h.sizeY()).arg(h.drill).arg(h.layer);
         report.items.append(label);
-        hole(label, h.center, h.diameter, h.drill);
+        const auto bounds = h.bounds();
+        record(label, QStringLiteral("板边距"), std::min({bounds.left(), bounds.top(), width-bounds.right(), height-bounds.bottom()}), 10);
+        if (h.drill) {
+            record(label, QStringLiteral("孔径"), h.drill, 12);
+            record(label, QStringLiteral("孔环"), (qMin(h.diameter, h.sizeY()) - h.drill) / 2.0, 5);
+            drills.append({h.center, h.drill, label});
+        }
     }
     for (const auto& p : parts) {
         const auto name = QStringLiteral("R%1").arg(p.number);

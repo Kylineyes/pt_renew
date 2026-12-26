@@ -1,15 +1,9 @@
 #include "application/StudioBoard.h"
 
-#include <cmath>
+#include "geometry/PrimitiveHit.h"
 
 namespace pt {
 namespace {
-double distanceToSegment(QPointF p, QPointF a, QPointF b) {
-    const auto d = b - a;
-    const auto t = qBound(0.0, QPointF::dotProduct(p - a, d) / QPointF::dotProduct(d, d), 1.0);
-    const auto offset = p - a - t * d;
-    return std::hypot(offset.x(), offset.y());
-}
 QRectF expanded(QPoint a, QPoint b, double r) {
     return QRectF(a, b).normalized().adjusted(-r, -r, r, r);
 }
@@ -19,19 +13,18 @@ QList<qsizetype> StudioDocument::hits(QPointF point, int layer, double tolerance
     QList<qsizetype> rows;
     qsizetype row = 0;
     for (const auto& t : tracks) {
-        if (t.layer == layer && distanceToSegment(point, t.start, t.end) <= tolerance + t.width / 2.0)
+        if (t.layer == layer && segmentDistance(point, t.start, t.end) <= tolerance + t.width / 2.0)
             rows.prepend(row);
         ++row;
     }
     for (const auto& h : holes) {
-        const auto d = point - h.center;
-        if (std::hypot(d.x(), d.y()) <= tolerance + h.diameter / 2.0) rows.prepend(row);
+        if (h.visibleOn(layer) && padHit(h.pad(), point, tolerance)) rows.prepend(row);
         ++row;
     }
     for (const auto& p : parts) {
         const auto first = point - p.origin, second = point - p.second();
         if (std::hypot(first.x(), first.y()) <= tolerance + 40 || std::hypot(second.x(), second.y()) <= tolerance + 40
-            || distanceToSegment(point, p.origin, p.second()) <= tolerance) rows.prepend(row);
+            || segmentDistance(point, p.origin, p.second()) <= tolerance) rows.prepend(row);
         ++row;
     }
     for (qsizetype i = zones.size(); i-- > 0;) {
@@ -95,7 +88,7 @@ QRectF StudioDocument::itemBounds(qsizetype row) const {
     row -= tracks.size();
     if (row < holes.size()) {
         const auto& h = holes.at(row);
-        return expanded(h.center, h.center, h.diameter / 2.0);
+        return h.bounds();
     }
     row -= holes.size();
     if (row < parts.size()) {

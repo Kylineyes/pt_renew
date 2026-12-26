@@ -1,5 +1,6 @@
 #include "ui/StudioDialog.h"
 #include "ui/StudioViewport.h"
+#include "geometry/BoardGeometry.h"
 #include <QWheelEvent>
 #include "application/Version.h"
 
@@ -140,8 +141,24 @@ protected:
             painter.drawEllipse(map(p), drill * scale / 2, drill * scale / 2);
             painter.setBrush(Qt::NoBrush);
         };
-        for (const auto& h : m_document.holes)
-            ring(h.center, h.diameter, h.drill, h.via ? QColor(93, 209, 180) : QColor(246, 187, 91));
+        QTransform boardTransform;
+        boardTransform.translate(board.left(), board.bottom());
+        boardTransform.scale(scale, -scale);
+        for (const auto& h : m_document.holes) {
+            if (!h.visibleOn(m_layer)) continue;
+            const QColor color = h.via ? QColor(93, 209, 180) : QColor(246, 187, 91);
+            painter.fillPath(boardTransform.map(padOutline(h.pad())), color);
+            if (h.drill) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QColor(17, 21, 28));
+                painter.drawEllipse(map(h.center), h.drill * scale / 2, h.drill * scale / 2);
+                painter.setBrush(Qt::NoBrush);
+            }
+            if (!h.via && h.name != QStringLiteral("P")) {
+                painter.setPen(color);
+                painter.drawText(map(h.center) + QPointF(h.diameter * scale / 2 + 3, 0), h.name);
+            }
+        }
         for (const auto& part : m_document.parts) {
             const auto a = map(part.origin), b = map(part.second());
             painter.setPen(QPen(QColor(202, 207, 223), 2));
@@ -405,6 +422,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     layout->addWidget(m_status);
     auto* footer = new QHBoxLayout;
     tool->addItem(QStringLiteral("选择 / 移动"));
+    tool->addItem(QStringLiteral("贴片焊盘"));
     auto* help = new QLabel(this);
     help->setWordWrap(true);
     const auto updateHelp = [tool, help] {
@@ -412,7 +430,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("单击放置过孔。"), QStringLiteral("单击放置第一脚，第二脚位于右侧 300 mil。"),
             QStringLiteral("选择位号，再单击新的第一脚位置。"), QStringLiteral("点击起点，预览先水平后垂直的路径，再点终点。不避障。"),
             QStringLiteral("点击两个对角放置实心铜区，不自动避让。"),
-            QStringLiteral("拖动移动，E 或双击编辑，Ctrl+Tab 轮选，Delete 删除。")};
+            QStringLiteral("拖动移动，E 或双击编辑，Ctrl+Tab 轮选，Delete 删除。"),
+            QStringLiteral("单击放置当前层矩形贴片。切到选择工具后双击修改形状、编号和尺寸。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不关联旧板或 NET。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -438,6 +457,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             m_session.addPart(point, &error);
         } else if (tool->currentIndex() == 4) {
             m_session.editPart(m_parts->currentData().toInt(), PartAction::Move, point, &error);
+        } else if (tool->currentIndex() == 8) {
+            m_session.addPad({point, diameter->value(), 0, false, 0, diameter->value(), 2, m_layer->currentData().toInt()}, &error);
         } else {
             m_session.addHole(point, diameter->value(), drill->value(), tool->currentIndex() == 2, &error);
         }
@@ -487,7 +508,7 @@ void StudioDialog::refresh() {
     m_status->setText(QStringLiteral("独立画板 · %1 × %2 mil · %3 条自由走线 · 修订 %4 · %5")
         .arg(m_session.document().width).arg(m_session.document().height).arg(m_session.document().tracks.size())
         .arg(m_session.revision()).arg(m_session.dirty() ? QStringLiteral("未保存") : QStringLiteral("无未保存修改")));
-    m_status->setText(m_status->text() + QStringLiteral(" · 通孔 %1 · 铜区 %2")
+    m_status->setText(m_status->text() + QStringLiteral(" · 焊盘与过孔 %1 · 铜区 %2")
         .arg(m_session.document().holes.size()).arg(m_session.document().zones.size()));
     findChild<QPushButton*>(QStringLiteral("studioUndo"))->setEnabled(m_session.canUndo());
     findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());

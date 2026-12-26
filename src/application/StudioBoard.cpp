@@ -54,6 +54,14 @@ QRectF strokeBounds(const StudioItem& item) {
 }
 }
 
+Pad StudioHole::pad() const {
+    return {center, diameter, sizeY(), shape, drill, 0, layer, name, {}};
+}
+
+QRectF StudioHole::bounds() const {
+    return {center.x() - diameter / 2.0, center.y() - sizeY() / 2.0, qreal(diameter), qreal(sizeY())};
+}
+
 QPoint StudioPart::second() const {
     static const QPoint offsets[] = {{300, 0}, {0, 300}, {-300, 0}, {0, -300}};
     return origin + offsets[turns];
@@ -73,7 +81,7 @@ QPoint StudioDocument::snap(QPoint point, int layer, int radius, int grid) const
             found = true;
         }
     };
-    for (const auto& h : holes) consider(h.center);
+    for (const auto& h : holes) if (h.visibleOn(layer)) consider(h.center);
     for (const auto& p : parts) { consider(p.origin); consider(p.second()); }
     for (const auto& t : tracks) {
         if (t.layer != layer) continue;
@@ -111,11 +119,17 @@ QString StudioDocument::validate() const {
     for (const auto& hole : holes) {
         if (!hole.id || ids.contains(hole.id)) return QStringLiteral("通孔身份无效。");
         ids.insert(hole.id);
-        if (hole.diameter < 2 || hole.diameter > 400 || hole.drill < 1 || hole.drill >= hole.diameter)
-            return QStringLiteral("孔径须为小于外径的正整数，外径限 2–400 mil。");
-        const int r = (hole.diameter + 1) / 2;
-        if (hole.center.x() < r || hole.center.x() > width-r || hole.center.y() < r || hole.center.y() > height-r)
-            return QStringLiteral("通孔外环超出画板边界。");
+        if (hole.diameter < 2 || hole.diameter > 400 || hole.sizeY() < 2 || hole.sizeY() > 400
+            || hole.shape < 1 || hole.shape > 4 || (hole.layer != 1 && hole.layer != 6 && hole.layer != 13))
+            return QStringLiteral("焊盘形状或图层无效，X/Y 尺寸限 2–400 mil。");
+        if (hole.via && (hole.shape != 1 || hole.layer != 13 || hole.sizeY() != hole.diameter || hole.name != QStringLiteral("P")))
+            return QStringLiteral("过孔必须是跨层圆形。");
+        if (hole.layer == 13 ? hole.drill < 1 || hole.drill >= qMin(hole.diameter, hole.sizeY()) : hole.drill != 0)
+            return QStringLiteral("通孔孔径须为正且小于两个外形尺寸；贴片孔径须为零。");
+        if (hole.name.isEmpty() || hole.name.size() > 32 || std::any_of(hole.name.cbegin(), hole.name.cend(),
+                [](QChar c) { return c.unicode() < 33 || c.unicode() > 126; }))
+            return QStringLiteral("焊盘名限 1–32 个非空格可打印 ASCII 字符。");
+        if (!QRectF(0, 0, width, height).contains(hole.bounds())) return QStringLiteral("焊盘或过孔越界。");
     }
     for (qsizetype i = 0; i < tracks.size(); ++i) {
         const auto& track = tracks.at(i);
@@ -148,7 +162,8 @@ QByteArray StudioDocument::encode() const {
         const auto drill = QByteArray::number(h.drill);
         result += h.via ? "FV\r\n" : "FP\r\n";
         result += QByteArray::number(h.center.x()) + ' ' + QByteArray::number(h.center.y()) + ' ' + d + ' ';
-        result += h.via ? drill + "\r\n" : d + " 1 " + drill + " 0 13\r\nP\r\n";
+        result += h.via ? drill + "\r\n" : QByteArray::number(h.sizeY()) + ' ' + QByteArray::number(h.shape) + ' '
+            + drill + " 0 " + QByteArray::number(h.layer) + "\r\n" + h.name.toLatin1() + "\r\n";
     }
     for (const auto& part : parts) {
         const auto xy = [](QPoint p) { return QByteArray::number(p.x()) + ' ' + QByteArray::number(p.y()); };
@@ -207,7 +222,7 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
     for (const auto& record : records) {
         if (record.tag == "FP") {
             const auto& p = read.document->pads.at(padIndex++);
-            result.holes.append({p.center.toPoint(), p.width, p.drill, false, id++});
+            result.holes.append({p.center.toPoint(), p.width, p.drill, false, id++, p.height, p.shape, p.layer, p.name});
         } else if (record.tag == "FV") {
             const auto& v = read.document->vias.at(viaIndex++);
             result.holes.append({v.center.toPoint(), v.diameter, v.drill, true, id++});
@@ -296,8 +311,13 @@ bool StudioSession::editPart(int number, PartAction action, QPoint origin, QStri
 }
 
 bool StudioSession::addHole(QPoint center, int diameter, int drill, bool via, QString* error) {
+    return addPad({center, diameter, drill, via, 0}, error);
+}
+
+bool StudioSession::addPad(StudioHole pad, QString* error) {
     auto candidate = m_document;
-    candidate.holes.append({center, diameter, drill, via, m_nextId});
+    pad.id = m_nextId;
+    candidate.holes.append(pad);
     if (!commit(std::move(candidate), error)) return false;
     ++m_nextId;
     return true;
