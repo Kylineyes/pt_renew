@@ -1,4 +1,5 @@
 #include "geometry/StudioClearance.h"
+#include "geometry/CopperConnectivity.h"
 #include "geometry/PrimitiveHit.h"
 #include "application/StudioBoard.h"
 #include <QElapsedTimer>
@@ -120,6 +121,42 @@ SpacingReport inspectSpacing(const BoardDocument& board, const SpacingRules& rul
     }
     return result;
 }
+QString designReportText(const StudioDocument& doc, const BoardDocument& board, const Netlist* net, const SpacingRules& rules) {
+    QStringList lines;
+    lines << QStringLiteral("独立画板设计检查 · 修订 %1 · %2 × %3 mil").arg(board.workingRevision).arg(doc.width).arg(doc.height)
+          << QStringLiteral("PCB 快照 SHA-256：") + board.sha256
+          << QStringLiteral("检查仅覆盖下列模型，不能作为制造放行或断短路证明。")
+          << QStringLiteral("\n几何下限 (mil)：线宽 8、孔径 12、单边孔环 5、板边距 10、孔壁间距 10。");
+    const auto basic = doc.inspect();
+    lines << QStringLiteral("几何告警 %1 项（最多列 200 项）").arg(basic.violations) << basic.findings;
+    QStringList settings;
+    const auto labels = SpacingRules::labels();
+    for (int i=0; i<6; ++i) settings << labels.at(i) + QString::number(rules.gaps[i]);
+    lines << QStringLiteral("\n铜间距下限 (mil)：") + settings.join(QStringLiteral("、"))
+          << QStringLiteral("孔为过孔铜外缘，盘为焊盘铜外缘。零距接触单列，不自动豁免同网。")
+          << inspectSpacing(board,rules).text();
+    if (!net) {
+        lines << QStringLiteral("\n未载入网表，未检查网络连通及跨网接触。");
+    } else {
+        lines << QStringLiteral("\n网表 SHA-256：") + net->sha256;
+        const auto mapping = mapNetlist(*net,&board);
+        lines << QStringLiteral("唯一映射 %1，缺失 %2，歧义 %3，冲突 %4，重复 %5。")
+            .arg(mapping.resolved).arg(mapping.missing).arg(mapping.ambiguous).arg(mapping.conflicting).arg(mapping.duplicates);
+        lines << mapping.diagnostics.mid(0,200);
+        if (mapping.diagnostics.size() > 200) lines << QStringLiteral("映射诊断只列前 200 项。");
+        int issues = 0;
+        for (const auto& n : mapping.nets) {
+            for (const auto& pin : n.nodes) {
+                if (pin.pads.size() == 1 && !pin.ambiguous && !pin.conflicting) continue;
+                if (++issues <= 200) lines << n.name + " / " + pin.token + " : " + pin.status;
+            }
+        }
+        if (issues > 200) lines << QStringLiteral("节点诊断只列前 200 项。");
+        lines << copperAnalysisText(analyzeCopper(board,*net));
+    }
+    return lines.join('\n') + '\n';
+}
+
 QString SpacingReport::text() const {
     QStringList rows;
     if (!complete) rows << QStringLiteral("检查未完成：已达时间或比较次数上限，结果不可判为通过。");

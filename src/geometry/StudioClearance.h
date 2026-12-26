@@ -30,6 +30,8 @@ struct SpacingReport {
     QString text() const;
 };
 
+struct StudioDocument;
+QString designReportText(const StudioDocument& doc, const BoardDocument& board, const Netlist* net, const SpacingRules& rules);
 QList<CopperShape> copperShapes(const BoardDocument& board);
 double copperGap(const CopperShape& a, const CopperShape& b);
 SpacingReport inspectSpacing(const BoardDocument& board, const SpacingRules& rules, int budget = 250000);

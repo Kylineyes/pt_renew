@@ -727,7 +727,11 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* spacing = new QPushButton(QStringLiteral("铜间距…"), this);
     spacing->setObjectName(QStringLiteral("studioSpacing"));
     connect(spacing,&QPushButton::clicked,this,&StudioDialog::inspectSpacingRules);
+    auto* report = new QPushButton(QStringLiteral("设计报告…"), this);
+    report->setObjectName(QStringLiteral("studioReport"));
+    connect(report,&QPushButton::clicked,this,&StudioDialog::designReport);
     footer->addWidget(spacing);
+    footer->addWidget(report);
     footer->addWidget(close);
     layout->addLayout(footer);
     connect(m_canvas, &StudioCanvas::cancelRequested, this, [this] {

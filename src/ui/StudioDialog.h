@@ -31,6 +31,7 @@ private:
     void editItem(qsizetype row, quint64 revision);
     void showProperties(qsizetype row, quint64 revision, StudioObject object);
     SpacingRules m_spacing;
+    void designReport();
     void inspectSpacingRules();
     void inspectProject();
     void updateBoardSize();
