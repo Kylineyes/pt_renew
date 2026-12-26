@@ -9,6 +9,46 @@
 #include <QSpinBox>
 
 namespace pt {
+void StudioDialog::repeatPlacement() {
+    const auto object = m_session.lastPlacement();
+    if (!object) return;
+    const auto revision = m_session.revision();
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("repeatPlacement"));
+    dialog.setWindowTitle(QStringLiteral("重复放置 · 累计偏移"));
+    auto* form = new QFormLayout(&dialog);
+    const QStringList labels{QStringLiteral("走线"),QStringLiteral("焊盘或过孔"),QStringLiteral("元件"),
+                             QStringLiteral("矩形"),QStringLiteral("圆弧"),QStringLiteral("文字")};
+    form->addRow(new QLabel(QStringLiteral("上次模板：") + labels.at(object->index()), &dialog));
+    const auto input = [&](const char* name, const QString& label, int value, int low, int high) {
+        auto* field = new QSpinBox(&dialog);
+        field->setObjectName(QString::fromLatin1(name));
+        field->setRange(low,high); field->setValue(value);
+        form->addRow(label,field);
+        return field;
+    };
+    auto* count = input("repeatCount",QStringLiteral("新增数量"),m_repeatCount,1,1000);
+    auto* x = input("repeatX",QStringLiteral("X 增量 (mil)"),m_repeatOffset.x(),-10000,10000);
+    auto* y = input("repeatY",QStringLiteral("Y 增量 (mil)"),m_repeatOffset.y(),-10000,10000);
+    auto* message = new QLabel(&dialog);
+    form->addRow(message);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确认新增"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    form->addRow(buttons);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
+        if (m_session.revision()!=revision) { dialog.reject(); return; }
+        QString error;
+        const QPoint delta(x->value(),y->value());
+        if (!m_session.repeatPlacement(count->value(),delta,&error)) { message->setText(error); return; }
+        m_repeatOffset=delta;
+        m_repeatCount=count->value();
+        dialog.accept();
+    });
+    if (dialog.exec()==QDialog::Accepted) { m_start.reset(); refresh(); }
+}
+
 void StudioDialog::editBlock(QRectF area) {
     area = area.normalized();
     const auto revision = m_session.revision();

@@ -28,6 +28,9 @@ private:
     void openProject();
     void populateFromNet();
     void placeLibraryPart(QPoint point);
+    int m_repeatCount = 1;
+    QPoint m_repeatOffset{100,0};
+    void repeatPlacement();
     void editBlock(QRectF area);
     void editItem(qsizetype row, quint64 revision);
     void showProperties(qsizetype row, quint64 revision, StudioObject object);
