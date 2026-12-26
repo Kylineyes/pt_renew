@@ -103,7 +103,16 @@ QPoint StudioDocument::snap(QPoint point, int layer, int radius, int grid) const
         }
     };
     for (const auto& h : holes) if (h.visibleOn(layer)) consider(h.center);
-    for (const auto& p : parts) { consider(p.origin); consider(p.second()); }
+    for (const auto& p : parts) {
+        if (p.definition) {
+            const auto geometry = p.placed();
+            for (const auto& pin : geometry.pads)
+                if (pin.layer == 13 || pin.layer == layer) consider(pin.center.toPoint());
+        } else {
+            consider(p.origin);
+            consider(p.second());
+        }
+    }
     for (const auto& t : tracks) {
         if (t.layer != layer) continue;
         consider(t.start);
@@ -118,6 +127,8 @@ QString StudioDocument::validate() const {
     if (tracks.size() > maximumTracks) return QStringLiteral("自由走线数超过 4096 条安全限制。");
     if (parts.size() > 512) return QStringLiteral("封装上限为 512 件。");
     QSet<int> numbers;
+    QSet<QString> references;
+    qsizetype members = 0;
     const auto fits = [&](QPoint p) {
         return p.x() >= 40 && p.y() >= 40 && p.x() <= width - 40 && p.y() <= height - 40;
     };
@@ -125,7 +136,15 @@ QString StudioDocument::validate() const {
         if (part.number < 1 || part.number > 999999 || numbers.contains(part.number) || part.turns < 0 || part.turns > 3)
             return QStringLiteral("元件位号重复或姿态无效。");
         numbers.insert(part.number);
-        if (!fits(part.origin) || !fits(part.second())) return QStringLiteral("元件焊盘越界。");
+        const auto ref = part.designator().toUpper();
+        if (references.contains(ref)) return QStringLiteral("元件位号已被占用。");
+        references.insert(ref);
+        if (part.definition) {
+            members += part.definition->primitiveCount();
+            if (members > 4096) return QStringLiteral("库元件成员总数超出 4096。");
+            const auto reason = part.validateInstance(width, height);
+            if (!reason.isEmpty()) return reason;
+        } else if (!fits(part.origin) || !fits(part.second())) return QStringLiteral("元件焊盘越界。");
     }
     QSet<quint64> ids;
     if (texts.size() > 1024) return QStringLiteral("文字上限为 1024 条。");
@@ -206,6 +225,10 @@ QByteArray StudioDocument::encode() const {
             + drill + " 0 " + QByteArray::number(h.layer) + "\r\n" + h.name.toLatin1() + "\r\n";
     }
     for (const auto& part : parts) {
+        if (part.definition) {
+            result += part.encodeInstance();
+            continue;
+        }
         const auto xy = [](QPoint p) { return QByteArray::number(p.x()) + ' ' + QByteArray::number(p.y()); };
         const auto origin = xy(part.origin);
         result += "COMP\r\nR" + QByteArray::number(part.number) + "\r\nAXIAL300\r\nR\r\n";
@@ -263,6 +286,7 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
     result.height = h;
     for (qsizetype i = 4; i < all.size(); ++i) {
         const auto& source = all.at(i);
+        if (source.source.component >= 0) continue;
         if (source.extra.has_value() || (source.layer != 1 && source.layer != 6))
             return fail(QStringLiteral("独立画板只接受六字段顶层或底层自由 FT。"));
         result.tracks.append({source.start.toPoint(), source.end.toPoint(), quint64(result.tracks.size() + 1), source.width, source.layer});
@@ -278,19 +302,47 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
             result.holes.append({v.center.toPoint(), v.diameter, v.drill, true, id++});
         }
     }
-    if (read.document->pads.size() != padIndex + 2 * read.document->components.size())
-        return fail(QStringLiteral("独立封装必须恰有两个焊盘。"));
-    for (const auto& c : read.document->components) {
-        StudioPart p{c.designator.mid(1).toInt(), c.origin.toPoint(), 0};
-        const auto pin = read.document->pads.at(padIndex + 1).center.toPoint();
-        while (p.turns < 4 && p.second() != pin) ++p.turns;
-        result.parts.append(p);
-        padIndex += 2;
+    QList<BoardDocument> groups(read.document->components.size());
+    const auto group = [&](const auto& list, auto member) {
+        for (auto primitive : list) {
+            const auto index = primitive.source.component;
+            if (index < 0) continue;
+            primitive.source.component = 0;
+            (groups[index].*member).append(primitive);
+        }
+    };
+    group(read.document->pads, &BoardDocument::pads);
+    group(read.document->tracks, &BoardDocument::tracks);
+    group(read.document->arcs, &BoardDocument::arcs);
+    group(read.document->fills, &BoardDocument::fills);
+    QSet<int> reserved;
+    for (const auto& c : read.document->components)
+        if (c.footprint == QStringLiteral("AXIAL300")) reserved.insert(c.designator.mid(1).toInt());
+    int sequence = 1;
+    for (qsizetype i = 0; i < groups.size(); ++i) {
+        const auto& c = read.document->components.at(i);
+        auto& b = groups[i];
+        if (c.footprint == QStringLiteral("AXIAL300")) {
+            if (b.pads.size() != 2) return fail(QStringLiteral("双脚电阻的焊盘数不符。"));
+            StudioPart p{c.designator.mid(1).toInt(), c.origin.toPoint(), 0};
+            const auto pin = b.pads.at(1).center.toPoint();
+            while (p.turns < 4 && p.second() != pin) ++p.turns;
+            result.parts.append(p);
+        } else {
+            while (reserved.contains(sequence)) ++sequence;
+            b.components.append(c);
+            const int turns = c.designatorLabel.direction;
+            if (turns && !transformComponentGeometry(b, 0, {}, 4 - turns)) return fail(QStringLiteral("封装反向变换失败。"));
+            result.parts.append({sequence++, c.origin.toPoint(), turns, c.designator, c.footprint, c.comment,
+                                 std::make_shared<BoardDocument>(std::move(b))});
+        }
     }
-    for (const auto& f : read.document->fills)
-        result.zones.append({f.rectangle.topLeft().toPoint(), f.rectangle.bottomRight().toPoint(), f.layer, id++});
-    for (const auto& a : read.document->arcs)
-        result.arcs.append({a.center.toPoint(), a.radius, a.quadrants, a.width, a.layer, id++});
+    for (const auto& f : read.document->fills) {
+        if (f.source.component < 0) result.zones.append({f.rectangle.topLeft().toPoint(), f.rectangle.bottomRight().toPoint(), f.layer, id++});
+    }
+    for (const auto& a : read.document->arcs) {
+        if (a.source.component < 0) result.arcs.append({a.center.toPoint(), a.radius, a.quadrants, a.width, a.layer, id++});
+    }
     for (const auto& t : read.document->texts)
         result.texts.append({t.position.toPoint(), t.value, t.height, t.direction, t.stroke, t.layer, t.mirrored, id++});
     if (result.encode() != bytes) return fail(QStringLiteral("文件不是 PT Renew 独立画板规范编码。"));
@@ -344,9 +396,13 @@ bool StudioSession::addTrack(QPoint start, QPoint end, int width, int layer, QSt
 
 bool StudioSession::addPart(QPoint origin, QString* error) {
     auto candidate = m_document;
-    candidate.parts.append({m_nextPart, origin, 0});
+    int next = m_nextPart;
+    QSet<QString> taken;
+    for (const auto& part : m_document.parts) taken.insert(part.designator().toUpper());
+    while (taken.contains(QStringLiteral("R%1").arg(next))) ++next;
+    candidate.parts.append({next, origin, 0});
     if (!commit(std::move(candidate), error)) return false;
-    ++m_nextPart;
+    m_nextPart = next + 1;
     return true;
 }
 

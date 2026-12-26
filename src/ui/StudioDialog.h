@@ -24,6 +24,7 @@ private:
     void refresh();
     void saveAs();
     void openProject();
+    void placeLibraryPart(QPoint point);
     void editItem(qsizetype row, quint64 revision);
     void showProperties(qsizetype row, quint64 revision, StudioObject object);
     void inspectProject();

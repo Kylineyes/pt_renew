@@ -1,4 +1,5 @@
 #include "application/BoardEditSession.h"
+#include "application/StudioBoard.h"
 #include "application/NetlistMapping.h"
 #include "io/LegacyLibraryReader.h"
 #include "io/LegacyPcbReader.h"
@@ -63,6 +64,42 @@ QByteArray library(const QList<Entry>& entries) {
 class LibraryTests final : public QObject {
     Q_OBJECT
 private slots:
+    void placeSelectedFootprint() {
+        auto p = record(13,3);
+        putWord(p,2,100); putWord(p,4,200); putWord(p,6,60); putWord(p,8,80); putWord(p,10,20); p[12]=2;
+        auto body = p + stringRecord(4,"P1") + track();
+        putWord(p,2,300);
+        body += p + stringRecord(4,"P2");
+        const auto bytes = library({{5,"TEST",3,body},{0,"TEST",1,track()},{3,"OTHER",6,allPrimitives()}});
+        const auto lib = pt::LegacyLibraryReader::parse(bytes).library;
+        QVERIFY(lib);
+        pt::StudioSession s;
+        QVERIFY(s.addPart({100,100}));
+        QVERIFY(!s.placeFootprint(*lib,0,"P1",{1000,1000},"U1","",1));
+        QVERIFY(!s.placeFootprint(*lib,3,"P1",{1000,1000},"U1","",1));
+        QVERIFY(!s.placeFootprint(*lib,5,"P1",{1000,1000},"R1","",1));
+        QVERIFY(!s.placeFootprint(*lib,5,"P1",{1000,1950},"U1","",1));
+        QVERIFY(s.placeFootprint(*lib,5,"P1",{1000,1000},"U1","TEST",1));
+        const auto placed = s.document().encode();
+        QVERIFY(placed.contains("CP\r\n1000 1200 80 60 2 20 0 13\r\nP2\r\n"));
+        QVERIFY(placed.contains("CT\r\n1200 800 1200 1000 12 7\r\n"));
+        QVERIFY(s.undo());
+        QVERIFY(s.redo());
+        QVERIFY(s.load(placed));
+        QCOMPARE(s.document().encode(), placed);
+        QCOMPARE(s.document().parts.last().designator(),QStringLiteral("U1"));
+        QCOMPARE(s.document().snap({1001,1201},1,5), QPoint(1000,1200));
+        QVERIFY(s.editPart(s.document().parts.last().number,pt::PartAction::Rotate));
+        QVERIFY(s.document().encode().contains("CP\r\n800 1000 60 80 2 20 0 13\r\nP2"));
+        QCOMPARE(lib->sourceBytes, bytes);
+        pt::StudioSession mixed;
+        QVERIFY(mixed.placeFootprint(*lib,5,"P2",{900,900},"R2","",0));
+        QVERIFY(mixed.addPart({100,100}));
+        QCOMPARE(mixed.document().parts.last().designator(),QStringLiteral("R3"));
+        QVERIFY(mixed.load(mixed.document().encode()));
+        QCOMPARE(mixed.document().parts.first().placed().pads.last().center,QPointF(900,900));
+    }
+
     void decodesAllTypesAndSourceOffsets() {
         const auto bytes=library({{0,"OWN_TEST",6,allPrimitives()}});
         const auto result=pt::LegacyLibraryReader::parse(bytes,QStringLiteral("fixture.lib"));

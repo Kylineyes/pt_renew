@@ -103,8 +103,15 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
             connect(side, &QComboBox::currentIndexChanged, &dialog, sync);
         }
     } else if (auto* p = std::get_if<StudioPart>(object)) {
-        position(QStringLiteral("第一脚"), p->origin);
-        integer(QStringLiteral("电阻编号 R"), "itemNumber", p->number, 1, 999999);
+        position(p->definition ? QStringLiteral("锚点") : QStringLiteral("第一脚"), p->origin);
+        if (p->definition) {
+            auto* ref = new QLineEdit(p->reference, &dialog);
+            auto* comment = new QLineEdit(p->comment, &dialog);
+            form->addRow(QStringLiteral("位号"), ref);
+            form->addRow(QStringLiteral("备注"), comment);
+            connect(ref, &QLineEdit::textChanged, &dialog, [p](const QString& v) { p->reference = v; });
+            connect(comment, &QLineEdit::textChanged, &dialog, [p](const QString& v) { p->comment = v; });
+        } else integer(QStringLiteral("电阻编号 R"), "itemNumber", p->number, 1, 999999);
         auto* angle = new QComboBox(&dialog);
         angle->addItems({QStringLiteral("0°"), QStringLiteral("90°"), QStringLiteral("180°"), QStringLiteral("270°")});
         angle->setCurrentIndex(p->turns);

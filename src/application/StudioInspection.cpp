@@ -57,7 +57,22 @@ StudioInspection StudioDocument::inspect() const {
         }
     }
     for (const auto& p : parts) {
-        const auto name = QStringLiteral("R%1").arg(p.number);
+        const auto name = p.designator();
+        if (p.definition) {
+            const auto geometry = p.placed();
+            report.items.append(QStringLiteral("%1 · %2 · %3 · %4° · %5 脚").arg(name,p.footprint,xy(p.origin)).arg(p.turns*90).arg(geometry.pads.size()));
+            for (const auto& pin : geometry.pads) {
+                const auto pinLabel = name + '-' + pin.name + ' ' + xy(pin.center.toPoint());
+                if (pin.drill) {
+                    record(pinLabel, QStringLiteral("孔径"), pin.drill, 12);
+                    record(pinLabel, QStringLiteral("孔环"), (qMin(pin.width,pin.height)-pin.drill)/2.0, 5);
+                    drills.append({pin.center.toPoint(),pin.drill,pinLabel});
+                }
+                record(pinLabel,QStringLiteral("板边距"), qMin(qMin(pin.center.x(),width-pin.center.x()) - pin.width/2.0,
+                    qMin(pin.center.y(),height-pin.center.y()) - pin.height/2.0),10);
+            }
+            continue;
+        }
         report.items.append(QStringLiteral("%1 · AXIAL300 · %2 至 %3 · %4°").arg(name, xy(p.origin), xy(p.second())).arg(p.turns * 90));
         hole(name + QStringLiteral("-1 ") + xy(p.origin), p.origin, 80, 30);
         hole(name + QStringLiteral("-2 ") + xy(p.second()), p.second(), 80, 30);
