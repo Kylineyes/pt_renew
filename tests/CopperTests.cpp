@@ -1,6 +1,7 @@
 #include "geometry/CopperConnectivity.h"
 #include "geometry/StudioClearance.h"
 #include "geometry/StudioPlane.h"
+#include "geometry/StudioStack.h"
 #include "geometry/StudioRouter.h"
 #include "application/StudioBoard.h"
 #include "io/NewFile.h"
@@ -289,6 +290,43 @@ private slots:
         QVERIFY(s.undo());
         QVERIFY(s.addHole({200,900},80,30,false));
         QVERIFY(!pt::rerouteStudio(s,net,options).preview);
+    }
+
+    void independentPowerPlanes() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        QVERIFY(s.addHole({1500,500},60,20,true));
+        QVERIFY(s.addTrack({800,500},{1500,500},12,6));
+        const auto board = s.snapshot();
+        const auto parsed = pt::LegacyNetlistReader::parse("(\nGND\nR1-1\nR2-1\n)\n(\nVCC\nR1-2\nR2-2\n)\n");
+        QVERIFY(parsed.succeeded());
+        const auto& net = *parsed.netlist;
+        pt::PlaneConfig config{"GND","VCC",25,20};
+        const auto bytes = config.encode(*board,net);
+        QVERIFY(!bytes.isEmpty());
+        QVERIFY(pt::PlaneConfig::decode(bytes,*board,net));
+        QVERIFY(!pt::PlaneConfig::decode(bytes+"x",*board,net));
+        auto mismatch = net;
+        mismatch.sha256.fill('f',64);
+        QVERIFY(!pt::PlaneConfig::decode(bytes,*board,mismatch));
+        const auto result = pt::buildPlaneStack(s.document(),*board,net,config);
+        QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+        QCOMPARE(result.layers.size(),2);
+        QCOMPARE(result.layers.first().area,QRectF(25,25,2950,1950));
+        QCOMPARE(result.layers.first().connections,2);
+        QCOMPARE(result.layers.last().connections,3);
+        QCOMPARE(result.layers.first().holes.last().diameter,100);
+        QVERIFY(result.layers.last().holes.last().direct);
+        config.power="GND";
+        QVERIFY(pt::buildPlaneStack(s.document(),*board,net,config).layers.isEmpty());
+        config.power="VCC";
+        config.gap=300;
+        QVERIFY(pt::buildPlaneStack(s.document(),*board,net,config).layers.isEmpty());
+        config.gap=20;
+        QVERIFY(s.addZone({2000,500},{2200,900},12));
+        QVERIFY(!pt::PlaneConfig::decode(bytes,*s.snapshot(),net));
+        QVERIFY(pt::buildPlaneStack(s.document(),*s.snapshot(),net,config).layers.isEmpty());
     }
 
     void signalPlaneMesh() {

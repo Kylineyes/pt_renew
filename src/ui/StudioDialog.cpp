@@ -1059,6 +1059,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* prune = new QPushButton(QStringLiteral("网络整理…"),wireBar);
     prune->setObjectName(QStringLiteral("studioPruneNet"));
     connect(prune,&QPushButton::clicked,this,&StudioDialog::pruneNetwork);
+    auto* stack = new QPushButton(QStringLiteral("电源／地层…"),wireBar);
+    stack->setObjectName(QStringLiteral("studioPlanes"));
+    connect(stack,&QPushButton::clicked,this,&StudioDialog::planeStack);
+    display->addWidget(stack);
     display->addWidget(prune);
     display->addWidget(m_wireMode);
     display->addWidget(m_wireBias);
@@ -1348,6 +1352,7 @@ void StudioDialog::selectSnapGrid(int mil) {
 void StudioDialog::syncNetwork(bool newProject) {
     if (newProject) {
         m_canvas->resetOrigin();
+        m_stackProfile.clear();
         m_backupTimer->stop();
         m_backupDirectory.clear();
         m_backupRevision.reset();
