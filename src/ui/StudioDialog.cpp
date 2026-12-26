@@ -95,6 +95,23 @@ public:
         show->setObjectName(QStringLiteral("showGridLines"));
         show->setChecked(m_showGrid);
         form->addRow(show);
+        const auto labelControl = [&](const QString& title, const QString& id, int value) {
+            auto* size = new QSpinBox(&dialog);
+            size->setObjectName(id);
+            size->setRange(0, 1000);
+            size->setSpecialValueText(QStringLiteral("隐藏"));
+            size->setValue(value);
+            form->addRow(title, size);
+            return size;
+        };
+        auto* designator = labelControl(QStringLiteral("位号字高 (mil)"), "designatorHeight", m_designatorHeight);
+        auto* comment = labelControl(QStringLiteral("备注字高 (mil)"), "commentHeight", m_commentHeight);
+        auto* labelColor = new QComboBox(&dialog);
+        labelColor->setObjectName(QStringLiteral("componentLabelColor"));
+        labelColor->addItems({QStringLiteral("浅色"), QStringLiteral("同侧丝印色"), QStringLiteral("同侧铜色")});
+        labelColor->setCurrentIndex(m_labelColor);
+        form->addRow(QStringLiteral("元件标注"), labelColor);
+        form->addRow(new QLabel(QStringLiteral("字高为 0 时隐藏。标注仅在画布显示，不生成丝印或铜。"), &dialog));
         auto colors = m_colors;
         auto* target = new QComboBox(&dialog);
         target->setObjectName(QStringLiteral("colorTarget"));
@@ -134,6 +151,9 @@ public:
         form->addRow(buttons);
         if (dialog.exec()!=QDialog::Accepted) return;
         m_colors = colors;
+        m_designatorHeight = designator->value();
+        m_commentHeight = comment->value();
+        m_labelColor = labelColor->currentIndex();
         m_autoPan = pan->isChecked();
         m_questionDelete = ask->isChecked();
         m_showGrid = show->isChecked();
@@ -451,17 +471,12 @@ protected:
                 painter.setWorldTransform(boardTransform);
                 drawBoard(painter, geometry, {m_layer, overlayFor(m_layer), 13},m_colors);
                 painter.restore();
-                if (m_layer == (part.flipped ? 6 : 1)) {
-                    painter.setPen(QColor(220, 225, 232));
-                    painter.drawText(map(part.origin) + QPointF(5,-8), part.designator());
-                }
                 continue;
             }
             const auto a = map(part.origin), b = map(part.second());
             if (m_layer == 1) {
                 painter.setPen(QPen(QColor(202, 207, 223), 2));
                 painter.drawLine(a, b);
-                painter.drawText((a + b) / 2 + QPointF(6, -6), QStringLiteral("R%1").arg(part.number));
             }
             ring(part.origin, 80, 30, layerColor(13));
             ring(part.second(), 80, 30, layerColor(13));
@@ -489,6 +504,25 @@ protected:
             painter.setPen(QPen(color, text.stroke, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter.setBrush(color);
             painter.drawPath(normalize.map(glyphs));
+            painter.restore();
+        }
+        if (overlayFor(m_layer) && (m_designatorHeight || m_commentHeight)) {
+            painter.save();
+            painter.setPen(m_labelColor == 0 ? QColor(220,225,232) : layerColor(m_labelColor == 1 ? overlayFor(m_layer) : m_layer));
+            auto font = painter.font();
+            const auto label = [&](const QString& value, int mil, QPointF anchor, bool below) {
+                if (!mil || value.isEmpty()) return;
+                font.setPixelSize(qBound(8, qRound(scale * mil), 120));
+                painter.setFont(font);
+                const auto metrics = painter.fontMetrics();
+                painter.drawText(anchor + QPointF(6, below ? metrics.ascent()+5 : -metrics.descent()-5), value);
+            };
+            for (const auto& part : m_document.parts) {
+                if (m_layer != (part.flipped ? 6 : 1)) continue;
+                const auto anchor = part.definition ? map(part.origin) : (map(part.origin)+map(part.second()))/2;
+                label(part.designator(), m_designatorHeight, anchor, false);
+                label(part.definition ? part.comment : QStringLiteral("R"), m_commentHeight, anchor, true);
+            }
             painter.restore();
         }
         if (!m_airwires.isEmpty()) {
@@ -710,6 +744,7 @@ private:
     QTimer m_scroll;
     QPoint m_pointer;
     bool m_autoPan = false;
+    int m_designatorHeight = 60, m_commentHeight = 0, m_labelColor = 0;
     bool m_questionDelete = false;
     int m_cursorStyle = 0;
     void endPan() {
