@@ -24,6 +24,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -366,6 +367,12 @@ private slots:
             QCOMPARE(dialogCount, 1);
             opened = dialog;
             QCOMPARE(dialog->objectName(), dialogName);
+            if (QApplication::platformName() == QStringLiteral("offscreen")) {
+                const QSignalBlocker blockTimer(&modal);
+                if (!dialog->isActiveWindow()) qInfo() << "等待元件预览自然激活";
+                QTRY_VERIFY_WITH_TIMEOUT(live && live->isActiveWindow(), 1500);
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+            }
             auto* dx = dialog->findChild<QLineEdit*>(QStringLiteral("componentDx"));
             auto* dy = dialog->findChild<QLineEdit*>(QStringLiteral("componentDy"));
             auto* target = dialog->findChild<QLabel*>(QStringLiteral("componentTarget"));

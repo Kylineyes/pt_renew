@@ -556,6 +556,12 @@ private slots:
             auto* dy = dialog->findChild<QLineEdit*>("moveDeltaY");
             auto* buttons = dialog->findChild<QDialogButtonBox*>();
             QVERIFY(dx && dy && buttons && buttons->button(QDialogButtonBox::Ok));
+            if (QApplication::platformName() == QStringLiteral("offscreen")) {
+                // 模态栈先于离屏窗口的激活事件更新，不能代替应用给输入框设置焦点。
+                if (!dialog->isActiveWindow()) qInfo() << "等待移动对话框自然激活";
+                QTRY_VERIFY_WITH_TIMEOUT(dialog->isActiveWindow(), 1500);
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+            }
             QCOMPARE(QApplication::focusWidget(), dx);
             dx->selectAll(); QTest::keyClicks(dx, "20");
             QTest::keyClick(dx, Qt::Key_Tab);
