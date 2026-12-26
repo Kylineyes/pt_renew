@@ -1,6 +1,9 @@
 #include "application/StudioBoard.h"
 #include <QSet>
 #include <QtMath>
+#include <algorithm>
+#include <numeric>
+#include <tuple>
 #include <type_traits>
 
 namespace pt {
@@ -19,6 +22,43 @@ void move(StudioHole& h, QPoint d) { h.center += d; }
 void move(StudioText& t, QPoint d) { t.position += d; }
 void move(StudioZone& z, QPoint d) { z.low += d; z.high += d; }
 void move(StudioPart& p, QPoint d) { p.origin += d; }
+}
+
+QMap<qsizetype,qsizetype> StudioDocument::redundantTracks(int layer, bool contained) const {
+    struct Interval { int start, end; qsizetype row; };
+    using Line = std::tuple<int,int,int,int,qint64>;
+    QMap<Line,QList<Interval>> lines;
+    for (qsizetype row = 0; row < tracks.size(); ++row) {
+        const auto& t = tracks.at(row);
+        if (!signalLayer(t.layer) || (layer && layer != t.layer)) continue;
+        int dx = t.end.x() - t.start.x(), dy = t.end.y() - t.start.y();
+        const int divisor = std::gcd(dx,dy);
+        if (!divisor) continue;
+        dx /= divisor;
+        dy /= divisor;
+        if (dx < 0 || (dx == 0 && dy < 0)) { dx = -dx; dy = -dy; }
+        // 同一支撑直线以最简整数方向和叉积为键，斜线不做浮点容差合并。
+        const auto cross = qint64(dx)*t.start.y() - qint64(dy)*t.start.x();
+        const int a = dx ? t.start.x() : t.start.y();
+        const int b = dx ? t.end.x() : t.end.y();
+        lines[{t.layer,t.width,dx,dy,cross}].append({qMin(a,b),qMax(a,b),row});
+    }
+    QMap<qsizetype,qsizetype> removed;
+    for (auto& spans : lines) {
+        std::sort(spans.begin(),spans.end(),[](const Interval& a, const Interval& b) {
+            if (a.start != b.start) return a.start < b.start;
+            if (a.end != b.end) return a.end > b.end;
+            return a.row < b.row;
+        });
+        auto keep = spans.first();
+        for (qsizetype i = 1; i < spans.size(); ++i) {
+            const auto& span = spans.at(i);
+            if (contained ? span.end <= keep.end : span.start == keep.start && span.end == keep.end)
+                removed.insert(span.row,keep.row);
+            else keep = span;
+        }
+    }
+    return removed;
 }
 
 QList<qsizetype> StudioDocument::blockRows(QRectF area, int layer, bool outside) const {

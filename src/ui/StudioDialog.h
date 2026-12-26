@@ -41,6 +41,7 @@ private:
     void saveCurrent();
     void saveAs();
     void openProject();
+    void cleanRoutes();
     void autoRoute();
     void improvePlacement();
     void populateFromNet();

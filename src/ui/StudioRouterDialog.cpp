@@ -3,6 +3,7 @@
 #include "geometry/StudioRouter.h"
 #include "ui/BoardCanvas.h"
 #include "ui/NetlistBrowser.h"
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QFutureWatcher>
@@ -13,6 +14,58 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace pt {
+void StudioDialog::cleanRoutes() {
+    const auto revision = m_session.revision();
+    const auto doc = m_session.document();
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("cleanRoutes"));
+    dialog.setWindowTitle(QStringLiteral("整理走线 · 仅删除同层等宽的冗余记录"));
+    dialog.resize(650,440);
+    auto* form = new QFormLayout(&dialog);
+    auto* scope = new QComboBox(&dialog);
+    scope->setObjectName(QStringLiteral("cleanupScope"));
+    scope->addItem(QStringLiteral("当前铜层"),m_layer->currentData());
+    scope->addItem(QStringLiteral("全部信号层"),0);
+    form->addRow(QStringLiteral("范围"),scope);
+    auto* contained = new QCheckBox(QStringLiteral("同时清理单条长线完整覆盖的短线（可能减少可吸附端点）"),&dialog);
+    contained->setObjectName(QStringLiteral("cleanupContained"));
+    form->addRow(contained);
+    form->addRow(new QLabel(QStringLiteral("默认仅去掉端点完全相同的重复线，方向可相反。不会拆线、缩短支路或移除过孔。"),&dialog));
+    auto* rows = new QListWidget(&dialog);
+    rows->setObjectName(QStringLiteral("cleanupRows"));
+    rows->setSelectionMode(QAbstractItemView::NoSelection);
+    form->addRow(rows);
+    auto* apply = new QPushButton(&dialog);
+    auto* cancel = new QPushButton(QStringLiteral("取消"),&dialog);
+    cancel->setDefault(true);
+    apply->setAutoDefault(false);
+    apply->setObjectName(QStringLiteral("applyCleanup"));
+    form->addRow(apply,cancel);
+    QList<qsizetype> selection;
+    const auto update = [&] {
+        const auto matches = doc.redundantTracks(scope->currentData().toInt(),contained->isChecked());
+        rows->clear();
+        selection = matches.keys();
+        for (auto it = matches.cbegin(); it != matches.cend(); ++it) {
+            const auto& t = doc.tracks.at(it.key());
+            rows->addItem(QStringLiteral("删除 #%1，保留 #%2 · 层 %3 · 宽 %4 · (%5, %6) 至 (%7, %8)")
+                .arg(it.key()+1).arg(it.value()+1).arg(t.layer).arg(t.width).arg(t.start.x()).arg(t.start.y()).arg(t.end.x()).arg(t.end.y()));
+        }
+        apply->setEnabled(!selection.isEmpty());
+        apply->setText(selection.isEmpty() ? QStringLiteral("没有冗余走线") : QStringLiteral("确认删除 %1 条").arg(selection.size()));
+    };
+    connect(scope,&QComboBox::currentIndexChanged,&dialog,update);
+    connect(contained,&QCheckBox::toggled,&dialog,update);
+    connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
+    connect(apply,&QPushButton::clicked,&dialog,&QDialog::accept);
+    update();
+    if (dialog.exec() != QDialog::Accepted || selection.isEmpty()) return;
+    QString error;
+    if (!m_session.editBlock(selection,revision,BlockAction::Remove,{},1,&error)) { m_status->setText(error); return; }
+    m_start.reset();
+    refresh();
+}
+
 void StudioDialog::improvePlacement() {
     const auto board = m_netBoard;
     const auto net = m_network->activeFor(board.get());

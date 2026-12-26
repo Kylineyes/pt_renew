@@ -99,6 +99,7 @@ using StudioObject = std::variant<StudioItem, StudioHole, StudioPart, StudioZone
 
 struct StudioDocument {
     QList<QPoint> outline;
+    QMap<qsizetype,qsizetype> redundantTracks(int layer, bool contained) const;
     QList<qsizetype> matchingSizes(qsizetype row, bool all) const;
     qsizetype itemCount() const { return firstText() + texts.size(); }
     QByteArray blockBytes(QRectF area, int layer) const;

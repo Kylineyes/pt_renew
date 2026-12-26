@@ -258,6 +258,37 @@ private slots:
         QVERIFY(!pt::drillOutput(*s.snapshot(),true,false).error.isEmpty());
     }
 
+    void redundantTrackIntervals() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({300,800},{500,700},12,1));
+        QVERIFY(s.addTrack({500,700},{300,800},12,1));
+        QVERIFY(s.addTrack({1100,400},{100,900},12,1));
+        QVERIFY(s.addTrack({300,800},{500,700},13,1));
+        QVERIFY(s.addTrack({300,800},{500,700},12,6));
+        QVERIFY(s.addTrack({900,500},{1300,300},12,1));
+        QVERIFY(s.addTrack({301,800},{501,700},12,1));
+        QVERIFY(s.addTrack({2000,300},{2000,1300},12,6));
+        QVERIFY(s.addTrack({2000,1200},{2000,400},12,6));
+        const auto before = s.document().encode();
+        const auto exact = s.document().redundantTracks(0,false);
+        QCOMPARE(exact.size(),1);
+        QCOMPARE(exact.value(1,-1),0);
+        const auto all = s.document().redundantTracks(0,true);
+        QCOMPARE(all.size(),3);
+        QCOMPARE(all.value(0,-1),2);
+        QCOMPARE(all.value(1,-1),2);
+        QCOMPARE(all.value(8,-1),7);
+        QCOMPARE(s.document().redundantTracks(1,true).size(),2);
+        QVERIFY(s.editBlock(all.keys(),s.revision(),pt::BlockAction::Remove,{},1));
+        QVERIFY(s.document().redundantTracks(0,true).isEmpty());
+        QCOMPARE(s.document().tracks.size(),6);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),before);
+        auto silk = s.document();
+        for (auto& track : silk.tracks) track.layer = 7;
+        QVERIFY(silk.redundantTracks(0,true).isEmpty());
+    }
+
     void partLocksCoverEditsAndHistory() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
