@@ -51,6 +51,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("edit.string", "编辑文字(&S)")}},
         {QStringLiteral("F"), QStringLiteral("文件(&F)"), {
             command("file.new", "新建空白板图(&N)", {"Ctrl+N"}, trackPlacementUserEntryAvailable()),
+            command("file.studio", "新建独立画板项目(&I)…", {"Ctrl+Alt+B"}, true),
             command("file.open", "打开板图工作副本(&L)", {"Ctrl+O"}, true),
             command("file.close", "关闭板图(&C)", {"Ctrl+W"}, true),
             command("file.save", "保存板图(&S)", {"Ctrl+S"}),

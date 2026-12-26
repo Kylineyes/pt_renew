@@ -1,0 +1,242 @@
+#include "application/StudioBoard.h"
+#include "io/LegacyPcbReader.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSet>
+#include <QtMath>
+
+#include <algorithm>
+#include <cmath>
+
+namespace pt {
+namespace {
+constexpr int minimumBoard = 200;
+constexpr int maximumBoard = 50000;
+constexpr qsizetype maximumTracks = 4096;
+constexpr qsizetype maximumHistory = 256;
+
+QString destinationError(const QString& path, const QString& original) {
+    if (path.trimmed().isEmpty()) return QStringLiteral("另存为路径不能为空。");
+    const QFileInfo target(path);
+    const auto name = target.fileName();
+    const auto device = name.section(QLatin1Char('.'), 0, 0).toUpper();
+    if (name.contains(QLatin1Char(':')) || device == QStringLiteral("CON") || device == QStringLiteral("PRN")
+        || device == QStringLiteral("AUX") || device == QStringLiteral("NUL")
+        || (device.size() == 4 && (device.startsWith(QStringLiteral("COM")) || device.startsWith(QStringLiteral("LPT")))
+            && device[3] >= QLatin1Char('1') && device[3] <= QLatin1Char('9')))
+        return QStringLiteral("目标必须是普通 PCB 文件名，不能使用设备名或备用数据流。");
+    if (target.suffix().compare(QStringLiteral("pcb"), Qt::CaseInsensitive) != 0)
+        return QStringLiteral("目标文件必须使用 .pcb 扩展名。");
+    if (target.exists() || target.isSymLink()) return QStringLiteral("目标已存在，独立画板只允许另存为全新文件。");
+    if (!original.isEmpty()) {
+        const QFileInfo source(original);
+        QString from = QDir::cleanPath((source.dir().canonicalPath().isEmpty() ? source.absolutePath() : source.dir().canonicalPath()) + QLatin1Char('/') + source.fileName());
+        QString to = QDir::cleanPath((target.dir().canonicalPath().isEmpty() ? target.absolutePath() : target.dir().canonicalPath()) + QLatin1Char('/') + target.fileName());
+#ifdef Q_OS_WIN
+        if (from.compare(to, Qt::CaseInsensitive) == 0) return QStringLiteral("独立画板的现有源文件不可覆盖。");
+#else
+        if (from == to) return QStringLiteral("独立画板的现有源文件不可覆盖。");
+#endif
+    }
+    if (!target.dir().exists()) return QStringLiteral("目标文件夹不存在。");
+    return {};
+}
+
+bool inside(QPoint p, int width, int height) {
+    return p.x() >= 0 && p.y() >= 0 && p.x() <= width && p.y() <= height;
+}
+
+QRectF strokeBounds(const StudioItem& item) {
+    const auto half = qCeil(item.width / 2.0);
+    return QRectF(item.start, item.end).normalized().adjusted(-half, -half, half, half);
+}
+}
+
+QString StudioDocument::validate() const {
+    if (width < minimumBoard || height < minimumBoard || width > maximumBoard || height > maximumBoard)
+        return QStringLiteral("独立画板的两轴尺寸须为 200 至 50000 mil。");
+    if (tracks.size() > maximumTracks) return QStringLiteral("自由走线数超过 4096 条安全限制。");
+    QSet<quint64> ids;
+    for (qsizetype i = 0; i < tracks.size(); ++i) {
+        const auto& track = tracks.at(i);
+        if (!track.id || ids.contains(track.id)) return QStringLiteral("自由走线身份为空或重复。");
+        ids.insert(track.id);
+        if (track.width < 1 || track.width > 200 || (track.layer != 1 && track.layer != 6))
+            return QStringLiteral("独立画板只允许 1 至 200 mil 顶层或底层自由走线。");
+        if (track.start == track.end) return QStringLiteral("不允许零长度走线。");
+        if (!inside(track.start, width, height) || !inside(track.end, width, height)
+            || !QRectF(QPoint(0, 0), QSizeF(width, height)).contains(strokeBounds(track)))
+            return QStringLiteral("走线含宽外框超出画板边界。");
+    }
+    return {};
+}
+
+QByteArray StudioDocument::encode() const {
+    if (!validate().isEmpty()) return {};
+    QByteArray result("PCB FILE 4\r\nFT\r\n0 0 ");
+    result += QByteArray::number(width) + " 0 8 11 0\r\nFT\r\n";
+    result += QByteArray::number(width) + " 0 " + QByteArray::number(width) + ' ' + QByteArray::number(height) + " 8 11 0\r\nFT\r\n";
+    result += QByteArray::number(width) + ' ' + QByteArray::number(height) + " 0 " + QByteArray::number(height) + " 8 11 0\r\nFT\r\n0 ";
+    result += QByteArray::number(height) + " 0 0 8 11 0\r\n";
+    for (const auto& track : tracks) {
+        result += "FT\r\n" + QByteArray::number(track.start.x()) + ' ' + QByteArray::number(track.start.y()) + ' '
+            + QByteArray::number(track.end.x()) + ' ' + QByteArray::number(track.end.y()) + ' '
+            + QByteArray::number(track.width) + ' ' + QByteArray::number(track.layer) + "\r\n";
+    }
+    result += "ENDPCB\r\n";
+    return result;
+}
+
+std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QString* error) {
+    if (error) error->clear();
+    const auto fail = [&](const QString& reason) -> std::optional<StudioDocument> {
+        if (error) *error = reason;
+        return std::nullopt;
+    };
+    const auto read = LegacyPcbReader::parseWithLayout(bytes);
+    if (!read.succeeded()) return fail(read.error);
+    if (!read.document->components.isEmpty() || !read.document->pads.isEmpty() || !read.document->vias.isEmpty()
+        || !read.document->arcs.isEmpty() || !read.document->fills.isEmpty() || !read.document->texts.isEmpty()
+        || read.document->embeddedNetlist || read.document->tracks.size() < 4)
+        return fail(QStringLiteral("仅支持独立画板的矩形框与自由 FT。") );
+    const auto& records = read.layout.topLevelRecords;
+    if (records.size() < 4 || records[0].tag != "FT" || records[1].tag != "FT"
+        || records[2].tag != "FT" || records[3].tag != "FT")
+        return fail(QStringLiteral("板框必须使用文件开头的四段规范矩形走线。"));
+    const auto& all = read.document->tracks;
+    if (all.size() < 4) return fail(QStringLiteral("缺少四段矩形板框。"));
+    const auto w = int(all.at(0).end.x()), h = int(all.at(1).end.y());
+    if (all.at(0).start != QPointF(0, 0) || all.at(0).end != QPointF(w, 0)
+        || all.at(1).start != QPointF(w, 0) || all.at(1).end != QPointF(w, h)
+        || all.at(2).start != QPointF(w, h) || all.at(2).end != QPointF(0, h)
+        || all.at(3).start != QPointF(0, h) || all.at(3).end != QPointF(0, 0))
+        return fail(QStringLiteral("四段板框的方向或端点不是规范矩形。"));
+    for (qsizetype i = 0; i < 4; ++i)
+        if (all.at(i).width != 8 || all.at(i).layer != 11 || all.at(i).extra != 0)
+            return fail(QStringLiteral("规范矩形板框须使用 8 mil、图层 11、附加字段 0。"));
+    StudioDocument result;
+    result.width = w;
+    result.height = h;
+    for (qsizetype i = 4; i < all.size(); ++i) {
+        const auto& source = all.at(i);
+        if (source.extra.has_value() || (source.layer != 1 && source.layer != 6))
+            return fail(QStringLiteral("独立画板只接受六字段顶层或底层自由 FT。"));
+        result.tracks.append({source.start.toPoint(), source.end.toPoint(), quint64(result.tracks.size() + 1), source.width, source.layer});
+    }
+    if (result.encode() != bytes) return fail(QStringLiteral("文件不是 PT Renew 独立画板规范编码。"));
+    return result;
+}
+
+StudioSession::StudioSession() = default;
+bool StudioSession::dirty() const { return m_stateId != m_savedState; }
+void StudioSession::advance() { ++m_revision; }
+
+bool StudioSession::commit(StudioDocument candidate, QString* error) {
+    if (error) error->clear();
+    if (const auto reason = candidate.validate(); !reason.isEmpty()) {
+        if (error) *error = reason;
+        return false;
+    }
+    m_history.resize(m_position);
+    if (m_history.size() == maximumHistory) {
+        m_history.removeFirst();
+        --m_position;
+    }
+    m_history.append({m_document, std::move(candidate), m_stateId, m_nextState});
+    m_document = m_history.last().after;
+    m_stateId = m_nextState++;
+    ++m_position;
+    advance();
+    return true;
+}
+
+bool StudioSession::resizeBoard(int width, int height, QString* error) {
+    if (error) error->clear();
+    auto candidate = m_document;
+    if (candidate.width == width && candidate.height == height) return false;
+    candidate.width = width;
+    candidate.height = height;
+    return commit(std::move(candidate), error);
+}
+
+bool StudioSession::addTrack(QPoint start, QPoint end, int width, int layer, QString* error) {
+    if (error) error->clear();
+    if (m_document.tracks.size() >= maximumTracks) {
+        if (error) *error = QStringLiteral("自由走线数超过 4096 条安全限制。");
+        return false;
+    }
+    auto candidate = m_document;
+    candidate.tracks.append({start, end, m_nextId, width, layer});
+    if (!commit(std::move(candidate), error)) return false;
+    ++m_nextId;
+    return true;
+}
+
+bool StudioSession::undo() {
+    if (!canUndo()) return false;
+    m_document = m_history.at(m_position - 1).before;
+    m_stateId = m_history.at(m_position - 1).beforeState;
+    --m_position;
+    advance();
+    return true;
+}
+
+bool StudioSession::redo() {
+    if (!canRedo()) return false;
+    m_document = m_history.at(m_position).after;
+    m_stateId = m_history.at(m_position).afterState;
+    ++m_position;
+    advance();
+    return true;
+}
+
+bool StudioSession::load(const QByteArray& bytes, const QString& path, QString* error) {
+    const auto candidate = StudioDocument::decode(bytes, error);
+    if (!candidate) return false;
+    m_document = *candidate;
+    m_history.clear();
+    m_position = 0;
+    m_nextId = quint64(m_document.tracks.size() + 1);
+    m_stateId = m_nextState++;
+    m_savedState = m_stateId;
+    m_path = path;
+    advance();
+    return true;
+}
+
+bool StudioSession::loadFile(const QString& path, QString* error) {
+    if (error) error->clear();
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (error) *error = QStringLiteral("无法读取独立画板：%1").arg(file.errorString());
+        return false;
+    }
+    if (file.size() > 64 * 1024 * 1024) {
+        if (error) *error = QStringLiteral("独立画板超过 64 MiB 安全限制。");
+        return false;
+    }
+    return load(file.readAll(), QFileInfo(path).absoluteFilePath(), error);
+}
+
+QString StudioSession::saveAs(const QString& path) {
+    const auto reason = destinationError(path, m_path);
+    if (!reason.isEmpty()) return reason;
+    const auto bytes = m_document.encode();
+    if (bytes.isEmpty()) return QStringLiteral("独立画板数据无效，不能另存。");
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) return QStringLiteral("无法新建独立画板文件：%1").arg(file.errorString());
+    const auto written = file.write(bytes);
+    if (written != bytes.size() || !file.flush()) {
+        file.close();
+        QFile::remove(path);
+        return QStringLiteral("独立画板写入不完整。");
+    }
+    file.close();
+    m_path = QFileInfo(path).absoluteFilePath();
+    m_savedState = m_stateId;
+    return {};
+}
+
+}

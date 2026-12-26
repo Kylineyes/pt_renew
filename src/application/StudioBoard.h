@@ -1,0 +1,62 @@
+#pragma once
+
+#include <QByteArray>
+#include <QList>
+#include <QPoint>
+#include <QString>
+#include <optional>
+
+namespace pt {
+
+struct StudioItem {
+    QPoint start, end;
+    quint64 id = 0;
+    int width = 12;
+    int layer = 1;
+};
+
+struct StudioDocument {
+    int width = 3000, height = 2000;
+    QList<StudioItem> tracks;
+
+    QString validate() const;
+    QByteArray encode() const;
+    static std::optional<StudioDocument> decode(const QByteArray& bytes, QString* error = nullptr);
+};
+
+class StudioSession final {
+public:
+    StudioSession();
+
+    const StudioDocument& document() const { return m_document; }
+    const QString& path() const { return m_path; }
+    quint64 revision() const { return m_revision; }
+    bool dirty() const;
+    void markSaved() { m_savedState = m_stateId; }
+    bool canUndo() const { return m_position > 0; }
+    bool canRedo() const { return m_position < m_history.size(); }
+    bool resizeBoard(int width, int height, QString* error = nullptr);
+    bool addTrack(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
+    bool undo();
+    bool redo();
+    bool load(const QByteArray& bytes, const QString& path = {}, QString* error = nullptr);
+    bool loadFile(const QString& path, QString* error = nullptr);
+    QString saveAs(const QString& path);
+
+private:
+    struct Change {
+        StudioDocument before, after;
+        quint64 beforeState = 0, afterState = 0;
+    };
+    bool commit(StudioDocument candidate, QString* error);
+    void advance();
+
+    StudioDocument m_document;
+    QList<Change> m_history;
+    qsizetype m_position = 0;
+    quint64 m_revision = 0, m_nextId = 1;
+    quint64 m_nextState = 1, m_stateId = 0, m_savedState = 0;
+    QString m_path;
+};
+
+}
