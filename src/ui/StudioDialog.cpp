@@ -1019,6 +1019,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* manage = new QPushButton(QStringLiteral("库维护…"),this);
     manage->setObjectName(QStringLiteral("studioCatalog"));
     connect(manage,&QPushButton::clicked,this,&StudioDialog::manageLibrary);
+    auto* macros = new QPushButton(QStringLiteral("宏…"),this);
+    macros->setObjectName(QStringLiteral("studioMacros"));
+    footer->addWidget(macros);
+    installMacros(m_canvas,macros);
     footer->addWidget(manage);
     footer->addWidget(output);
     footer->addWidget(restore);

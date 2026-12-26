@@ -1,0 +1,153 @@
+#include "ui/StudioDialog.h"
+#include "application/StudioMacros.h"
+#include "io/NewFile.h"
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPushButton>
+#include <QShortcut>
+#include <QSpinBox>
+
+namespace pt {
+void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
+    struct State {
+        StudioMacros macros;
+        StudioMacro draft;
+        int recording = 0;
+        bool enabled = true;
+        bool overflow = false;
+    };
+    auto state=std::make_shared<State>();
+    const auto record=[state,control](const QString& key,int value) {
+        if (!state->recording || state->overflow) return;
+        if (state->draft.steps.size()>=100) { state->overflow=true; control->setText(QStringLiteral("录制超限")); return; }
+        state->draft.steps.append({key,value});
+        control->setText(QStringLiteral("结束录制 %1").arg(state->draft.steps.size()));
+    };
+    for (auto* key : {"studioLayer","studioGrid","studioTool"}) {
+        auto* box=findChild<QComboBox*>(key);
+        connect(box,&QComboBox::currentIndexChanged,this,[box,record](int i){record(box->objectName(),i);});
+    }
+    for (auto* key : {"studioWidth","studioOuter","studioHole","routeRadius"}) {
+        auto* field=findChild<QSpinBox*>(key);
+        connect(field,&QSpinBox::valueChanged,this,[field,record](int value){record(field->objectName(),value);});
+    }
+    for (int k=1;k<=9;++k) {
+        auto* key=new QShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(k)),canvas);
+        key->setContext(Qt::WidgetShortcut);
+        key->setAutoRepeat(false);
+        connect(key,&QShortcut::activated,this,[=] {
+            if (!state->enabled || state->recording || QApplication::activeModalWidget()!=this || !canvas->hasFocus()) return;
+            const auto it=state->macros.bindings().constFind(k);
+            if (it==state->macros.bindings().cend()) return;
+            for (const auto& step : it->steps) {
+                if (auto* box=findChild<QComboBox*>(step.key)) box->setCurrentIndex(step.value);
+                else if (auto* field=findChild<QSpinBox*>(step.key)) field->setValue(step.value);
+            }
+            m_status->setText(QStringLiteral("已应用宏：")+it->name);
+        });
+    }
+    connect(control,&QPushButton::clicked,this,[=] {
+        if (state->recording) {
+            const auto reason=state->overflow ? QStringLiteral("录制超过 100 步，未更新绑定。") : state->macros.bind(state->recording,state->draft);
+            state->recording=0;
+            control->setText(QStringLiteral("宏…"));
+            m_status->setText(reason.isEmpty()?QStringLiteral("已录制：")+state->draft.name:reason);
+            canvas->setFocus();
+            return;
+        }
+        QDialog dialog(this);
+        dialog.setWindowTitle(QStringLiteral("画布宏与快捷键"));
+        dialog.setObjectName(QStringLiteral("macroDialog"));
+        auto* form=new QFormLayout(&dialog);
+        auto* enabled=new QCheckBox(QStringLiteral("启用画布快捷键"),&dialog);
+        enabled->setChecked(state->enabled);
+        form->addRow(enabled);
+        auto* list=new QListWidget(&dialog);
+        list->setObjectName(QStringLiteral("macroList"));
+        form->addRow(list);
+        auto* name=new QLineEdit(&dialog); name->setObjectName(QStringLiteral("macroName"));
+        form->addRow(QStringLiteral("名称"),name);
+        auto* key=new QComboBox(&dialog); key->setObjectName(QStringLiteral("macroKey"));
+        for (int i=1;i<=9;++i) key->addItem(QStringLiteral("Ctrl+%1").arg(i),i);
+        form->addRow(QStringLiteral("绑定"),key);
+        auto* message=new QLabel(&dialog); message->setTextFormat(Qt::PlainText); message->setWordWrap(true);
+        form->addRow(message);
+        auto* edit=new QHBoxLayout;
+        auto* files=new QHBoxLayout;
+        const auto button=[&](QHBoxLayout* row,const char* id,const QString& text) {
+            auto* b=new QPushButton(text,&dialog); b->setObjectName(QString::fromLatin1(id)); row->addWidget(b); return b;
+        };
+        auto* start=button(edit,"macroRecord",QStringLiteral("开始录制"));
+        auto* rename=button(edit,"macroAssign",QStringLiteral("改名 / 改键"));
+        auto* remove=button(edit,"macroRemove",QStringLiteral("移除"));
+        auto* open=button(files,"macroOpen",QStringLiteral("载入"));
+        auto* merge=button(files,"macroMerge",QStringLiteral("合并"));
+        auto* save=button(files,"macroSave",QStringLiteral("另存"));
+        auto* done=button(files,"macroApply",QStringLiteral("应用"));
+        form->addRow(edit);form->addRow(files);
+        form->addRow(new QLabel(QStringLiteral("只录制工具、铜层、网格与尺寸切换，不录制坐标、文字和文件操作。\n点击“结束录制”完成绑定。关闭本窗口前请另存需要保留的宏。"),&dialog));
+        StudioMacros macros=state->macros;
+        const auto redraw=[&] {
+            list->clear();
+            for (auto i=macros.bindings().cbegin(); i!=macros.bindings().cend(); ++i) {
+                auto* item=new QListWidgetItem(QStringLiteral("Ctrl+%1 · %2 步 · ").arg(i.key()).arg(i->steps.size())+i->name,list);
+                item->setData(Qt::UserRole,i.key());
+            }
+            list->setCurrentRow(0);
+            rename->setEnabled(list->count()>0);remove->setEnabled(list->count()>0);
+        };
+        connect(list,&QListWidget::currentItemChanged,&dialog,[&](QListWidgetItem* row){
+            if (!row) return;
+            const int k=row->data(Qt::UserRole).toInt();
+            key->setCurrentIndex(k-1);name->setText(macros.bindings().value(k).name);
+        });
+        connect(remove,&QPushButton::clicked,&dialog,[&]{
+            if (!list->currentItem()) return;
+            macros.remove(list->currentItem()->data(Qt::UserRole).toInt());redraw();
+        });
+        connect(rename,&QPushButton::clicked,&dialog,[&]{
+            if (!list->currentItem()) return;
+            const int k=list->currentItem()->data(Qt::UserRole).toInt();
+            auto next=macros;auto macro=next.bindings().value(k);next.remove(k);macro.name=name->text();
+            if (next.bindings().contains(key->currentData().toInt())) {message->setText(QStringLiteral("热键已被占用。"));return;}
+            const auto reason=next.bind(key->currentData().toInt(),macro);
+            if (reason.isEmpty()) {macros=next;redraw();} else message->setText(reason);
+        });
+        connect(start,&QPushButton::clicked,&dialog,[&]{
+            if (name->text().trimmed().isEmpty() || macros.bindings().contains(key->currentData().toInt())) {
+                message->setText(QStringLiteral("请填写名称并选择空闲键位。"));return;
+            }
+            state->draft={name->text(),{}};state->overflow=false;
+            state->recording=key->currentData().toInt();dialog.accept();
+        });
+        const auto filter=QStringLiteral("PT Renew 宏 (*.ptkeys)");
+        for (auto* b : {open,merge}) connect(b,&QPushButton::clicked,&dialog,[&,b]{
+            QFile file(QFileDialog::getOpenFileName(&dialog,b->text(),{},filter));
+            if (file.fileName().isEmpty()) return;
+            if (!file.open(QIODevice::ReadOnly)) {message->setText(file.errorString());return;}
+            const auto bytes=file.read(128*1024+1);
+            if (file.error()!=QFile::NoError) {message->setText(file.errorString());return;}
+            const auto reason=macros.load(bytes,b==merge);message->setText(reason);if (reason.isEmpty()) redraw();
+        });
+        connect(save,&QPushButton::clicked,&dialog,[&]{
+            auto path=QFileDialog::getSaveFileName(&dialog,save->text(),{},filter);
+            if (path.isEmpty()) return;
+            if (QFileInfo(path).suffix().isEmpty()) path+=QStringLiteral(".ptkeys");
+            const auto reason=writeNewFile(path,QStringLiteral("ptkeys"),macros.encode());
+            message->setText(reason.isEmpty()?QStringLiteral("宏文件已另存。"):reason);
+        });
+        connect(done,&QPushButton::clicked,&dialog,&QDialog::accept);
+        redraw();
+        if (dialog.exec()!=QDialog::Accepted) return;
+        state->macros=macros;state->enabled=enabled->isChecked();
+        if (state->recording) control->setText(QStringLiteral("结束录制"));
+        canvas->setFocus();
+    });
+}
+}
