@@ -157,6 +157,34 @@ private slots:
         QVERIFY2(uncertain.error.contains(QStringLiteral("不确定")),qPrintable(uncertain.error));
     }
 
+    void routePrefersFewerVias() {
+        auto pcb = pt::StudioDocument{}.encode();
+        QByteArray parts;
+        for (int i=0; i<2; ++i) {
+            const auto p = QByteArray::number(i ? 2500 : 500) + " 1000";
+            parts += "COMP\r\nU" + QByteArray::number(i+1) + "\r\nSMD\r\nC\r\n" + (p+" 11 0 1 7\r\n").repeated(2)
+                + p + " 2 2 2\r\nCP\r\n" + p + " 80 80 2 0 0 1\r\n1\r\nENDCOMP\r\n";
+        }
+        pcb.replace("ENDPCB",parts + "FF\r\n1400 100 1600 1900 1\r\nENDPCB");
+        pt::StudioSession s;
+        QVERIFY(s.load(pcb));
+        pt::RouterOptions options;
+        options.layers = {1,6};
+        const auto normal = pt::routeStudio(s,netlist(),options);
+        QVERIFY2(normal.preview,qPrintable(normal.error));
+        QCOMPARE(normal.vias.size(),2);
+        options.preferFewerVias = true;
+        const auto longer = pt::routeStudio(s,netlist(),options);
+        QVERIFY2(longer.preview,qPrintable(longer.error));
+        QCOMPARE(longer.vias.size(),0);
+        for (const auto& line : longer.tracks) QCOMPARE(line.layer,1);
+        QCOMPARE(s.document().encode(),pcb);
+        QVERIFY(s.load(pcb.replace("1400 100 1600 1900", "1400 0 1600 2000")));
+        const auto required = pt::routeStudio(s,netlist(),options);
+        QVERIFY2(required.preview,qPrintable(required.error));
+        QCOMPARE(required.vias.size(),2);
+    }
+
     void twoLayerMaze() {
         auto pcb=pt::StudioDocument{}.encode();
         QByteArray parts;

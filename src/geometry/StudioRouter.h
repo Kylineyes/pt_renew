@@ -11,6 +11,7 @@ struct RouterOptions {
     WireBias bias = WireBias::Shortest;
     SpacingRules spacing;
     qsizetype net = -1, wire = -1;
+    bool preferFewerVias = false;
 };
 struct RouterResult {
     QList<StudioItem> tracks;
