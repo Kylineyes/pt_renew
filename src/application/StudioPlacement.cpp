@@ -42,6 +42,27 @@ bool StudioSession::repositionParts(quint64 revision, const QList<QPoint>& targe
     return commit(std::move(next),error);
 }
 
+PlacementPlan alignPlacement(const StudioSession& session, int grid, int gap) {
+    PlacementPlan result;
+    if (grid < 1 || grid > 1000) {
+        result.error = QStringLiteral("对齐网格须为 1–1000 mil。");
+        return result;
+    }
+    const auto align = [grid](int v) { return ((v + grid/2) / grid) * grid; };
+    for (const auto& part : session.document().parts) {
+        const auto p = part.origin;
+        result.targets.append(session.partLocked(part.number) ? p : QPoint(align(p.x()),align(p.y())));
+    }
+    auto copy = session;
+    if (!copy.repositionParts(session.revision(),result.targets,gap,&result.error)) {
+        result.targets.clear();
+        return result;
+    }
+    result.preview = copy.snapshot();
+    if (!result.preview) result.error = QStringLiteral("对齐候选无法重读。");
+    return result;
+}
+
 PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& netlist, int gap) {
     const auto fail = [](const QString& reason) { PlacementPlan result; result.error = reason; return result; };
     const auto& doc = session.document();
