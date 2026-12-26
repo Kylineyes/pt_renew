@@ -179,6 +179,10 @@ public:
     bool load(const QByteArray& bytes, const QString& path = {}, QString* error = nullptr);
     bool loadFile(const QString& path, QString* error = nullptr);
     QString saveAs(const QString& path);
+    bool ownsOutput() const { return !m_ownedBytes.isEmpty(); }
+    QString outputConflict() const;
+    QString saveOwned(quint64 expectedRevision, const QString& expectedPath, QString* backupPath);
+    QString backupTo(const QString& directory, QString* backupPath) const;
 
 private:
     struct Change {
@@ -196,6 +200,8 @@ private:
     qsizetype m_position = 0;
     quint64 m_revision = 0, m_nextId = 1;
     quint64 m_nextState = 1, m_stateId = 0, m_savedState = 0;
+    QByteArray m_ownedBytes;
+    QString m_ownedCanonical;
     QString m_path;
 };
 
