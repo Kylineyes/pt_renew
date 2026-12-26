@@ -31,6 +31,7 @@ private:
     QSpinBox* m_height = nullptr;
     QSpinBox* m_trackWidth = nullptr;
     QComboBox* m_layer = nullptr;
+    QComboBox* m_parts = nullptr;
     QLabel* m_status = nullptr;
     std::optional<QPoint> m_start;
 };

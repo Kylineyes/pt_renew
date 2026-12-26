@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：[043](docs/exploration-backlog.md#ex-043) 独立画板 0.15 已推，0.16–0.20 逐项验收，网络错误即停。每目标 Pi 验证后推 dev 和新版本标签，清无用中间产物。勿改 main／发 Release。
+[进度](PROGRESS.md)：[043](docs/exploration-backlog.md#ex-043) 独立画板 0.15–0.16 已推，0.17–0.20 逐项验收，网络错误即停。每目标 Pi 验证后推 dev 和新版本标签，清无用中间产物。勿改 main／发 Release。
 
 <a id="plan"></a>
 
