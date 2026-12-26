@@ -91,6 +91,14 @@ protected:
         };
         for (const auto& h : m_document.holes)
             ring(h.center, h.diameter, h.drill, h.via ? QColor(93, 209, 180) : QColor(246, 187, 91));
+        for (const auto& part : m_document.parts) {
+            const auto a = map(part.origin), b = map(part.second());
+            painter.setPen(QPen(QColor(202, 207, 223), 2));
+            painter.drawLine(a, b);
+            painter.drawText((a + b) / 2 + QPointF(6, -6), QStringLiteral("R%1").arg(part.number));
+            ring(part.origin, 80, 30, QColor(250, 216, 117));
+            ring(part.second(), 80, 30, QColor(250, 216, 117));
+        }
         if (m_start) {
             painter.setPen(QPen(QColor(255, 220, 77), 2, Qt::DashLine));
             painter.drawEllipse(map(*m_start), 5, 5);
@@ -155,6 +163,25 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     drill->setRange(1, 399);
     drill->setValue(30);
     params->addWidget(drill);
+    tool->addItems({QStringLiteral("双脚电阻"), QStringLiteral("移动元件")});
+    m_parts = new QComboBox(this);
+    m_parts->setObjectName(QStringLiteral("studioParts"));
+    params->addWidget(m_parts);
+    auto* rotate = new QPushButton(QStringLiteral("旋转 90°"), this);
+    auto* remove = new QPushButton(QStringLiteral("删除元件"), this);
+    rotate->setObjectName(QStringLiteral("studioRotate"));
+    remove->setObjectName(QStringLiteral("studioRemove"));
+    params->addWidget(rotate);
+    params->addWidget(remove);
+    const auto editPart = [this](PartAction action) {
+        m_start.reset();
+        QString error;
+        m_session.editPart(m_parts->currentData().toInt(), action, {}, &error);
+        refresh();
+        if (!error.isEmpty()) m_status->setText(error);
+    };
+    connect(rotate, &QPushButton::clicked, this, [editPart] { editPart(PartAction::Rotate); });
+    connect(remove, &QPushButton::clicked, this, [editPart] { editPart(PartAction::Remove); });
     params->addStretch();
     layout->addLayout(params);
     auto* layerLabel = new QLabel(QStringLiteral("铜层"), this);
@@ -206,6 +233,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         if (tool->currentIndex() == 0) {
             if (!m_start) { m_start = point; refresh(); return; }
             m_session.addTrack(*m_start, point, m_trackWidth->value(), m_layer->currentData().toInt(), &error);
+        } else if (tool->currentIndex() == 3) {
+            m_session.addPart(point, &error);
+        } else if (tool->currentIndex() == 4) {
+            m_session.editPart(m_parts->currentData().toInt(), PartAction::Move, point, &error);
         } else {
             m_session.addHole(point, diameter->value(), drill->value(), tool->currentIndex() == 2, &error);
         }
@@ -229,6 +260,15 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
 }
 
 void StudioDialog::refresh() {
+    const auto previous = m_parts->currentData();
+    const bool added = m_session.document().parts.size() > m_parts->count();
+    m_parts->clear();
+    for (const auto& p : m_session.document().parts)
+        m_parts->addItem(QStringLiteral("R%1").arg(p.number), p.number);
+    if (added) m_parts->setCurrentIndex(m_parts->count() - 1);
+    else if (previous.isValid()) m_parts->setCurrentIndex(qMax(0, m_parts->findData(previous)));
+    findChild<QPushButton*>(QStringLiteral("studioRotate"))->setEnabled(m_parts->count() > 0);
+    findChild<QPushButton*>(QStringLiteral("studioRemove"))->setEnabled(m_parts->count() > 0);
     m_width->setValue(m_session.document().width);
     m_height->setValue(m_session.document().height);
     m_canvas->setDocument(m_session.document(), m_layer->currentData().toInt(), m_start);

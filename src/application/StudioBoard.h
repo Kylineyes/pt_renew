@@ -22,7 +22,15 @@ struct StudioHole {
     quint64 id;
 };
 
+struct StudioPart {
+    int number;
+    QPoint origin;
+    int turns;
+    QPoint second() const;
+};
+
 struct StudioDocument {
+    QList<StudioPart> parts;
     QList<StudioHole> holes;
     int width = 3000, height = 2000;
     QList<StudioItem> tracks;
@@ -32,8 +40,13 @@ struct StudioDocument {
     static std::optional<StudioDocument> decode(const QByteArray& bytes, QString* error = nullptr);
 };
 
+enum class PartAction { Move, Rotate, Remove };
+
 class StudioSession final {
+    int m_nextPart = 1;
 public:
+    bool addPart(QPoint origin, QString* error = nullptr);
+    bool editPart(int number, PartAction action, QPoint origin = {}, QString* error = nullptr);
     StudioSession();
 
     const StudioDocument& document() const { return m_document; }

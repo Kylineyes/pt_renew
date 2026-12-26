@@ -62,6 +62,26 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void twoPinPart() {
+        pt::StudioSession s;
+        QVERIFY(!s.addPart({2800, 100}));
+        QVERIFY(s.addPart({500, 500}));
+        QVERIFY(s.editPart(1, pt::PartAction::Rotate));
+        QCOMPARE(s.document().parts.first().second(), QPoint(500,800));
+        QVERIFY(!s.editPart(1, pt::PartAction::Move, {100,1900}));
+        QVERIFY(s.editPart(1, pt::PartAction::Move, {600,500}));
+        auto bytes = s.document().encode();
+        QVERIFY(bytes.contains("CP\r\n600 800 80 80 1 30 0 13\r\n2\r\nENDCOMP"));
+        QVERIFY(!s.load(QByteArray(bytes).replace("600 800 80", "600 801 80")));
+        QVERIFY(s.load(bytes));
+        QVERIFY(s.editPart(1, pt::PartAction::Remove));
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(), bytes);
+        QVERIFY(s.addPart({1100, 500}));
+        QCOMPARE(s.document().parts.last().number, 2);
+        QVERIFY(pt::StudioDocument::decode(s.document().encode()));
+    }
+
     void platedHoles() {
         pt::StudioSession s;
         QVERIFY(s.addHole({500, 500}, 40, 20, true));

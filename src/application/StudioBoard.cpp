@@ -54,10 +54,26 @@ QRectF strokeBounds(const StudioItem& item) {
 }
 }
 
+QPoint StudioPart::second() const {
+    static const QPoint offsets[] = {{300, 0}, {0, 300}, {-300, 0}, {0, -300}};
+    return origin + offsets[turns];
+}
+
 QString StudioDocument::validate() const {
     if (width < minimumBoard || height < minimumBoard || width > maximumBoard || height > maximumBoard)
         return QStringLiteral("独立画板的两轴尺寸须为 200 至 50000 mil。");
     if (tracks.size() > maximumTracks) return QStringLiteral("自由走线数超过 4096 条安全限制。");
+    if (parts.size() > 512) return QStringLiteral("封装上限为 512 件。");
+    QSet<int> numbers;
+    const auto fits = [&](QPoint p) {
+        return p.x() >= 40 && p.y() >= 40 && p.x() <= width - 40 && p.y() <= height - 40;
+    };
+    for (const auto& part : parts) {
+        if (part.number < 1 || part.number > 999999 || numbers.contains(part.number) || part.turns < 0 || part.turns > 3)
+            return QStringLiteral("元件位号重复或姿态无效。");
+        numbers.insert(part.number);
+        if (!fits(part.origin) || !fits(part.second())) return QStringLiteral("元件焊盘越界。");
+    }
     QSet<quint64> ids;
     if (holes.size() > 2048) return QStringLiteral("独立通孔总数超过 2048 个。");
     for (const auto& hole : holes) {
@@ -102,6 +118,14 @@ QByteArray StudioDocument::encode() const {
         result += QByteArray::number(h.center.x()) + ' ' + QByteArray::number(h.center.y()) + ' ' + d + ' ';
         result += h.via ? drill + "\r\n" : d + " 1 " + drill + " 0 13\r\nP\r\n";
     }
+    for (const auto& part : parts) {
+        const auto xy = [](QPoint p) { return QByteArray::number(p.x()) + ' ' + QByteArray::number(p.y()); };
+        const auto origin = xy(part.origin);
+        result += "COMP\r\nR" + QByteArray::number(part.number) + "\r\nAXIAL300\r\nR\r\n";
+        result += (origin + " 10 0 1 7\r\n").repeated(2) + origin + " 2 2 2\r\n";
+        result += "CP\r\n" + origin + " 80 80 1 30 0 13\r\n1\r\n";
+        result += "CP\r\n" + xy(part.second()) + " 80 80 1 30 0 13\r\n2\r\nENDCOMP\r\n";
+    }
     result += "ENDPCB\r\n";
     return result;
 }
@@ -114,7 +138,7 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
     };
     const auto read = LegacyPcbReader::parseWithLayout(bytes);
     if (!read.succeeded()) return fail(read.error);
-    if (!read.document->components.isEmpty()
+    if (read.document->components.size() > 512
         || !read.document->arcs.isEmpty() || !read.document->fills.isEmpty() || !read.document->texts.isEmpty()
         || read.document->embeddedNetlist || read.document->tracks.size() < 4)
         return fail(QStringLiteral("仅支持独立画板的矩形框与自由 FT。") );
@@ -152,6 +176,15 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
             const auto& v = read.document->vias.at(viaIndex++);
             result.holes.append({v.center.toPoint(), v.diameter, v.drill, true, id++});
         }
+    }
+    if (read.document->pads.size() != padIndex + 2 * read.document->components.size())
+        return fail(QStringLiteral("独立封装必须恰有两个焊盘。"));
+    for (const auto& c : read.document->components) {
+        StudioPart p{c.designator.mid(1).toInt(), c.origin.toPoint(), 0};
+        const auto pin = read.document->pads.at(padIndex + 1).center.toPoint();
+        while (p.turns < 4 && p.second() != pin) ++p.turns;
+        result.parts.append(p);
+        padIndex += 2;
     }
     if (result.encode() != bytes) return fail(QStringLiteral("文件不是 PT Renew 独立画板规范编码。"));
     return result;
@@ -202,6 +235,28 @@ bool StudioSession::addTrack(QPoint start, QPoint end, int width, int layer, QSt
     return true;
 }
 
+bool StudioSession::addPart(QPoint origin, QString* error) {
+    auto candidate = m_document;
+    candidate.parts.append({m_nextPart, origin, 0});
+    if (!commit(std::move(candidate), error)) return false;
+    ++m_nextPart;
+    return true;
+}
+
+bool StudioSession::editPart(int number, PartAction action, QPoint origin, QString* error) {
+    auto candidate = m_document;
+    for (auto it = candidate.parts.begin(); it != candidate.parts.end(); ++it) {
+        if (it->number != number) continue;
+        if (action == PartAction::Remove) candidate.parts.erase(it);
+        else if (action == PartAction::Rotate) it->turns = (it->turns + 1) % 4;
+        else if (origin != it->origin) it->origin = origin;
+        else { if (error) *error = QStringLiteral("元件已在此位置。"); return false; }
+        return commit(std::move(candidate), error);
+    }
+    if (error) *error = QStringLiteral("请先放置并选择一个元件。");
+    return false;
+}
+
 bool StudioSession::addHole(QPoint center, int diameter, int drill, bool via, QString* error) {
     auto candidate = m_document;
     candidate.holes.append({center, diameter, drill, via, m_nextId});
@@ -232,6 +287,8 @@ bool StudioSession::load(const QByteArray& bytes, const QString& path, QString* 
     const auto candidate = StudioDocument::decode(bytes, error);
     if (!candidate) return false;
     m_document = *candidate;
+    m_nextPart = 1;
+    for (const auto& p : candidate->parts) m_nextPart = qMax(m_nextPart, p.number + 1);
     m_history.clear();
     m_position = 0;
     m_nextId = quint64(m_document.tracks.size() + m_document.holes.size() + 1);
