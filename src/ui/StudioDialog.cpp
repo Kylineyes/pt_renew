@@ -8,6 +8,8 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QListWidget>
+#include <QPlainTextEdit>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
@@ -166,6 +168,19 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* resize = new QPushButton(QStringLiteral("应用尺寸"), this);
     resize->setObjectName(QStringLiteral("studioResizeBoard"));
     header->addWidget(resize);
+    auto* newProject = new QPushButton(QStringLiteral("新项目"), this);
+    newProject->setObjectName(QStringLiteral("studioNew"));
+    header->addWidget(newProject);
+    auto* inspect = new QPushButton(QStringLiteral("项目检查"), this);
+    inspect->setObjectName(QStringLiteral("studioInspect"));
+    header->addWidget(inspect);
+    connect(inspect, &QPushButton::clicked, this, &StudioDialog::inspectProject);
+    connect(newProject, &QPushButton::clicked, this, [this] {
+        if (!confirmDiscard()) return;
+        m_start.reset();
+        m_session.load(StudioDocument{}.encode());
+        refresh();
+    });
     header->addStretch(1);
     layout->addLayout(header);
     auto* tools = new QHBoxLayout;
@@ -244,10 +259,22 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     layout->addWidget(m_canvas, 1);
     m_status = new QLabel(this);
     m_status->setObjectName(QStringLiteral("studioStatus"));
+    m_status->setTextFormat(Qt::PlainText);
     m_status->setWordWrap(true);
     layout->addWidget(m_status);
     auto* footer = new QHBoxLayout;
-    footer->addWidget(new QLabel(QStringLiteral("左键加点：每两次点击新建一段；ESC 取消当前起点。实体应用边界：独立 PCB FILE 4 项目，不接入旧板元件、NET 或原编辑历史。"), this), 1);
+    auto* help = new QLabel(this);
+    help->setWordWrap(true);
+    const auto updateHelp = [tool, help] {
+        const QStringList hints{QStringLiteral("依次点击起点和终点。"), QStringLiteral("单击放置通孔焊盘。"),
+            QStringLiteral("单击放置过孔。"), QStringLiteral("单击放置第一脚，第二脚位于右侧 300 mil。"),
+            QStringLiteral("选择位号，再单击新的第一脚位置。"), QStringLiteral("点击起点，预览先水平后垂直的路径，再点终点。不避障。"),
+            QStringLiteral("点击两个对角放置实心铜区，不自动避让。")};
+        help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不关联旧板或 NET。"));
+    };
+    connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
+    updateHelp();
+    footer->addWidget(help, 1);
     auto* close = new QPushButton(QStringLiteral("关闭独立项目"), this);
     close->setObjectName(QStringLiteral("studioClose"));
     footer->addWidget(close);
@@ -311,6 +338,56 @@ void StudioDialog::refresh() {
         .arg(m_session.document().holes.size()).arg(m_session.document().zones.size()));
     findChild<QPushButton*>(QStringLiteral("studioUndo"))->setEnabled(m_session.canUndo());
     findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());
+}
+
+void StudioDialog::inspectProject() {
+    const auto revision = m_session.revision();
+    const auto& doc = m_session.document();
+    const auto report = doc.inspect();
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("studioInspection"));
+    dialog.setWindowTitle(QStringLiteral("项目检查 · 基本几何 DRC"));
+    dialog.resize(800, 560);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* summary = new QLabel(&dialog);
+    summary->setTextFormat(Qt::PlainText);
+    summary->setWordWrap(true);
+    summary->setText(QStringLiteral("%1 · 修订 %2 · %3 × %4 mil · %5 个对象")
+        .arg(m_session.path().isEmpty() ? QStringLiteral("未命名") : m_session.path())
+        .arg(revision).arg(doc.width).arg(doc.height).arg(report.items.size()));
+    layout->addWidget(summary);
+    auto* items = new QListWidget(&dialog);
+    items->setObjectName(QStringLiteral("studioItems"));
+    items->addItems(report.items);
+    layout->addWidget(items, 2);
+    auto* rules = new QLabel(QStringLiteral("下限 (mil)：线宽 8，孔径 12，单边孔环 5，铜到板边 10，孔壁间距 10。\n"
+        "未检查铜间距、网络、断短路及制造约束。只检查已提交对象，不作为生产依据。"), &dialog);
+    rules->setWordWrap(true);
+    layout->addWidget(rules);
+    auto* results = new QPlainTextEdit(&dialog);
+    results->setObjectName(QStringLiteral("studioFindings"));
+    results->setReadOnly(true);
+    results->setPlainText(QStringLiteral("几何告警 %1 项（显示 %2 项）\n").arg(report.violations)
+        .arg(report.findings.size()) + report.findings.join(QLatin1Char('\n')));
+    layout->addWidget(results, 1);
+    auto* actions = new QHBoxLayout;
+    auto* remove = new QPushButton(QStringLiteral("删除选中对象并返回"), &dialog);
+    remove->setObjectName(QStringLiteral("studioRemoveItem"));
+    remove->setEnabled(false);
+    remove->setAutoDefault(false);
+    connect(items, &QListWidget::currentRowChanged, remove, [remove](int row) { remove->setEnabled(row >= 0); });
+    connect(remove, &QPushButton::clicked, &dialog, &QDialog::accept);
+    actions->addWidget(remove);
+    actions->addStretch();
+    auto* back = new QPushButton(QStringLiteral("返回画板"), &dialog);
+    back->setDefault(true);
+    connect(back, &QPushButton::clicked, &dialog, &QDialog::reject);
+    actions->addWidget(back);
+    layout->addLayout(actions);
+    if (dialog.exec() == QDialog::Accepted && m_session.removeItem(items->currentRow(), revision)) {
+        m_start.reset();
+        refresh();
+    }
 }
 
 void StudioDialog::updateBoardSize() {

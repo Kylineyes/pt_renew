@@ -4,6 +4,7 @@
 #include <QList>
 #include <QPoint>
 #include <QString>
+#include <QStringList>
 #include <optional>
 
 namespace pt {
@@ -35,7 +36,14 @@ struct StudioZone {
     quint64 id;
 };
 
+struct StudioInspection {
+    QStringList items;
+    QStringList findings;
+    int violations = 0;
+};
+
 struct StudioDocument {
+    StudioInspection inspect() const;
     QList<StudioZone> zones;
     QList<StudioPart> parts;
     QList<StudioHole> holes;
@@ -69,6 +77,7 @@ public:
     bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
     bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool addZone(QPoint a, QPoint b, int layer, QString* error = nullptr);
+    bool removeItem(qsizetype row, quint64 expectedRevision);
     bool undo();
     bool redo();
     bool load(const QByteArray& bytes, const QString& path = {}, QString* error = nullptr);

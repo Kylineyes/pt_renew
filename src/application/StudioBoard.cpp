@@ -62,6 +62,7 @@ QPoint StudioPart::second() const {
 QPoint StudioDocument::snap(QPoint point, int layer, int radius, int grid) const {
     grid = qMax(1, grid);
     QPoint best(qRound(double(point.x()) / grid) * grid, qRound(double(point.y()) / grid) * grid);
+    if (radius < 0) return best;
     double distance = radius;
     bool found = false;
     const auto consider = [&](QPoint p) {
@@ -321,6 +322,22 @@ bool StudioSession::addZone(QPoint a, QPoint b, int layer, QString* error) {
     if (!commit(std::move(candidate), error)) return false;
     ++m_nextId;
     return true;
+}
+
+bool StudioSession::removeItem(qsizetype row, quint64 expectedRevision) {
+    if (expectedRevision != m_revision || row < 0) return false;
+    auto candidate = m_document;
+    const auto eraseRow = [&](auto& list) {
+        if (row < list.size()) {
+            list.removeAt(row);
+            return true;
+        }
+        row -= list.size();
+        return false;
+    };
+    if (!eraseRow(candidate.tracks) && !eraseRow(candidate.holes)
+        && !eraseRow(candidate.parts) && !eraseRow(candidate.zones)) return false;
+    return commit(std::move(candidate), nullptr);
 }
 
 bool StudioSession::undo() {

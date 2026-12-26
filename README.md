@@ -1,6 +1,8 @@
 # PT Renew
 
-**开发版 0.14.0-dev 与 [0.14 自由走线编辑候选](docs/releases/v0.14.0-alpha.md)**：在规范简单板上按 F3，勾选[连续折线](docs/usage.md#polyline)，可依次画出水平、垂直或 45° 的自由走线。画布 Backspace 退一点，提交后 Ctrl+Z 一次撤销整条。不检查网络或避障。
+**v0.20.0-alpha 独立画板（源码）**：按 Ctrl+Alt+B [新建项目](docs/usage.md#独立画板项目)，可画双层走线，放置通孔焊盘、过孔和双引脚电阻，添加矩形铜区并检查几何规则。只另存新文件，不改旧工作板或库。源码标签不含 Windows 附件。
+
+**主窗口自由走线与 [0.14 自由走线编辑候选](docs/releases/v0.14.0-alpha.md)**：在规范简单板上按 F3，勾选[连续折线](docs/usage.md#polyline)，可依次画出水平、垂直或 45° 的自由走线。画布 Backspace 退一点，提交后 Ctrl+Z 一次撤销整条。不检查网络或避障。
 
 选中规范简单板的自由走线，按 Ctrl+E 或画布 E→T，可修改单个端点或在顶层和底层之间换层。也可按住 Shift 拖动端点，松开后核对坐标再确认。按 Ctrl+B 可以把一条线[分成两段](docs/usage.md#split-track)，不留缺口。用 Ctrl+D [框选多条走线](docs/usage.md#block-move)，Ctrl+Shift+B 整组移动，Ctrl+Shift+C 复制，Ctrl+Shift+J 合并同层共线相接的两段，Ctrl+Delete 确认删除。未选的相邻走线不会跟随，不自动补过孔。见[操作指南](docs/usage.md#track-endpoint)。
 
@@ -22,7 +24,7 @@
 | main 和 dev 源码 | 已载入自由走线（FT）的整数整线移动、删除、撤销重做、保存点及另存全新 PCB | 不覆盖原件或已有目标，Ctrl+S 未开放；[48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)对应固定编辑候选 |
 | main 和 dev 受限新增 | 符合[源文件条件](docs/reference/editing/track-placement-ui.md#restricted-product-candidate)的简单板可新增 12 mil 顶层／底层自由走线 | 未随只读包发布，不适用于含 NETDEF 的板；见[操作指南](docs/usage.md)和[验收边界](docs/topics/editing.md) |
 
-文字与部分轮廓为近似显示，旧格式覆盖受限。网络引脚映射与铜几何接触各有独立边界；当前不提供完整 DRC、断短路确认、交互布线、元件放置或生产输出。
+文字与部分轮廓为近似显示，旧格式覆盖受限。网络引脚映射与铜几何接触各有独立边界；当前不提供完整 DRC、断短路确认、自动布线、任意封装放置或生产输出。
 
 ## 开始使用
 

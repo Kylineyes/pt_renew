@@ -62,6 +62,38 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void projectChecks() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({14,14}, {200,14}, 8, 6));
+        QVERIFY(s.addHole({500,500},22,12,true));
+        QVERIFY(s.addHole({522,500},22,12,false));
+        QVERIFY(s.addPart({900,500}));
+        QVERIFY(s.addZone({10,10},{50,50},1));
+        QCOMPARE(s.document().inspect().violations, 0);
+        const auto rev = s.revision();
+        QVERIFY(s.addTrack({5,5},{200,5},7,1));
+        QVERIFY(s.addHole({1200,500},18,10,true));
+        QVERIFY(s.addZone({0,0},{50,50},6));
+        const auto report = s.document().inspect();
+        QCOMPARE(report.violations, 6);
+        QCOMPARE(report.items.size(), 8);
+        QVERIFY(report.findings.join('\n').contains(QStringLiteral("R1-2")));
+        const auto bytes = s.document().encode();
+        QVERIFY(!s.removeItem(0, rev));
+        QVERIFY(!s.removeItem(8, s.revision()));
+        QVERIFY(s.removeItem(5, s.revision()));
+        QVERIFY(s.document().parts.isEmpty());
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(), bytes);
+        QVERIFY(s.load(bytes));
+        QCOMPARE(s.document().inspect().findings, report.findings);
+        QCOMPARE(s.document().inspect().items, report.items);
+        pt::StudioSession many;
+        for (int i = 0; i < 22; ++i) QVERIFY(many.addHole({100,100},40,20,true));
+        QCOMPARE(many.document().inspect().violations, 231);
+        QCOMPARE(many.document().inspect().findings.size(), 200);
+    }
+
     void solidZone() {
         pt::StudioSession s;
         QVERIFY(!s.addZone({100,100}, {100,200}, 1));

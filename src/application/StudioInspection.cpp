@@ -1,0 +1,81 @@
+#include "application/StudioBoard.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace pt {
+namespace {
+QString xy(QPoint p) {
+    return QStringLiteral("(%1, %2)").arg(p.x()).arg(p.y());
+}
+struct Drill {
+    QPoint center;
+    int diameter;
+    QString label;
+};
+}
+
+StudioInspection StudioDocument::inspect() const {
+    StudioInspection report;
+    if (const auto reason = validate(); !reason.isEmpty()) {
+        report.findings.append(QStringLiteral("结构错误：") + reason);
+        report.violations = 1;
+        return report;
+    }
+    auto record = [&](const QString& label, const QString& rule, double actual, int limit) {
+        if (actual >= limit) return;
+        ++report.violations;
+        if (report.findings.size() < 200)
+            report.findings.append(QStringLiteral("%1：%2 %3 < %4 mil").arg(label, rule).arg(actual, 0, 'f', 3).arg(limit));
+    };
+    auto edge = [&](QPoint p) { return std::min({p.x(), p.y(), width - p.x(), height - p.y()}); };
+    QList<Drill> drills;
+    auto hole = [&](const QString& label, QPoint p, int outer, int drill) {
+        record(label, QStringLiteral("孔径"), drill, 12);
+        record(label, QStringLiteral("孔环"), (outer - drill) / 2.0, 5);
+        record(label, QStringLiteral("板边距"), edge(p) - outer / 2.0, 10);
+        drills.append({p, drill, label});
+    };
+    for (const auto& t : tracks) {
+        const auto label = QStringLiteral("走线 %1 · 层 %2 · %3 至 %4 · 宽 %5")
+            .arg(report.items.size()+1).arg(t.layer).arg(xy(t.start), xy(t.end)).arg(t.width);
+        report.items.append(label);
+        record(label, QStringLiteral("线宽"), t.width, 8);
+        record(label, QStringLiteral("板边距"), qMin(edge(t.start), edge(t.end)) - t.width / 2.0, 10);
+    }
+    for (const auto& h : holes) {
+        const auto label = QStringLiteral("%1 %2 · %3 · 外径/孔径 %4/%5")
+            .arg(h.via ? QStringLiteral("过孔") : QStringLiteral("焊盘")).arg(report.items.size()+1)
+            .arg(xy(h.center)).arg(h.diameter).arg(h.drill);
+        report.items.append(label);
+        hole(label, h.center, h.diameter, h.drill);
+    }
+    for (const auto& p : parts) {
+        const auto name = QStringLiteral("R%1").arg(p.number);
+        report.items.append(QStringLiteral("%1 · AXIAL300 · %2 至 %3 · %4°").arg(name, xy(p.origin), xy(p.second())).arg(p.turns * 90));
+        hole(name + QStringLiteral("-1 ") + xy(p.origin), p.origin, 80, 30);
+        hole(name + QStringLiteral("-2 ") + xy(p.second()), p.second(), 80, 30);
+    }
+    for (const auto& z : zones) {
+        const auto label = QStringLiteral("铜区 %1 · 层 %2 · %3 至 %4")
+            .arg(report.items.size()+1).arg(z.layer).arg(xy(z.low), xy(z.high));
+        report.items.append(label);
+        record(label, QStringLiteral("板边距"), qMin(edge(z.low), edge(z.high)), 10);
+    }
+    for (qsizetype i = 0; i < drills.size(); ++i) {
+        const auto& a = drills.at(i);
+        for (qsizetype j = 0; j < i; ++j) {
+            const auto& b = drills.at(j);
+            const auto delta = a.center - b.center;
+            const double radii = (a.diameter + b.diameter) / 2.0;
+            if (std::abs(delta.x()) >= radii + 10 || std::abs(delta.y()) >= radii + 10) continue;
+            const auto gap = std::hypot(delta.x(), delta.y()) - radii;
+            if (gap >= 10) continue;
+            if (report.findings.size() >= 200) ++report.violations;
+            else record(a.label + QStringLiteral(" 与 ") + b.label, QStringLiteral("孔壁间距"), gap, 10);
+        }
+    }
+    return report;
+}
+
+}

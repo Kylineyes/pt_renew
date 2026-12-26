@@ -820,7 +820,8 @@ void MainWindow::executeCommand(const QString& id) {
             QStringLiteral("PT Renew %1 · 开发中的工作副本编辑\n"
                            "支持自由走线移动、删除及撤销重做；原输入只读，另存仅创建新 PCB。\n"
                            "%2\n库/网表只读，铜层分析受限，不是完整 DRC。\n"
-                           "文字与部分轮廓为近似显示；不支持其它图元新增、自动布线或生产输出。")
+                           "Ctrl+Alt+B 进入独立画板，支持双脚封装和基本几何检查。\n"
+                           "文字与部分轮廓为近似显示；旧板不支持其它图元新增、自动布线或生产输出。")
                 .arg(QString::fromLatin1(ApplicationVersion), trackCreationDescription()));
     }
     // 读取失败不会换板或改变修订，但其提示可能已在命令的模态框内交付。

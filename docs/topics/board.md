@@ -71,6 +71,14 @@
 
 - 0.19：所有 COMP 之后写规范 FF，两个角各轴从小到大，重开按相同规则校验。Pi `v19a` 两配置各 30/30，离屏 8 图及文件确认底层矩形铜区和整块历史。不支持自动铺铜。
 
+- 0.20：[项目检查器](../../src/application/StudioInspection.cpp)按走线、自由通孔、元件、铜区列出当前修订，删除时核对修订和行号。用矩形板界与图元半径计算板边距，按孔中心欧氏距离减两孔半径计算孔壁间距。规则和不覆盖的项目见[使用指南](../usage.md#独立画板项目)。项目本体就是规范 PCB，不保存工具设置或撤销栈。
+
+### 独立画板验收
+
+六阶段均由 Pi `cyxbmw/gpt-6.2-sol/high` 的模型和 GUI 两路验收。主树 `.local-analysis/priority-one/board20/` 下 `v15a` 至 `v20a` 的 `-model` 为两配置 CTest，`-gui` 为离屏 alpha EXE 事件、程序及合成输入前后摘要、图像和输出。两配置每阶段各 30/30 组通过。0.15 早期失败和作废记录见[验收说明](../verification/product/studio-v0.15.md#result)。
+
+`v20a-gui` 实际 EXE 退出 0，10 张截图复核，4 mil 线被 8 mil 下限检出，删除、撤销重做后复查为 0 项。另存、新建清空后重开得到 4 条 FT（不计外框）、FP、FV、R1 及 FF。`project.pcb` SHA-256 为 `e778f54c7b99e5f48963a31e8822b6583c245ded5cd4c8275d327c0a734ae48a`。主板原始及工作文档、修订、网表状态文字未改变，父窗口另存对话框可打开后取消。不是电气检查、原软件往返、干净机或生产验收。
+
 ## 下一步怎样推进
 
 已有[原生单线保存与独立重开](../verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)的有限基准；其他图元与布局仍须分别比较字段、布局和显示。编辑与原字节保护见[编辑主题](editing.md)，字形见[原软件研究](legacy.md)。
