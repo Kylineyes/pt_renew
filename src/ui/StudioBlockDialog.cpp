@@ -1,4 +1,6 @@
 #include "ui/StudioDialog.h"
+#include "io/NewFile.h"
+#include <QFileDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -37,6 +39,19 @@ void StudioDialog::editBlock(QRectF area) {
     summary->setObjectName(QStringLiteral("blockSummary"));
     form->addRow(summary);
     form->addRow(new QLabel(QStringLiteral("跨界对象不处理。整块移动不牵引框外走线。副本使用新位号，不复制网络。"), &dialog));
+    auto* exportBlock = new QPushButton(QStringLiteral("另存框内块…"),&dialog);
+    exportBlock->setObjectName(QStringLiteral("exportBlock"));
+    form->addRow(exportBlock);
+    connect(exportBlock,&QPushButton::clicked,&dialog,[&] {
+        const auto bytes = m_session.document().blockBytes(area,layers->currentData().toInt());
+        if (bytes.isEmpty()) { summary->setText(QStringLiteral("没有可导出的完整对象。")); return; }
+        auto path = QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存框内块"),{},QStringLiteral("PT Renew 块 (*.ptblock)"));
+        if (path.isEmpty() || revision != m_session.revision()) return;
+        if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".ptblock");
+        const auto error = writeNewFile(path,QStringLiteral("ptblock"),bytes);
+        if (error.isEmpty()) dialog.accept();
+        else summary->setText(error);
+    });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,&dialog);
     auto* ok = buttons->button(QDialogButtonBox::Ok);
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));

@@ -1,5 +1,6 @@
 #include "application/StudioBoard.h"
 #include <QSet>
+#include <QtMath>
 #include <type_traits>
 
 namespace pt {
@@ -32,6 +33,70 @@ QList<qsizetype> StudioDocument::blockRows(QRectF area, int layer, bool outside)
         if (outside ? disjoint : area.contains(bounds)) rows.append(row);
     }
     return rows;
+}
+
+QByteArray StudioDocument::blockBytes(QRectF area, int layer) const {
+    const auto rows = blockRows(area, layer);
+    if (rows.isEmpty()) return {};
+    const QSet<qsizetype> selected(rows.cbegin(), rows.cend());
+    StudioDocument block;
+    area = area.normalized();
+    if (!QRectF(0,0,width,height).contains(area)) return {};
+    block.width = qMax(200, qCeil(area.width()));
+    block.height = qMax(200, qCeil(area.height()));
+    const auto delta = -area.topLeft().toPoint();
+    qsizetype row = 0;
+    const auto collect = [&](const auto& items, auto& destination) {
+        for (auto item : items) {
+            if (!selected.contains(row++)) continue;
+            move(item,delta);
+            destination.append(item);
+        }
+    };
+    collect(tracks,block.tracks); collect(holes,block.holes); collect(parts,block.parts);
+    collect(zones,block.zones); collect(arcs,block.arcs); collect(texts,block.texts);
+    const auto bytes = block.encode();
+    if (bytes.isEmpty()) return {};
+    return "PT RENEW BLOCK 1\r\n" + bytes;
+}
+
+bool StudioSession::insertBlock(const QByteArray& bytes, QPoint anchor, QString* error) {
+    const QByteArray magic("PT RENEW BLOCK 1\r\n");
+    if (!bytes.startsWith(magic) || bytes.size() > 8*1024*1024 || anchor.x() < 0 || anchor.x() > m_document.width
+        || anchor.y() < 0 || anchor.y() > m_document.height) {
+        if (error) *error = QStringLiteral("块头、长度或插入位置不正确。");
+        return false;
+    }
+    const auto block = StudioDocument::decode(bytes.mid(magic.size()),error);
+    if (!block) return false;
+    if (block->itemCount() == 0 || !block->outline.isEmpty()) {
+        if (error) *error = QStringLiteral("仅接受非空的独立矩形块文件。");
+        return false;
+    }
+    auto candidate = m_document;
+    quint64 id = m_nextId;
+    int number = m_nextPart;
+    QSet<QString> names;
+    for (const auto& p : candidate.parts) names.insert(p.designator().toUpper());
+    const auto add = [&](const auto& items, auto& dest) {
+        for (auto item : items) {
+            if constexpr (std::is_same_v<decltype(item),StudioPart>) {
+                do {
+                    item.number = number++;
+                    if (item.definition) item.reference = QStringLiteral("U%1").arg(item.number);
+                } while (names.contains(item.designator().toUpper()));
+                names.insert(item.designator().toUpper());
+            } else item.id = id++;
+            move(item,anchor);
+            dest.append(item);
+        }
+    };
+    add(block->tracks,candidate.tracks); add(block->holes,candidate.holes); add(block->parts,candidate.parts);
+    add(block->zones,candidate.zones); add(block->arcs,candidate.arcs); add(block->texts,candidate.texts);
+    if (!commit(std::move(candidate),error,false)) return false;
+    m_nextPart = number;
+    m_nextId = id;
+    return true;
 }
 
 bool StudioSession::editBlock(const QList<qsizetype>& rows, quint64 revision, BlockAction action,
