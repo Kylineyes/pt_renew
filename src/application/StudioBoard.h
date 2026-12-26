@@ -18,11 +18,18 @@ struct StudioItem {
     int layer = 1;
 };
 
+struct Pad;
 struct StudioHole {
     QPoint center;
     int diameter, drill;
     bool via;
     quint64 id;
+    int height = 0, shape = 1, layer = 13;
+    QString name = QStringLiteral("P");
+    int sizeY() const { return height ? height : diameter; }
+    bool visibleOn(int copper) const { return layer == 13 || layer == copper; }
+    Pad pad() const;
+    QRectF bounds() const;
 };
 
 struct StudioPart {
@@ -81,6 +88,7 @@ public:
     bool canRedo() const { return m_position < m_history.size(); }
     bool resizeBoard(int width, int height, QString* error = nullptr);
     bool addTrack(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
+    bool addPad(StudioHole pad, QString* error = nullptr);
     bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
     bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool addZone(QPoint a, QPoint b, int layer, QString* error = nullptr);

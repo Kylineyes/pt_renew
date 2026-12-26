@@ -4,6 +4,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
 
@@ -50,8 +51,50 @@ void StudioDialog::editItem(qsizetype row, quint64 revision) {
         layer(t->layer);
     } else if (auto* h = std::get_if<StudioHole>(&*object)) {
         position(h->via ? QStringLiteral("过孔中心") : QStringLiteral("焊盘中心"), h->center);
-        integer(QStringLiteral("外径"), "itemDiameter", h->diameter, 2, 400);
-        integer(QStringLiteral("孔径"), "itemDrill", h->drill, 1, 399);
+        if (h->via) {
+            integer(QStringLiteral("外径"), "itemDiameter", h->diameter, 2, 400);
+            integer(QStringLiteral("孔径"), "itemDrill", h->drill, 1, 399);
+        } else {
+            auto* name = new QLineEdit(h->name, &dialog);
+            name->setObjectName(QStringLiteral("padName"));
+            name->setMaxLength(32);
+            form->addRow(QStringLiteral("焊盘名"), name);
+            connect(name, &QLineEdit::textChanged, &dialog, [h](const QString& v) { h->name = v; });
+            auto* shape = new QComboBox(&dialog);
+            shape->setObjectName(QStringLiteral("padShape"));
+            shape->addItems({QStringLiteral("圆形 / 长圆"), QStringLiteral("矩形"), QStringLiteral("八角"), QStringLiteral("圆角矩形")});
+            shape->setCurrentIndex(h->shape - 1);
+            form->addRow(QStringLiteral("外形"), shape);
+            connect(shape, &QComboBox::currentIndexChanged, &dialog, [h](int i) { h->shape = i + 1; });
+            auto* x = number(QStringLiteral("X 尺寸"), "itemDiameter", h->diameter, 2, 400);
+            auto* y = number(QStringLiteral("Y 尺寸"), "padHeight", h->sizeY(), 2, 400);
+            auto* rotate = new QPushButton(QStringLiteral("旋转 90°（交换 X/Y）"), &dialog);
+            rotate->setObjectName(QStringLiteral("padRotate"));
+            form->addRow(rotate);
+            connect(rotate, &QPushButton::clicked, &dialog, [x,y] {
+                const int oldX = x->value(); x->setValue(y->value()); y->setValue(oldX);
+            });
+            auto* side = new QComboBox(&dialog);
+            side->setObjectName(QStringLiteral("padLayer"));
+            side->addItem(QStringLiteral("多层通孔"), 13);
+            side->addItem(QStringLiteral("顶层贴片"), 1);
+            side->addItem(QStringLiteral("底层贴片"), 6);
+            side->setCurrentIndex(side->findData(h->layer));
+            form->addRow(QStringLiteral("图层"), side);
+            auto* drill = number(QStringLiteral("孔径"), "itemDrill", h->drill, 0, 399);
+            drill->setEnabled(h->layer == 13);
+            connect(side, &QComboBox::currentIndexChanged, &dialog, [side,drill] {
+                const bool through = side->currentData().toInt() == 13;
+                drill->setEnabled(through);
+                drill->setValue(through ? 30 : 0);
+            });
+            const auto sync = [=] {
+                h->diameter = x->value(); h->height = y->value();
+                h->layer = side->currentData().toInt(); h->drill = drill->value();
+            };
+            for (auto* field : {x,y,drill}) connect(field, &QSpinBox::valueChanged, &dialog, sync);
+            connect(side, &QComboBox::currentIndexChanged, &dialog, sync);
+        }
     } else if (auto* p = std::get_if<StudioPart>(&*object)) {
         position(QStringLiteral("第一脚"), p->origin);
         integer(QStringLiteral("电阻编号 R"), "itemNumber", p->number, 1, 999999);
