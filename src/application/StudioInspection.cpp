@@ -28,7 +28,7 @@ StudioInspection StudioDocument::inspect() const {
         if (report.findings.size() < 200)
             report.findings.append(QStringLiteral("%1：%2 %3 < %4 mil").arg(label, rule).arg(actual, 0, 'f', 3).arg(limit));
     };
-    auto edge = [&](QPoint p) { return std::min({p.x(), p.y(), width - p.x(), height - p.y()}); };
+    auto edge = [&](QPoint p) { return edgeClearance(p,p); };
     QList<Drill> drills;
     auto hole = [&](const QString& label, QPoint p, int outer, int drill) {
         record(label, QStringLiteral("孔径"), drill, 12);
@@ -41,7 +41,7 @@ StudioInspection StudioDocument::inspect() const {
             .arg(report.items.size()+1).arg(t.layer).arg(xy(t.start), xy(t.end)).arg(t.width);
         report.items.append(label);
         record(label, QStringLiteral("线宽"), t.width, 8);
-        record(label, QStringLiteral("板边距"), qMin(edge(t.start), edge(t.end)) - t.width / 2.0, 10);
+        record(label, QStringLiteral("板边距"), edgeClearance(t.start,t.end) - t.width / 2.0, 10);
     }
     for (const auto& h : holes) {
         const auto label = QStringLiteral("%1 %2 · %3 · %4 × %5 · 孔径 %6 · 层 %7")
@@ -49,7 +49,7 @@ StudioInspection StudioDocument::inspect() const {
             .arg(xy(h.center)).arg(h.diameter).arg(h.sizeY()).arg(h.drill).arg(h.layer);
         report.items.append(label);
         const auto bounds = h.bounds();
-        record(label, QStringLiteral("板边距"), std::min({bounds.left(), bounds.top(), width-bounds.right(), height-bounds.bottom()}), 10);
+        record(label, QStringLiteral("板边距"), edgeClearance(bounds), 10);
         if (h.drill) {
             record(label, QStringLiteral("孔径"), h.drill, 12);
             record(label, QStringLiteral("孔环"), (qMin(h.diameter, h.sizeY()) - h.drill) / 2.0, 5);
@@ -68,8 +68,8 @@ StudioInspection StudioDocument::inspect() const {
                     record(pinLabel, QStringLiteral("孔环"), (qMin(pin.width,pin.height)-pin.drill)/2.0, 5);
                     drills.append({pin.center.toPoint(),pin.drill,pinLabel});
                 }
-                record(pinLabel,QStringLiteral("板边距"), qMin(qMin(pin.center.x(),width-pin.center.x()) - pin.width/2.0,
-                    qMin(pin.center.y(),height-pin.center.y()) - pin.height/2.0),10);
+                const QPointF half(pin.width / 2.0, pin.height / 2.0);
+                record(pinLabel,QStringLiteral("板边距"), edgeClearance(QRectF(pin.center-half,pin.center+half)),10);
             }
             continue;
         }
@@ -81,7 +81,7 @@ StudioInspection StudioDocument::inspect() const {
         const auto label = QStringLiteral("铜区 %1 · 层 %2 · %3 至 %4")
             .arg(report.items.size()+1).arg(z.layer).arg(xy(z.low), xy(z.high));
         report.items.append(label);
-        record(label, QStringLiteral("板边距"), qMin(edge(z.low), edge(z.high)), 10);
+        record(label, QStringLiteral("板边距"), edgeClearance(QRectF(z.low,z.high)), 10);
     }
     for (const auto& a : arcs) {
         const auto label = QStringLiteral("圆弧 %1 · 层 %2 · 圆心 %3 · 半径 %4 · 象限掩码 %5 · 宽 %6")
@@ -89,7 +89,7 @@ StudioInspection StudioDocument::inspect() const {
         report.items.append(label);
         const auto box = a.bounds();
         record(label, QStringLiteral("线宽"), a.width, 8);
-        record(label, QStringLiteral("板边距"), std::min({box.left(), box.top(), width-box.right(), height-box.bottom()}), 10);
+        record(label, QStringLiteral("板边距"), edgeClearance(box), 10);
     }
     for (const auto& text : texts) {
         const auto label = QStringLiteral("文字 %1 · 层 %2 · %3 · 高 %4 · 线宽 %5 · ")
@@ -98,7 +98,7 @@ StudioInspection StudioDocument::inspect() const {
         if (signalLayer(text.layer)) {
             record(label, QStringLiteral("线宽"), text.stroke, 8);
             const auto box = text.bounds();
-            record(label, QStringLiteral("板边距（近似）"), std::min({box.left(), box.top(), width-box.right(), height-box.bottom()}), 10);
+            record(label, QStringLiteral("板边距（近似）"), edgeClearance(box), 10);
         }
     }
     for (qsizetype i = 0; i < drills.size(); ++i) {

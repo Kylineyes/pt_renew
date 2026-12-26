@@ -63,6 +63,30 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void concaveBoard() {
+        pt::StudioSession s;
+        const QList<QPoint> points{{0,0},{1000,0},{1000,1000},{600,1000},{600,400},{400,400},{400,1000},{0,1000}};
+        QVERIFY(!s.setOutline({{0,0},{500,500},{500,0},{0,500}}));
+        QVERIFY(!s.setOutline({{0,0},{500,0},{500,0},{0,500}}));
+        QVERIFY(s.setOutline(points));
+        const auto bytes = s.document().encode();
+        QVERIFY(!s.addTrack({100,700},{900,700},10,1));
+        QVERIFY(!s.addTrack({100,399},{900,399},10,1));
+        QVERIFY(!s.addZone({200,200},{800,800},6));
+        QVERIFY(!s.addHole({500,600},80,20,true));
+        QVERIFY(s.addTrack({100,390},{900,390},10,1));
+        QCOMPARE(s.document().inspect().violations,1);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),bytes);
+        QVERIFY(s.undo());
+        QVERIFY(s.document().outline.isEmpty());
+        QVERIFY(s.load(bytes));
+        QCOMPARE(s.document().outline,points);
+        QVERIFY(!s.load(QByteArray(bytes).replace("1000 0 1000 1000", "1000 0 999 1000")));
+        QVERIFY(s.resizeBoard(1000,1000));
+        QVERIFY(s.document().outline.isEmpty());
+    }
+
     void innerLayers() {
         pt::StudioSession s;
         for (int l=2; l<=5; ++l) {
