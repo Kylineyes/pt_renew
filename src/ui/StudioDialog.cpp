@@ -1,4 +1,6 @@
 #include "ui/StudioDialog.h"
+#include "ui/StudioViewport.h"
+#include <QWheelEvent>
 #include "application/Version.h"
 
 #include <QCloseEvent>
@@ -29,6 +31,7 @@ public:
     }
     void setDocument(const StudioDocument& document, int layer, std::optional<QPoint> start = {}) {
         m_document = document;
+        configureView();
         m_layer = layer;
         m_start = start;
         update();
@@ -40,15 +43,13 @@ public:
         update();
     }
     QPoint boardPoint(QPoint point) const {
-        const auto area = boardArea();
-        const qreal scale = qMin(area.width() / m_document.width, area.height() / m_document.height);
-        if (scale <= 0) return {};
-        const auto topLeft = area.center() - QPointF(m_document.width * scale, m_document.height * scale) / 2.0;
-        const QPoint raw(qRound((point.x() - topLeft.x()) / scale),
-                         qRound(m_document.height - (point.y() - topLeft.y()) / scale));
-        return m_document.snap(raw, m_layer, m_routing ? qBound(5, qRound(9 / scale), 60) : -1, m_grid);
+        const auto raw = m_view.unproject(point).toPoint();
+        return m_document.snap(raw, m_layer, m_routing ? qBound(5, qRound(9 / m_view.scale()), 60) : -1, m_grid);
     }
+    void fit() { m_view.fit(); viewChanged(); }
+    void zoom(qreal factor) { m_view.zoomBy(factor); viewChanged(); }
 signals:
+    void zoomChanged(qreal percent);
     void pointPicked(QPoint point);
     void cancelRequested();
 protected:
@@ -58,16 +59,28 @@ protected:
             event->accept();
             return;
         }
+        if (event->matches(QKeySequence::ZoomIn) || event->key() == Qt::Key_F6) { zoom(1.25); return; }
+        if (event->matches(QKeySequence::ZoomOut) || event->key() == Qt::Key_F5) { zoom(0.8); return; }
+        if (event->key() == Qt::Key_0 && event->modifiers() == Qt::ControlModifier) { fit(); return; }
+        if (!event->modifiers()) {
+            switch (event->key()) {
+            case Qt::Key_Left: m_view.pan({48, 0}); break;
+            case Qt::Key_Right: m_view.pan({-48, 0}); break;
+            case Qt::Key_Up: m_view.pan({0, 48}); break;
+            case Qt::Key_Down: m_view.pan({0, -48}); break;
+            default: QWidget::keyPressEvent(event); return;
+            }
+            viewChanged();
+            return;
+        }
         QWidget::keyPressEvent(event);
     }
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
         painter.fillRect(rect(), palette().base());
         painter.setRenderHint(QPainter::Antialiasing);
-        const auto area = boardArea();
-        const qreal scale = qMin(area.width() / m_document.width, area.height() / m_document.height);
-        const auto size = QSizeF(m_document.width * scale, m_document.height * scale);
-        const QRectF board(area.center() - QPointF(size.width() / 2, size.height() / 2), size);
+        const auto scale = m_view.scale();
+        const auto board = m_view.boardRect();
         painter.fillRect(board, QColor(33, 38, 44));
         painter.setPen(QPen(QColor(235, 215, 120), 1.4));
         painter.drawRect(board);
@@ -123,20 +136,58 @@ protected:
             }
         }
         painter.restore();
-        painter.setPen(QColor(220, 225, 232));
-        painter.drawText(board.adjusted(8, 6, -8, -6), Qt::AlignLeft | Qt::AlignTop,
+        painter.fillRect(QRect(0, 0, width(), 28), palette().base());
+        painter.setPen(palette().text().color());
+        painter.drawText(QRect(8, 2, width()-16, 26), Qt::AlignLeft | Qt::AlignVCenter,
             QStringLiteral("网格 %1 mil · Y 向上").arg(m_grid) + (m_hover ? QStringLiteral(" · (%1, %2)").arg(m_hover->x()).arg(m_hover->y()) : QString()));
     }
+    void resizeEvent(QResizeEvent*) override { configureView(); }
+    void wheelEvent(QWheelEvent* event) override {
+        if (m_panStart || !event->angleDelta().y()) return;
+        m_view.zoomAt(m_view.zoom() * (event->angleDelta().y() > 0 ? 1.25 : 0.8), event->position());
+        viewChanged();
+        event->accept();
+    }
     void mouseMoveEvent(QMouseEvent* event) override {
+        if (m_panStart) {
+            m_view.pan(event->position() - *m_panStart);
+            m_panStart = event->position();
+            viewChanged();
+            return;
+        }
         m_hover = boardPoint(event->position().toPoint());
         update();
     }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::MiddleButton) endPan();
+    }
+    void focusOutEvent(QFocusEvent* event) override {
+        endPan();
+        QWidget::focusOutEvent(event);
+    }
     void mousePressEvent(QMouseEvent* event) override {
-        if (event->button() != Qt::LeftButton || m_document.width <= 0 || m_document.height <= 0) return;
+        if (event->button() == Qt::MiddleButton) {
+            m_panStart = event->position();
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+        if (m_panStart || event->button() != Qt::LeftButton || event->position().y() < 28
+            || !m_view.boardRect().contains(event->position())) return;
         emit pointPicked(boardPoint(event->position().toPoint()));
     }
 private:
-    QRectF boardArea() const { return QRectF(rect()).adjusted(24, 30, -24, -24); }
+    void endPan() { m_panStart.reset(); unsetCursor(); }
+    void configureView() {
+        m_view.configure(QRectF(rect()).adjusted(24, 30, -24, -24), {m_document.width, m_document.height});
+        viewChanged();
+    }
+    void viewChanged() {
+        m_hover.reset();
+        emit zoomChanged(100 * m_view.zoom());
+        update();
+    }
+    StudioViewport m_view;
+    std::optional<QPointF> m_panStart;
     StudioDocument m_document;
     int m_layer = 1, m_grid = 100;
     bool m_routing = false;
@@ -179,6 +230,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         if (!confirmDiscard()) return;
         m_start.reset();
         m_session.load(StudioDocument{}.encode());
+        m_canvas->fit();
         refresh();
     });
     header->addStretch(1);
@@ -256,6 +308,25 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tools->addWidget(open);
     layout->addLayout(tools);
     m_canvas = new StudioCanvas(this);
+    auto* zoomOut = new QPushButton(QStringLiteral("缩小"), this);
+    auto* zoomIn = new QPushButton(QStringLiteral("放大"), this);
+    auto* fit = new QPushButton(QStringLiteral("全板"), this);
+    auto* zoom = new QLabel(QStringLiteral("100%"), this);
+    zoomOut->setObjectName(QStringLiteral("studioZoomOut"));
+    zoomIn->setObjectName(QStringLiteral("studioZoomIn"));
+    fit->setObjectName(QStringLiteral("studioFit"));
+    zoom->setObjectName(QStringLiteral("studioZoom"));
+    zoom->setMinimumWidth(zoom->fontMetrics().horizontalAdvance(QStringLiteral("6400%")));
+    params->addWidget(zoomOut);
+    params->addWidget(zoom);
+    params->addWidget(zoomIn);
+    params->addWidget(fit);
+    connect(zoomIn, &QPushButton::clicked, this, [this] { m_canvas->zoom(1.25); });
+    connect(zoomOut, &QPushButton::clicked, this, [this] { m_canvas->zoom(0.8); });
+    connect(fit, &QPushButton::clicked, m_canvas, &StudioCanvas::fit);
+    connect(m_canvas, &StudioCanvas::zoomChanged, zoom, [zoom](qreal value) {
+        zoom->setText(QString::number(value, 'f', value < 20 ? 1 : 0) + '%');
+    });
     layout->addWidget(m_canvas, 1);
     m_status = new QLabel(this);
     m_status->setObjectName(QStringLiteral("studioStatus"));
@@ -428,6 +499,7 @@ void StudioDialog::openProject() {
         m_status->setText(QStringLiteral("独立板图打开失败：") + error);
         return;
     }
+    m_canvas->fit();
     m_start.reset();
     refresh();
     m_status->setText(m_status->text() + QStringLiteral(" · 已重开：") + QFileInfo(m_session.path()).fileName());

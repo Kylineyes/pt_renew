@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：[独立画板](docs/topics/board.md#独立项目的扩展记录) 0.15–0.20 已完成分阶段验收，按授权推 dev 与对应 alpha 源码标签。未发 Release，勿改 main。[043](docs/exploration-backlog.md#ex-043) 旧板精确写出与原软件往返仍待领取。
+[进度](PROGRESS.md)：新目标为逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。先做画板视口与通用编辑，再补库、网络、布线、多层、生产及设置。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧板精确写出仍待领取。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/board20/`：各阶段 v15a 至 v20a 的 -model、-gui 双配置及离屏证据；v015-exe-12 作废。0.14 RC1 仍冻结。
+`.local-analysis/priority-one/parity/`：test/parity-model（Pi 01a2b235-ffde-775f-a324-3a1f250646af）、test/parity-gui（Pi 01a2b236-0019-7358-936b-ea4f3dfb1ffe）。同批续用，旧批只读。
 
 <a id="history"></a>
 
