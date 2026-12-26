@@ -121,6 +121,7 @@ class StudioSession final {
 public:
     bool placeFootprint(const FootprintLibrary& library, int slot, const QString& anchor, QPoint target,
                         const QString& reference, const QString& comment, int turns, QString* error = nullptr);
+    bool populate(const Netlist& net, const FootprintLibrary& library, int clearance, int grid, QString* error = nullptr);
     bool addPart(QPoint origin, QString* error = nullptr);
     bool editPart(int number, PartAction action, QPoint origin = {}, QString* error = nullptr);
     StudioSession();

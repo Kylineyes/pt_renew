@@ -1,6 +1,9 @@
 #include "ui/StudioDialog.h"
 #include "io/LegacyLibraryReader.h"
 #include "ui/BoardCanvas.h"
+#include "ui/NetlistBrowser.h"
+#include "io/LegacyPcbReader.h"
+#include <QSpinBox>
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -11,6 +14,70 @@
 #include <QPushButton>
 
 namespace pt {
+void StudioDialog::populateFromNet() {
+    const auto revision = m_session.revision();
+    const auto net = m_network->activeFor(m_netBoard.get());
+    if (!net || net->components.isEmpty()) {
+        m_status->setText(QStringLiteral("请先载入带元件声明的 NET。"));
+        return;
+    }
+    const auto path = QFileDialog::getOpenFileName(this, QStringLiteral("选择与网表匹配的只读库"), {}, QStringLiteral("封装库 (*.lib *.LIB)"));
+    if (path.isEmpty()) return;
+    const auto library = LegacyLibraryReader::readFile(path);
+    if (!library.succeeded()) { m_status->setText(library.error); return; }
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("studioPlacement"));
+    dialog.setWindowTitle(QStringLiteral("按网表排件 · 预览"));
+    auto* form = new QFormLayout(&dialog);
+    auto* gap = new QSpinBox(&dialog);
+    gap->setRange(1,1000); gap->setValue(50);
+    form->addRow(QStringLiteral("最小外框间距 (mil)"), gap);
+    auto* grid = new QSpinBox(&dialog);
+    grid->setRange(25,1000); grid->setValue(100);
+    form->addRow(QStringLiteral("排件网格 (mil)"),grid);
+    auto* preview = new BoardCanvas(&dialog);
+    preview->setMinimumSize(540,320);
+    form->addRow(preview);
+    auto* notice = new QLabel(&dialog);
+    notice->setObjectName(QStringLiteral("placementSummary"));
+    notice->setTextFormat(Qt::PlainText);
+    notice->setWordWrap(true);
+    form->addRow(notice);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    auto* accept = buttons->button(QDialogButtonBox::Ok);
+    accept->setText(QStringLiteral("整批放置"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    form->addRow(buttons);
+    const auto current = [&] { return m_session.revision() == revision && m_network->activeFor(m_netBoard.get()) == net; };
+    const auto updatePreview = [&] {
+        accept->setEnabled(false);
+        if (!current()) { dialog.reject(); return; }
+        auto copy = m_session;
+        QString error;
+        if (!copy.populate(*net,*library.library,gap->value(),grid->value(),&error)) {
+            preview->setDocument({});
+            notice->setText(error);
+            return;
+        }
+        preview->setDocument(copy.snapshot());
+        notice->setText(QStringLiteral("新增 %1 个元件。按声明顺序，以 1 脚锚定网格，已有元件不移动。此预览不含布线优化。")
+            .arg(copy.document().parts.size() - m_session.document().parts.size()));
+        accept->setEnabled(true);
+    };
+    for (auto* field : {gap,grid}) {
+        field->setKeyboardTracking(false);
+        connect(field,&QSpinBox::valueChanged,&dialog,updatePreview);
+    }
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if (!current()) return;
+    updatePreview();
+    if (dialog.exec() != QDialog::Accepted || !current()) return;
+    QString error;
+    if (m_session.populate(*net,*library.library,gap->value(),grid->value(),&error)) refresh();
+    else m_status->setText(error);
+}
+
 void StudioDialog::placeLibraryPart(QPoint point) {
     const auto revision = m_session.revision();
     const auto path = QFileDialog::getOpenFileName(this, QStringLiteral("选择封装库（只读）"), {}, QStringLiteral("PCB 4 封装库 (*.lib *.LIB)"));

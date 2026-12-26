@@ -573,6 +573,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     m_wireStatus = new QLabel(QStringLiteral("未载入项目网表"),wireBar);
     m_wireStatus->setObjectName(QStringLiteral("wireStatus"));
     m_wireStatus->setWordWrap(true);
+    auto* populate = new QPushButton(QStringLiteral("按网表排件…"),wireBar);
+    populate->setObjectName(QStringLiteral("studioPopulate"));
+    wireLayout->addWidget(populate);
+    connect(populate, &QPushButton::clicked, this, &StudioDialog::populateFromNet);
     wireLayout->addWidget(m_wireMode);
     wireLayout->addWidget(m_wireBias);
     wireLayout->addWidget(m_wireStatus,1);
