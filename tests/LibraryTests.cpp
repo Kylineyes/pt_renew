@@ -64,6 +64,36 @@ QByteArray library(const QList<Entry>& entries) {
 class LibraryTests final : public QObject {
     Q_OBJECT
 private slots:
+    void flipPlacedPart() {
+        auto p = record(1,3);
+        putWord(p,2,50); putWord(p,4,50); putWord(p,6,60); putWord(p,8,80); p[12]=2;
+        auto body = p + stringRecord(4,"1");
+        putWord(p,2,250);
+        auto arc = record(7,1); putWord(arc,6,50); arc[8]=1; arc[9]=8;
+        body += p + stringRecord(4,"2") + arc;
+        const auto lib = pt::LegacyLibraryReader::parse(library({{0,"SMD",3,body}})).library;
+        QVERIFY(lib);
+        pt::StudioSession s;
+        QVERIFY(s.placeFootprint(*lib,0,"1",{1000,1000},"U1","",0));
+        const auto bytes = s.document().encode();
+        auto part = s.document().parts.first();
+        part.flipped = true;
+        QVERIFY(s.replaceItem(0,s.revision(),part));
+        const auto flipped = s.document().encode();
+        QVERIFY(flipped.contains("CP\r\n800 1000 60 80 2 0 0 6"));
+        QVERIFY(flipped.contains("CA\r\n1050 950 50 2 8 8"));
+        QVERIFY(s.document().hits({800,1000},1,0).isEmpty());
+        QVERIFY(!s.document().hits({800,1000},6,0).isEmpty());
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),bytes);
+        QVERIFY(s.load(flipped));
+        auto loaded = s.document().parts.first();
+        QVERIFY(loaded.flipped);
+        loaded.flipped = false;
+        QVERIFY(s.replaceItem(0,s.revision(),loaded));
+        QCOMPARE(s.document().encode(),bytes);
+    }
+
     void placeSelectedFootprint() {
         auto p = record(13,3);
         putWord(p,2,100); putWord(p,4,200); putWord(p,6,60); putWord(p,8,80); putWord(p,10,20); p[12]=2;

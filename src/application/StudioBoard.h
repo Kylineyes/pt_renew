@@ -41,6 +41,8 @@ struct StudioPart {
     QPoint second() const;
     QString reference, footprint, comment;
     std::shared_ptr<const BoardDocument> definition;
+    bool flipped = false;
+    static void mirrorGeometry(BoardDocument& board);
     QString designator() const { return definition ? reference : QStringLiteral("R%1").arg(number); }
     BoardDocument placed() const;
     QString validateInstance(int width, int height) const;
