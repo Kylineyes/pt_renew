@@ -2,6 +2,7 @@
 #include "ui/StudioViewport.h"
 #include "application/NetlistMapping.h"
 #include "io/LegacyNetlistReader.h"
+#include "io/StudioOutput.h"
 
 #include <QLineF>
 #include <QFile>
@@ -87,6 +88,22 @@ private slots:
         QCOMPARE(conflict.conflicting,2);
         QCOMPARE(conflict.nets.first().uniquePads.size(),1);
         QVERIFY(!s.document().encode().contains("NETDEF"));
+    }
+
+    void drillCoordinates() {
+        pt::StudioSession s;
+        QVERIFY(pt::drillOutput(*s.snapshot(),true,false).bytes.isEmpty());
+        QVERIFY(s.addHole({100,100},30,12,true));
+        QVERIFY(s.addHole({1100,100},60,30,false));
+        QVERIFY(s.addPad({{500,500},80,0,false,0,80,2,1}));
+        QVERIFY(s.addPart({100,600}));
+        const auto board=s.snapshot();
+        const auto metric=pt::drillOutput(*board,true,false);
+        QCOMPARE(metric.bytes,QByteArray("M48\r\nMETRIC\r\nT01C0.3048\r\nT02C0.7620\r\n%\r\nG90\r\nG05\r\nT01\r\nX2.5400Y2.5400\r\nT02\r\nX27.9400Y2.5400\r\nX2.5400Y15.2400\r\nX10.1600Y15.2400\r\nM30\r\n"));
+        QVERIFY(pt::drillOutput(*board,false,false).bytes.contains("T01C0.012\r\nT02C0.030"));
+        QVERIFY(pt::drillOutput(*board,true,true).bytes.contains("T02,0.7620,30,3"));
+        QVERIFY(s.addHole({100,100},40,20,true));
+        QVERIFY(!pt::drillOutput(*s.snapshot(),true,false).error.isEmpty());
     }
 
     void recoverDeletedObjects() {

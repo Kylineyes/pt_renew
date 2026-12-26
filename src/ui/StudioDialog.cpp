@@ -767,6 +767,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         if (m_session.undelete(dialog.intValue(),&error)) { m_start.reset(); refresh(); }
         else m_status->setText(error);
     });
+    auto* output = new QPushButton(QStringLiteral("工程输出…"),this);
+    output->setObjectName(QStringLiteral("studioExport"));
+    connect(output,&QPushButton::clicked,this,&StudioDialog::exportProject);
+    footer->addWidget(output);
     footer->addWidget(restore);
     footer->addWidget(spacing);
     footer->addWidget(report);
