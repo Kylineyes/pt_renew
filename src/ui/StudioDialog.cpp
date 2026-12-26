@@ -29,12 +29,18 @@ public:
         setFocusPolicy(Qt::StrongFocus);
         setMouseTracking(true);
     }
-    void setDocument(const StudioDocument& document, int layer, std::optional<QPoint> start = {}) {
+    void setDocument(const StudioDocument& document, int layer, quint64 revision, std::optional<QPoint> start = {}) {
+        if (m_revision != revision || m_layer != layer) clearSelection();
+        m_revision = revision;
         m_document = document;
         configureView();
         m_layer = layer;
         m_start = start;
         update();
+    }
+    void setSelecting(bool enabled) {
+        m_selecting = enabled;
+        clearSelection();
     }
     void setRouting(bool routing, int grid) {
         m_routing = routing;
@@ -51,12 +57,25 @@ public:
 signals:
     void zoomChanged(qreal percent);
     void pointPicked(QPoint point);
+    void moveRequested(qsizetype row, quint64 revision, QPoint delta);
+    void deleteRequested(qsizetype row, quint64 revision);
     void cancelRequested();
 protected:
     void keyPressEvent(QKeyEvent* event) override {
         if (event->key() == Qt::Key_Escape) {
+            clearSelection();
             emit cancelRequested();
             event->accept();
+            return;
+        }
+        if (m_dragStart) return;
+        if (!m_hits.isEmpty() && event->key() == Qt::Key_Tab && event->modifiers() == Qt::ControlModifier) {
+            m_hits.append(m_hits.takeFirst());
+            update();
+            return;
+        }
+        if (!m_hits.isEmpty() && event->key() == Qt::Key_Delete && !event->modifiers()) {
+            if (!event->isAutoRepeat()) emit deleteRequested(m_hits.first(), m_revision);
             return;
         }
         if (event->matches(QKeySequence::ZoomIn) || event->key() == Qt::Key_F6) { zoom(1.25); return; }
@@ -136,10 +155,20 @@ protected:
             }
         }
         painter.restore();
+        if (!m_hits.isEmpty()) {
+            const auto bounds = m_document.itemBounds(m_hits.first()).translated(m_delta);
+            const auto pixels = QRectF(m_view.project(bounds.topLeft()), m_view.project(bounds.bottomRight())).normalized();
+            const auto valid = QRectF(0,0,m_document.width,m_document.height).contains(bounds);
+            painter.setPen(QPen(valid ? QColor(255, 219, 93) : QColor(255, 85, 85), 2, Qt::DashLine));
+            painter.drawRect(pixels.adjusted(-4,-4,4,4));
+        }
         painter.fillRect(QRect(0, 0, width(), 28), palette().base());
         painter.setPen(palette().text().color());
-        painter.drawText(QRect(8, 2, width()-16, 26), Qt::AlignLeft | Qt::AlignVCenter,
-            QStringLiteral("网格 %1 mil · Y 向上").arg(m_grid) + (m_hover ? QStringLiteral(" · (%1, %2)").arg(m_hover->x()).arg(m_hover->y()) : QString()));
+        QString caption = QStringLiteral("网格 %1 mil · Y 向上").arg(m_grid);
+        if (m_hover) caption += QStringLiteral(" · (%1, %2)").arg(m_hover->x()).arg(m_hover->y());
+        if (!m_hits.isEmpty()) caption += QStringLiteral(" · 清单第 %1 项 · 命中 %2 项 · 位移 (%3, %4)")
+            .arg(m_hits.first()+1).arg(m_hits.size()).arg(m_delta.x()).arg(m_delta.y());
+        painter.drawText(QRect(8, 2, width()-16, 26), Qt::AlignLeft | Qt::AlignVCenter, caption);
     }
     void resizeEvent(QResizeEvent*) override { configureView(); }
     void wheelEvent(QWheelEvent* event) override {
@@ -155,33 +184,61 @@ protected:
             viewChanged();
             return;
         }
+        if (m_dragStart) m_delta = dragDelta(event->position());
         m_hover = boardPoint(event->position().toPoint());
         update();
     }
     void mouseReleaseEvent(QMouseEvent* event) override {
         if (event->button() == Qt::MiddleButton) endPan();
+        if (event->button() != Qt::LeftButton || !m_dragStart) return;
+        const auto delta = dragDelta(event->position());
+        cancelDrag();
+        if (!delta.isNull() && event->position().y() >= 28 && rect().contains(event->pos()))
+            emit moveRequested(m_hits.first(), m_revision, delta);
     }
     void focusOutEvent(QFocusEvent* event) override {
+        cancelDrag();
         endPan();
         QWidget::focusOutEvent(event);
     }
     void mousePressEvent(QMouseEvent* event) override {
+        if (m_dragStart) return;
         if (event->button() == Qt::MiddleButton) {
             m_panStart = event->position();
             setCursor(Qt::ClosedHandCursor);
             return;
         }
-        if (m_panStart || event->button() != Qt::LeftButton || event->position().y() < 28
-            || !m_view.boardRect().contains(event->position())) return;
-        emit pointPicked(boardPoint(event->position().toPoint()));
+        if (m_panStart || event->button() != Qt::LeftButton || event->position().y() < 28) return;
+        if (m_selecting) {
+            auto matches = m_document.hits(m_view.unproject(event->position()), m_layer, 6 / m_view.scale());
+            if (!m_hits.isEmpty() && matches.removeOne(m_hits.first())) matches.prepend(m_hits.first());
+            m_hits = std::move(matches);
+            if (!m_hits.isEmpty()) m_dragStart = event->position();
+            update();
+            return;
+        }
+        if (m_view.boardRect().contains(event->position())) emit pointPicked(boardPoint(event->position().toPoint()));
     }
 private:
+    QPoint dragDelta(QPointF pixel) const {
+        if ((pixel - *m_dragStart).manhattanLength() < 4) return {};
+        const auto d = (m_view.unproject(pixel) - m_view.unproject(*m_dragStart)) / m_grid;
+        return d.toPoint() * m_grid;
+    }
+    void cancelDrag() { m_dragStart.reset(); m_delta = {}; update(); }
+    void clearSelection() { m_hits.clear(); cancelDrag(); }
+    bool m_selecting = false;
+    quint64 m_revision = 0;
+    QList<qsizetype> m_hits;
+    std::optional<QPointF> m_dragStart;
+    QPoint m_delta;
     void endPan() { m_panStart.reset(); unsetCursor(); }
     void configureView() {
         m_view.configure(QRectF(rect()).adjusted(24, 30, -24, -24), {m_document.width, m_document.height});
         viewChanged();
     }
     void viewChanged() {
+        cancelDrag();
         m_hover.reset();
         emit zoomChanged(100 * m_view.zoom());
         update();
@@ -334,13 +391,15 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     m_status->setWordWrap(true);
     layout->addWidget(m_status);
     auto* footer = new QHBoxLayout;
+    tool->addItem(QStringLiteral("选择 / 移动"));
     auto* help = new QLabel(this);
     help->setWordWrap(true);
     const auto updateHelp = [tool, help] {
         const QStringList hints{QStringLiteral("依次点击起点和终点。"), QStringLiteral("单击放置通孔焊盘。"),
             QStringLiteral("单击放置过孔。"), QStringLiteral("单击放置第一脚，第二脚位于右侧 300 mil。"),
             QStringLiteral("选择位号，再单击新的第一脚位置。"), QStringLiteral("点击起点，预览先水平后垂直的路径，再点终点。不避障。"),
-            QStringLiteral("点击两个对角放置实心铜区，不自动避让。")};
+            QStringLiteral("点击两个对角放置实心铜区，不自动避让。"),
+            QStringLiteral("拖动移动，Ctrl+Tab 切换重叠图元，Delete 删除。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不关联旧板或 NET。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -373,8 +432,17 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         refresh();
         if (!error.isEmpty()) m_status->setText(error);
     });
+    connect(m_canvas, &StudioCanvas::moveRequested, this, [this](qsizetype row, quint64 revision, QPoint delta) {
+        QString error;
+        if (m_session.moveItem(row, revision, delta, &error)) refresh();
+        else if (!error.isEmpty()) m_status->setText(error);
+    });
+    connect(m_canvas, &StudioCanvas::deleteRequested, this, [this](qsizetype row, quint64 revision) {
+        if (m_session.removeItem(row, revision)) refresh();
+    });
     const auto changeTool = [=] {
         m_start.reset();
+        m_canvas->setSelecting(tool->currentIndex() == 7);
         m_canvas->setRouting(tool->currentIndex() == 5, grid->currentData().toInt());
         refresh();
     };
@@ -401,7 +469,7 @@ void StudioDialog::refresh() {
     findChild<QPushButton*>(QStringLiteral("studioRemove"))->setEnabled(m_parts->count() > 0);
     m_width->setValue(m_session.document().width);
     m_height->setValue(m_session.document().height);
-    m_canvas->setDocument(m_session.document(), m_layer->currentData().toInt(), m_start);
+    m_canvas->setDocument(m_session.document(), m_layer->currentData().toInt(), m_session.revision(), m_start);
     m_status->setText(QStringLiteral("独立画板 · %1 × %2 mil · %3 条自由走线 · 修订 %4 · %5")
         .arg(m_session.document().width).arg(m_session.document().height).arg(m_session.document().tracks.size())
         .arg(m_session.revision()).arg(m_session.dirty() ? QStringLiteral("未保存") : QStringLiteral("无未保存修改")));

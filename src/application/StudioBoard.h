@@ -5,6 +5,7 @@
 #include <QPoint>
 #include <QString>
 #include <QStringList>
+#include <QRectF>
 #include <optional>
 
 namespace pt {
@@ -44,6 +45,8 @@ struct StudioInspection {
 
 struct StudioDocument {
     StudioInspection inspect() const;
+    QList<qsizetype> hits(QPointF point, int layer, double tolerance) const;
+    QRectF itemBounds(qsizetype row) const;
     QList<StudioZone> zones;
     QList<StudioPart> parts;
     QList<StudioHole> holes;
@@ -77,6 +80,7 @@ public:
     bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
     bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool addZone(QPoint a, QPoint b, int layer, QString* error = nullptr);
+    bool moveItem(qsizetype row, quint64 expectedRevision, QPoint delta, QString* error = nullptr);
     bool removeItem(qsizetype row, quint64 expectedRevision);
     bool undo();
     bool redo();

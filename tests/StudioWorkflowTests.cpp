@@ -63,6 +63,30 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void selectAndMove() {
+        pt::StudioSession s;
+        QVERIFY(s.addZone({50,50},{900,900},1));
+        QVERIFY(s.addHole({100,100},60,20,true));
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addTrack({100,100},{500,500},20,1));
+        QCOMPARE(s.document().hits({100,100},1,0), QList<qsizetype>({1,0,3}));
+        QCOMPARE(s.document().hits({100,100},6,0), QList<qsizetype>({1}));
+        QCOMPARE(s.document().hits({600,500},6,0), QList<qsizetype>({2}));
+        QCOMPARE(s.document().hits({100,400},1,0), QList<qsizetype>({3}));
+        auto before = s.document().encode();
+        const auto stale = s.revision();
+        for (int i=0; i<4; ++i) {
+            const auto bounds = s.document().itemBounds(i);
+            QVERIFY(s.moveItem(i,s.revision(),{100,200}));
+            QCOMPARE(s.document().itemBounds(i), bounds.translated(100,200));
+            QVERIFY(!s.moveItem(i,stale,{10,10}));
+            QVERIFY(!s.moveItem(i,s.revision(),{-2000,0}));
+            QVERIFY(s.undo());
+            QCOMPARE(s.document().encode(),before);
+        }
+        QVERIFY(!s.moveItem(4,s.revision(),{100,100}));
+    }
+
     void navigationKeepsBoardCoordinates() {
         pt::StudioViewport view;
         view.configure({0,0,600,400}, {3000,2000});
