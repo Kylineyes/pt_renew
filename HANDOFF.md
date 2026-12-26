@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：dev 已接受布局整板复核 `8ffd1ab3`，只读；0.14 RC1 `04280b2f` 未发。043 待原版往返和正式写出。H2 未启。
+[进度](PROGRESS.md)：[043](docs/exploration-backlog.md#ex-043) 独立画板 0.15–0.20，网络错误即停。每目标 Pi 验证后推 dev 和新版本标签，清无用中间产物。勿改 main／发 Release。
 
 <a id="plan"></a>
 
@@ -17,7 +17,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/priority-one/`：`layout13/compact/` 元件；`alpha14d/` 线宽；`alpha14h/` RC1。旧回放 `.local-analysis/v47-modal/`。
+`.local-analysis/priority-one/board20/`：两 Pi 身份、分支见 043 状态行；同批续用。
 
 <a id="history"></a>
 
