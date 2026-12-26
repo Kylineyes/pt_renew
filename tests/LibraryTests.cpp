@@ -64,6 +64,40 @@ QByteArray library(const QList<Entry>& entries) {
 class LibraryTests final : public QObject {
     Q_OBJECT
 private slots:
+    void populateNetlist() {
+        auto p = record(13,3);
+        putWord(p,6,60); putWord(p,8,60); putWord(p,10,20); p[12]=1;
+        auto body = p + stringRecord(4,"1");
+        putWord(p,2,300);
+        body += p + stringRecord(4,"2");
+        auto lib = pt::LegacyLibraryReader::parse(library({{0,"A",2,body}})).library;
+        QVERIFY(lib);
+        pt::Netlist net;
+        net.components.append({"U1","A","one"}); net.components.append({"U2","A","two"});
+        net.nets.append({"SIG",{{"U1-2"},{"U2-1"}}});
+        pt::StudioSession s;
+        QVERIFY(s.addZone({0,0},{600,600},12));
+        QVERIFY(s.populate(net,*lib,50,100));
+        QCOMPARE(s.document().parts.size(),2);
+        QVERIFY(s.document().parts.first().origin.x() > 600);
+        const auto bytes = s.document().encode();
+        QVERIFY(!s.populate(net,*lib,50,100));
+        QVERIFY(s.undo());
+        QVERIFY(s.document().parts.isEmpty());
+        net.nets[0].nodes.append({"U2-3"});
+        QVERIFY(!s.populate(net,*lib,50,100));
+        QVERIFY(s.canRedo());
+        net.nets[0].nodes.removeLast();
+        auto duplicate = pt::LegacyLibraryReader::parse(library({{0,"A",2,body},{1,"A",2,body}})).library;
+        QVERIFY(!s.populate(net,*duplicate,50,100));
+        QVERIFY(s.redo());
+        QVERIFY(s.load(bytes));
+        QCOMPARE(s.document().parts.last().comment,QStringLiteral("two"));
+        net.components.append({"U3","B",""});
+        QVERIFY(!s.populate(net,*lib,50,100));
+        QCOMPARE(s.document().encode(),bytes);
+    }
+
     void flipPlacedPart() {
         auto p = record(1,3);
         putWord(p,2,50); putWord(p,4,50); putWord(p,6,60); putWord(p,8,80); p[12]=2;

@@ -2,6 +2,8 @@
 #include "domain/FootprintLibrary.h"
 #include "geometry/PrimitiveHit.h"
 #include "io/LegacyLibraryReader.h"
+#include "io/LegacyPcbReader.h"
+#include "application/NetlistMapping.h"
 #include <QMap>
 #include <QSet>
 
@@ -103,6 +105,96 @@ QByteArray StudioPart::encodeInstance() const {
     return bytes + "ENDCOMP\r\n";
 }
 
+namespace {
+std::shared_ptr<const BoardDocument> definitionFor(const LibraryEntry& entry, const QString& anchor) {
+    if (!entry.preview || !entry.error.isEmpty() || entry.primitiveCount > 512 || entry.endRecord <= entry.firstRecord) return {};
+    auto definition = std::make_shared<BoardDocument>(*entry.preview);
+    Component c;
+    bool found = false;
+    for (const auto& p : entry.preview->pads) if (p.name == anchor) { c.origin = p.center; found = true; }
+    if (!found) return {};
+    definition->components.append(c);
+    const auto bind = [](auto& list) {
+        for (auto& item : list) {
+            item.source.component = 0;
+            item.source.line = item.source.byteOffset / LegacyLibraryReader::recordSize;
+        }
+    };
+    bind(definition->tracks); bind(definition->pads); bind(definition->arcs); bind(definition->fills);
+    return definition;
+}
+}
+
+bool StudioSession::populate(const Netlist& net, const FootprintLibrary& library, int clearance, int grid, QString* error) {
+    auto fail = [&](const QString& reason) { if (error) *error = reason; return false; };
+    if (net.components.isEmpty() || net.components.size() > 512 || clearance < 1 || clearance > 1000 || grid < 25 || grid > 1000)
+        return fail(QStringLiteral("需要 1–512 项元件声明、1–1000 mil 间距和 25–1000 mil 网格。"));
+    const auto checked = LegacyLibraryReader::parse(library.sourceBytes);
+    if (!checked.succeeded() || checked.library->sha256 != library.sha256) return fail(QStringLiteral("库快照与摘要不符。"));
+    QHash<QString,QList<qsizetype>> choices;
+    const auto& entries = checked.library->entries;
+    for (qsizetype i = 0; i < entries.size(); ++i) choices[entries.at(i).name].append(i);
+    QHash<QString,QString> present;
+    for (const auto& p : m_document.parts) present.insert(p.designator(),p.definition ? p.footprint : QStringLiteral("AXIAL300"));
+    QList<QRectF> occupied;
+    for (qsizetype i = 0; i < m_document.firstText()+m_document.texts.size(); ++i) occupied.append(m_document.itemBounds(i));
+    QSet<QString> declared;
+    auto candidate = m_document;
+    int next = m_nextPart;
+    int budget = 5000000;
+    for (const auto& component : net.components) {
+        const auto& ref = component.designator;
+        if (declared.contains(ref.toUpper())) return fail(QStringLiteral("重复声明：") + ref);
+        declared.insert(ref.toUpper());
+        for (const auto& field : component.additionalFields)
+            if (!field.trimmed().isEmpty()) return fail(QStringLiteral("元件有未解释附加字段：") + ref);
+        if (present.contains(ref)) {
+            if (present.value(ref) != component.footprint) return fail(QStringLiteral("已有元件封装不符：") + ref);
+            continue;
+        }
+        const auto indices = choices.value(component.footprint);
+        if (indices.size() != 1) return fail(QStringLiteral("库中找不到唯一封装：") + component.footprint);
+        const auto& entry = entries.at(indices.first());
+        const auto definition = definitionFor(entry,QStringLiteral("1"));
+        if (!definition) return fail(QStringLiteral("封装无有效 1 脚或解码失败：") + ref);
+        const auto local = definition->bounds().translated(-definition->components.first().origin);
+        const auto envelope = local.adjusted(-clearance,-clearance,clearance,clearance);
+        bool placed = false;
+        for (int y = 0; y <= candidate.height && !placed; y += grid) {
+            for (int x = 0; x <= candidate.width; x += grid) {
+                if (--budget < 0) return fail(QStringLiteral("排件搜索达到上限，请增大网格或分批放置。"));
+                const auto box = envelope.translated(x,y);
+                if (!QRectF(0,0,candidate.width,candidate.height).contains(box)) continue;
+                bool blocked = false;
+                for (const auto& obstacle : std::as_const(occupied)) {
+                    if (--budget < 0) return fail(QStringLiteral("排件比较达到上限，请增大网格或分批放置。"));
+                    if (obstacle.intersects(box)) { blocked = true; break; }
+                }
+                if (blocked) continue;
+                if (!candidate.outline.isEmpty()) {
+                    budget -= int(candidate.outline.size())*4;
+                    if (candidate.edgeClearance(box) <= 0) continue;
+                }
+                candidate.parts.append({next++, {x,y}, 0, ref, entry.name, component.comment, definition});
+                occupied.append(local.translated(x,y));
+                placed = true;
+                break;
+            }
+        }
+        if (!placed) return fail(QStringLiteral("网格中没有足够空间：") + ref);
+    }
+    if (next == m_nextPart) return fail(QStringLiteral("所有声明元件均已在板上。"));
+    if (const auto reason = candidate.validate(); !reason.isEmpty()) return fail(reason);
+    const auto read = LegacyPcbReader::parse(candidate.encode());
+    if (!read.succeeded()) return fail(read.error);
+    const auto map = mapNetlist(net,read.document.get());
+    if (map.missing || map.ambiguous || map.conflicting || map.duplicates)
+        return fail(QStringLiteral("候选含缺失、歧义、跨网或重复引脚，未放置。"));
+    if (!commit(std::move(candidate),error)) return false;
+    m_nextPart = next;
+    return true;
+}
+
 bool StudioSession::placeFootprint(const FootprintLibrary& library, int slot, const QString& anchor, QPoint target,
                                    const QString& reference, const QString& comment, int turns, QString* error) {
     auto fail = [&](const QString& reason) { if (error) *error = reason; return false; };
@@ -110,20 +202,8 @@ bool StudioSession::placeFootprint(const FootprintLibrary& library, int slot, co
     if (!checked.succeeded() || checked.library->sha256 != library.sha256) return fail(QStringLiteral("库快照与摘要不符。"));
     for (const auto& entry : checked.library->entries) {
         if (entry.slot != slot) continue;
-        if (!entry.preview || !entry.error.isEmpty() || entry.endRecord <= entry.firstRecord) return fail(QStringLiteral("封装无法完整解码。"));
-        auto definition = std::make_shared<BoardDocument>(*entry.preview);
-        Component c;
-        bool found = false;
-        for (const auto& p : entry.preview->pads) if (p.name == anchor) { c.origin = p.center; found = true; }
-        if (!found) return fail(QStringLiteral("请选择锚点引脚。"));
-        definition->components.append(c);
-        const auto bind = [](auto& list) {
-            for (auto& item : list) {
-                item.source.component = 0;
-                item.source.line = item.source.byteOffset / LegacyLibraryReader::recordSize;
-            }
-        };
-        bind(definition->tracks); bind(definition->pads); bind(definition->arcs); bind(definition->fills);
+        const auto definition = definitionFor(entry,anchor);
+        if (!definition) return fail(QStringLiteral("封装无法解码或指定锚点不存在。"));
         auto candidate = m_document;
         candidate.parts.append({m_nextPart, target, turns, reference, entry.name, comment, definition});
         if (!commit(std::move(candidate),error)) return false;
