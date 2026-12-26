@@ -12,6 +12,7 @@ struct RouterOptions {
     SpacingRules spacing;
     qsizetype net = -1, wire = -1;
     bool preferFewerVias = false;
+    QMap<int,WireBias> layerBias;
 };
 struct RouterResult {
     QList<StudioItem> tracks;

@@ -77,7 +77,8 @@ struct Search {
                 if (next<0 || next>=count || next/plane!=k/plane || (qAbs(delta)==1 && next/nx!=k/nx)) continue;
                 const auto q=pos(next);
                 const bool horizontal = q.y()==p.y();
-                const bool against = options.bias==(horizontal ? WireBias::Vertical : WireBias::Horizontal);
+                const auto preference = options.layerBias.value(layer(k),options.bias);
+                const bool against = preference==(horizontal ? WireBias::Vertical : WireBias::Horizontal);
                 int price = (p-q).manhattanLength()*(against?2:1);
                 const int previous=parent.at(k);
                 if (previous>=0 && layer(previous)==layer(k) && (pos(previous).y()==p.y())!=horizontal) price+=options.step;
@@ -128,7 +129,15 @@ RouterResult routeStudio(StudioSession session, const Netlist& nets, const Route
     if (options.layers.isEmpty() || options.layers.size()>6 || options.step<25 || options.step>500 || options.width<8 || options.width>200
         || options.drill<12 || options.drill>390 || options.diameter<options.drill+10 || options.diameter>400)
         return fail(QStringLiteral("请核对图层、网格、线宽及过孔参数。"));
-    for (auto l : options.layers) if (!signalLayer(l)) return fail(QStringLiteral("布线层无效。"));
+    QSet<int> usedLayers;
+    for (const auto layer : options.layers) {
+        if (!signalLayer(layer) || usedLayers.contains(layer)) return fail(QStringLiteral("布线层无效或重复。"));
+        usedLayers.insert(layer);
+    }
+    for (auto it = options.layerBias.cbegin(); it != options.layerBias.cend(); ++it) {
+        if (!usedLayers.contains(it.key()) || (it.value() != WireBias::Horizontal && it.value() != WireBias::Vertical
+            && it.value() != WireBias::Shortest)) return fail(QStringLiteral("层方向设置无效。"));
+    }
     for (auto gap : options.spacing.gaps) if (gap<1 || gap>500) return fail(QStringLiteral("间距规则无效。"));
     const auto board = session.snapshot();
     if (!board) return fail(QStringLiteral("无法生成板图快照。"));
