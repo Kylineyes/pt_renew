@@ -979,6 +979,30 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(populate, &QPushButton::clicked, this, &StudioDialog::populateFromNet);
     wireLayout->addWidget(m_wireMode);
     wireLayout->addWidget(m_wireBias);
+    auto* lengths = new QPushButton(QStringLiteral("网络长度…"), wireBar);
+    lengths->setObjectName(QStringLiteral("studioNetLengths"));
+    wireLayout->addWidget(lengths);
+    connect(lengths, &QPushButton::clicked, this, [this] {
+        const auto net = m_network->activeFor(m_netBoard.get());
+        if (!net || !m_wires || !m_netBoard || m_session.revision() != m_netBoard->workingRevision) {
+            m_status->setText(QStringLiteral("请载入项目网表并等待飞线计算完成。"));
+            return;
+        }
+        QDialog dialog(this);
+        dialog.setWindowTitle(QStringLiteral("网络长度 · 修订 %1 · %2").arg(m_session.revision()).arg(m_wireBias->currentText()));
+        dialog.setObjectName(QStringLiteral("networkLengths"));
+        dialog.resize(720, 420);
+        auto* rows = new QVBoxLayout(&dialog);
+        auto* text = new QPlainTextEdit(&dialog);
+        text->setObjectName(QStringLiteral("networkLengthsText"));
+        text->setReadOnly(true);
+        text->setPlainText(networkLengthsText(*net, *m_wires));
+        rows->addWidget(text);
+        auto* back = new QPushButton(QStringLiteral("返回画板"), &dialog);
+        connect(back, &QPushButton::clicked, &dialog, &QDialog::reject);
+        rows->addWidget(back);
+        dialog.exec();
+    });
     wireLayout->addWidget(m_wireStatus,1);
     layout->addWidget(wireBar);
     wireBar->hide();

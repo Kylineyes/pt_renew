@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/NetlistMapping.h"
+#include <optional>
 
 namespace pt {
 
@@ -8,11 +9,16 @@ enum class WireBias { Shortest, Horizontal, Vertical };
 struct Airwire {
     qsizetype a, b, net;
 };
+struct NetworkLength {
+    std::optional<double> copperMil, airwireMil;
+};
 struct AirwirePlan {
     QList<Airwire> edges;
     QString error;
     qsizetype skipped = 0;
+    QList<NetworkLength> lengths;
 };
+QString networkLengthsText(const Netlist& netlist, const AirwirePlan& plan);
 AirwirePlan planAirwires(const BoardDocument& board, const Netlist& netlist, WireBias bias = WireBias::Shortest);
 
 enum class CopperNetState { Connected, Separated, Indeterminate };
