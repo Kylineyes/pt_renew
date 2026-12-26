@@ -1,0 +1,65 @@
+#include "ui/StudioDialog.h"
+#include "io/NewFile.h"
+#include "io/StudioOutput.h"
+#include <QComboBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QPushButton>
+
+namespace pt {
+void StudioDialog::exportProject() {
+    const auto board = m_session.snapshot();
+    if (!board) return;
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("studioExportDialog"));
+    dialog.setWindowTitle(QStringLiteral("工程输出 · 未经生产验证"));
+    dialog.resize(760,560);
+    auto* form = new QFormLayout(&dialog);
+    auto* type = new QComboBox(&dialog);
+    type->setObjectName(QStringLiteral("exportType"));
+    type->addItem(QStringLiteral("NC 钻孔 · 显式十进制"),QStringLiteral("drl"));
+    type->addItem(QStringLiteral("钻孔刀具表"),QStringLiteral("csv"));
+    form->addRow(QStringLiteral("格式"),type);
+    auto* unit = new QComboBox(&dialog);
+    unit->setObjectName(QStringLiteral("exportUnit"));
+    unit->addItems({QStringLiteral("毫米"),QStringLiteral("英寸")});
+    form->addRow(QStringLiteral("单位"),unit);
+    auto* summary = new QLabel(&dialog);
+    summary->setWordWrap(true);
+    summary->setTextFormat(Qt::PlainText);
+    form->addRow(summary);
+    auto* text = new QPlainTextEdit(&dialog);
+    text->setObjectName(QStringLiteral("exportPreview"));
+    text->setReadOnly(true);
+    form->addRow(text);
+    auto* warning = new QLabel(QStringLiteral("仅供工程复核。未验证设备、镀通、电气安全或工厂规则。不要直接投产。"),&dialog);
+    warning->setWordWrap(true);
+    form->addRow(warning);
+    auto* save = new QPushButton(QStringLiteral("另存新文件…"),&dialog);
+    save->setObjectName(QStringLiteral("exportSave"));
+    form->addRow(save);
+    StudioOutput output;
+    const auto preview = [&] {
+        output = drillOutput(*board,unit->currentIndex()==0,type->currentIndex()==1);
+        summary->setText(output.error.isEmpty() ? output.summary : output.error);
+        text->setPlainText(QString::fromUtf8(output.bytes.left(65536)));
+        if (output.bytes.size()>65536) text->appendPlainText(QStringLiteral("…仅预览前 64 KiB"));
+        save->setEnabled(output.error.isEmpty() && !output.bytes.isEmpty());
+    };
+    for (auto* choice : {type,unit}) connect(choice,&QComboBox::currentIndexChanged,&dialog,preview);
+    connect(save,&QPushButton::clicked,&dialog,[&] {
+        const auto extension=type->currentData().toString();
+        const auto bytes=output.bytes;
+        auto path=QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存工程输出"),{},QStringLiteral("工程文件 (*.%1)").arg(extension));
+        if (path.isEmpty()) return;
+        if (board->workingRevision != m_session.revision() || bytes != output.bytes) { dialog.reject(); return; }
+        if (QFileInfo(path).suffix().isEmpty()) path += '.'+extension;
+        const auto error=writeNewFile(path,extension,bytes);
+        summary->setText(error.isEmpty() ? QStringLiteral("已保存：") + path : error);
+    });
+    preview();
+    dialog.exec();
+}
+}

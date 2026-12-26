@@ -68,6 +68,8 @@ python -I -B tools/compare_drill.py --checker ./build/release/pt-pcb-check.exe '
 
 **已执行的是受控对照，不是原软件生产输出。** [自动化用例](../../../tests/test_compare_drill.py)手列了非对称三点、负坐标、重复中心、FP／FV／CP／CV 与无孔排除，分别给出英制和公制文本；两种输入的文件摘要不同，规范化孔位相同。另独立消费上方两板原记录，在临时目录构造同源派生数据，外加 8 孔合成板（含同心异径和 ±1000000 边界）。每板每单位各 2 份顺序对照、6 份遗漏／重复／换径／旋转／镜像／偏置和 9 份指令错误，共 102 次命令：12 匹配、36 不匹配、54 拒绝。原件与隔离板图、钻孔样例均未被工具修改。见 `.local-analysis/priority-one/v71/drill.py`、`drill-branch.jsonl`。这只证明检测能力，不证明原软件按输入记录逐孔输出。统一候选 `4aa94be4` 的 `pt-drill-compare-tests` 14 项全部通过；同一批 102 份输入的核对回执 `drill-combined.jsonl` 与分支记录 SHA-256 一致。
 
+**独立画板 0.30 的试验输出。** “工程输出”按独立项目快照生成上述子集及刀具摘要，见[操作指南](../../usage.md#工程输出仅供复核)。`30a-gui` 从真实 EXE 导出英制和公制两份文件，独立脚本比较均为 `sameHoleMultiset=true`、`manufacturingVerified=false`。3 个有孔焊盘和 1 个过孔共四个不同中心，坐标与孔径规范摘要 `98bd194b0a1872240f858d997bbff2d63492fa040d7c35f8cf609187957a307f`。无孔贴片排除，未取得原程序刀具分配和机床回执。
+
 ### Ghidra 静态结构探测
 
 对未修改的 `PT.EXE` 使用 Ghidra 12.1.4、`x86:LE:16:Real Mode:default` 自动分析：
