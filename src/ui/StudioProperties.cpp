@@ -114,7 +114,18 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
         } else integer(QStringLiteral("电阻编号 R"), "itemNumber", p->number, 1, 999999);
         auto* angle = new QComboBox(&dialog);
         angle->addItems({QStringLiteral("0°"), QStringLiteral("90°"), QStringLiteral("180°"), QStringLiteral("270°")});
+        angle->setObjectName(QStringLiteral("partAngle"));
         angle->setCurrentIndex(p->turns);
+        if (p->definition) {
+            auto* flip = new QCheckBox(QStringLiteral("翻面（顶底互换）"), &dialog);
+            flip->setObjectName(QStringLiteral("partFlip"));
+            flip->setChecked(p->flipped);
+            form->addRow(flip);
+            connect(flip, &QCheckBox::toggled, &dialog, [p,angle](bool on) {
+                p->flipped = on;
+                angle->setCurrentIndex((4 - p->turns) % 4);
+            });
+        }
         form->addRow(QStringLiteral("转角"), angle);
         connect(angle, &QComboBox::currentIndexChanged, &dialog, [p](int index) { p->turns = index; });
     } else if (auto* t = std::get_if<StudioText>(object)) {

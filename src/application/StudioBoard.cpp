@@ -144,7 +144,7 @@ QString StudioDocument::validate() const {
             if (members > 4096) return QStringLiteral("库元件成员总数超出 4096。");
             const auto reason = part.validateInstance(width, height);
             if (!reason.isEmpty()) return reason;
-        } else if (!fits(part.origin) || !fits(part.second())) return QStringLiteral("元件焊盘越界。");
+        } else if (part.flipped || !fits(part.origin) || !fits(part.second())) return QStringLiteral("内置元件不支持翻面或焊盘越界。");
     }
     QSet<quint64> ids;
     if (texts.size() > 1024) return QStringLiteral("文字上限为 1024 条。");
@@ -333,8 +333,9 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
             b.components.append(c);
             const int turns = c.designatorLabel.direction;
             if (turns && !transformComponentGeometry(b, 0, {}, 4 - turns)) return fail(QStringLiteral("封装反向变换失败。"));
+            if (c.designatorLabel.mirrored) StudioPart::mirrorGeometry(b);
             result.parts.append({sequence++, c.origin.toPoint(), turns, c.designator, c.footprint, c.comment,
-                                 std::make_shared<BoardDocument>(std::move(b))});
+                                 std::make_shared<BoardDocument>(std::move(b)), c.designatorLabel.mirrored});
         }
     }
     for (const auto& f : read.document->fills) {

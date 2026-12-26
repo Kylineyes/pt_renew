@@ -167,8 +167,10 @@ protected:
                 painter.setWorldTransform(boardTransform);
                 drawBoard(painter, geometry, {m_layer, m_layer == 1 ? 7 : 8, 13});
                 painter.restore();
-                painter.setPen(QColor(220, 225, 232));
-                painter.drawText(map(part.origin) + QPointF(5,-8), part.designator());
+                if (part.flipped == (m_layer == 6)) {
+                    painter.setPen(QColor(220, 225, 232));
+                    painter.drawText(map(part.origin) + QPointF(5,-8), part.designator());
+                }
                 continue;
             }
             const auto a = map(part.origin), b = map(part.second());

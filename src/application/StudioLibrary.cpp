@@ -15,9 +15,34 @@ bool ascii(const QString& text, int limit, bool spaces = false) {
 QByteArray xy(QPointF p) { return QByteArray::number(int(p.x())) + ' ' + QByteArray::number(int(p.y())); }
 }
 
+void StudioPart::mirrorGeometry(BoardDocument& board) {
+    const auto axis = board.components.first().origin.x();
+    const auto mirror = [axis](QPointF p) { return QPointF(2*axis - p.x(), p.y()); };
+    const auto layer = [](int n) { return n == 1 ? 6 : n == 6 ? 1 : n == 7 ? 8 : n == 8 ? 7 : n; };
+    for (auto& p : board.pads) {
+        p.center = mirror(p.center);
+        p.layer = layer(p.layer);
+    }
+    for (auto& t : board.tracks) {
+        t.start = mirror(t.start);
+        t.end = mirror(t.end);
+        t.layer = layer(t.layer);
+    }
+    for (auto& a : board.arcs) {
+        a.center = mirror(a.center);
+        a.layer = layer(a.layer);
+        a.quadrants = ((a.quadrants & 5) << 1) | ((a.quadrants & 10) >> 1);
+    }
+    for (auto& f : board.fills) {
+        f.rectangle = QRectF(mirror(f.rectangle.topLeft()), mirror(f.rectangle.bottomRight())).normalized();
+        f.layer = layer(f.layer);
+    }
+}
+
 BoardDocument StudioPart::placed() const {
     if (!definition || definition->components.size() != 1) return {};
     auto result = *definition;
+    if (flipped) mirrorGeometry(result);
     const auto delta = origin - definition->components.first().origin.toPoint();
     if ((!delta.isNull() || turns) && !transformComponentGeometry(result, 0, delta, turns)) return {};
     return result;
@@ -67,7 +92,7 @@ QByteArray StudioPart::encodeInstance() const {
     const auto b = placed();
     const auto n = [](int v) { return QByteArray::number(v); };
     QByteArray bytes = "COMP\r\n" + reference.toLatin1() + "\r\n" + footprint.toLatin1() + "\r\n" + comment.toLatin1() + "\r\n";
-    bytes += (xy(origin) + " 11 " + n(turns) + " 1 7\r\n").repeated(2) + xy(origin) + " 2 2 2\r\n";
+    bytes += (xy(origin) + " 11 " + n(turns + (flipped ? 16 : 0)) + (flipped ? " 1 8\r\n" : " 1 7\r\n")).repeated(2) + xy(origin) + " 2 2 2\r\n";
     QMap<qsizetype,QByteArray> members;
     for (const auto& p : b.pads) members[p.source.line] = "CP\r\n" + xy(p.center) + ' ' + n(p.width) + ' ' + n(p.height)
         + ' ' + n(p.shape) + ' ' + n(p.drill) + " 0 " + n(p.layer) + "\r\n" + p.name.toLatin1() + "\r\n";
