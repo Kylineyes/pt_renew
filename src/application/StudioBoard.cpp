@@ -59,6 +59,29 @@ QPoint StudioPart::second() const {
     return origin + offsets[turns];
 }
 
+QPoint StudioDocument::snap(QPoint point, int layer, int radius, int grid) const {
+    grid = qMax(1, grid);
+    QPoint best(qRound(double(point.x()) / grid) * grid, qRound(double(point.y()) / grid) * grid);
+    double distance = radius;
+    bool found = false;
+    const auto consider = [&](QPoint p) {
+        const double d = std::hypot(double(point.x()) - p.x(), double(point.y()) - p.y());
+        if (d < distance || (!found && d == distance)) {
+            best = p;
+            distance = d;
+            found = true;
+        }
+    };
+    for (const auto& h : holes) consider(h.center);
+    for (const auto& p : parts) { consider(p.origin); consider(p.second()); }
+    for (const auto& t : tracks) {
+        if (t.layer != layer) continue;
+        consider(t.start);
+        consider(t.end);
+    }
+    return best;
+}
+
 QString StudioDocument::validate() const {
     if (width < minimumBoard || height < minimumBoard || width > maximumBoard || height > maximumBoard)
         return QStringLiteral("独立画板的两轴尺寸须为 200 至 50000 mil。");
@@ -262,6 +285,17 @@ bool StudioSession::addHole(QPoint center, int diameter, int drill, bool via, QS
     candidate.holes.append({center, diameter, drill, via, m_nextId});
     if (!commit(std::move(candidate), error)) return false;
     ++m_nextId;
+    return true;
+}
+
+bool StudioSession::addRoute(QPoint start, QPoint end, int width, int layer, QString* error) {
+    if (start.x() == end.x() || start.y() == end.y()) return addTrack(start, end, width, layer, error);
+    const QPoint corner(end.x(), start.y());
+    auto candidate = m_document;
+    candidate.tracks.append({start, corner, m_nextId, width, layer});
+    candidate.tracks.append({corner, end, m_nextId + 1, width, layer});
+    if (!commit(std::move(candidate), error)) return false;
+    m_nextId += 2;
     return true;
 }
 

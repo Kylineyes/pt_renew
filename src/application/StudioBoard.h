@@ -35,6 +35,7 @@ struct StudioDocument {
     int width = 3000, height = 2000;
     QList<StudioItem> tracks;
 
+    QPoint snap(QPoint point, int layer, int radius, int grid = 1) const;
     QString validate() const;
     QByteArray encode() const;
     static std::optional<StudioDocument> decode(const QByteArray& bytes, QString* error = nullptr);
@@ -59,6 +60,7 @@ public:
     bool resizeBoard(int width, int height, QString* error = nullptr);
     bool addTrack(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
+    bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool undo();
     bool redo();
     bool load(const QByteArray& bytes, const QString& path = {}, QString* error = nullptr);

@@ -62,6 +62,25 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void routeAndSnap() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({120,120}, {500,120}, 12, 1));
+        QCOMPARE(s.document().snap({125,125}, 1, 10), QPoint(120,120));
+        QCOMPARE(s.document().snap({125,125}, 6, 10), QPoint(125,125));
+        QVERIFY(s.addPart({600, 600}));
+        QCOMPARE(s.document().snap({905,600}, 6, 5), QPoint(900,600));
+        QVERIFY(s.addRoute({120,120}, {600,600}, 12, 1));
+        QCOMPARE(s.document().tracks.size(), 3);
+        QCOMPARE(s.document().tracks.last().start, QPoint(600,120));
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().tracks.size(), 1);
+        QVERIFY(!s.addRoute({120,120}, {800,0}, 12, 1));
+        QVERIFY(!s.addRoute({120,120}, {120,120}, 12, 1));
+        QVERIFY(s.redo());
+        QVERIFY(s.addRoute({600,600}, {900,600}, 12, 1));
+        QCOMPARE(s.document().tracks.size(), 4);
+    }
+
     void twoPinPart() {
         pt::StudioSession s;
         QVERIFY(!s.addPart({2800, 100}));
