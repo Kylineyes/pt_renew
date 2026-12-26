@@ -15,6 +15,25 @@ bool printable(const QString& name, int max) {
 }
 StudioOutput reject(const QString& error) { return {{},{},error}; }
 }
+QString mergeCatalog(QList<CatalogItem>& items, const QByteArray& source) {
+    const auto parsed=LegacyLibraryReader::parse(source);
+    if (!parsed.succeeded()) return parsed.error;
+    if (parsed.library->entries.isEmpty()) return QStringLiteral("库中没有可合并条目。");
+    auto combined = items;
+    for (const auto& entry : parsed.library->entries) {
+        if (!entry.preview || !entry.error.isEmpty() || entry.firstRecord >= entry.endRecord
+            || entry.endRecord > entry.limitRecord || entry.name.toLatin1() != entry.nameBytes)
+            return QStringLiteral("库中存在不可完整解码的目录项，整库保留未导入。");
+        const auto start = qsizetype(entry.firstRecord)*LegacyLibraryReader::recordSize;
+        const auto size = qsizetype(entry.endRecord-entry.firstRecord)*LegacyLibraryReader::recordSize;
+        combined.append({entry.name,entry.primitiveCount,source.mid(start,size)});
+    }
+    const auto check = encodeCatalog(combined);
+    if (!check.error.isEmpty()) return check.error;
+    items=std::move(combined);
+    return {};
+}
+
 StudioOutput encodeCatalog(const QList<CatalogItem>& items) {
     if (items.isEmpty() || items.size()>LegacyLibraryReader::directorySlots) return reject(QStringLiteral("库须包含 1–200 个封装。"));
     QByteArray data(6416,'\0');

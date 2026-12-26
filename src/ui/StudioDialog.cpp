@@ -770,6 +770,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* output = new QPushButton(QStringLiteral("工程输出…"),this);
     output->setObjectName(QStringLiteral("studioExport"));
     connect(output,&QPushButton::clicked,this,&StudioDialog::exportProject);
+    auto* manage = new QPushButton(QStringLiteral("库维护…"),this);
+    manage->setObjectName(QStringLiteral("studioCatalog"));
+    connect(manage,&QPushButton::clicked,this,&StudioDialog::manageLibrary);
+    footer->addWidget(manage);
     footer->addWidget(output);
     footer->addWidget(restore);
     footer->addWidget(spacing);

@@ -1,5 +1,9 @@
 #include "ui/StudioDialog.h"
 #include "io/LegacyLibraryReader.h"
+#include "io/StudioCatalog.h"
+#include "io/NewFile.h"
+#include <QListWidget>
+#include <QMessageBox>
 #include "ui/BoardCanvas.h"
 #include "ui/NetlistBrowser.h"
 #include "io/LegacyPcbReader.h"
@@ -14,6 +18,117 @@
 #include <QPushButton>
 
 namespace pt {
+void StudioDialog::manageLibrary() {
+    class Manager final : public QDialog {
+    public:
+        using QDialog::QDialog;
+        bool dirty = false;
+        void reject() override {
+            if (dirty && QMessageBox::question(this,QStringLiteral("库副本未保存"),QStringLiteral("放弃当前库副本的编辑？原库不受影响。"),
+                    QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
+            QDialog::reject();
+        }
+    } dialog(this);
+    dialog.setWindowTitle(QStringLiteral("库维护 · 只另存新 LIB"));
+    dialog.setObjectName(QStringLiteral("catalogManager"));
+    dialog.resize(820,540);
+    auto* form=new QFormLayout(&dialog);
+    auto* top=new QHBoxLayout;
+    auto* bottom=new QHBoxLayout;
+    const auto button = [&](QHBoxLayout* line, const char* id, const QString& title) {
+        auto* b=new QPushButton(title,&dialog);
+        b->setObjectName(QString::fromLatin1(id));
+        b->setAutoDefault(false);
+        line->addWidget(b);
+        return b;
+    };
+    auto* merge=button(top,"catalogMerge",QStringLiteral("打开 / 合并 LIB…"));
+    auto* undo=button(top,"catalogUndo",QStringLiteral("撤销"));
+    auto* save=button(top,"catalogSave",QStringLiteral("紧凑另存新库…"));
+    form->addRow(top);
+    auto* content=new QHBoxLayout;
+    auto* list=new QListWidget(&dialog);
+    list->setObjectName(QStringLiteral("catalogEntries"));
+    auto* canvas=new BoardCanvas(&dialog);
+    canvas->setMinimumSize(430,300);
+    content->addWidget(list,1); content->addWidget(canvas,2);
+    form->addRow(content);
+    auto* name=new QLineEdit(&dialog);
+    name->setObjectName(QStringLiteral("catalogName"));
+    bottom->addWidget(name);
+    auto* rename=button(bottom,"catalogRename",QStringLiteral("修改名称"));
+    auto* remove=button(bottom,"catalogRemove",QStringLiteral("从副本移除"));
+    form->addRow(bottom);
+    auto* info=new QLabel(&dialog);
+    info->setObjectName(QStringLiteral("catalogStatus"));
+    info->setWordWrap(true);
+    info->setTextFormat(Qt::PlainText);
+    form->addRow(info);
+    QList<CatalogItem> items;
+    QList<QList<CatalogItem>> history;
+    QByteArray saved;
+    std::shared_ptr<const FootprintLibrary> snapshot;
+    connect(list,&QListWidget::currentRowChanged,&dialog,[&](int row) {
+        const bool valid = snapshot && row>=0 && row<items.size();
+        name->setText(valid ? items.at(row).name : QString());
+        canvas->setDocument(valid ? snapshot->entries.at(row).preview : nullptr);
+        rename->setEnabled(valid); remove->setEnabled(valid && items.size()>1);
+    });
+    const auto redraw=[&](int index) {
+        const auto output=encodeCatalog(items);
+        snapshot=LegacyLibraryReader::parse(output.bytes).library;
+        dialog.dirty=output.bytes!=saved;
+        list->clear();
+        for (const auto& item:std::as_const(items)) list->addItem(item.name+QStringLiteral(" · %1 项").arg(item.count));
+        list->setCurrentRow(qMin(index,int(items.size())-1));
+        undo->setEnabled(!history.isEmpty()); save->setEnabled(snapshot!=nullptr);
+        name->setEnabled(snapshot!=nullptr); rename->setEnabled(snapshot!=nullptr); remove->setEnabled(items.size()>1);
+        info->setText(QStringLiteral("%1 个封装 · %2。另存时重新排列有效条目，不保留空槽残留和空隙。")
+            .arg(items.size()).arg(dialog.dirty ? QStringLiteral("副本已修改") : QStringLiteral("无未保存编辑")));
+    };
+    const auto change=[&](QList<CatalogItem> next,int row) {
+        const auto check=encodeCatalog(next);
+        if (!check.error.isEmpty()) { info->setText(check.error); return; }
+        if (history.size()>=64) history.removeFirst();
+        history.append(items); items=std::move(next); redraw(row);
+    };
+    connect(merge,&QPushButton::clicked,&dialog,[&] {
+        const auto path=QFileDialog::getOpenFileName(&dialog,QStringLiteral("选择完整库"),{},QStringLiteral("封装库 (*.lib *.LIB)"));
+        if (path.isEmpty()) return;
+        const auto read=LegacyLibraryReader::readFile(path);
+        if (!read.succeeded()) { info->setText(read.error); return; }
+        auto next=items;
+        const auto reason=mergeCatalog(next,read.library->sourceBytes);
+        if (!reason.isEmpty()) { info->setText(reason); return; }
+        if (items.isEmpty()) { items=std::move(next);saved=encodeCatalog(items).bytes;redraw(0); }
+        else change(next,int(items.size()));
+    });
+    connect(undo,&QPushButton::clicked,&dialog,[&] { items=history.takeLast(); redraw(0); });
+    connect(remove,&QPushButton::clicked,&dialog,[&] {
+        const auto row=list->currentRow();
+        if (row<0) return;
+        auto next=items; next.removeAt(row); change(next,row);
+    });
+    connect(rename,&QPushButton::clicked,&dialog,[&] {
+        const auto row=list->currentRow();
+        if (row<0 || items.at(row).name==name->text()) return;
+        auto next=items; next[row].name=name->text(); change(next,row);
+    });
+    connect(save,&QPushButton::clicked,&dialog,[&] {
+        const auto output=encodeCatalog(items);
+        if (!output.error.isEmpty()) { info->setText(output.error); return; }
+        auto path=QFileDialog::getSaveFileName(&dialog,QStringLiteral("紧凑另存"),{},QStringLiteral("封装库 (*.lib)"));
+        if (path.isEmpty()) return;
+        if (QFileInfo(path).suffix().isEmpty()) path+=QStringLiteral(".lib");
+        const auto reason=writeNewFile(path,QStringLiteral("lib"),output.bytes);
+        if (!reason.isEmpty()) { info->setText(reason); return; }
+        saved=output.bytes; dialog.dirty=false;
+        info->setText(QStringLiteral("已紧凑另存：")+path);
+    });
+    redraw(0);
+    dialog.exec();
+}
+
 void StudioDialog::populateFromNet() {
     const auto revision = m_session.revision();
     const auto net = m_network->activeFor(m_netBoard.get());
