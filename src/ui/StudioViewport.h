@@ -42,6 +42,7 @@ public:
         m_zoom = qBound(0.125, value, 64.0);
         pan(pixel - project(point));
     }
+    void centerOn(QPointF point) { pan(m_view.center() - project(point)); }
     void zoomBy(qreal factor) { zoomAt(m_zoom * factor, m_view.center()); }
 private:
     QRectF m_view{0, 0, 1, 1};

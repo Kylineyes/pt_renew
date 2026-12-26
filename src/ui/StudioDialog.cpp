@@ -2,6 +2,8 @@
 #include "ui/StudioViewport.h"
 #include "geometry/BoardGeometry.h"
 #include "ui/BoardRenderer.h"
+#include "ui/NetlistBrowser.h"
+#include <QSplitter>
 #include <QWheelEvent>
 #include "application/Version.h"
 
@@ -43,6 +45,17 @@ public:
         m_layer = layer;
         m_start = start;
         update();
+    }
+    void highlight(const std::shared_ptr<const BoardDocument>& board, const QList<qsizetype>& indices) {
+        m_highlight.clear();
+        if (board) {
+            for (const auto i : indices) if (i >= 0 && i < board->pads.size()) m_highlight.append(board->pads.at(i));
+        }
+        update();
+    }
+    void centerOn(QPointF p) {
+        m_view.centerOn(p);
+        viewChanged();
     }
     void setOutlineTool(bool active) {
         m_outlineTool = active;
@@ -239,6 +252,16 @@ protected:
             painter.drawPath(normalize.map(glyphs));
             painter.restore();
         }
+        if (!m_highlight.isEmpty()) {
+            painter.save();
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(QColor(142, 253, 141), 2));
+            for (const auto& pin : m_highlight) {
+                if (pin.layer != m_layer && pin.layer != 13) continue;
+                painter.drawEllipse(m_view.project(pin.center), 4 + pin.width * scale / 2, 4 + pin.height * scale / 2);
+            }
+            painter.restore();
+        }
         if (m_start) {
             painter.setPen(QPen(QColor(255, 220, 77), 2, Qt::DashLine));
             painter.drawEllipse(map(*m_start), 5, 5);
@@ -367,6 +390,7 @@ private:
     }
     StudioViewport m_view;
     std::optional<QPointF> m_panStart;
+    QList<Pad> m_highlight;
     StudioDocument m_document;
     int m_layer = 1, m_grid = 100;
     bool m_routing = false;
@@ -409,6 +433,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         if (!confirmDiscard()) return;
         m_start.reset();
         m_session.load(StudioDocument{}.encode());
+        syncNetwork(true);
         m_canvas->fit();
         refresh();
     });
@@ -505,7 +530,37 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(m_canvas, &StudioCanvas::zoomChanged, zoom, [zoom](qreal value) {
         zoom->setText(QString::number(value, 'f', value < 20 ? 1 : 0) + '%');
     });
-    layout->addWidget(m_canvas, 1);
+    auto* showNet = new QPushButton(QStringLiteral("项目网表"), this);
+    showNet->setObjectName(QStringLiteral("studioNet"));
+    showNet->setCheckable(true);
+    header->addWidget(showNet);
+    auto* split = new QSplitter(Qt::Horizontal, this);
+    split->addWidget(m_canvas);
+    m_network = new NetlistBrowser(split);
+    m_network->setObjectName(QStringLiteral("studioNetwork"));
+    m_network->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    m_network->setTitleBarWidget(new QWidget(m_network));
+    split->addWidget(m_network);
+    split->setChildrenCollapsible(false);
+    split->setSizes({850,330});
+    m_network->hide();
+    layout->addWidget(split, 1);
+    connect(showNet, &QPushButton::toggled, this, [this](bool on) {
+        m_network->setVisible(on);
+        if (on) syncNetwork();
+    });
+    connect(m_network, &NetlistBrowser::padsHighlighted, this, [this](const QList<qsizetype>& indices) {
+        m_canvas->highlight(m_netBoard, indices);
+    });
+    connect(m_network, &NetlistBrowser::padActivated, this, [this](qsizetype index) {
+        if (!m_netBoard || index < 0 || index >= m_netBoard->pads.size()) return;
+        const auto& pin = m_netBoard->pads.at(index);
+        if (pin.layer != 13 && pin.layer != m_layer->currentData().toInt()) {
+            m_status->setText(QStringLiteral("该引脚不在当前铜层，请先切到") + layerName(pin.layer));
+            return;
+        }
+        m_canvas->centerOn(pin.center);
+    });
     m_status = new QLabel(this);
     m_status->setObjectName(QStringLiteral("studioStatus"));
     m_status->setTextFormat(Qt::PlainText);
@@ -538,7 +593,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("点击落点后选择 LIB 文件、目录槽、锚点引脚和位号。"),
             QStringLiteral("点选 3–128 个顶点，Enter 或点击首点闭合，Backspace 退点。"),
             QStringLiteral("点击对角两点放置全信号层禁布矩形。")};
-        help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不关联旧板或 NET。"));
+        help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不继承主窗口的板图或网表。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
     updateHelp();
@@ -611,7 +666,15 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     refresh();
 }
 
+void StudioDialog::syncNetwork(bool newProject) {
+    if (!newProject && !m_netBoard && m_network->isHidden()) return;
+    if (!newProject && m_netBoard && m_netBoard->workingRevision == m_session.revision()) return;
+    m_netBoard = newProject && m_network->isHidden() ? nullptr : m_session.snapshot();
+    m_network->setBoard(m_netBoard, !newProject);
+}
+
 void StudioDialog::refresh() {
+    syncNetwork();
     const auto previous = m_parts->currentData();
     const bool added = m_session.document().parts.size() > m_parts->count();
     m_parts->clear();
@@ -728,6 +791,7 @@ void StudioDialog::openProject() {
         m_status->setText(QStringLiteral("独立板图打开失败：") + error);
         return;
     }
+    syncNetwork(true);
     m_canvas->fit();
     m_start.reset();
     refresh();
