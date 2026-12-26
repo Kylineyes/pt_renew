@@ -1,5 +1,6 @@
 #include "application/StudioBoard.h"
 #include "application/PadProfiles.h"
+#include "application/StudioDefaults.h"
 #include "application/StudioMacros.h"
 #include "ui/StudioViewport.h"
 #include "application/NetlistMapping.h"
@@ -130,6 +131,23 @@ private slots:
         QVERIFY(pt::gerberOutput(*board,9,true).bytes.isEmpty());
         QVERIFY(s.addText({{100,100},QStringLiteral("A"),60,0,8,1}));
         QVERIFY(pt::gerberOutput(*s.snapshot(),1,true).bytes.isEmpty());
+    }
+
+    void placementDefaultsRoundTrip() {
+        pt::StudioDefaults values{37,24,90,30,18,125,8};
+        const auto bytes = values.encode();
+        const auto parsed = pt::StudioDefaults::decode(bytes);
+        QVERIFY(parsed);
+        QCOMPARE(parsed->encode(),bytes);
+        QCOMPARE(parsed->textHeight,125);
+        QCOMPARE(parsed->arc,18);
+        QVERIFY(!pt::StudioDefaults::decode(QByteArray(bytes).replace("18", "18.5")));
+        QVERIFY(!pt::StudioDefaults::decode(QByteArray(bytes).replace("arc", "unknown")));
+        QVERIFY(!pt::StudioDefaults::decode(QByteArray(bytes).replace("30", "90")));
+        QVERIFY(!pt::StudioDefaults::decode(bytes + QByteArray(4096, ' ')));
+        values.drill = values.outer;
+        QVERIFY(values.encode().isEmpty());
+        QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
     }
 
     void customGridAndPresetMacros() {

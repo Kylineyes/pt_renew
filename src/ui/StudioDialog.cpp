@@ -889,6 +889,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     settings->setObjectName(QStringLiteral("studioViewSettings"));
     connect(m_canvas, &StudioCanvas::snapGridRequested, this, &StudioDialog::selectSnapGrid);
     connect(settings,&QPushButton::clicked,m_canvas,&StudioCanvas::settings);
+    auto* defaults = new QPushButton(QStringLiteral("放置默认值…"), this);
+    defaults->setObjectName(QStringLiteral("studioDefaults"));
+    connect(defaults, &QPushButton::clicked, this, &StudioDialog::placementDefaults);
+    header->addWidget(defaults);
     header->addWidget(settings);
     header->addWidget(jump);
     header->addWidget(showNet);
@@ -1109,7 +1113,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         if (tool->currentIndex() == 10) {
             const int layer = m_layer->currentData().toInt();
             const auto overlay = overlayFor(layer);
-            showProperties(-1, m_session.revision(), StudioText{point, {}, 100, 0, 6, overlay ? overlay : layer, layer == 6});
+            showProperties(-1, m_session.revision(), StudioText{point, {}, m_textHeight, 0, m_textStroke, overlay ? overlay : layer, layer == 6});
             return;
         }
         if (tool->currentIndex() == 15) {
@@ -1118,7 +1122,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         } else if (tool->currentIndex() == 9) {
             if (!m_start) { m_start = point; refresh(); return; }
             const int arcRadius = qRound(QLineF(*m_start, point).length());
-            m_session.addArc({*m_start, arcRadius, 15, m_trackWidth->value(), m_layer->currentData().toInt()}, &error);
+            const int arcWidth = m_arcWidth ? m_arcWidth : m_trackWidth->value();
+            m_session.addArc({*m_start, arcRadius, 15, arcWidth, m_layer->currentData().toInt()}, &error);
         } else if (tool->currentIndex() == 0 || tool->currentIndex() == 5 || tool->currentIndex() == 6 || tool->currentIndex() == 13) {
             if (!m_start) { m_start = point; refresh(); return; }
             const auto layer = m_layer->currentData().toInt();

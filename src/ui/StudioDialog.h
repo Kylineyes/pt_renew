@@ -27,6 +27,10 @@ private:
     bool confirmDiscard();
     bool m_confirmedClose = false;
     void refresh();
+    void placementDefaults();
+    int m_arcWidth = 0;
+    int m_textHeight = 100;
+    int m_textStroke = 6;
     void selectSnapGrid(int mil);
     void installMacros(QWidget* canvas, QPushButton* control);
     void setupBackup();
