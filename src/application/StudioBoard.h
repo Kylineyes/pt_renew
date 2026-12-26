@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QList>
+#include <QMap>
 #include <QPoint>
 #include <QString>
 #include <QStringList>
@@ -154,8 +155,10 @@ public:
     quint64 revision() const { return m_revision; }
     bool dirty() const;
     void markSaved() { m_savedState = m_stateId; }
-    bool canUndo() const { return m_position > 0; }
-    bool canRedo() const { return m_position < m_history.size(); }
+    bool setPartLocked(int number, bool locked);
+    bool partLocked(int number) const { return m_locked.contains(number); }
+    bool canUndo() const { return m_position > 0 && respectsLocks(m_history.at(m_position-1).before); }
+    bool canRedo() const { return m_position < m_history.size() && respectsLocks(m_history.at(m_position).after); }
     bool setOutline(QList<QPoint> points, QString* error = nullptr);
     bool resizeBoard(int width, int height, QString* error = nullptr);
     bool addTrack(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
@@ -197,6 +200,8 @@ private:
     bool commit(StudioDocument candidate, QString* error, bool follow = true, int restore = 0);
     void advance();
 
+    bool respectsLocks(const StudioDocument& candidate) const;
+    QMap<int, StudioPart> m_locked;
     StudioDocument m_document;
     QList<Change> m_history;
     qsizetype m_position = 0;

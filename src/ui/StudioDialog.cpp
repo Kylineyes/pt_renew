@@ -809,6 +809,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     m_parts = new QComboBox(this);
     m_parts->setObjectName(QStringLiteral("studioParts"));
     params->addWidget(m_parts);
+    auto* lock = new QCheckBox(QStringLiteral("锁定"), this);
+    lock->setObjectName(QStringLiteral("studioLockPart"));
+    lock->setToolTip(QStringLiteral("锁定当前位号，阻止移动、修改、删除及影响该元件的撤销重做。仅本项目会话有效，不写入 PCB。"));
+    params->addWidget(lock);
     auto* rotate = new QPushButton(QStringLiteral("旋转 90°"), this);
     auto* remove = new QPushButton(QStringLiteral("删除元件"), this);
     rotate->setObjectName(QStringLiteral("studioRotate"));
@@ -825,6 +829,19 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* explode = new QPushButton(QStringLiteral("拆散"),this);
     explode->setObjectName(QStringLiteral("studioExplode"));
     params->addWidget(explode);
+    const auto updateLock = [=] {
+        const bool present = m_parts->currentIndex() >= 0;
+        const bool locked = present && m_session.partLocked(m_parts->currentData().toInt());
+        lock->setEnabled(present);
+        lock->setChecked(locked);
+        for (auto* button : {rotate, remove, replace, explode}) button->setEnabled(present && !locked);
+    };
+    connect(m_parts, &QComboBox::currentIndexChanged, this, updateLock);
+    connect(lock, &QCheckBox::clicked, this, [this](bool checked) {
+        m_session.setPartLocked(m_parts->currentData().toInt(), checked);
+        refresh();
+    });
+    updateLock();
     connect(explode,&QPushButton::clicked,this,[this] {
         const auto revision=m_session.revision();
         const int number=m_parts->currentData().toInt();
@@ -1339,10 +1356,6 @@ void StudioDialog::refresh() {
         m_parts->addItem(p.designator(), p.number);
     if (added) m_parts->setCurrentIndex(m_parts->count() - 1);
     else if (previous.isValid()) m_parts->setCurrentIndex(qMax(0, m_parts->findData(previous)));
-    findChild<QPushButton*>(QStringLiteral("studioRotate"))->setEnabled(m_parts->count() > 0);
-    findChild<QPushButton*>(QStringLiteral("studioReplacePart"))->setEnabled(m_parts->count() > 0);
-    findChild<QPushButton*>(QStringLiteral("studioExplode"))->setEnabled(m_parts->count() > 0);
-    findChild<QPushButton*>(QStringLiteral("studioRemove"))->setEnabled(m_parts->count() > 0);
     m_width->setValue(m_session.document().width);
     m_height->setValue(m_session.document().height);
     m_canvas->setDocument(m_session.document(), m_layer->currentData().toInt(), m_session.revision(), m_start);
@@ -1464,9 +1477,13 @@ void StudioDialog::inspectProject() {
 
 void StudioDialog::deleteItem(qsizetype row, quint64 revision) {
     if (revision != m_session.revision()) return;
+    const auto object = m_session.document().item(row);
+    if (!object) return;
+    if (const auto* part = std::get_if<StudioPart>(&*object); part && m_session.partLocked(part->number)) {
+        m_status->setText(part->designator() + QStringLiteral(" 已锁定，请先解除锁定。"));
+        return;
+    }
     if (m_canvas->questionDelete()) {
-        const auto object = m_session.document().item(row);
-        if (!object) return;
         QString target;
         if (const auto* part = std::get_if<StudioPart>(&*object)) target = QStringLiteral("元件 ") + part->designator();
         else if (const auto* pad = std::get_if<StudioHole>(&*object)) target = pad->via ? QStringLiteral("过孔") : QStringLiteral("焊盘 ") + pad->name;
