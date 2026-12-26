@@ -193,8 +193,15 @@ void StudioDialog::populateFromNet() {
     else m_status->setText(error);
 }
 
-void StudioDialog::placeLibraryPart(QPoint point) {
+void StudioDialog::placeLibraryPart(QPoint point, int replaceNumber) {
     const auto revision = m_session.revision();
+    std::optional<StudioPart> original;
+    if (replaceNumber) {
+        for (const auto& part : m_session.document().parts)
+            if (part.number == replaceNumber) original = part;
+        if (!original) return;
+        point = original->origin;
+    }
     const auto path = QFileDialog::getOpenFileName(this, QStringLiteral("选择封装库（只读）"), {}, QStringLiteral("PCB 4 封装库 (*.lib *.LIB)"));
     if (path.isEmpty() || revision != m_session.revision()) return;
     const auto result = LegacyLibraryReader::readFile(path);
@@ -233,7 +240,23 @@ void StudioDialog::placeLibraryPart(QPoint point) {
     form->addRow(info);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     auto* place = buttons->button(QDialogButtonBox::Ok);
-    place->setText(QStringLiteral("放置"));
+    if (original) {
+        dialog.setWindowTitle(QStringLiteral("替换封装 · %1").arg(original->designator()));
+        ref->setText(original->designator());
+        ref->setReadOnly(true);
+        comment->setText(original->definition ? original->comment : QStringLiteral("R"));
+        comment->setReadOnly(true);
+        angle->setCurrentIndex(original->turns);
+        angle->setEnabled(false);
+        auto* note = new QLabel(&dialog);
+        note->setTextFormat(Qt::PlainText);
+        note->setWordWrap(true);
+        note->setText(QStringLiteral("原封装：%1 · %2 · 锚点 (%3, %4) mil。只允许引脚名及板上铜孔几何完全相同的封装。保留位号与姿态，不修改外部 NET，请复核封装声明及丝印。")
+            .arg(original->definition ? original->footprint : QStringLiteral("AXIAL300"), original->flipped ? QStringLiteral("翻面") : QStringLiteral("正面"))
+            .arg(point.x()).arg(point.y()));
+        form->addRow(note);
+    }
+    place->setText(original ? QStringLiteral("确认替换") : QStringLiteral("放置"));
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     form->addRow(buttons);
     const auto showEntry = [&] {
@@ -254,8 +277,11 @@ void StudioDialog::placeLibraryPart(QPoint point) {
         if (revision != m_session.revision()) { dialog.reject(); return; }
         QString error;
         const auto& entry = result.library->entries.at(choices->currentIndex());
-        if (m_session.placeFootprint(*result.library, entry.slot, anchor->currentData().toString(), point,
-                                     ref->text(), comment->text(), angle->currentIndex(), &error)) dialog.accept();
+        if (original && m_parts->currentData().toInt() != replaceNumber) { dialog.reject(); return; }
+        const auto pin = anchor->currentData().toString();
+        const bool ok = original ? m_session.replaceFootprint(replaceNumber, revision, *result.library, entry.slot, pin, &error)
+            : m_session.placeFootprint(*result.library, entry.slot, pin, point, ref->text(), comment->text(), angle->currentIndex(), &error);
+        if (ok) dialog.accept();
         else info->setText(error);
     });
     showEntry();

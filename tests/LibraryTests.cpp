@@ -65,6 +65,46 @@ QByteArray library(const QList<Entry>& entries) {
 class LibraryTests final : public QObject {
     Q_OBJECT
 private slots:
+    void replaceCompatiblePattern() {
+        auto p = record(13,3);
+        putWord(p,6,80); putWord(p,8,80); putWord(p,10,30); p[12]=1;
+        const auto first = p + stringRecord(4,"1");
+        putWord(p,2,300);
+        const auto second = p + stringRecord(4,"2");
+        putWord(p,10,32);
+        const auto lib = pt::LegacyLibraryReader::parse(library({{0,"OK",3,second+first+track()},
+            {1,"DRILL",2,first+p+stringRecord(4,"2")},{2,"ONE",1,first},{3,"ALT",2,first+second}})).library;
+        QVERIFY(lib);
+        pt::StudioSession s;
+        QVERIFY(s.addPart({900,500}));
+        QVERIFY(s.editPart(1,pt::PartAction::Rotate));
+        QVERIFY(s.addTrack({900,800},{1200,800},12,1));
+        const auto old = s.document().encode();
+        const auto rev = s.revision();
+        QVERIFY(!s.replaceFootprint(1,rev-1,*lib,0,"1"));
+        QVERIFY(!s.replaceFootprint(1,rev,*lib,0,"2"));
+        QVERIFY(!s.replaceFootprint(1,rev,*lib,1,"1"));
+        QVERIFY(!s.replaceFootprint(1,rev,*lib,2,"1"));
+        QCOMPARE(s.revision(),rev);
+        QCOMPARE(s.document().encode(),old);
+        QString error;
+        QVERIFY2(s.replaceFootprint(1,rev,*lib,0,"1",&error),qPrintable(error));
+        const auto saved = s.document().encode();
+        QVERIFY(saved.contains("R1\r\nOK\r\nR\r\n"));
+        QVERIFY(saved.contains("900 800 1200 800 12 1"));
+        QCOMPARE(s.document().parts.first().turns,1);
+        QCOMPARE(s.deletedCount(),0);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),old);
+        QVERIFY(s.redo());
+        QCOMPARE(s.document().encode(),saved);
+        QVERIFY(s.load(saved));
+        const auto number = s.document().parts.first().number;
+        QVERIFY(!s.replaceFootprint(number,s.revision(),*lib,0,"1"));
+        QVERIFY(s.replaceFootprint(number,s.revision(),*lib,3,"1"));
+        QCOMPARE(s.document().parts.first().reference,QStringLiteral("R1"));
+    }
+
     void populateNetlist() {
         auto p = record(13,3);
         putWord(p,6,60); putWord(p,8,60); putWord(p,10,20); p[12]=1;

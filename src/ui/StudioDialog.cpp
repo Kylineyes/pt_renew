@@ -815,6 +815,13 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     remove->setObjectName(QStringLiteral("studioRemove"));
     params->addWidget(rotate);
     params->addWidget(remove);
+    auto* replace = new QPushButton(QStringLiteral("替换封装…"), this);
+    replace->setObjectName(QStringLiteral("studioReplacePart"));
+    params->addWidget(replace);
+    connect(replace, &QPushButton::clicked, this, [this] {
+        const auto number = m_parts->currentData().toInt();
+        if (number > 0) placeLibraryPart({}, number);
+    });
     auto* explode = new QPushButton(QStringLiteral("拆散"),this);
     explode->setObjectName(QStringLiteral("studioExplode"));
     params->addWidget(explode);
@@ -1333,6 +1340,7 @@ void StudioDialog::refresh() {
     if (added) m_parts->setCurrentIndex(m_parts->count() - 1);
     else if (previous.isValid()) m_parts->setCurrentIndex(qMax(0, m_parts->findData(previous)));
     findChild<QPushButton*>(QStringLiteral("studioRotate"))->setEnabled(m_parts->count() > 0);
+    findChild<QPushButton*>(QStringLiteral("studioReplacePart"))->setEnabled(m_parts->count() > 0);
     findChild<QPushButton*>(QStringLiteral("studioExplode"))->setEnabled(m_parts->count() > 0);
     findChild<QPushButton*>(QStringLiteral("studioRemove"))->setEnabled(m_parts->count() > 0);
     m_width->setValue(m_session.document().width);
