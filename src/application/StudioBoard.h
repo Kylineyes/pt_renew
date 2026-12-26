@@ -136,6 +136,8 @@ class StudioSession final {
     int m_nextPart = 1;
 public:
     void setDragPins(bool enabled) { m_dragPins = enabled; }
+    bool replaceFootprint(int number, quint64 revision, const FootprintLibrary& library, int slot,
+                          const QString& anchor, QString* error = nullptr);
     bool placeFootprint(const FootprintLibrary& library, int slot, const QString& anchor, QPoint target,
                         const QString& reference, const QString& comment, int turns, QString* error = nullptr);
     bool populate(const Netlist& net, const FootprintLibrary& library, int clearance, int grid, QString* error = nullptr);

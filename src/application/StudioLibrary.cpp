@@ -4,6 +4,7 @@
 #include "io/LegacyLibraryReader.h"
 #include "io/LegacyPcbReader.h"
 #include "application/NetlistMapping.h"
+#include <algorithm>
 #include <QMap>
 #include <QSet>
 
@@ -218,6 +219,50 @@ bool StudioSession::populate(const Netlist& net, const FootprintLibrary& library
     if (!commit(std::move(candidate),error)) return false;
     m_nextPart = next;
     return true;
+}
+
+bool StudioSession::replaceFootprint(int number, quint64 revision, const FootprintLibrary& library, int slot,
+                                     const QString& anchor, QString* error) {
+    const auto fail = [&](const QString& reason) { if (error) *error = reason; return false; };
+    if (revision != m_revision) return fail(QStringLiteral("板图已改变，请重新选择元件。"));
+    const auto checked = LegacyLibraryReader::parse(library.sourceBytes);
+    if (!checked.succeeded() || checked.library->sha256 != library.sha256) return fail(QStringLiteral("库快照与摘要不符。"));
+    const auto& entries = checked.library->entries;
+    const auto match = std::find_if(entries.cbegin(), entries.cend(), [slot](const auto& entry) { return entry.slot == slot; });
+    if (match == entries.cend()) return fail(QStringLiteral("库目录槽不存在。"));
+    const auto definition = definitionFor(*match, anchor);
+    if (!definition) return fail(QStringLiteral("封装无法解码或指定锚点不存在。"));
+    auto candidate = m_document;
+    for (auto& part : candidate.parts) {
+        if (part.number != number) continue;
+        const auto original = part;
+        auto oldPads = original.placed().pads;
+        if (!original.definition) {
+            oldPads.append({original.origin,80,80,1,30,0,13,QStringLiteral("1"),{}});
+            oldPads.append({original.second(),80,80,1,30,0,13,QStringLiteral("2"),{}});
+            part.reference = original.designator();
+            part.comment = QStringLiteral("R");
+        }
+        part.definition = definition;
+        part.footprint = match->name;
+        if (const auto reason = part.validateInstance(candidate.width,candidate.height); !reason.isEmpty()) return fail(reason);
+        const auto next = part.placed();
+        if (oldPads.size() != next.pads.size()) return fail(QStringLiteral("引脚数不一致，不能替换。"));
+        QMap<QString,Pad> oldByName;
+        for (const auto& pad : oldPads) oldByName.insert(pad.name,pad);
+        for (const auto& pad : next.pads) {
+            const auto old = oldByName.constFind(pad.name);
+            if (old == oldByName.cend() || old->center != pad.center || old->layer != pad.layer || old->shape != pad.shape
+                || old->width != pad.width || old->height != pad.height || old->drill != pad.drill || old->planeFlags != pad.planeFlags)
+                return fail(QStringLiteral("引脚 %1 的名称、板上位置、层或铜孔尺寸不匹配，请核对锚点与封装。").arg(pad.name));
+        }
+        if (original.definition && original.encodeInstance() == part.encodeInstance()) return fail(QStringLiteral("封装与当前实例完全相同。"));
+        if (const auto reason = candidate.validate(); !reason.isEmpty()) return fail(reason);
+        QString reason;
+        if (!StudioDocument::decode(candidate.encode(), &reason)) return fail(reason);
+        return commit(std::move(candidate),error,false);
+    }
+    return fail(QStringLiteral("找不到待替换元件。"));
 }
 
 bool StudioSession::placeFootprint(const FootprintLibrary& library, int slot, const QString& anchor, QPoint target,
