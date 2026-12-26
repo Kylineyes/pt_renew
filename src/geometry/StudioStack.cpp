@@ -12,6 +12,9 @@ QString checkConfig(const PlaneConfig& config, const Netlist& net) {
     if (config.ground == config.power) return QStringLiteral("地层和电源层不能选同一网络。");
     if (config.inset < 10 || config.inset > 1000 || config.gap < 1 || config.gap > 500)
         return QStringLiteral("板边内缩或避空间距超限。");
+    if (config.groundSpoke < 0 || config.groundSpoke > 100 || config.powerSpoke < 0 || config.powerSpoke > 100
+        || (config.ground.isEmpty() && config.groundSpoke) || (config.power.isEmpty() && config.powerSpoke))
+        return QStringLiteral("热焊盘桥宽须在 1–100 mil 内，未分配网络时应为 0。");
     QSet<QString> names;
     for (const auto& n : net.nets) {
         if (n.name.trimmed().isEmpty() || names.contains(n.name)) return QStringLiteral("网表有空名或重名网络。");
@@ -25,16 +28,30 @@ QString checkConfig(const PlaneConfig& config, const Netlist& net) {
 
 QByteArray PlaneConfig::encode(const BoardDocument& board, const Netlist& net) const {
     if (board.sha256.size() != 64 || net.sha256.size() != 64 || !checkConfig(*this,net).isEmpty()) return {};
-    return QJsonDocument(QJsonObject{{"format","PT Renew Planes 1"},{"pcb",board.sha256},{"net",net.sha256},
-        {"ground",ground},{"power",power},{"inset",inset},{"gap",gap}}).toJson();
+    QJsonObject obj{{"format","PT Renew Planes 1"},{"pcb",board.sha256},{"net",net.sha256},
+        {"ground",ground},{"power",power},{"inset",inset},{"gap",gap}};
+    if (groundSpoke || powerSpoke) {
+        obj.insert("format","PT Renew Planes 2");
+        obj.insert("groundSpoke",groundSpoke);
+        obj.insert("powerSpoke",powerSpoke);
+    }
+    return QJsonDocument(obj).toJson();
 }
 
 std::optional<PlaneConfig> PlaneConfig::decode(const QByteArray& bytes, const BoardDocument& board, const Netlist& net) {
     if (bytes.isEmpty() || bytes.size() > 16384) return {};
     const auto obj = QJsonDocument::fromJson(bytes).object();
     PlaneConfig v{obj.value("ground").toString(),obj.value("power").toString(),obj.value("inset").toInt(-1),obj.value("gap").toInt(-1)};
+    if (obj.value("format").toString() == "PT Renew Planes 2") {
+        v.groundSpoke = obj.value("groundSpoke").toInt(-1);
+        v.powerSpoke = obj.value("powerSpoke").toInt(-1);
+    }
     if (v.encode(board,net) != bytes) return {};
     return v;
+}
+
+double PlaneHole::reach() const {
+    return spoke ? std::hypot(diameter/2.0+1,spoke/2.0) : diameter/2.0;
 }
 
 PlaneStack buildPlaneStack(const StudioDocument& document, const BoardDocument& board, const Netlist& net, const PlaneConfig& config) {
@@ -51,7 +68,7 @@ PlaneStack buildPlaneStack(const StudioDocument& document, const BoardDocument& 
     if (!mapping.diagnostics.isEmpty()) return fail(QStringLiteral("请先处理网表诊断：") + mapping.diagnostics.first());
     QHash<qsizetype,QString> explicitNets;
     for (const auto& n : mapping.nets) for (auto index : n.uniquePads) explicitNets.insert(index,n.name);
-    struct Hole { QPoint center; int outer, drill; QString name, owner; };
+    struct Hole { QPoint center; int outer, drill; QString name, owner; bool round = false, via = false; };
     QList<Hole> holes;
     for (qsizetype i = 0; i < board.pads.size(); ++i) {
         const auto& pad = board.pads.at(i);
@@ -60,13 +77,13 @@ PlaneStack buildPlaneStack(const StudioDocument& document, const BoardDocument& 
         const auto label = pad.source.component < 0 ? QStringLiteral("自由焊盘 %1").arg(i+1)
             : board.components.at(pad.source.component).designator + '-' + pad.name;
         const int outer = pad.shape == 1 ? qMax(pad.width,pad.height) : int(std::ceil(std::hypot(pad.width,pad.height)));
-        holes.append({pad.center.toPoint(),outer,pad.drill,label,explicitNets.value(i)});
+        holes.append({pad.center.toPoint(),outer,pad.drill,label,explicitNets.value(i),pad.shape == 1 && pad.width == pad.height});
     }
     for (qsizetype i = 0; i < board.vias.size(); ++i) {
         const auto& via = board.vias.at(i);
         const auto owner = ownership.owner({PrimitiveKind::Via,i});
         holes.append({via.center.toPoint(),via.diameter,via.drill,QStringLiteral("过孔 %1").arg(i+1),
-                      owner < 0 ? QString() : net.nets.at(owner).name});
+                      owner < 0 ? QString() : net.nets.at(owner).name,true,true});
     }
     if (holes.size() > 1024) return fail(QStringLiteral("平面复核最多处理 1024 个贯穿孔。"));
     PlaneStack result;
@@ -75,18 +92,23 @@ PlaneStack buildPlaneStack(const StudioDocument& document, const BoardDocument& 
         if (name.isEmpty()) continue;
         StackLayer layer{name,number,area};
         for (const auto& h : std::as_const(holes)) {
-            const bool direct = h.owner == name;
+            const bool connected = h.owner == name;
+            const int spoke = connected && !h.via ? (number == 9 ? config.groundSpoke : config.powerSpoke) : 0;
+            if (spoke && (!h.round || spoke*2 > h.outer))
+                return fail(QStringLiteral("热焊盘要求圆形引脚且桥宽不超过外径一半：") + h.name);
+            const bool direct = connected && !spoke;
             const int diameter = h.outer + (direct ? 0 : 2*config.gap);
-            const double r = diameter/2.0 + 1;
+            const PlaneHole hole{h.center,diameter,h.drill,h.name,direct,h.outer,spoke};
+            const double r = hole.reach() + 1;
             if (!area.contains(QRectF(h.center.x()-r,h.center.y()-r,2*r,2*r)))
                 return fail(QStringLiteral("孔或避空区触及内缩边界：") + h.name);
             for (const auto& previous : std::as_const(layer.holes)) {
                 const auto d = previous.center-h.center;
-                if (std::hypot(d.x(),d.y()) < (diameter+previous.diameter)/2.0 + 1)
+                if (std::hypot(d.x(),d.y()) < r + previous.reach())
                     return fail(QStringLiteral("孔或避空区间隔不足 1 mil：") + previous.name + " / " + h.name);
             }
-            layer.holes.append({h.center,diameter,h.drill,h.name,direct});
-            if (direct) ++layer.connections;
+            layer.holes.append(hole);
+            if (connected) ++layer.connections;
         }
         if (!layer.connections) return fail(QStringLiteral("本层没有可连接的贯穿孔：") + name);
         result.layers.append(std::move(layer));

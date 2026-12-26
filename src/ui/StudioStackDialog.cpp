@@ -17,6 +17,21 @@
 
 namespace pt {
 namespace {
+void drawConnection(QPainter& p, const PlaneHole& hole, QColor background) {
+    const auto r = hole.diameter/2.0;
+    const QColor highlight(245,207,108);
+    p.setBrush(hole.direct ? highlight : background);
+    p.drawEllipse(QPointF(hole.center),r,r);
+    if (hole.spoke) {
+        p.setBrush(highlight);
+        p.drawEllipse(QPointF(hole.center),hole.land/2.0,hole.land/2.0);
+        p.drawRect(hole.horizontalBridge());
+        p.drawRect(hole.verticalBridge());
+    }
+    p.setBrush(background);
+    p.drawEllipse(QPointF(hole.center),hole.drill/2.0,hole.drill/2.0);
+}
+
 QPixmap planeImage(const StackLayer& layer) {
     QPixmap image(620,300);
     const QColor background(24,28,34);
@@ -29,13 +44,19 @@ QPixmap planeImage(const StackLayer& layer) {
     p.translate(-layer.area.center());
     p.fillRect(layer.area,layerColor(layer.number));
     p.setPen(Qt::NoPen);
-    for (const auto& hole : layer.holes) {
-        const auto r = hole.diameter/2.0;
-        p.setBrush(hole.direct ? QColor(245,207,108) : background);
-        p.drawEllipse(QPointF(hole.center),r,r);
-        p.setBrush(background);
-        p.drawEllipse(QPointF(hole.center),hole.drill/2.0,hole.drill/2.0);
-    }
+    for (const auto& hole : layer.holes) drawConnection(p,hole,background);
+    return image;
+}
+QPixmap detailImage(const StackLayer& layer, const PlaneHole& hole) {
+    QPixmap image(116,116);
+    image.fill(layerColor(layer.number));
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(58,58);
+    p.scale(48/hole.reach(),-48/hole.reach());
+    p.translate(-hole.center);
+    p.setPen(Qt::NoPen);
+    drawConnection(p,hole,QColor(24,28,34));
     return image;
 }
 }
@@ -74,7 +95,19 @@ void StudioDialog::planeStack() {
     margins->addWidget(new QLabel(QStringLiteral("非本网络避空间距 (mil)"),&dialog));
     margins->addWidget(gap);
     form->addRow(margins);
-    auto* note = new QLabel(QStringLiteral("仅用于矩形板内层复核。金色标识直连孔，黑色为避空或钻孔。\n定义独立于 PCB，不改原始平面标志，不计入六层飞线、自动布线和 DRC。"),&dialog);
+    auto* bridges = new QHBoxLayout;
+    auto* groundSpoke = new QSpinBox(&dialog);
+    auto* powerSpoke = new QSpinBox(&dialog);
+    groundSpoke->setObjectName(QStringLiteral("stackGroundSpoke"));
+    powerSpoke->setObjectName(QStringLiteral("stackPowerSpoke"));
+    for (auto* field : {groundSpoke,powerSpoke}) {
+        field->setRange(0,100);
+        field->setSpecialValueText(QStringLiteral("直连"));
+        bridges->addWidget(new QLabel(field == groundSpoke ? QStringLiteral("地层热桥宽 (mil)") : QStringLiteral("电源层热桥宽 (mil)"),&dialog));
+        bridges->addWidget(field);
+    }
+    form->addRow(bridges);
+    auto* note = new QLabel(QStringLiteral("仅用于矩形板内层复核。金色标识连接孔及热桥，黑色为避空或钻孔。\n定义独立于 PCB，不改原始平面标志，不计入六层飞线、自动布线和 DRC。"),&dialog);
     form->addRow(note);
     auto* layers = new QComboBox(&dialog);
     layers->setObjectName(QStringLiteral("stackLayer"));
@@ -86,7 +119,13 @@ void StudioDialog::planeStack() {
     auto* holes = new QListWidget(&dialog);
     holes->setMaximumHeight(88);
     holes->setObjectName(QStringLiteral("stackHoles"));
-    form->addRow(holes);
+    auto* detail = new QLabel(&dialog);
+    detail->setFixedSize(116,116);
+    detail->setObjectName(QStringLiteral("stackDetail"));
+    auto* holeRow = new QHBoxLayout;
+    holeRow->addWidget(holes,1);
+    holeRow->addWidget(detail);
+    form->addRow(holeRow);
     auto* info = new QLabel(&dialog);
     info->setObjectName(QStringLiteral("stackStatus"));
     info->setTextFormat(Qt::PlainText);
@@ -107,7 +146,8 @@ void StudioDialog::planeStack() {
     form->addRow(actions);
     const auto current = [&] { return m_netBoard == board && m_session.revision() == board->workingRevision
         && net == m_network->activeFor(board.get()); };
-    const auto read = [&] { return PlaneConfig{ground->currentData().toString(),power->currentData().toString(),inset->value(),gap->value()}; };
+    const auto read = [&] { return PlaneConfig{ground->currentData().toString(),power->currentData().toString(),inset->value(),gap->value(),
+                                                 groundSpoke->value(),powerSpoke->value()}; };
     PlaneStack stack;
     QByteArray approved;
     QFutureWatcher<PlaneStack> watcher;
@@ -119,6 +159,7 @@ void StudioDialog::planeStack() {
         layers->clear();
         holes->clear();
         image->clear();
+        detail->clear();
         info->setText(QStringLiteral("选择网络后请计算平面。"));
     };
     const auto fill = [&](const PlaneConfig& cfg) {
@@ -126,23 +167,36 @@ void StudioDialog::planeStack() {
         power->setCurrentIndex(power->findData(cfg.power));
         inset->setValue(cfg.inset);
         gap->setValue(cfg.gap);
+        groundSpoke->setValue(cfg.groundSpoke);
+        powerSpoke->setValue(cfg.powerSpoke);
         clear();
     };
     const auto cached = PlaneConfig::decode(m_stackProfile,*board,*net);
     fill(cached.value_or(PlaneConfig{}));
     if (!cached && !m_stackProfile.isEmpty()) info->setText(QStringLiteral("板图或网表已变更，上次定义未应用。"));
     for (auto* box : {ground,power}) connect(box,&QComboBox::currentIndexChanged,&dialog,clear);
-    for (auto* spin : {inset,gap}) connect(spin,&QSpinBox::valueChanged,&dialog,clear);
+    for (auto* spin : {inset,gap,groundSpoke,powerSpoke}) connect(spin,&QSpinBox::valueChanged,&dialog,clear);
+    connect(holes,&QListWidget::currentRowChanged,&dialog,[&](int row) {
+        const auto index = layers->currentIndex();
+        if (row < 0 || index < 0 || index >= stack.layers.size()) return;
+        const auto& layer = stack.layers.at(index);
+        if (row < layer.holes.size()) detail->setPixmap(detailImage(layer,layer.holes.at(row)));
+    });
     connect(layers,&QComboBox::currentIndexChanged,&dialog,[&](int index) {
         if (index < 0 || index >= stack.layers.size()) return;
         const auto& layer = stack.layers.at(index);
         image->setPixmap(planeImage(layer));
         holes->clear();
-        for (const auto& hole : layer.holes) holes->addItem(QStringLiteral("%1 · (%2, %3) · %4")
-            .arg(hole.name).arg(hole.center.x()).arg(hole.center.y())
-            .arg(hole.direct ? QStringLiteral("直连") : QStringLiteral("避空直径 %1 mil").arg(hole.diameter)));
-        info->setText(QStringLiteral("%1 · %2 个直连孔，%3 个避空孔。仅为新版独立平面模型。")
-            .arg(layer.net).arg(layer.connections).arg(layer.holes.size()-layer.connections));
+        int count = 0;
+        for (const auto& hole : layer.holes) {
+            if (hole.spoke) ++count;
+            const auto kind = hole.spoke ? QStringLiteral("四桥热焊盘 · 桥宽 %1 mil").arg(hole.spoke)
+                : hole.direct ? QStringLiteral("直连") : QStringLiteral("避空直径 %1 mil").arg(hole.diameter);
+            holes->addItem(QStringLiteral("%1 · (%2, %3) · %4").arg(hole.name).arg(hole.center.x()).arg(hole.center.y()).arg(kind));
+        }
+        holes->setCurrentRow(0);
+        info->setText(QStringLiteral("%1 · %2 个直连孔，%3 个热焊盘，%4 个避空孔。仅为新版独立平面模型。")
+            .arg(layer.net).arg(layer.connections-count).arg(count).arg(layer.holes.size()-layer.connections));
     });
     const auto enable = [&](bool on) {
         ground->setEnabled(on); power->setEnabled(on); inset->setEnabled(on); gap->setEnabled(on);
