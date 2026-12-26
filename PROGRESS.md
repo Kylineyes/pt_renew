@@ -10,7 +10,8 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 
 | 取得方式 | 查看、测量与受限铜分析 | 移动／删除自由走线、撤销重做、另存 | 新增自由走线 |
 | --- | --- | --- | --- |
-| 当前 0.15.0-dev 源码 | 独立矩形画板项目与顶底层受限走线；[真实 EXE 验收](docs/verification/product/studio-v0.15.md#result) | 独立历史、另存新 PCB 与重开 | 独立编辑器不扩展旧板可写范围 |
+| 0.16 独立项目 | 通孔焊盘、过孔在两层显示 | 可撤销、另存、重开 | 仅[独立项目](docs/usage.md#独立画板项目) |
+| 0.15 源码 | 独立矩形画板项目与顶底层受限走线；[真实 EXE 验收](docs/verification/product/studio-v0.15.md#result) | 独立历史、另存新 PCB 与重开 | 独立编辑器不扩展旧板可写范围 |
 | [公开下载 v0.11.0-alpha](docs/releases/v0.11.0-alpha.md) | 有 | 无 | 无 |
 | [0.12 标签](docs/releases/v0.12.0-alpha.md) | 有 | 有 | 用户入口禁用 |
 | [main 的 0.13 合并版](docs/releases/v0.13.0-alpha.md#merged) | 有 | 有 | 规范简单板可新建、放置、吸附 |

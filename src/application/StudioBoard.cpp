@@ -59,6 +59,16 @@ QString StudioDocument::validate() const {
         return QStringLiteral("独立画板的两轴尺寸须为 200 至 50000 mil。");
     if (tracks.size() > maximumTracks) return QStringLiteral("自由走线数超过 4096 条安全限制。");
     QSet<quint64> ids;
+    if (holes.size() > 2048) return QStringLiteral("独立通孔总数超过 2048 个。");
+    for (const auto& hole : holes) {
+        if (!hole.id || ids.contains(hole.id)) return QStringLiteral("通孔身份无效。");
+        ids.insert(hole.id);
+        if (hole.diameter < 2 || hole.diameter > 400 || hole.drill < 1 || hole.drill >= hole.diameter)
+            return QStringLiteral("孔径须为小于外径的正整数，外径限 2–400 mil。");
+        const int r = (hole.diameter + 1) / 2;
+        if (hole.center.x() < r || hole.center.x() > width-r || hole.center.y() < r || hole.center.y() > height-r)
+            return QStringLiteral("通孔外环超出画板边界。");
+    }
     for (qsizetype i = 0; i < tracks.size(); ++i) {
         const auto& track = tracks.at(i);
         if (!track.id || ids.contains(track.id)) return QStringLiteral("自由走线身份为空或重复。");
@@ -85,6 +95,13 @@ QByteArray StudioDocument::encode() const {
             + QByteArray::number(track.end.x()) + ' ' + QByteArray::number(track.end.y()) + ' '
             + QByteArray::number(track.width) + ' ' + QByteArray::number(track.layer) + "\r\n";
     }
+    for (const auto& h : holes) {
+        const auto d = QByteArray::number(h.diameter);
+        const auto drill = QByteArray::number(h.drill);
+        result += h.via ? "FV\r\n" : "FP\r\n";
+        result += QByteArray::number(h.center.x()) + ' ' + QByteArray::number(h.center.y()) + ' ' + d + ' ';
+        result += h.via ? drill + "\r\n" : d + " 1 " + drill + " 0 13\r\nP\r\n";
+    }
     result += "ENDPCB\r\n";
     return result;
 }
@@ -97,7 +114,7 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
     };
     const auto read = LegacyPcbReader::parseWithLayout(bytes);
     if (!read.succeeded()) return fail(read.error);
-    if (!read.document->components.isEmpty() || !read.document->pads.isEmpty() || !read.document->vias.isEmpty()
+    if (!read.document->components.isEmpty()
         || !read.document->arcs.isEmpty() || !read.document->fills.isEmpty() || !read.document->texts.isEmpty()
         || read.document->embeddedNetlist || read.document->tracks.size() < 4)
         return fail(QStringLiteral("仅支持独立画板的矩形框与自由 FT。") );
@@ -124,6 +141,17 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
         if (source.extra.has_value() || (source.layer != 1 && source.layer != 6))
             return fail(QStringLiteral("独立画板只接受六字段顶层或底层自由 FT。"));
         result.tracks.append({source.start.toPoint(), source.end.toPoint(), quint64(result.tracks.size() + 1), source.width, source.layer});
+    }
+    qsizetype padIndex = 0, viaIndex = 0;
+    quint64 id = quint64(result.tracks.size()) + 1;
+    for (const auto& record : records) {
+        if (record.tag == "FP") {
+            const auto& p = read.document->pads.at(padIndex++);
+            result.holes.append({p.center.toPoint(), p.width, p.drill, false, id++});
+        } else if (record.tag == "FV") {
+            const auto& v = read.document->vias.at(viaIndex++);
+            result.holes.append({v.center.toPoint(), v.diameter, v.drill, true, id++});
+        }
     }
     if (result.encode() != bytes) return fail(QStringLiteral("文件不是 PT Renew 独立画板规范编码。"));
     return result;
@@ -174,6 +202,14 @@ bool StudioSession::addTrack(QPoint start, QPoint end, int width, int layer, QSt
     return true;
 }
 
+bool StudioSession::addHole(QPoint center, int diameter, int drill, bool via, QString* error) {
+    auto candidate = m_document;
+    candidate.holes.append({center, diameter, drill, via, m_nextId});
+    if (!commit(std::move(candidate), error)) return false;
+    ++m_nextId;
+    return true;
+}
+
 bool StudioSession::undo() {
     if (!canUndo()) return false;
     m_document = m_history.at(m_position - 1).before;
@@ -198,7 +234,7 @@ bool StudioSession::load(const QByteArray& bytes, const QString& path, QString* 
     m_document = *candidate;
     m_history.clear();
     m_position = 0;
-    m_nextId = quint64(m_document.tracks.size() + 1);
+    m_nextId = quint64(m_document.tracks.size() + m_document.holes.size() + 1);
     m_stateId = m_nextState++;
     m_savedState = m_stateId;
     m_path = path;

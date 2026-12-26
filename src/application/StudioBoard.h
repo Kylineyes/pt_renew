@@ -15,7 +15,15 @@ struct StudioItem {
     int layer = 1;
 };
 
+struct StudioHole {
+    QPoint center;
+    int diameter, drill;
+    bool via;
+    quint64 id;
+};
+
 struct StudioDocument {
+    QList<StudioHole> holes;
     int width = 3000, height = 2000;
     QList<StudioItem> tracks;
 
@@ -37,6 +45,7 @@ public:
     bool canRedo() const { return m_position < m_history.size(); }
     bool resizeBoard(int width, int height, QString* error = nullptr);
     bool addTrack(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
+    bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
     bool undo();
     bool redo();
     bool load(const QByteArray& bytes, const QString& path = {}, QString* error = nullptr);
