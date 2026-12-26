@@ -25,17 +25,6 @@ bool valid(const BoardDocument& board, PrimitiveId id) {
 QRectF centered(const QPointF& point, qreal width, qreal height) {
     return {point.x()-width/2, point.y()-height/2, width, height};
 }
-bool arcHit(const Arc& arc, QPointF point, qreal tolerance) {
-    const auto limit=arc.width/2.0+tolerance;
-    auto p=point-arc.center;
-    for (int q=0;q<4;++q,p={p.y(),-p.x()}) {
-        if (!(arc.quadrants & (1<<q))) continue;
-        // 当前象限转到右上方。径向投影不在弧段上时，最近点只能是两个端点之一。
-        if (p.x()>=0 && p.y()>=0) return std::abs(std::hypot(p.x(),p.y())-arc.radius)<=limit;
-        if (std::hypot(p.x()-arc.radius,p.y())<=limit || std::hypot(p.x(),p.y()-arc.radius)<=limit) return true;
-    }
-    return false;
-}
 QPainterPath stroke(const QPainterPath& path, qreal width) {
     QPainterPathStroker stroker;
     stroker.setWidth(width);

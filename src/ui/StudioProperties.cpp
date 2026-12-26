@@ -1,5 +1,6 @@
 #include "ui/StudioDialog.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -31,11 +32,12 @@ void StudioDialog::editItem(qsizetype row, quint64 revision) {
         connect(x, &QSpinBox::valueChanged, &dialog, [&point](int v) { point.setX(v); });
         connect(y, &QSpinBox::valueChanged, &dialog, [&point](int v) { point.setY(v); });
     };
-    const auto layer = [&](int& value) {
+    const auto layer = [&](int& value, bool multi = false) {
         auto* box = new QComboBox(&dialog);
         box->setObjectName(QStringLiteral("itemLayer"));
         box->addItem(QStringLiteral("顶层铜"), 1);
         box->addItem(QStringLiteral("底层铜"), 6);
+        if (multi) box->addItem(QStringLiteral("多层"), 13);
         box->setCurrentIndex(box->findData(value));
         form->addRow(QStringLiteral("铜层"), box);
         connect(box, &QComboBox::currentIndexChanged, &dialog, [box, &value] { value = box->currentData().toInt(); });
@@ -103,6 +105,22 @@ void StudioDialog::editItem(qsizetype row, quint64 revision) {
         angle->setCurrentIndex(p->turns);
         form->addRow(QStringLiteral("转角"), angle);
         connect(angle, &QComboBox::currentIndexChanged, &dialog, [p](int index) { p->turns = index; });
+    } else if (auto* a = std::get_if<StudioArc>(&*object)) {
+        position(QStringLiteral("圆心"), a->center);
+        integer(QStringLiteral("半径"), "arcRadius", a->radius, 1, 50000);
+        integer(QStringLiteral("线宽"), "itemWidth", a->width, 1, 200);
+        layer(a->layer, true);
+        const QStringList quadrants{QStringLiteral("右上"), QStringLiteral("左上"), QStringLiteral("左下"), QStringLiteral("右下")};
+        for (int i = 0; i < 4; ++i) {
+            auto* quadrant = new QCheckBox(quadrants.at(i), &dialog);
+            quadrant->setObjectName(QStringLiteral("arcQuadrant%1").arg(i+1));
+            quadrant->setChecked(a->quadrants & (1 << i));
+            form->addRow(QStringLiteral("第 %1 象限").arg(i+1), quadrant);
+            connect(quadrant, &QCheckBox::toggled, &dialog, [a,i](bool on) {
+                if (on) a->quadrants |= 1 << i;
+                else a->quadrants &= ~(1 << i);
+            });
+        }
     } else if (auto* z = std::get_if<StudioZone>(&*object)) {
         position(QStringLiteral("左下角"), z->low);
         position(QStringLiteral("右上角"), z->high, true);

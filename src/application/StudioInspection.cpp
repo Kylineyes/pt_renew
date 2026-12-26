@@ -68,6 +68,14 @@ StudioInspection StudioDocument::inspect() const {
         report.items.append(label);
         record(label, QStringLiteral("板边距"), qMin(edge(z.low), edge(z.high)), 10);
     }
+    for (const auto& a : arcs) {
+        const auto label = QStringLiteral("圆弧 %1 · 层 %2 · 圆心 %3 · 半径 %4 · 象限掩码 %5 · 宽 %6")
+            .arg(report.items.size()+1).arg(a.layer).arg(xy(a.center)).arg(a.radius).arg(a.quadrants).arg(a.width);
+        report.items.append(label);
+        const auto box = a.bounds();
+        record(label, QStringLiteral("线宽"), a.width, 8);
+        record(label, QStringLiteral("板边距"), std::min({box.left(), box.top(), width-box.right(), height-box.bottom()}), 10);
+    }
     for (qsizetype i = 0; i < drills.size(); ++i) {
         const auto& a = drills.at(i);
         for (qsizetype j = 0; j < i; ++j) {

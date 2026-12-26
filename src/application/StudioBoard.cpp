@@ -54,6 +54,19 @@ QRectF strokeBounds(const StudioItem& item) {
 }
 }
 
+Arc StudioArc::arc() const {
+    return {center, radius, quadrants, width, layer, {}};
+}
+
+QRectF StudioArc::bounds() const {
+    const double r = radius, half = width / 2.0;
+    const QPointF low(center.x() - ((quadrants & 6) ? r : 0) - half,
+                      center.y() - ((quadrants & 12) ? r : 0) - half);
+    const QPointF high(center.x() + ((quadrants & 9) ? r : 0) + half,
+                       center.y() + ((quadrants & 3) ? r : 0) + half);
+    return {low, high};
+}
+
 Pad StudioHole::pad() const {
     return {center, diameter, sizeY(), shape, drill, 0, layer, name, {}};
 }
@@ -107,6 +120,14 @@ QString StudioDocument::validate() const {
         if (!fits(part.origin) || !fits(part.second())) return QStringLiteral("元件焊盘越界。");
     }
     QSet<quint64> ids;
+    if (arcs.size() > 1024) return QStringLiteral("圆弧上限为 1024 条。");
+    for (const auto& a : arcs) {
+        if (!a.id || ids.contains(a.id) || a.radius <= 0 || a.radius > 50000 || a.width < 1 || a.width > 200
+            || (a.layer != 1 && a.layer != 6 && a.layer != 13) || a.quadrants < 1 || a.quadrants > 15)
+            return QStringLiteral("圆弧须有正半径、1–200 mil 线宽和至少一个象限，位于顶、底或多层。");
+        if (!QRectF(0, 0, width, height).contains(a.bounds())) return QStringLiteral("圆弧含线宽超出画板。");
+        ids.insert(a.id);
+    }
     if (zones.size() > 256) return QStringLiteral("矩形铜区上限为 256 个。");
     for (const auto& z : zones) {
         if (!z.id || ids.contains(z.id) || (z.layer != 1 && z.layer != 6)) return QStringLiteral("铜区身份或图层无效。");
@@ -177,6 +198,11 @@ QByteArray StudioDocument::encode() const {
         result += "FF\r\n" + QByteArray::number(z.low.x()) + ' ' + QByteArray::number(z.low.y()) + ' '
             + QByteArray::number(z.high.x()) + ' ' + QByteArray::number(z.high.y()) + ' ' + QByteArray::number(z.layer) + "\r\n";
     }
+    for (const auto& a : arcs) {
+        result += "FA\r\n" + QByteArray::number(a.center.x()) + ' ' + QByteArray::number(a.center.y()) + ' '
+            + QByteArray::number(a.radius) + ' ' + QByteArray::number(a.quadrants) + ' '
+            + QByteArray::number(a.width) + ' ' + QByteArray::number(a.layer) + "\r\n";
+    }
     result += "ENDPCB\r\n";
     return result;
 }
@@ -190,7 +216,7 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
     const auto read = LegacyPcbReader::parseWithLayout(bytes);
     if (!read.succeeded()) return fail(read.error);
     if (read.document->components.size() > 512
-        || !read.document->arcs.isEmpty() || !read.document->texts.isEmpty()
+        || !read.document->texts.isEmpty()
         || read.document->embeddedNetlist || read.document->tracks.size() < 4)
         return fail(QStringLiteral("独立板图缺少板框或包含不支持的图元。"));
     const auto& records = read.layout.topLevelRecords;
@@ -239,6 +265,8 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
     }
     for (const auto& f : read.document->fills)
         result.zones.append({f.rectangle.topLeft().toPoint(), f.rectangle.bottomRight().toPoint(), f.layer, id++});
+    for (const auto& a : read.document->arcs)
+        result.arcs.append({a.center.toPoint(), a.radius, a.quadrants, a.width, a.layer, id++});
     if (result.encode() != bytes) return fail(QStringLiteral("文件不是 PT Renew 独立画板规范编码。"));
     return result;
 }
@@ -344,6 +372,15 @@ bool StudioSession::addZone(QPoint a, QPoint b, int layer, QString* error) {
     return true;
 }
 
+bool StudioSession::addArc(StudioArc arc, QString* error) {
+    auto candidate = m_document;
+    arc.id = m_nextId;
+    candidate.arcs.append(arc);
+    if (!commit(std::move(candidate), error)) return false;
+    ++m_nextId;
+    return true;
+}
+
 bool StudioSession::removeItem(qsizetype row, quint64 expectedRevision) {
     if (expectedRevision != m_revision || row < 0) return false;
     auto candidate = m_document;
@@ -356,7 +393,7 @@ bool StudioSession::removeItem(qsizetype row, quint64 expectedRevision) {
         return false;
     };
     if (!eraseRow(candidate.tracks) && !eraseRow(candidate.holes)
-        && !eraseRow(candidate.parts) && !eraseRow(candidate.zones)) return false;
+        && !eraseRow(candidate.parts) && !eraseRow(candidate.zones) && !eraseRow(candidate.arcs)) return false;
     return commit(std::move(candidate), nullptr);
 }
 
@@ -386,7 +423,7 @@ bool StudioSession::load(const QByteArray& bytes, const QString& path, QString* 
     for (const auto& p : candidate->parts) m_nextPart = qMax(m_nextPart, p.number + 1);
     m_history.clear();
     m_position = 0;
-    m_nextId = quint64(m_document.tracks.size() + m_document.holes.size() + m_document.zones.size() + 1);
+    m_nextId = quint64(m_document.tracks.size() + m_document.holes.size() + m_document.zones.size() + m_document.arcs.size() + 1);
     m_stateId = m_nextState++;
     m_savedState = m_stateId;
     m_path = path;

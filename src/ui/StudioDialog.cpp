@@ -167,6 +167,12 @@ protected:
             ring(part.origin, 80, 30, QColor(250, 216, 117));
             ring(part.second(), 80, 30, QColor(250, 216, 117));
         }
+        for (const auto& a : m_document.arcs) {
+            if (a.layer != 13 && a.layer != m_layer) continue;
+            const auto color = a.layer == 13 ? QColor(246, 187, 91) : a.layer == 1 ? QColor(225, 95, 72) : QColor(82, 158, 239);
+            painter.setPen(QPen(color, qMax(2.0, a.width * scale), Qt::SolidLine, Qt::RoundCap));
+            painter.drawPath(boardTransform.map(arcCenterline(a.arc())));
+        }
         if (m_start) {
             painter.setPen(QPen(QColor(255, 220, 77), 2, Qt::DashLine));
             painter.drawEllipse(map(*m_start), 5, 5);
@@ -423,6 +429,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* footer = new QHBoxLayout;
     tool->addItem(QStringLiteral("选择 / 移动"));
     tool->addItem(QStringLiteral("贴片焊盘"));
+    tool->addItem(QStringLiteral("圆弧"));
     auto* help = new QLabel(this);
     help->setWordWrap(true);
     const auto updateHelp = [tool, help] {
@@ -431,7 +438,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("选择位号，再单击新的第一脚位置。"), QStringLiteral("点击起点，预览先水平后垂直的路径，再点终点。不避障。"),
             QStringLiteral("点击两个对角放置实心铜区，不自动避让。"),
             QStringLiteral("拖动移动，E 或双击编辑，Ctrl+Tab 轮选，Delete 删除。"),
-            QStringLiteral("单击放置当前层矩形贴片。切到选择工具后双击修改形状、编号和尺寸。")};
+            QStringLiteral("单击放置当前层矩形贴片。切到选择工具后双击修改形状、编号和尺寸。"),
+            QStringLiteral("依次点击圆心和圆周。用选择工具双击弧线设置象限。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不关联旧板或 NET。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -447,7 +455,11 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     connect(m_canvas, &StudioCanvas::pointPicked, this, [=](QPoint point) {
         QString error;
-        if (tool->currentIndex() == 0 || tool->currentIndex() == 5 || tool->currentIndex() == 6) {
+        if (tool->currentIndex() == 9) {
+            if (!m_start) { m_start = point; refresh(); return; }
+            const int radius = qRound(QLineF(*m_start, point).length());
+            m_session.addArc({*m_start, radius, 15, m_trackWidth->value(), m_layer->currentData().toInt()}, &error);
+        } else if (tool->currentIndex() == 0 || tool->currentIndex() == 5 || tool->currentIndex() == 6) {
             if (!m_start) { m_start = point; refresh(); return; }
             const auto layer = m_layer->currentData().toInt();
             if (tool->currentIndex() == 6) m_session.addZone(*m_start, point, layer, &error);
@@ -510,6 +522,7 @@ void StudioDialog::refresh() {
         .arg(m_session.revision()).arg(m_session.dirty() ? QStringLiteral("未保存") : QStringLiteral("无未保存修改")));
     m_status->setText(m_status->text() + QStringLiteral(" · 焊盘与过孔 %1 · 铜区 %2")
         .arg(m_session.document().holes.size()).arg(m_session.document().zones.size()));
+    m_status->setText(m_status->text() + QStringLiteral(" · 圆弧 %1").arg(m_session.document().arcs.size()));
     findChild<QPushButton*>(QStringLiteral("studioUndo"))->setEnabled(m_session.canUndo());
     findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());
 }

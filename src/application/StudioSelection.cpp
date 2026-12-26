@@ -31,6 +31,10 @@ QList<qsizetype> StudioDocument::hits(QPointF point, int layer, double tolerance
         const auto& z = zones.at(i);
         if (z.layer == layer && expanded(z.low, z.high, tolerance).contains(point)) rows.append(row + i);
     }
+    for (qsizetype i = 0; i < arcs.size(); ++i) {
+        const auto& a = arcs.at(i);
+        if ((a.layer == 13 || a.layer == layer) && arcHit(a.arc(), point, tolerance)) rows.prepend(firstArc() + i);
+    }
     return rows;
 }
 
@@ -43,6 +47,8 @@ std::optional<StudioObject> StudioDocument::item(qsizetype row) const {
     if (row < parts.size()) return parts.at(row);
     row -= parts.size();
     if (row < zones.size()) return zones.at(row);
+    row -= zones.size();
+    if (row < arcs.size()) return arcs.at(row);
     return {};
 }
 
@@ -64,6 +70,10 @@ bool StudioSession::replaceItem(qsizetype row, quint64 expectedRevision, StudioO
         dest = *h;
     } else if (const auto* p = std::get_if<StudioPart>(&value)) {
         candidate.parts[row - candidate.tracks.size() - candidate.holes.size()] = *p;
+    } else if (auto* a = std::get_if<StudioArc>(&value)) {
+        auto& dest = candidate.arcs[row - candidate.firstArc()];
+        a->id = dest.id;
+        dest = *a;
     } else {
         auto& dest = candidate.zones[row - candidate.tracks.size() - candidate.holes.size() - candidate.parts.size()];
         auto z = std::get<StudioZone>(value);
@@ -97,6 +107,8 @@ QRectF StudioDocument::itemBounds(qsizetype row) const {
     }
     row -= parts.size();
     if (row < zones.size()) return QRectF(zones.at(row).low, zones.at(row).high);
+    row -= zones.size();
+    if (row < arcs.size()) return arcs.at(row).bounds();
     return {};
 }
 
@@ -117,10 +129,12 @@ bool StudioSession::moveItem(qsizetype row, quint64 expectedRevision, QPoint del
         candidate.holes[row].center += delta;
     } else if ((row -= candidate.holes.size()) < candidate.parts.size()) {
         candidate.parts[row].origin += delta;
-    } else {
-        auto& zone = candidate.zones[row - candidate.parts.size()];
+    } else if ((row -= candidate.parts.size()) < candidate.zones.size()) {
+        auto& zone = candidate.zones[row];
         zone.low += delta;
         zone.high += delta;
+    } else {
+        candidate.arcs[row - candidate.zones.size()].center += delta;
     }
     return commit(std::move(candidate), error);
 }
