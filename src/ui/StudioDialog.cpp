@@ -10,6 +10,7 @@
 #include <QWheelEvent>
 #include "application/Version.h"
 
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QFileDialog>
@@ -503,6 +504,11 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         m_canvas->fit();
         refresh();
     });
+    auto* dragPins = new QCheckBox(QStringLiteral("引脚拖线"),this);
+    dragPins->setObjectName(QStringLiteral("studioDragPins"));
+    dragPins->setToolTip(QStringLiteral("移动或旋转元件时，仅让恰好位于同层引脚中心的走线端点跟随。不重新布线。"));
+    connect(dragPins,&QCheckBox::toggled,this,[this](bool checked) { m_session.setDragPins(checked); });
+    header->addWidget(dragPins);
     header->addStretch(1);
     layout->addLayout(header);
     auto* tools = new QHBoxLayout;

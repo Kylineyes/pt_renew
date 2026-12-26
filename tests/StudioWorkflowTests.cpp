@@ -89,6 +89,31 @@ private slots:
         QVERIFY(!s.document().encode().contains("NETDEF"));
     }
 
+    void pinDrag() {
+        pt::StudioSession s;
+        s.setDragPins(true);
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addTrack({500,500},{100,500},12,1));
+        QVERIFY(s.addTrack({800,500},{900,500},12,6));
+        QVERIFY(s.addTrack({501,500},{501,900},12,1));
+        const auto original = s.document().encode();
+        QVERIFY(s.editPart(1,pt::PartAction::Rotate));
+        QCOMPARE(s.document().tracks.at(1).start,QPoint(500,800));
+        QCOMPARE(s.document().tracks.last().start,QPoint(501,500));
+        QVERIFY(s.moveItem(3,s.revision(),{100,0}));
+        QCOMPARE(s.document().tracks.at(0).start,QPoint(600,500));
+        QVERIFY(s.undo());
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),original);
+        QVERIFY(!s.editPart(1,pt::PartAction::Move,{100,500}));
+        QVERIFY(s.canRedo());
+        QVERIFY(s.addHole({500,500},80,30,true));
+        QVERIFY(!s.editPart(1,pt::PartAction::Move,{400,300}));
+        s.setDragPins(false);
+        QVERIFY(s.editPart(1,pt::PartAction::Move,{400,300}));
+        QCOMPARE(s.document().tracks.first().start,QPoint(500,500));
+    }
+
     void roundedRoutes() {
         int mask = 1;
         for (auto d : {QPoint(400,-400),QPoint(-400,-400),QPoint(-400,400),QPoint(400,400)}) {

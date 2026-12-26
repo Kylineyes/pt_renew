@@ -370,6 +370,12 @@ bool StudioSession::commit(StudioDocument candidate, QString* error) {
         if (error) *error = reason;
         return false;
     }
+    if (m_dragPins) {
+        if (const auto reason = followPins(candidate); !reason.isEmpty()) {
+            if (error) *error = reason;
+            return false;
+        }
+    }
     m_history.resize(m_position);
     if (m_history.size() == maximumHistory) {
         m_history.removeFirst();
