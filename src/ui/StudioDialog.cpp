@@ -1056,6 +1056,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     cleanup->setObjectName(QStringLiteral("studioCleanRoutes"));
     wireLayout->addWidget(cleanup);
     connect(cleanup, &QPushButton::clicked, this, &StudioDialog::cleanRoutes);
+    auto* prune = new QPushButton(QStringLiteral("网络回路…"),wireBar);
+    prune->setObjectName(QStringLiteral("studioPruneNet"));
+    connect(prune,&QPushButton::clicked,this,&StudioDialog::pruneNetwork);
+    display->addWidget(prune);
     display->addWidget(m_wireMode);
     display->addWidget(m_wireBias);
     auto* lengths = new QPushButton(QStringLiteral("网络长度…"), wireBar);

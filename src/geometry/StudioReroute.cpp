@@ -1,5 +1,7 @@
 #include "geometry/StudioRouter.h"
 #include <QSet>
+#include <QLineF>
+#include <vector>
 #include <algorithm>
 #include <map>
 #include <set>
@@ -42,6 +44,85 @@ struct Topology {
         return true;
     }
 };
+}
+
+RoutePrunePlan removeRouteLoops(StudioSession session, const Netlist& nets, qsizetype net) {
+    const auto fail = [](const QString& reason) { RoutePrunePlan result; result.error = reason; return result; };
+    const auto board = session.snapshot();
+    if (!board || net < 0 || net >= nets.nets.size()) return fail(QStringLiteral("请选择有效的网络。"));
+    const auto ownership = copperOwnership(*board,nets);
+    if (!ownership.error.isEmpty()) return fail(ownership.error);
+    const auto mapping = mapNetlist(nets,board.get());
+    const auto& pins = mapping.nets.at(net).uniquePads;
+    if (pins.size() < 2) return fail(QStringLiteral("至少需要两个确定引脚。"));
+    for (auto it = ownership.owners.cbegin(); it != ownership.owners.cend(); ++it) {
+        if (it.value() != net) continue;
+        const auto [kind,index] = it.key();
+        if (kind != PrimitiveKind::Track && !(kind == PrimitiveKind::Pad && pins.contains(index)))
+            return fail(QStringLiteral("只整理不含过孔、填充、铜弧和未声明焊盘的单层网络。"));
+    }
+    const auto& doc = session.document();
+    const auto first = doc.perimeter().size();
+    struct Edge { qsizetype row; Node a,b; double length; bool remove = false; };
+    std::vector<Edge> edges;
+    int layer = 0, width = 0;
+    Topology graph;
+    for (const auto pin : pins) {
+        const auto& pad = board->pads.at(pin);
+        const auto p = pad.center.toPoint();
+        graph.pins.emplace(net,p.x(),p.y(),pad.layer);
+    }
+    for (qsizetype i = 0; i < doc.tracks.size(); ++i) {
+        if (ownership.owner({PrimitiveKind::Track,first+i}) != net) continue;
+        const auto& t = doc.tracks.at(i);
+        if (layer && (layer != t.layer || width != t.width)) return fail(QStringLiteral("候选必须同层且等宽。"));
+        layer = t.layer;
+        width = t.width;
+        edges.push_back({i,graph.endpoint(net,t.start,layer),graph.endpoint(net,t.end,layer),QLineF(t.start,t.end).length()});
+    }
+    if (edges.empty() || edges.size() > 512 || !graph.anchored())
+        return fail(QStringLiteral("需要 1–512 段端点清楚、没有悬空支路的走线。"));
+    std::stable_sort(edges.begin(),edges.end(),[](const Edge& a,const Edge& b) { return a.length < b.length; });
+    const auto drop = [&](Edge& edge) {
+        edge.remove = true;
+        --graph.degree[edge.a];
+        --graph.degree[edge.b];
+    };
+    for (auto& edge : edges) {
+        const auto a = graph.root(edge.a), b = graph.root(edge.b);
+        if (a == b) drop(edge);
+        else graph.parents.emplace(a,b);
+    }
+    const auto root = graph.root(*graph.pins.begin());
+    for (const auto& pin : graph.pins)
+        if (graph.root(pin) != root) return fail(QStringLiteral("引脚未在精确端点图中连通，不清理。"));
+    for (const auto& edge : edges)
+        if (graph.root(edge.a) != root) return fail(QStringLiteral("存在仅通过线段中部接入的线路，不清理。"));
+    const auto leaf = [&](const Node& p) { return !graph.pins.count(p) && graph.degree.at(p) == 1; };
+    bool changed;
+    do {
+        changed = false;
+        for (auto& edge : edges) if (!edge.remove && (leaf(edge.a) || leaf(edge.b))) {
+            drop(edge);
+            changed = true;
+        }
+    } while (changed);
+    RoutePrunePlan result;
+    for (const auto& edge : edges) if (edge.remove) {
+        result.rows.append(edge.row);
+        result.removedMil += edge.length;
+    }
+    if (result.rows.isEmpty()) return fail(QStringLiteral("未找到可去除的回路。"));
+    std::sort(result.rows.begin(),result.rows.end());
+    QString error;
+    if (!session.editBlock(result.rows,session.revision(),BlockAction::Remove,{},1,&error)) return fail(error);
+    result.preview = session.snapshot();
+    if (!result.preview) return fail(QStringLiteral("候选重读失败。"));
+    const auto check = copperOwnership(*result.preview,nets);
+    if (!check.error.isEmpty()) return fail(check.error);
+    const auto analysis = analyzeCopper(*result.preview,nets);
+    if (analysis.nets.at(net).state != CopperNetState::Connected) return fail(QStringLiteral("清理后无法确认引脚仍全部连通。"));
+    return result;
 }
 
 RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options) {

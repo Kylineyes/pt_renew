@@ -43,6 +43,7 @@ private:
     void openProject();
     void externalPlane(QRectF area);
     int m_planeGrid = 100, m_planeWidth = 20;
+    void pruneNetwork();
     void cleanRoutes();
     void autoRoute(bool reroute = false);
     void improvePlacement();
