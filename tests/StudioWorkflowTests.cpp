@@ -109,6 +109,31 @@ private slots:
         QVERIFY(s.canRedo());
     }
 
+    void matchingProperties() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({100,100},{600,100},12,1));
+        QVERIFY(s.addTrack({10,10},{500,10},12,5));
+        QVERIFY(s.addTrack({200,200},{800,200},20,1));
+        QVERIFY(s.addHole({400,400},40,20,true));
+        QVERIFY(s.addHole({800,400},60,20,false));
+        QCOMPARE(s.document().matchingSizes(0,false).size(),2);
+        QCOMPARE(s.document().matchingSizes(0,true).size(),3);
+        QCOMPARE(s.document().matchingSizes(3,true).size(),1);
+        auto t=s.document().tracks.first();
+        t.start={20,150}; t.width=22;
+        const auto before=s.document().encode();
+        QVERIFY(!s.changeSizes(0,s.revision(),t,false));
+        QCOMPARE(s.document().encode(),before);
+        t.width=16;
+        QVERIFY(s.changeSizes(0,s.revision(),t,false));
+        QCOMPARE(s.document().tracks.first().start,QPoint(100,100));
+        QCOMPARE(s.document().tracks.at(1).width,16);
+        QCOMPARE(s.document().tracks.at(1).layer,5);
+        QCOMPARE(s.document().tracks.last().width,20);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),before);
+    }
+
     void mixedBlocks() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({200,200},{300,200},12,1));

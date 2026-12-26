@@ -66,6 +66,51 @@ std::optional<StudioObject> StudioDocument::item(qsizetype row) const {
     return {};
 }
 
+QList<qsizetype> StudioDocument::matchingSizes(qsizetype row, bool all) const {
+    QList<qsizetype> matches;
+    const auto source = item(row);
+    if (!source) return matches;
+    if (const auto* line = std::get_if<StudioItem>(&*source)) {
+        for (qsizetype i=0; i<tracks.size(); ++i) if (all || tracks.at(i).width == line->width) matches.append(i);
+    } else if (const auto* pad = std::get_if<StudioHole>(&*source)) {
+        for (qsizetype i=0; i<holes.size(); ++i) {
+            const auto& target = holes.at(i);
+            if (target.via != pad->via || (target.drill == 0) != (pad->drill == 0)) continue;
+            if (all || target.drill == pad->drill) matches.append(tracks.size()+i);
+        }
+    } else if (const auto* text = std::get_if<StudioText>(&*source)) {
+        for (qsizetype i=0; i<texts.size(); ++i) if (all || texts.at(i).height == text->height) matches.append(firstText()+i);
+    }
+    return matches;
+}
+
+bool StudioSession::changeSizes(qsizetype row, quint64 expectedRevision, const StudioObject& value, bool all, QString* error) {
+    const auto source = m_document.item(row);
+    if (expectedRevision != m_revision || !source || source->index() != value.index()) {
+        if (error) *error = QStringLiteral("编辑对象已失效。");
+        return false;
+    }
+    auto candidate = m_document;
+    for (const auto i : m_document.matchingSizes(row,all)) {
+        if (const auto* line = std::get_if<StudioItem>(&value)) candidate.tracks[i].width = line->width;
+        else if (const auto* hole = std::get_if<StudioHole>(&value)) {
+            auto& dest = candidate.holes[i-candidate.tracks.size()];
+            dest.diameter = hole->diameter;
+            dest.height = hole->height;
+            dest.drill = hole->drill;
+        } else if (const auto* text = std::get_if<StudioText>(&value)) {
+            auto& dest = candidate.texts[i-candidate.firstText()];
+            dest.height = text->height;
+            dest.stroke = text->stroke;
+        }
+    }
+    if (candidate.encode() == m_document.encode()) {
+        if (error) *error = QStringLiteral("没有需要改动的尺寸。");
+        return false;
+    }
+    return commit(std::move(candidate),error);
+}
+
 bool StudioSession::replaceItem(qsizetype row, quint64 expectedRevision, StudioObject value, QString* error) {
     if (error) error->clear();
     const auto current = m_document.item(row);
