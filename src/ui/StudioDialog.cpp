@@ -994,6 +994,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     defaults->setObjectName(QStringLiteral("studioDefaults"));
     connect(defaults, &QPushButton::clicked, this, &StudioDialog::placementDefaults);
     header->addWidget(defaults);
+    auto* layers = new QPushButton(QStringLiteral("图层复核…"), this);
+    layers->setObjectName(QStringLiteral("studioLayers"));
+    connect(layers, &QPushButton::clicked, this, &StudioDialog::reviewLayers);
+    header->addWidget(layers);
     header->addWidget(settings);
     header->addWidget(jump);
     header->addWidget(showNet);
