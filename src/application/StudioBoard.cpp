@@ -445,6 +445,46 @@ bool StudioSession::addPad(StudioHole pad, QString* error) {
     return true;
 }
 
+bool StudioSession::addPolyline(const QList<StudioVertex>& path, int width, int diameter, int drill, QString* error) {
+    auto fail = [error](const QString& reason) { if (error) *error = reason; return false; };
+    if (path.size() < 2 || path.size() > 513) return fail(QStringLiteral("连续布线需 1–512 段。"));
+    auto candidate = m_document;
+    auto id = m_nextId;
+    for (qsizetype i = 1; i < path.size(); ++i) {
+        const auto& from = path.at(i-1);
+        const auto& to = path.at(i);
+        const auto dx = qAbs(qint64(to.point.x()) - from.point.x());
+        const auto dy = qAbs(qint64(to.point.y()) - from.point.y());
+        if (!signalLayer(from.layer) || !signalLayer(to.layer) || (dx && dy && dx != dy) || (!dx && !dy))
+            return fail(QStringLiteral("每段须为非零水平、垂直或 45° 走线。"));
+        if (from.layer != to.layer) {
+            bool through = false;
+            for (const auto& h : std::as_const(candidate.holes)) {
+                if (h.center != from.point) continue;
+                if (h.layer != 13) return fail(QStringLiteral("不在贴片中心自动钻孔，请另选换层点。"));
+                through = true;
+            }
+            for (const auto& p : std::as_const(candidate.parts)) {
+                if (!p.definition) {
+                    if (p.origin == from.point || p.second() == from.point) through = true;
+                    continue;
+                }
+                const auto b = p.placed();
+                for (const auto& pin : b.pads) {
+                    if (pin.center != from.point) continue;
+                    if (pin.layer != 13) return fail(QStringLiteral("不能在贴片引脚中心自动换层。"));
+                    through = true;
+                }
+            }
+            if (!through) candidate.holes.append({from.point, diameter, drill, true, id++});
+        }
+        candidate.tracks.append({from.point,to.point,id++,width,to.layer});
+    }
+    if (!commit(std::move(candidate), error)) return false;
+    m_nextId = id;
+    return true;
+}
+
 bool StudioSession::addRoute(QPoint start, QPoint end, int width, int layer, QString* error) {
     if (start.x() == end.x() || start.y() == end.y()) return addTrack(start, end, width, layer, error);
     const QPoint corner(end.x(), start.y());

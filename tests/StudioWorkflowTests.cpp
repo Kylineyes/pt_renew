@@ -88,6 +88,31 @@ private slots:
         QVERIFY(!s.document().encode().contains("NETDEF"));
     }
 
+    void continuousRouting() {
+        pt::StudioSession s;
+        const QList<pt::StudioVertex> path{{{200,200},1},{{500,500},1},{{800,500},6},{{900,600},6}};
+        QVERIFY(!s.addPolyline(path,12,20,20));
+        QVERIFY(!s.addPolyline({{{0,0},1},{{100,110},1}},12,40,20));
+        QVERIFY(!s.dirty());
+        QVERIFY(s.addPolyline(path,12,40,20));
+        QCOMPARE(s.document().holes.size(),1);
+        QCOMPARE(s.document().holes.first().center,QPoint(500,500));
+        QCOMPARE(s.document().tracks.size(),3);
+        QCOMPARE(s.document().tracks.at(1).layer,6);
+        const auto bytes = s.document().encode();
+        QVERIFY(s.undo());
+        QVERIFY(!s.dirty());
+        QVERIFY(s.document().holes.isEmpty());
+        QVERIFY(s.redo());
+        QVERIFY(s.load(bytes));
+        QVERIFY(s.addPolyline(path,12,40,20));
+        QCOMPARE(s.document().holes.size(),1);
+        pt::StudioSession blocked;
+        QVERIFY(blocked.addPad({{500,500},60,0,false,0,60,2,1}));
+        QVERIFY(!blocked.addPolyline(path,12,40,20));
+        QVERIFY(blocked.document().tracks.isEmpty());
+    }
+
     void keepout() {
         pt::StudioSession s;
         QVERIFY(s.addZone({500,500},{900,900},12));
