@@ -89,6 +89,32 @@ private slots:
         QVERIFY(!s.document().encode().contains("NETDEF"));
     }
 
+    void recoverDeletedObjects() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addHole({900,500},40,20,true));
+        const auto id=s.document().holes.first().id;
+        QVERIFY(s.editPart(1,pt::PartAction::Remove));
+        QVERIFY(s.removeItem(0,s.revision()));
+        QCOMPARE(s.deletedCount(),2);
+        QVERIFY(s.addTrack({200,100},{700,100},12,1));
+        QVERIFY(s.undelete(1));
+        QCOMPARE(s.document().holes.first().id,id);
+        QVERIFY(s.undo());
+        QCOMPARE(s.deletedCount(),2);
+        QVERIFY(s.undelete(2));
+        QCOMPARE(s.document().parts.first().number,1);
+        QCOMPARE(s.document().tracks.size(),1);
+        QCOMPARE(s.deletedCount(),0);
+        QVERIFY(!s.canRedo());
+        QVERIFY(s.removeItem(1,s.revision()));
+        QVERIFY(s.resizeBoard(845,800));
+        QVERIFY(!s.undelete(1));
+        QCOMPARE(s.deletedCount(),1);
+        QVERIFY(s.load(s.document().encode()));
+        QCOMPARE(s.deletedCount(),0);
+    }
+
     void repeatTemplate() {
         pt::StudioSession s;
         QVERIFY(!s.repeatPlacement(1,{100,0}));

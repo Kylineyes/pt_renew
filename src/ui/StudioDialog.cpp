@@ -17,6 +17,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
@@ -742,6 +743,25 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* report = new QPushButton(QStringLiteral("设计报告…"), this);
     report->setObjectName(QStringLiteral("studioReport"));
     connect(report,&QPushButton::clicked,this,&StudioDialog::designReport);
+    auto* restore = new QPushButton(QStringLiteral("恢复删除…"),this);
+    restore->setObjectName(QStringLiteral("studioRestore"));
+    connect(restore,&QPushButton::clicked,this,[this] {
+        const auto revision = m_session.revision();
+        QInputDialog dialog(this);
+        dialog.setObjectName(QStringLiteral("restoreCount"));
+        dialog.setWindowTitle(QStringLiteral("恢复删除"));
+        dialog.setLabelText(QStringLiteral("取回最近删除的对象数（可恢复 %1 项）").arg(m_session.deletedCount()));
+        dialog.setInputMode(QInputDialog::IntInput);
+        dialog.setIntRange(1,int(m_session.deletedCount()));
+        dialog.setIntValue(1);
+        dialog.setOkButtonText(QStringLiteral("恢复"));
+        dialog.setCancelButtonText(QStringLiteral("取消"));
+        if (dialog.exec() != QDialog::Accepted || revision != m_session.revision()) return;
+        QString error;
+        if (m_session.undelete(dialog.intValue(),&error)) { m_start.reset(); refresh(); }
+        else m_status->setText(error);
+    });
+    footer->addWidget(restore);
     footer->addWidget(spacing);
     footer->addWidget(report);
     footer->addWidget(close);
@@ -926,6 +946,7 @@ void StudioDialog::refresh() {
     findChild<QPushButton*>(QStringLiteral("studioResizeBoard"))->setText(count ? QStringLiteral("恢复矩形") : QStringLiteral("应用尺寸"));
     if (count) m_status->setText(m_status->text() + QStringLiteral(" · 板框 %1 顶点").arg(count));
     findChild<QPushButton*>(QStringLiteral("studioUndo"))->setEnabled(m_session.canUndo());
+    findChild<QPushButton*>(QStringLiteral("studioRestore"))->setEnabled(m_session.deletedCount() > 0);
     findChild<QPushButton*>(QStringLiteral("studioRepeat"))->setEnabled(m_session.lastPlacement().has_value());
     findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());
 }

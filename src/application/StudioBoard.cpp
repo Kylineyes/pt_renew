@@ -364,7 +364,33 @@ std::shared_ptr<const BoardDocument> StudioSession::snapshot() const {
 bool StudioSession::dirty() const { return m_stateId != m_savedState; }
 void StudioSession::advance() { ++m_revision; }
 
-bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow) {
+QList<StudioObject> StudioSession::deleted() const {
+    if (m_position) return m_history.at(m_position-1).deletedAfter;
+    return m_history.isEmpty() ? QList<StudioObject>() : m_history.first().deletedBefore;
+}
+
+bool StudioSession::undelete(int count, QString* error) {
+    const auto recent = deleted();
+    if (count < 1 || count > recent.size()) {
+        if (error) *error = QStringLiteral("没有足够的可恢复对象。");
+        return false;
+    }
+    auto candidate = m_document;
+    for (qsizetype i=recent.size()-count; i<recent.size(); ++i) {
+        std::visit([&](const auto& item) {
+            using T = std::decay_t<decltype(item)>;
+            if constexpr (std::is_same_v<T,StudioItem>) candidate.tracks.append(item);
+            if constexpr (std::is_same_v<T,StudioHole>) candidate.holes.append(item);
+            if constexpr (std::is_same_v<T,StudioZone>) candidate.zones.append(item);
+            if constexpr (std::is_same_v<T,StudioText>) candidate.texts.append(item);
+            if constexpr (std::is_same_v<T,StudioArc>) candidate.arcs.append(item);
+            if constexpr (std::is_same_v<T,StudioPart>) candidate.parts.append(item);
+        },recent.at(i));
+    }
+    return commit(std::move(candidate),error,false,count);
+}
+
+bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow, int restore) {
     if (error) error->clear();
     if (const auto reason = candidate.validate(); !reason.isEmpty()) {
         if (error) *error = reason;
@@ -377,9 +403,28 @@ bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow
         }
     }
     auto placement = lastPlacement();
-    if (candidate.itemCount() == m_document.itemCount() + 1) {
-        const auto remember = [&](const auto& before, const auto& after) {
-            if (after.size() == before.size() + 1) placement = after.last();
+    const auto before = deleted();
+    auto after = before;
+    if (restore) after.resize(after.size()-restore);
+    else if (candidate.itemCount() < m_document.itemCount()) {
+        const auto collect = [&](const auto& oldList,const auto& newList,auto key) {
+            if (oldList.size() == newList.size()) return;
+            QSet<quint64> kept;
+            for (const auto& item : newList) kept.insert(key(item));
+            for (const auto& item : oldList) if (!kept.contains(key(item))) after.append(StudioObject(item));
+        };
+        const auto id = [](const auto& item) { return item.id; };
+        collect(m_document.tracks,candidate.tracks,id);
+        collect(m_document.holes,candidate.holes,id);
+        collect(m_document.parts,candidate.parts,[](const auto& p) { return quint64(p.number); });
+        collect(m_document.zones,candidate.zones,id);
+        collect(m_document.arcs,candidate.arcs,id);
+        collect(m_document.texts,candidate.texts,id);
+        if (after.size() > maximumHistory) after.remove(0,after.size()-maximumHistory);
+    }
+    if (!restore && candidate.itemCount() == m_document.itemCount() + 1) {
+        const auto remember = [&](const auto& oldList, const auto& newList) {
+            if (newList.size() == oldList.size() + 1) placement = newList.last();
         };
         remember(m_document.tracks, candidate.tracks);
         remember(m_document.holes, candidate.holes);
@@ -393,7 +438,7 @@ bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow
         m_history.removeFirst();
         --m_position;
     }
-    m_history.append({m_document, std::move(candidate), m_stateId, m_nextState, placement});
+    m_history.append({m_document, std::move(candidate), m_stateId, m_nextState, placement, before, after});
     m_document = m_history.last().after;
     m_stateId = m_nextState++;
     ++m_position;
