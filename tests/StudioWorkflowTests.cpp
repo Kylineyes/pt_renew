@@ -130,6 +130,25 @@ private slots:
         QVERIFY(pt::gerberOutput(*s.snapshot(),1,true).bytes.isEmpty());
     }
 
+    void separateBackups() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({100,100},{700,700},12,1));
+        QString first, second;
+        const auto revision = s.revision();
+        QVERIFY(s.backupTo(dir.path(),&first).isEmpty());
+        QVERIFY(s.backupTo(dir.path(),&second).isEmpty());
+        QVERIFY(first!=second);
+        QCOMPARE(s.revision(),revision);
+        QVERIFY(s.path().isEmpty() && s.dirty() && !s.ownsOutput());
+        pt::StudioSession copy;
+        QVERIFY(copy.loadFile(first));
+        QCOMPARE(copy.document().encode(),s.document().encode());
+        QVERIFY(!s.backupTo(dir.filePath("no-dir"),&first).isEmpty());
+        QVERIFY(s.undo());
+    }
+
     void guardedSave() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
