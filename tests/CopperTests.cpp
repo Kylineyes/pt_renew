@@ -158,6 +158,39 @@ private slots:
         QVERIFY2(uncertain.error.contains(QStringLiteral("不确定")),qPrintable(uncertain.error));
     }
 
+    void removeTwoVias() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        QVERIFY(s.addHole({2000,1200},80,30,false));
+        QVERIFY(s.addHole({500,800},80,30,true));
+        QVERIFY(s.addHole({500,1200},80,30,true));
+        QVERIFY(s.addTrack({500,500},{500,800},12,1));
+        QVERIFY(s.addTrack({500,1200},{500,800},12,6));
+        QVERIFY(s.addTrack({500,1200},{500,1500},12,1));
+        const auto before = s.document().encode();
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        const auto result = pt::removeViaPair(s,net,0,{});
+        QVERIFY2(result.preview,qPrintable(result.error));
+        QCOMPARE(result.rows.size(),3);
+        QCOMPARE(result.replacements.size(),1);
+        QCOMPARE(result.replacements.first().layer,1);
+        QVERIFY(s.replaceRouting(s.revision(),result.rows,result.replacements,{},result.preview->sourceBytes));
+        QCOMPARE(s.document().holes.size(),1);
+        QVERIFY(!s.document().holes.first().via);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.addTrack({450,1000},{650,1000},12,1));
+        QVERIFY(!pt::removeViaPair(s,net,0,{}).preview);
+        QVERIFY(s.undo());
+        QVERIFY(s.addTrack({500,800},{200,800},12,3));
+        QVERIFY(!pt::removeViaPair(s,net,0,{}).preview);
+        QVERIFY(s.undo());
+        QVERIFY(s.addTrack({515,1000},{615,1000},12,1));
+        QVERIFY(!pt::removeViaPair(s,net,0,{}).preview);
+    }
+
     void pruneEndpointStubs() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));

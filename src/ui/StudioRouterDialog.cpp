@@ -21,11 +21,11 @@ void StudioDialog::pruneNetwork() {
     if (!board || !net || net->nets.isEmpty()) { m_status->setText(QStringLiteral("请先载入项目网表。")); return; }
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("routePrune"));
-    dialog.setWindowTitle(QStringLiteral("网络整理 · 仅限等宽单层端点图"));
+    dialog.setWindowTitle(QStringLiteral("网络整理 · 核对候选后提交"));
     auto* form = new QFormLayout(&dialog);
     auto* mode = new QComboBox(&dialog);
     mode->setObjectName(QStringLiteral("pruneMode"));
-    mode->addItems({QStringLiteral("消除回路"),QStringLiteral("剪除悬空支路")});
+    mode->addItems({QStringLiteral("消除回路"),QStringLiteral("剪除悬空支路"),QStringLiteral("消除往返过孔对")});
     form->addRow(QStringLiteral("方式"),mode);
     auto* target = new QComboBox(&dialog);
     target->setObjectName(QStringLiteral("pruneTarget"));
@@ -60,9 +60,10 @@ void StudioDialog::pruneNetwork() {
     form->addRow(actions);
     QFutureWatcher<RoutePrunePlan> watcher;
     RoutePrunePlan result;
+    const auto rules = m_spacing;
     int index = -1, method = -1;
     const auto current = [&] {
-        return board == m_netBoard && m_session.revision() == board->workingRevision
+        return rules.gaps == m_spacing.gaps && board == m_netBoard && m_session.revision() == board->workingRevision
             && net == m_network->activeFor(board.get()) && index == target->currentIndex() && method == mode->currentIndex();
     };
     const auto clear = [&] {
@@ -74,6 +75,11 @@ void StudioDialog::pruneNetwork() {
     };
     connect(mode,&QComboBox::currentIndexChanged,&dialog,[&](int i) {
         clear();
+        apply->setText(i == 2 ? QStringLiteral("确认移除两孔并换层") : QStringLiteral("确认删除"));
+        if (i == 2) {
+            warning->setText(QStringLiteral("一次处理一对往返过孔及中间直线。不要用于有意换层、散热或接地缝合。"));
+            return;
+        }
         warning->setText(i ? QStringLiteral("只剪除不通向引脚的悬空支路。不适用于测试点、天线、调谐或故意留出的引线。")
                            : QStringLiteral("仅保留连接全部引脚的一棵树。不要用于有意并联、冗余供电、屏蔽或阻抗控制走线。"));
     });
@@ -87,7 +93,8 @@ void StudioDialog::pruneNetwork() {
         target->setEnabled(false);
         calculate->setEnabled(false);
         info->setText(QStringLiteral("正在检查铜归属和端点连接…"));
-        watcher.setFuture(QtConcurrent::run([session=m_session,net,index,method] {
+        watcher.setFuture(QtConcurrent::run([session=m_session,net,index,method,rules] {
+            if (method == 2) return removeViaPair(session,*net,index,rules);
             return pruneSimpleRoutes(session,*net,index,method ? RoutePruneMode::Stubs : RoutePruneMode::Loops);
         }));
     });
@@ -98,10 +105,21 @@ void StudioDialog::pruneNetwork() {
         calculate->setEnabled(true);
         result = watcher.result();
         if (!result.preview) { info->setText(result.error); return; }
-        info->setText(QStringLiteral("拟去除 %1 段，共 %2 mil。候选中目标引脚仍连通，请核对下列原走线。")
-            .arg(result.rows.size()).arg(result.removedMil,0,'f',2));
+        if (!result.replacements.isEmpty()) {
+            info->setText(QStringLiteral("拟删除 2 个过孔，中间线改至 %1，保留原线宽。请复核候选。")
+                .arg(layerName(result.replacements.first().layer)));
+        } else {
+            info->setText(QStringLiteral("拟去除 %1 段，共 %2 mil。候选中目标引脚仍连通，请核对下列原走线。")
+                .arg(result.rows.size()).arg(result.removedMil,0,'f',2));
+        }
         view->setDocument(result.preview);
         for (const auto row : result.rows) {
+            if (row >= m_session.document().tracks.size()) {
+                const auto& via = m_session.document().holes.at(row-m_session.document().tracks.size());
+                rows->addItem(QStringLiteral("#%1 · 过孔 (%2, %3) · 外径 %4 · 孔径 %5").arg(row+1)
+                    .arg(via.center.x()).arg(via.center.y()).arg(via.diameter).arg(via.drill));
+                continue;
+            }
             const auto& t = m_session.document().tracks.at(row);
             rows->addItem(QStringLiteral("#%1 · 层 %2 · (%3, %4) 至 (%5, %6)").arg(row+1).arg(t.layer)
                 .arg(t.start.x()).arg(t.start.y()).arg(t.end.x()).arg(t.end.y()));
@@ -112,7 +130,10 @@ void StudioDialog::pruneNetwork() {
     connect(apply,&QPushButton::clicked,&dialog,&QDialog::accept);
     if (dialog.exec() != QDialog::Accepted || !result.preview || !current()) return;
     QString error;
-    if (m_session.editBlock(result.rows,board->workingRevision,BlockAction::Remove,{},1,&error)) { m_start.reset(); refresh(); }
+    const bool ok = result.replacements.isEmpty()
+        ? m_session.editBlock(result.rows,board->workingRevision,BlockAction::Remove,{},1,&error)
+        : m_session.replaceRouting(board->workingRevision,result.rows,result.replacements,{},result.preview->sourceBytes,&error);
+    if (ok) { m_start.reset(); refresh(); }
     else m_status->setText(error);
 }
 

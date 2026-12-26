@@ -46,6 +46,87 @@ struct Topology {
 };
 }
 
+RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules) {
+    const auto fail = [](const QString& reason) { RoutePrunePlan plan; plan.error = reason; return plan; };
+    const auto board = session.snapshot();
+    if (!board || net < 0 || net >= nets.nets.size()) return fail(QStringLiteral("请选择有效的网络。"));
+    for (auto gap : rules.gaps) if (gap < 1 || gap > 500) return fail(QStringLiteral("铜间距设置无效。"));
+    const auto ownership = copperOwnership(*board,nets);
+    if (!ownership.error.isEmpty()) return fail(ownership.error);
+    const auto mapping = mapNetlist(nets,board.get());
+    for (qsizetype i = 0; i < board->pads.size(); ++i) {
+        if (ownership.owner({PrimitiveKind::Pad,i}) == net && !mapping.nets.at(net).uniquePads.contains(i))
+            return fail(QStringLiteral("存在未声明焊盘，禁止自动移孔。"));
+    }
+    const auto& doc = session.document();
+    const auto first = doc.perimeter().size();
+    const auto shapes = copperShapes(*board);
+    QHash<QPoint,qsizetype> viaIndex;
+    QList<qsizetype> viaRows;
+    for (qsizetype i = 0; i < doc.holes.size(); ++i) {
+        const auto& hole = doc.holes.at(i);
+        if (!hole.via) continue;
+        const auto v = viaRows.size();
+        viaRows.append(doc.tracks.size()+i);
+        if (ownership.owner({PrimitiveKind::Via,v}) != net) continue;
+        if (viaIndex.contains(hole.center)) return fail(QStringLiteral("过孔中心重复。"));
+        viaIndex.insert(hole.center,v);
+    }
+    QHash<QPoint,QList<qsizetype>> ends;
+    for (qsizetype i = 0; i < doc.tracks.size(); ++i) {
+        if (ownership.owner({PrimitiveKind::Track,first+i}) != net) continue;
+        ends[doc.tracks.at(i).start].append(i);
+        ends[doc.tracks.at(i).end].append(i);
+    }
+    int budget = 250000;
+    for (qsizetype i = 0; i < doc.tracks.size(); ++i) {
+        const auto& t = doc.tracks.at(i);
+        if (ownership.owner({PrimitiveKind::Track,first+i}) != net || !viaIndex.contains(t.start) || !viaIndex.contains(t.end)) continue;
+        const auto a = ends.value(t.start), b = ends.value(t.end);
+        if (a.size() != 2 || b.size() != 2) continue;
+        const auto left = a.first() == i ? a.last() : a.first();
+        const auto right = b.first() == i ? b.last() : b.first();
+        const auto layer = doc.tracks.at(left).layer;
+        if (left == right || layer == t.layer || doc.tracks.at(right).layer != layer
+            || t.width != doc.tracks.at(left).width || t.width != doc.tracks.at(right).width) continue;
+        const auto v1 = viaIndex.value(t.start), v2 = viaIndex.value(t.end);
+        const CopperShape old{CopperKind::Track,{},t.layer,{t.start,t.end},t.width/2.0,false};
+        const CopperShape next{CopperKind::Track,{},layer,{t.start,t.end},t.width/2.0,false};
+        const CopperShape start{CopperKind::Via,{},13,{t.start},board->vias.at(v1).diameter/2.0,false};
+        const CopperShape end{CopperKind::Via,{},13,{t.end},board->vias.at(v2).diameter/2.0,false};
+        if (doc.edgeClearance(t.start,t.end) < t.width/2.0+10) continue;
+        bool clear = true;
+        for (const auto& shape : shapes) {
+            if (--budget < 0) return fail(QStringLiteral("比较预算不足，未移孔。"));
+            const auto id = shape.id;
+            if (id.kind == PrimitiveKind::Via && (id.index == v1 || id.index == v2)) continue;
+            if (id.kind == PrimitiveKind::Track && id.index == first+i) continue;
+            const bool l = id.kind == PrimitiveKind::Track && id.index == first+left;
+            const bool r = id.kind == PrimitiveKind::Track && id.index == first+right;
+            if ((!l && copperGap(start,shape) <= 0) || (!r && copperGap(end,shape) <= 0) || copperGap(old,shape) <= 0
+                || (!l && !r && copperGap(next,shape) < rules.minimum(CopperKind::Track,shape.kind))) {
+                clear = false;
+                break;
+            }
+        }
+        if (!clear) continue;
+        RoutePrunePlan plan;
+        plan.rows = {i,viaRows.at(v1),viaRows.at(v2)};
+        plan.replacements.append({t.start,t.end,0,t.width,layer});
+        QString error;
+        if (!session.editBlock(plan.rows,session.revision(),BlockAction::Remove,{},1,&error)
+            || !session.appendRouting(session.revision(),plan.replacements,{},&error)) return fail(error);
+        plan.preview = session.snapshot();
+        if (!plan.preview) return fail(QStringLiteral("移孔候选重读失败。"));
+        const auto after = copperOwnership(*plan.preview,nets);
+        if (!after.error.isEmpty()) return fail(after.error);
+        if (analyzeCopper(*plan.preview,nets).nets.at(net).state != CopperNetState::Connected)
+            return fail(QStringLiteral("无法确认移孔后目标网仍连通。"));
+        return plan;
+    }
+    return fail(QStringLiteral("未找到无分支且满足间距的往返过孔对。"));
+}
+
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode) {
     const auto fail = [](const QString& reason) { RoutePrunePlan result; result.error = reason; return result; };
     const auto board = session.snapshot();
