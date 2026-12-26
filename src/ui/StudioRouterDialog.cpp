@@ -16,11 +16,22 @@ namespace pt {
 void StudioDialog::improvePlacement() {
     const auto board = m_netBoard;
     const auto net = m_network->activeFor(board.get());
-    if (!board || !net) { m_status->setText(QStringLiteral("请先载入项目网表。")); return; }
+    if (!board) { m_status->setText(QStringLiteral("当前板图快照无效。")); return; }
     QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("优化排件 · 交换未锁定元件的锚点"));
+    dialog.setWindowTitle(QStringLiteral("优化排件 · 只移动未锁定元件"));
     dialog.setObjectName(QStringLiteral("improvePlacement"));
     auto* form = new QFormLayout(&dialog);
+    auto* mode = new QComboBox(&dialog);
+    mode->setObjectName(QStringLiteral("placementMode"));
+    mode->addItems({QStringLiteral("按网表交换位置"),QStringLiteral("全部未锁定元件对齐网格")});
+    mode->setCurrentIndex(net ? 0 : 1);
+    form->addRow(QStringLiteral("方式"),mode);
+    auto* grid = new QSpinBox(&dialog);
+    grid->setObjectName(QStringLiteral("placementGrid"));
+    grid->setRange(1,1000);
+    grid->setValue(findChild<QComboBox*>(QStringLiteral("studioGrid"))->currentData().toInt());
+    grid->setEnabled(!net);
+    form->addRow(QStringLiteral("对齐网格 (mil)"),grid);
     auto* gap = new QSpinBox(&dialog);
     gap->setObjectName(QStringLiteral("placementGap"));
     gap->setRange(1,1000);
@@ -30,7 +41,7 @@ void StudioDialog::improvePlacement() {
     view->setMinimumSize(580,300);
     view->setDocument(board);
     form->addRow(view);
-    auto* notice = new QLabel(QStringLiteral("只处理未布线、仅含元件的矩形板。以各网引脚外框宽高之和估算，非实际线长。"),&dialog);
+    auto* notice = new QLabel(QStringLiteral("只处理仅含元件的矩形板。对齐网格无需网表，按网表交换位置时比较引脚外框宽高之和。"),&dialog);
     notice->setTextFormat(Qt::PlainText);
     notice->setObjectName(QStringLiteral("placementScore"));
     notice->setWordWrap(true);
@@ -48,25 +59,39 @@ void StudioDialog::improvePlacement() {
         && net == m_network->activeFor(board.get()); };
     QFutureWatcher<PlacementPlan> watcher;
     PlacementPlan result;
-    int requestedGap = 0;
-    connect(gap,&QSpinBox::valueChanged,&dialog,[&] {
+    int requestedGap = 0, requestedGrid = 0;
+    const auto invalidate = [&] {
         apply->setEnabled(false);
         result = {};
         view->setDocument(board);
-        notice->setText(QStringLiteral("间距已改变，请重新计算。"));
-    });
+        grid->setEnabled(mode->currentIndex() == 1);
+        notice->setText(mode->currentIndex() ? QStringLiteral("按板图原点对齐各元件锚点；半格向坐标增大方向取整。请计算候选。")
+                                            : QStringLiteral("按引脚外框宽高之和估算，非实际布线长度。请计算候选。"));
+    };
+    connect(gap,&QSpinBox::valueChanged,&dialog,invalidate);
+    connect(grid,&QSpinBox::valueChanged,&dialog,invalidate);
+    connect(mode,&QComboBox::currentIndexChanged,&dialog,invalidate);
+    const auto gridValue = [&] { return mode->currentIndex() ? grid->value() : 0; };
     connect(preview,&QPushButton::clicked,&dialog,[&] {
         if (!current()) { dialog.reject(); return; }
         requestedGap = gap->value();
+        requestedGrid = gridValue();
+        if (!requestedGrid && !net) { notice->setText(QStringLiteral("交换位置需要先载入网表。")); return; }
         preview->setEnabled(false);
         apply->setEnabled(false);
         gap->setEnabled(false);
+        mode->setEnabled(false);
+        grid->setEnabled(false);
         notice->setText(QStringLiteral("正在比较候选位置…"));
-        watcher.setFuture(QtConcurrent::run([session=m_session,net,requestedGap] { return optimizePlacement(session,*net,requestedGap); }));
+        watcher.setFuture(QtConcurrent::run([session=m_session,net,requestedGap,requestedGrid] {
+            return requestedGrid ? alignPlacement(session,requestedGrid,requestedGap) : optimizePlacement(session,*net,requestedGap);
+        }));
     });
     connect(&watcher,&QFutureWatcher<PlacementPlan>::finished,&dialog,[&] {
-        if (!current() || requestedGap != gap->value()) { dialog.reject(); return; }
+        if (!current() || requestedGap != gap->value() || requestedGrid != gridValue()) { dialog.reject(); return; }
         gap->setEnabled(true);
+        mode->setEnabled(true);
+        grid->setEnabled(requestedGrid != 0);
         preview->setEnabled(true);
         result = watcher.result();
         view->setDocument(result.preview ? result.preview : board);
@@ -76,13 +101,19 @@ void StudioDialog::improvePlacement() {
             const auto& part = m_session.document().parts.at(i);
             if (part.origin != result.targets.at(i)) changed.append(part.designator());
         }
-        notice->setText(QStringLiteral("估算 %1 → %2 mil · %3 次交换，非实际线长。移动：%4")
-            .arg(result.beforeMil).arg(result.afterMil).arg(result.swaps).arg(changed.join(QStringLiteral("、"))));
+        if (requestedGrid) {
+            notice->setText(QStringLiteral("对齐至 %1 mil 网格，移动 %2 个元件：%3")
+                .arg(requestedGrid).arg(changed.size()).arg(changed.join(QStringLiteral("、"))));
+        } else {
+            notice->setText(QStringLiteral("估算 %1 → %2 mil · %3 次交换，非实际线长。移动：%4")
+                .arg(result.beforeMil).arg(result.afterMil).arg(result.swaps).arg(changed.join(QStringLiteral("、"))));
+        }
         apply->setEnabled(true);
     });
     connect(apply,&QPushButton::clicked,&dialog,&QDialog::accept);
     connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
-    if (dialog.exec() != QDialog::Accepted || !result.preview || !current() || requestedGap != gap->value()) return;
+    if (dialog.exec() != QDialog::Accepted || !result.preview || !current() || requestedGap != gap->value()
+        || requestedGrid != gridValue()) return;
     QString error;
     if (m_session.repositionParts(board->workingRevision,result.targets,requestedGap,&error)) { m_start.reset(); refresh(); }
     else m_status->setText(error);

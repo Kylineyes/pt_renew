@@ -11,6 +11,7 @@ struct PlacementPlan {
     std::shared_ptr<const BoardDocument> preview;
 };
 
+PlacementPlan alignPlacement(const StudioSession& session, int grid, int gap);
 PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& netlist, int gap);
 
 }

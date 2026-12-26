@@ -66,6 +66,30 @@ QByteArray library(const QList<Entry>& entries) {
 class LibraryTests final : public QObject {
     Q_OBJECT
 private slots:
+    void alignUnroutedBoard() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({250,550}));
+        QVERIFY(s.addPart({1250,649}));
+        QVERIFY(s.setPartLocked(1,true));
+        const auto before = s.document().encode();
+        auto plan = pt::alignPlacement(s,100,20);
+        QVERIFY2(plan.preview,qPrintable(plan.error));
+        QCOMPARE(plan.targets.first(),QPoint(250,550));
+        QCOMPARE(plan.targets.last(),QPoint(1300,600));
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(!pt::alignPlacement(s,0,20).preview);
+        QVERIFY(!pt::alignPlacement(s,1001,20).preview);
+        QVERIFY(s.repositionParts(s.revision(),plan.targets,20));
+        QVERIFY(!pt::alignPlacement(s,100,20).preview);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.addPart({2630,1450}));
+        QVERIFY(!pt::alignPlacement(s,1000,20).preview);
+        QVERIFY(s.undo());
+        QVERIFY(s.addPart({1330,700}));
+        QVERIFY(!pt::alignPlacement(s,100,50).preview);
+    }
+
     void optimizeUnroutedBoard() {
         pt::StudioSession s;
         for (int x : {300,2100,900,1500}) QVERIFY(s.addPart({x,500}));
