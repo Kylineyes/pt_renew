@@ -63,6 +63,33 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void boardLabels() {
+        pt::StudioSession s;
+        QVERIFY(!s.addText({{100,100},QStringLiteral("中文")}));
+        QVERIFY(!s.addText({{100,100},QStringLiteral("A\nB")}));
+        QVERIFY(!s.addText({{100,100},QString(33, 'A')}));
+        QVERIFY(!s.addText({{100,100},QStringLiteral("ENDPCB"),100,0,6,7,true}));
+        for (int d=0; d<4; ++d) {
+            for (bool mirror : {false,true}) {
+                pt::StudioText t{{1500,1000},QStringLiteral("ENDPCB"),100,d,6,7,mirror};
+                QVERIFY(s.addText(t));
+                const auto bytes = s.document().encode();
+                QVERIFY(bytes.endsWith("FS\r\n1500 1000 100 " + QByteArray::number(d + (mirror?16:0)) + " 6 7\r\nENDPCB\r\nENDPCB\r\n"));
+                QVERIFY(s.load(bytes));
+                QCOMPARE(s.document().texts.last().mirrored, mirror);
+                QCOMPARE(s.document().texts.last().direction, d);
+            }
+        }
+        QCOMPARE(s.document().hits({1500,1000},6,0).size(),0);
+        QCOMPARE(s.document().hits({1500,1000},1,0).size(),8);
+        QVERIFY(s.moveItem(0,s.revision(),{100,0}));
+        QVERIFY(s.removeItem(0,s.revision()));
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().texts.first().position,QPoint(1600,1000));
+        QVERIFY(s.addHole({500,500},50,20,true));
+        QVERIFY(s.load(s.document().encode()));
+    }
+
     void quadrantArcs() {
         pt::StudioSession s;
         QVERIFY(!s.addArc({{100,100},200,15,12,1}));

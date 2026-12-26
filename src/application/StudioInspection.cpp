@@ -76,6 +76,16 @@ StudioInspection StudioDocument::inspect() const {
         record(label, QStringLiteral("线宽"), a.width, 8);
         record(label, QStringLiteral("板边距"), std::min({box.left(), box.top(), width-box.right(), height-box.bottom()}), 10);
     }
+    for (const auto& text : texts) {
+        const auto label = QStringLiteral("文字 %1 · 层 %2 · %3 · 高 %4 · 线宽 %5 · ")
+            .arg(report.items.size()+1).arg(text.layer).arg(xy(text.position)).arg(text.height).arg(text.stroke) + text.value;
+        report.items.append(label);
+        if (text.layer == 1 || text.layer == 6) {
+            record(label, QStringLiteral("线宽"), text.stroke, 8);
+            const auto box = text.bounds();
+            record(label, QStringLiteral("板边距（近似）"), std::min({box.left(), box.top(), width-box.right(), height-box.bottom()}), 10);
+        }
+    }
     for (qsizetype i = 0; i < drills.size(); ++i) {
         const auto& a = drills.at(i);
         for (qsizetype j = 0; j < i; ++j) {
