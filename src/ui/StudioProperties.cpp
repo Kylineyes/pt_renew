@@ -179,6 +179,21 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
         if (z->layer == 12) form->addRow(new QLabel(QStringLiteral("禁布区 · 全信号层"), &dialog));
         else layer(z->layer);
     }
+    auto* scope = new QComboBox(&dialog);
+    scope->setObjectName(QStringLiteral("propertyScope"));
+    scope->addItem(QStringLiteral("仅修改此对象"));
+    if (row >= 0 && !m_session.document().matchingSizes(row,false).isEmpty()) {
+        const QString key = std::holds_alternative<StudioItem>(*object) ? QStringLiteral("线宽")
+            : std::holds_alternative<StudioText>(*object) ? QStringLiteral("字高") : QStringLiteral("孔径");
+        scope->addItem(QStringLiteral("仅尺寸 · 原%1相同的 %2 项").arg(key).arg(m_session.document().matchingSizes(row,false).size()));
+        scope->addItem(QStringLiteral("仅尺寸 · 全板同类 %1 项").arg(m_session.document().matchingSizes(row,true).size()));
+        form->addRow(QStringLiteral("修改范围"),scope);
+        auto* note = new QLabel(QStringLiteral("跨层，仅更新尺寸，不改坐标、图层、外形类别、编号或正文。"),&dialog);
+        note->setWordWrap(true);
+        form->addRow(note);
+        note->hide();
+        connect(scope,&QComboBox::currentIndexChanged,&dialog,[note](int i) { note->setVisible(i != 0); });
+    } else scope->hide();
     auto* message = new QLabel(&dialog);
     message->setObjectName(QStringLiteral("itemError"));
     form->addRow(message);
@@ -190,7 +205,8 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
         QString error;
         if (revision != m_session.revision()) { dialog.reject(); return; }
         const bool accepted = row < 0 ? m_session.addText(std::get<StudioText>(*object), &error)
-                                      : m_session.replaceItem(row, revision, *object, &error);
+            : scope->currentIndex() ? m_session.changeSizes(row,revision,*object,scope->currentIndex()==2,&error)
+            : m_session.replaceItem(row, revision, *object, &error);
         if (accepted) dialog.accept();
         else message->setText(error);
     });
