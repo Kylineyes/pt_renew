@@ -134,6 +134,19 @@ private slots:
         QVERIFY(loaded.succeeded());
         QVERIFY(s.placeFootprint(*loaded.library,0,"1",{1500,500},"U1","",0));
         QCOMPARE(s.document().parts.first().placed().pads.last().center,QPointF(1800,500));
+        QVERIFY(s.explodePart(s.document().parts.first().number));
+        QVERIFY(s.document().parts.isEmpty());
+        QCOMPARE(s.document().tracks.last().layer,7);
+        QCOMPARE(s.document().holes.size(),4);
+        QCOMPARE(s.document().holes.last().name,QStringLiteral("2"));
+        QVERIFY(s.document().hits({1600,600},6,0).isEmpty());
+        QCOMPARE(s.document().hits({1600,600},1,0).size(),1);
+        const auto exploded=s.document().encode();
+        QVERIFY(!exploded.contains("COMP"));
+        QVERIFY(exploded.contains("FT\r\n1500 600 1800 600 10 7"));
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().parts.size(),1);
+        QVERIFY(s.load(exploded));
         QVERIFY(s.addHole({400,500},70,30,true));
         QVERIFY(pt::footprintFromBlock(s.document(),region,"TEST",true).bytes.isEmpty());
     }

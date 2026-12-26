@@ -125,6 +125,31 @@ std::shared_ptr<const BoardDocument> definitionFor(const LibraryEntry& entry, co
 }
 }
 
+bool StudioSession::explodePart(int number, QString* error) {
+    auto candidate = m_document;
+    auto id = m_nextId;
+    for (qsizetype i=0; i<m_document.parts.size(); ++i) {
+        const auto& part = m_document.parts.at(i);
+        if (part.number != number) continue;
+        candidate.parts.removeAt(i);
+        if (!part.definition) {
+            candidate.holes.append({part.origin,80,30,false,id++,80,1,13,QStringLiteral("1")});
+            candidate.holes.append({part.second(),80,30,false,id++,80,1,13,QStringLiteral("2")});
+        } else {
+            const auto b = part.placed();
+            for (const auto& p : b.pads) candidate.holes.append({p.center.toPoint(),p.width,p.drill,false,id++,p.height,p.shape,p.layer,p.name});
+            for (const auto& t : b.tracks) candidate.tracks.append({t.start.toPoint(),t.end.toPoint(),id++,t.width,t.layer});
+            for (const auto& a : b.arcs) candidate.arcs.append({a.center.toPoint(),a.radius,a.quadrants,a.width,a.layer,id++});
+            for (const auto& f : b.fills) candidate.zones.append({f.rectangle.topLeft().toPoint(),f.rectangle.bottomRight().toPoint(),f.layer,id++});
+        }
+        if (!commit(std::move(candidate),error,false)) return false;
+        m_nextId = id;
+        return true;
+    }
+    if (error) *error = QStringLiteral("未找到待拆元件。");
+    return false;
+}
+
 bool StudioSession::populate(const Netlist& net, const FootprintLibrary& library, int clearance, int grid, QString* error) {
     auto fail = [&](const QString& reason) { if (error) *error = reason; return false; };
     if (net.components.isEmpty() || net.components.size() > 512 || clearance < 1 || clearance > 1000 || grid < 25 || grid > 1000)

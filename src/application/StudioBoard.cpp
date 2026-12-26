@@ -161,14 +161,14 @@ QString StudioDocument::validate() const {
     if (arcs.size() > 1024) return QStringLiteral("圆弧上限为 1024 条。");
     for (const auto& a : arcs) {
         if (!a.id || ids.contains(a.id) || a.radius <= 0 || a.radius > 50000 || a.width < 1 || a.width > 200
-            || (!signalLayer(a.layer) && a.layer != 13) || a.quadrants < 1 || a.quadrants > 15)
+            || (!artworkLayer(a.layer) && a.layer != 13) || a.quadrants < 1 || a.quadrants > 15)
             return QStringLiteral("圆弧须有正半径、1–200 mil 线宽和至少一个象限，位于顶、底或多层。");
         if (!QRectF(0, 0, width, height).contains(a.bounds())) return QStringLiteral("圆弧含线宽超出画板。");
         ids.insert(a.id);
     }
     if (zones.size() > 256) return QStringLiteral("矩形铜区上限为 256 个。");
     for (const auto& z : zones) {
-        if (!z.id || ids.contains(z.id) || (!signalLayer(z.layer) && z.layer != 12)) return QStringLiteral("矩形身份或图层无效。");
+        if (!z.id || ids.contains(z.id) || (!artworkLayer(z.layer) && z.layer != 12)) return QStringLiteral("矩形身份或图层无效。");
         ids.insert(z.id);
         if (!inside(z.low, width, height) || !inside(z.high, width, height)
             || z.low.x() >= z.high.x() || z.low.y() >= z.high.y())
@@ -194,8 +194,8 @@ QString StudioDocument::validate() const {
         const auto& track = tracks.at(i);
         if (!track.id || ids.contains(track.id)) return QStringLiteral("自由走线身份为空或重复。");
         ids.insert(track.id);
-        if (track.width < 1 || track.width > 200 || !signalLayer(track.layer))
-            return QStringLiteral("独立画板只允许 1 至 200 mil 信号层自由走线。");
+        if (track.width < 1 || track.width > 200 || !artworkLayer(track.layer))
+            return QStringLiteral("独立画板只允许 1 至 200 mil 信号层或丝印线。");
         if (track.start == track.end) return QStringLiteral("不允许零长度走线。");
         if (!inside(track.start, width, height) || !inside(track.end, width, height)
             || !QRectF(QPoint(0, 0), QSizeF(width, height)).contains(strokeBounds(track)))
@@ -289,8 +289,8 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
     for (qsizetype i = points.size(); i < all.size(); ++i) {
         const auto& source = all.at(i);
         if (source.source.component >= 0) continue;
-        if (source.extra.has_value() || !signalLayer(source.layer))
-            return fail(QStringLiteral("独立画板只接受六字段信号层自由 FT。"));
+        if (source.extra.has_value() || !artworkLayer(source.layer))
+            return fail(QStringLiteral("独立画板只接受六字段信号层或丝印自由 FT。"));
         result.tracks.append({source.start.toPoint(), source.end.toPoint(), quint64(result.tracks.size() + 1), source.width, source.layer});
     }
     qsizetype padIndex = 0, viaIndex = 0;
