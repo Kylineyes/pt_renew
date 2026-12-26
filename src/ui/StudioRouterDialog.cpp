@@ -1,4 +1,5 @@
 #include "ui/StudioDialog.h"
+#include "application/StudioPlacement.h"
 #include "geometry/StudioRouter.h"
 #include "ui/BoardCanvas.h"
 #include "ui/NetlistBrowser.h"
@@ -12,6 +13,81 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace pt {
+void StudioDialog::improvePlacement() {
+    const auto board = m_netBoard;
+    const auto net = m_network->activeFor(board.get());
+    if (!board || !net) { m_status->setText(QStringLiteral("请先载入项目网表。")); return; }
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("优化排件 · 交换未锁定元件的锚点"));
+    dialog.setObjectName(QStringLiteral("improvePlacement"));
+    auto* form = new QFormLayout(&dialog);
+    auto* gap = new QSpinBox(&dialog);
+    gap->setObjectName(QStringLiteral("placementGap"));
+    gap->setRange(1,1000);
+    gap->setValue(50);
+    form->addRow(QStringLiteral("外框最小间距 (mil)"),gap);
+    auto* view = new BoardCanvas(&dialog);
+    view->setMinimumSize(580,300);
+    view->setDocument(board);
+    form->addRow(view);
+    auto* notice = new QLabel(QStringLiteral("只处理未布线、仅含元件的矩形板。以各网引脚外框宽高之和估算，非实际线长。"),&dialog);
+    notice->setTextFormat(Qt::PlainText);
+    notice->setObjectName(QStringLiteral("placementScore"));
+    notice->setWordWrap(true);
+    form->addRow(notice);
+    auto* row = new QHBoxLayout;
+    auto* preview = new QPushButton(QStringLiteral("计算候选"),&dialog);
+    auto* apply = new QPushButton(QStringLiteral("整批移动"),&dialog);
+    auto* cancel = new QPushButton(QStringLiteral("取消"),&dialog);
+    preview->setObjectName(QStringLiteral("previewPlacement"));
+    apply->setObjectName(QStringLiteral("applyPlacement"));
+    apply->setEnabled(false);
+    for (auto* button : {preview,apply,cancel}) row->addWidget(button);
+    form->addRow(row);
+    const auto current = [&] { return m_netBoard == board && board->workingRevision == m_session.revision()
+        && net == m_network->activeFor(board.get()); };
+    QFutureWatcher<PlacementPlan> watcher;
+    PlacementPlan result;
+    int requestedGap = 0;
+    connect(gap,&QSpinBox::valueChanged,&dialog,[&] {
+        apply->setEnabled(false);
+        result = {};
+        view->setDocument(board);
+        notice->setText(QStringLiteral("间距已改变，请重新计算。"));
+    });
+    connect(preview,&QPushButton::clicked,&dialog,[&] {
+        if (!current()) { dialog.reject(); return; }
+        requestedGap = gap->value();
+        preview->setEnabled(false);
+        apply->setEnabled(false);
+        gap->setEnabled(false);
+        notice->setText(QStringLiteral("正在比较候选位置…"));
+        watcher.setFuture(QtConcurrent::run([session=m_session,net,requestedGap] { return optimizePlacement(session,*net,requestedGap); }));
+    });
+    connect(&watcher,&QFutureWatcher<PlacementPlan>::finished,&dialog,[&] {
+        if (!current() || requestedGap != gap->value()) { dialog.reject(); return; }
+        gap->setEnabled(true);
+        preview->setEnabled(true);
+        result = watcher.result();
+        view->setDocument(result.preview ? result.preview : board);
+        if (!result.preview) { notice->setText(result.error); return; }
+        QStringList changed;
+        for (qsizetype i = 0; i < result.targets.size(); ++i) {
+            const auto& part = m_session.document().parts.at(i);
+            if (part.origin != result.targets.at(i)) changed.append(part.designator());
+        }
+        notice->setText(QStringLiteral("估算 %1 → %2 mil · %3 次交换，非实际线长。移动：%4")
+            .arg(result.beforeMil).arg(result.afterMil).arg(result.swaps).arg(changed.join(QStringLiteral("、"))));
+        apply->setEnabled(true);
+    });
+    connect(apply,&QPushButton::clicked,&dialog,&QDialog::accept);
+    connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted || !result.preview || !current() || requestedGap != gap->value()) return;
+    QString error;
+    if (m_session.repositionParts(board->workingRevision,result.targets,requestedGap,&error)) { m_start.reset(); refresh(); }
+    else m_status->setText(error);
+}
+
 void StudioDialog::autoRoute() {
     const auto board = m_netBoard;
     const auto net = m_network->activeFor(board.get());

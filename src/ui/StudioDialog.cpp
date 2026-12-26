@@ -1035,6 +1035,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     wireLayout->addWidget(generate);
     connect(generate, &QPushButton::clicked, this, &StudioDialog::generateNetlist);
     wireLayout->addWidget(populate);
+    auto* improve = new QPushButton(QStringLiteral("优化排件…"), wireBar);
+    improve->setObjectName(QStringLiteral("studioImprovePlacement"));
+    connect(improve,&QPushButton::clicked,this,&StudioDialog::improvePlacement);
+    wireLayout->addWidget(improve);
     auto* route = new QPushButton(QStringLiteral("自动布线…"),wireBar);
     route->setObjectName(QStringLiteral("studioRouter"));
     wireLayout->addWidget(route);
