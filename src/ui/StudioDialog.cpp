@@ -32,12 +32,20 @@ public:
         setMouseTracking(true);
     }
     void setDocument(const StudioDocument& document, int layer, quint64 revision, std::optional<QPoint> start = {}) {
-        if (m_revision != revision || m_layer != layer) clearSelection();
+        if (m_revision != revision || m_layer != layer) {
+            clearSelection();
+            m_corners.clear();
+        }
         m_revision = revision;
         m_document = document;
         configureView();
         m_layer = layer;
         m_start = start;
+        update();
+    }
+    void setOutlineTool(bool active) {
+        m_outlineTool = active;
+        m_corners.clear();
         update();
     }
     void setSelecting(bool enabled) {
@@ -58,6 +66,7 @@ public:
     void zoom(qreal factor) { m_view.zoomBy(factor); viewChanged(); }
 signals:
     void zoomChanged(qreal percent);
+    void outlineRequested(QList<QPoint> points);
     void pointPicked(QPoint point);
     void moveRequested(qsizetype row, quint64 revision, QPoint delta);
     void editRequested(qsizetype row, quint64 revision);
@@ -65,7 +74,15 @@ signals:
     void cancelRequested();
 protected:
     void keyPressEvent(QKeyEvent* event) override {
+        if (m_outlineTool && !m_corners.isEmpty()) {
+            if (event->key() == Qt::Key_Backspace) { m_corners.removeLast(); update(); return; }
+            if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+                emit outlineRequested(m_corners);
+                return;
+            }
+        }
         if (event->key() == Qt::Key_Escape) {
+            m_corners.clear();
             clearSelection();
             emit cancelRequested();
             event->accept();
@@ -107,11 +124,16 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         const auto scale = m_view.scale();
         const auto board = m_view.boardRect();
-        painter.fillRect(board, QColor(33, 38, 44));
+        QPainterPath perimeter;
+        const auto corners = m_document.perimeter();
+        perimeter.moveTo(m_view.project(corners.first()));
+        for (qsizetype i = 1; i < corners.size(); ++i) perimeter.lineTo(m_view.project(corners.at(i)));
+        perimeter.closeSubpath();
+        painter.fillPath(perimeter, QColor(33, 38, 44));
         painter.setPen(QPen(QColor(235, 215, 120), 1.4));
-        painter.drawRect(board);
+        painter.drawPath(perimeter);
         painter.save();
-        painter.setClipRect(board);
+        painter.setClipPath(perimeter);
         painter.setPen(QPen(QColor(74, 80, 88), 1));
         if (scale * m_grid >= 5) {
             for (int x = 0; x <= m_document.width; x += m_grid) {
@@ -225,6 +247,16 @@ protected:
             painter.setPen(QPen(valid ? QColor(255, 219, 93) : QColor(255, 85, 85), 2, Qt::DashLine));
             painter.drawRect(pixels.adjusted(-4,-4,4,4));
         }
+        if (!m_corners.isEmpty()) {
+            painter.setPen(QPen(QColor(252, 187, 40), 2, Qt::DashLine));
+            QPolygonF draft;
+            for (auto p : m_corners) {
+                draft.append(map(p));
+                painter.drawEllipse(map(p), 4, 4);
+            }
+            if (m_hover) draft.append(map(*m_hover));
+            painter.drawPolyline(draft);
+        }
         painter.fillRect(QRect(0, 0, width(), 28), palette().base());
         painter.setPen(palette().text().color());
         QString caption = QStringLiteral("网格 %1 mil · Y 向上").arg(m_grid);
@@ -280,6 +312,14 @@ protected:
             return;
         }
         if (m_panStart || event->button() != Qt::LeftButton || event->position().y() < 28) return;
+        if (m_outlineTool) {
+            const auto p = boardPoint(event->position().toPoint());
+            if (p.x() < 0 || p.y() < 0 || p.x() > m_document.width || p.y() > m_document.height) return;
+            if (m_corners.size() >= 3 && p == m_corners.first()) emit outlineRequested(m_corners);
+            else if (m_corners.size() < 128 && (m_corners.isEmpty() || p != m_corners.last())) m_corners.append(p);
+            update();
+            return;
+        }
         if (m_selecting) {
             auto matches = m_document.hits(m_view.unproject(event->position()), m_layer, 6 / m_view.scale());
             if (!m_hits.isEmpty() && matches.removeOne(m_hits.first())) matches.prepend(m_hits.first());
@@ -298,6 +338,8 @@ private:
     }
     void cancelDrag() { m_dragStart.reset(); m_delta = {}; update(); }
     void clearSelection() { m_hits.clear(); cancelDrag(); }
+    bool m_outlineTool = false;
+    QList<QPoint> m_corners;
     bool m_selecting = false;
     quint64 m_revision = 0;
     QList<qsizetype> m_hits;
@@ -466,6 +508,12 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tool->addItem(QStringLiteral("圆弧"));
     tool->addItem(QStringLiteral("文字"));
     tool->addItem(QStringLiteral("库元件"));
+    tool->addItem(QStringLiteral("自由板框"));
+    connect(m_canvas, &StudioCanvas::outlineRequested, this, [this](const QList<QPoint>& points) {
+        QString error;
+        if (m_session.setOutline(points, &error)) { refresh(); m_canvas->fit(); }
+        else m_status->setText(error);
+    });
     auto* help = new QLabel(this);
     help->setWordWrap(true);
     const auto updateHelp = [tool, help] {
@@ -477,7 +525,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("单击放置当前层矩形贴片。切到选择工具后双击修改形状、编号和尺寸。"),
             QStringLiteral("依次点击圆心和圆周。用选择工具双击弧线设置象限。"),
             QStringLiteral("点击锚点，填写文字并选择丝印或铜层。系统字体仅近似显示。"),
-            QStringLiteral("点击落点后选择 LIB 文件、目录槽、锚点引脚和位号。")};
+            QStringLiteral("点击落点后选择 LIB 文件、目录槽、锚点引脚和位号。"),
+            QStringLiteral("点选 3–128 个顶点，Enter 或点击首点闭合，Backspace 退点。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不关联旧板或 NET。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -534,6 +583,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     const auto changeTool = [=] {
         m_start.reset();
+        m_canvas->setOutlineTool(tool->currentIndex() == 12);
         m_canvas->setSelecting(tool->currentIndex() == 7);
         m_canvas->setRouting(tool->currentIndex() == 5, grid->currentData().toInt());
         refresh();
@@ -569,6 +619,9 @@ void StudioDialog::refresh() {
         .arg(m_session.document().holes.size()).arg(m_session.document().zones.size()));
     m_status->setText(m_status->text() + QStringLiteral(" · 圆弧 %1 · 文字 %2")
         .arg(m_session.document().arcs.size()).arg(m_session.document().texts.size()));
+    const auto count = m_session.document().outline.size();
+    findChild<QPushButton*>(QStringLiteral("studioResizeBoard"))->setText(count ? QStringLiteral("恢复矩形") : QStringLiteral("应用尺寸"));
+    if (count) m_status->setText(m_status->text() + QStringLiteral(" · 板框 %1 顶点").arg(count));
     findChild<QPushButton*>(QStringLiteral("studioUndo"))->setEnabled(m_session.canUndo());
     findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());
 }

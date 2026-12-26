@@ -201,16 +201,18 @@ QString StudioDocument::validate() const {
             || !QRectF(QPoint(0, 0), QSizeF(width, height)).contains(strokeBounds(track)))
             return QStringLiteral("走线含宽外框超出画板边界。");
     }
-    return {};
+    return validateOutline();
 }
 
 QByteArray StudioDocument::encode() const {
     if (!validate().isEmpty()) return {};
-    QByteArray result("PCB FILE 4\r\nFT\r\n0 0 ");
-    result += QByteArray::number(width) + " 0 8 11 0\r\nFT\r\n";
-    result += QByteArray::number(width) + " 0 " + QByteArray::number(width) + ' ' + QByteArray::number(height) + " 8 11 0\r\nFT\r\n";
-    result += QByteArray::number(width) + ' ' + QByteArray::number(height) + " 0 " + QByteArray::number(height) + " 8 11 0\r\nFT\r\n0 ";
-    result += QByteArray::number(height) + " 0 0 8 11 0\r\n";
+    QByteArray result("PCB FILE 4\r\n");
+    const auto points = perimeter();
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        const auto a = points.at(i), b = points.at((i+1)%points.size());
+        result += "FT\r\n" + QByteArray::number(a.x()) + ' ' + QByteArray::number(a.y()) + ' '
+            + QByteArray::number(b.x()) + ' ' + QByteArray::number(b.y()) + " 8 11 0\r\n";
+    }
     for (const auto& track : tracks) {
         result += "FT\r\n" + QByteArray::number(track.start.x()) + ' ' + QByteArray::number(track.start.y()) + ' '
             + QByteArray::number(track.end.x()) + ' ' + QByteArray::number(track.end.y()) + ' '
@@ -264,27 +266,26 @@ std::optional<StudioDocument> StudioDocument::decode(const QByteArray& bytes, QS
     if (!read.succeeded()) return fail(read.error);
     if (read.document->components.size() > 512
         || read.document->texts.size() > 1024
-        || read.document->embeddedNetlist || read.document->tracks.size() < 4)
+        || read.document->embeddedNetlist || read.document->tracks.size() < 3)
         return fail(QStringLiteral("独立板图缺少板框或包含不支持的图元。"));
     const auto& records = read.layout.topLevelRecords;
-    if (records.size() < 4 || records[0].tag != "FT" || records[1].tag != "FT"
-        || records[2].tag != "FT" || records[3].tag != "FT")
-        return fail(QStringLiteral("板框必须使用文件开头的四段规范矩形走线。"));
     const auto& all = read.document->tracks;
-    if (all.size() < 4) return fail(QStringLiteral("缺少四段矩形板框。"));
-    const auto w = int(all.at(0).end.x()), h = int(all.at(1).end.y());
-    if (all.at(0).start != QPointF(0, 0) || all.at(0).end != QPointF(w, 0)
-        || all.at(1).start != QPointF(w, 0) || all.at(1).end != QPointF(w, h)
-        || all.at(2).start != QPointF(w, h) || all.at(2).end != QPointF(0, h)
-        || all.at(3).start != QPointF(0, h) || all.at(3).end != QPointF(0, 0))
-        return fail(QStringLiteral("四段板框的方向或端点不是规范矩形。"));
-    for (qsizetype i = 0; i < 4; ++i)
-        if (all.at(i).width != 8 || all.at(i).layer != 11 || all.at(i).extra != 0)
-            return fail(QStringLiteral("规范矩形板框须使用 8 mil、图层 11、附加字段 0。"));
     StudioDocument result;
-    result.width = w;
-    result.height = h;
-    for (qsizetype i = 4; i < all.size(); ++i) {
+    QList<QPoint> points;
+    QPoint high;
+    for (const auto& edge : all) {
+        if (edge.layer != 11 || edge.source.component >= 0) break;
+        if (points.size() == 128 || edge.width != 8 || edge.extra != 0)
+            return fail(QStringLiteral("板框应由最多 128 段宽 8 mil 的规范板框线组成。"));
+        const auto p = edge.start.toPoint();
+        high = {qMax(high.x(),p.x()), qMax(high.y(),p.y())};
+        points.append(p);
+    }
+    if (points.size() < 3) return fail(QStringLiteral("板框未闭合。"));
+    result.width = high.x();
+    result.height = high.y();
+    if (points != result.perimeter()) result.outline = points;
+    for (qsizetype i = points.size(); i < all.size(); ++i) {
         const auto& source = all.at(i);
         if (source.source.component >= 0) continue;
         if (source.extra.has_value() || !signalLayer(source.layer))
@@ -376,7 +377,8 @@ bool StudioSession::commit(StudioDocument candidate, QString* error) {
 bool StudioSession::resizeBoard(int width, int height, QString* error) {
     if (error) error->clear();
     auto candidate = m_document;
-    if (candidate.width == width && candidate.height == height) return false;
+    if (candidate.width == width && candidate.height == height && candidate.outline.isEmpty()) return false;
+    candidate.outline.clear();
     candidate.width = width;
     candidate.height = height;
     return commit(std::move(candidate), error);

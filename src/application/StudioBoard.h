@@ -88,6 +88,11 @@ struct StudioText {
 using StudioObject = std::variant<StudioItem, StudioHole, StudioPart, StudioZone, StudioArc, StudioText>;
 
 struct StudioDocument {
+    QList<QPoint> outline;
+    QList<QPoint> perimeter() const;
+    QString validateOutline() const;
+    double edgeClearance(QPointF a, QPointF b) const;
+    double edgeClearance(QRectF bounds) const;
     QList<StudioText> texts;
     qsizetype firstText() const { return firstArc() + arcs.size(); }
     QList<StudioArc> arcs;
@@ -126,6 +131,7 @@ public:
     void markSaved() { m_savedState = m_stateId; }
     bool canUndo() const { return m_position > 0; }
     bool canRedo() const { return m_position < m_history.size(); }
+    bool setOutline(QList<QPoint> points, QString* error = nullptr);
     bool resizeBoard(int width, int height, QString* error = nullptr);
     bool addTrack(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool addText(StudioText text, QString* error = nullptr);
