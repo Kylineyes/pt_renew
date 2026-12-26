@@ -89,6 +89,36 @@ private slots:
         QVERIFY(!s.document().encode().contains("NETDEF"));
     }
 
+    void mixedBlocks() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({200,200},{300,200},12,1));
+        QVERIFY(s.addPart({200,400}));
+        QVERIFY(s.addZone({1000,800},{1100,1000},6));
+        QVERIFY(s.addHole({200,800},40,20,true));
+        const QRectF box(0,0,700,1000);
+        const auto rows = s.document().blockRows(box,0);
+        QCOMPARE(rows.size(),3);
+        QCOMPARE(s.document().blockRows(box,1).size(),1);
+        QCOMPARE(s.document().blockRows(box,0,true).size(),1);
+        QVERIFY(s.document().blockRows({250,150,200,200},1,true).isEmpty());
+        const auto bytes = s.document().encode();
+        const auto rev = s.revision();
+        QVERIFY(!s.editBlock(rows,rev,pt::BlockAction::Move,{-500,0},1));
+        QVERIFY(s.editBlock(rows,rev,pt::BlockAction::Copy,{650,0},2));
+        QCOMPARE(s.document().parts.size(),3);
+        QCOMPARE(s.document().parts.last().number,3);
+        QCOMPARE(s.document().tracks.last().start,QPoint(1500,200));
+        QVERIFY(!s.editBlock(rows,rev,pt::BlockAction::Remove,{},1));
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),bytes);
+        QVERIFY(s.editBlock(rows,s.revision(),pt::BlockAction::Remove,{},1));
+        QCOMPARE(s.document().itemCount(),1);
+        QVERIFY(s.undo());
+        QVERIFY(s.editBlock(rows,s.revision(),pt::BlockAction::Move,{50,50},1));
+        QCOMPARE(s.document().holes.first().center,QPoint(250,850));
+        QVERIFY(s.load(s.document().encode()));
+    }
+
     void pinDrag() {
         pt::StudioSession s;
         s.setDragPins(true);

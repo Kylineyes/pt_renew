@@ -63,6 +63,7 @@ public:
         m_view.centerOn(p);
         viewChanged();
     }
+    void setBlockTool(bool on) { m_blockTool = on; }
     void setOutlineTool(bool active) {
         m_outlineTool = active;
         m_corners.clear();
@@ -311,6 +312,7 @@ protected:
         if (m_start) {
             painter.setPen(QPen(QColor(255, 220, 77), 2, Qt::DashLine));
             painter.drawEllipse(map(*m_start), 5, 5);
+            if (m_blockTool && m_hover) painter.drawRect(QRectF(map(*m_start), map(*m_hover)).normalized());
             if (m_routing && m_hover) {
                 const auto arc = roundedBend(*m_start,*m_hover,m_bend,m_bendWidth,m_layer);
                 if (arc) {
@@ -436,6 +438,7 @@ private:
     int m_bend = 0, m_bendWidth = 0;
     bool m_continuous = false;
     QList<StudioVertex> m_path;
+    bool m_blockTool = false;
     bool m_outlineTool = false;
     QList<QPoint> m_corners;
     bool m_selecting = false;
@@ -676,6 +679,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tool->addItem(QStringLiteral("禁布区"));
     tool->addItem(QStringLiteral("连续布线"));
     tool->addItem(QStringLiteral("圆角布线"));
+    tool->addItem(QStringLiteral("块操作"));
     auto* radius = new QSpinBox(this);
     radius->setObjectName(QStringLiteral("routeRadius"));
     radius->setPrefix(QStringLiteral("半径 "));
@@ -716,7 +720,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("点选 3–128 个顶点，Enter 或点击首点闭合，Backspace 退点。"),
             QStringLiteral("点击对角两点放置全信号层禁布矩形。"),
             QStringLiteral("水平、垂直或 45°；换层自动加孔。Backspace 退点，Enter 提交。"),
-            QStringLiteral("选择圆角半径，依次点击起点和终点。红色折线表示半径不可用。")};
+            QStringLiteral("选择圆角半径，依次点击起点和终点。红色折线表示半径不可用。"),
+            QStringLiteral("选择两个对角，操作完整在框内或框外的图元。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不继承主窗口的板图或网表。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -740,6 +745,13 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     connect(m_canvas, &StudioCanvas::pointPicked, this, [=](QPoint point) {
         QString error;
+        if (tool->currentIndex() == 16) {
+            if (!m_start) { m_start = point; refresh(); return; }
+            const QRectF area(*m_start,point);
+            m_start.reset();
+            editBlock(area);
+            return;
+        }
         if (tool->currentIndex() == 11) { placeLibraryPart(point); return; }
         if (tool->currentIndex() == 10) {
             const int layer = m_layer->currentData().toInt();
@@ -785,6 +797,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     const auto changeTool = [=] {
         m_start.reset();
+        m_canvas->setBlockTool(tool->currentIndex() == 16);
         m_canvas->setOutlineTool(tool->currentIndex() == 12);
         m_canvas->setSelecting(tool->currentIndex() == 7);
         m_canvas->setRouting(tool->currentIndex() == 5 || tool->currentIndex() == 15, grid->currentData().toInt(), tool->currentIndex() == 14);

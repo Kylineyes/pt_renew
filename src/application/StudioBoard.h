@@ -96,6 +96,8 @@ using StudioObject = std::variant<StudioItem, StudioHole, StudioPart, StudioZone
 
 struct StudioDocument {
     QList<QPoint> outline;
+    qsizetype itemCount() const { return firstText() + texts.size(); }
+    QList<qsizetype> blockRows(QRectF area, int layer, bool outside = false) const;
     QList<QPoint> perimeter() const;
     QString validateKeepouts() const;
     QString validateOutline() const;
@@ -122,6 +124,7 @@ struct StudioDocument {
 };
 
 enum class PartAction { Move, Rotate, Remove };
+enum class BlockAction { Move, Copy, Remove };
 
 class StudioSession final {
     bool m_dragPins = false;
@@ -132,6 +135,7 @@ public:
     bool placeFootprint(const FootprintLibrary& library, int slot, const QString& anchor, QPoint target,
                         const QString& reference, const QString& comment, int turns, QString* error = nullptr);
     bool populate(const Netlist& net, const FootprintLibrary& library, int clearance, int grid, QString* error = nullptr);
+    bool editBlock(const QList<qsizetype>& rows, quint64 revision, BlockAction action, QPoint delta, int count, QString* error = nullptr);
     bool addPart(QPoint origin, QString* error = nullptr);
     bool editPart(int number, PartAction action, QPoint origin = {}, QString* error = nullptr);
     StudioSession();
@@ -169,7 +173,7 @@ private:
         StudioDocument before, after;
         quint64 beforeState = 0, afterState = 0;
     };
-    bool commit(StudioDocument candidate, QString* error);
+    bool commit(StudioDocument candidate, QString* error, bool follow = true);
     void advance();
 
     StudioDocument m_document;
