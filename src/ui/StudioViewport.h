@@ -48,6 +48,11 @@ public:
         m_zoom = qBound(0.125, value, 64.0);
         pan(pixel - project(point));
     }
+    static QPoint edgePan(QPoint pixel, QSize size) {
+        if (!QRect(QPoint(),size).contains(pixel) || pixel.y()<28) return {};
+        return {pixel.x()<18 ? 10 : pixel.x()>=size.width()-18 ? -10 : 0,
+                pixel.y()<46 ? 10 : pixel.y()>=size.height()-18 ? -10 : 0};
+    }
     void centerOn(QPointF point) { pan(m_view.center() - project(point)); }
     void zoomBy(qreal factor) { zoomAt(m_zoom * factor, m_view.center()); }
 private:

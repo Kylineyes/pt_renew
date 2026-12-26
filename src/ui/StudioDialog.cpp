@@ -28,6 +28,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -41,6 +42,46 @@ public:
         setMinimumSize(520, 340);
         setFocusPolicy(Qt::StrongFocus);
         setMouseTracking(true);
+        m_scroll.setInterval(30);
+        connect(&m_scroll,&QTimer::timeout,this,[this] {
+            const auto step = StudioViewport::edgePan(m_pointer,size());
+            if (!m_autoPan || !hasFocus() || !isVisible() || m_panStart || step.isNull()
+                || (!m_start && m_path.isEmpty() && m_corners.isEmpty())) {
+                m_scroll.stop();
+                return;
+            }
+            const auto previous = m_view.unproject(m_pointer);
+            m_view.pan(step);
+            if (previous == m_view.unproject(m_pointer)) m_scroll.stop();
+            m_hover = boardPoint(m_pointer);
+            update();
+        });
+    }
+    void settings() {
+        QDialog dialog(this);
+        dialog.setWindowTitle(QStringLiteral("画布设置"));
+        dialog.setObjectName(QStringLiteral("viewSettings"));
+        auto* form = new QFormLayout(&dialog);
+        auto* style = new QComboBox(&dialog);
+        style->setObjectName(QStringLiteral("cursorStyle"));
+        style->addItems({QStringLiteral("箭头"),QStringLiteral("小十字"),QStringLiteral("全屏十字")});
+        style->setCurrentIndex(m_cursorStyle);
+        form->addRow(QStringLiteral("光标"),style);
+        auto* pan = new QCheckBox(QStringLiteral("取点时边缘自动平移"),&dialog);
+        pan->setObjectName(QStringLiteral("autoPan"));
+        pan->setChecked(m_autoPan);
+        form->addRow(pan);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,&dialog);
+        buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("应用"));
+        buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        form->addRow(buttons);
+        if (dialog.exec()!=QDialog::Accepted) return;
+        m_autoPan = pan->isChecked();
+        m_cursorStyle = style->currentIndex();
+        endPan();
+        update();
     }
     void setDocument(const StudioDocument& document, int layer, quint64 revision, std::optional<QPoint> start = {}) {
         if (m_revision != revision) m_path.clear();
@@ -415,6 +456,13 @@ protected:
             if (m_hover) draft.append(map(*m_hover));
             painter.drawPolyline(draft);
         }
+        if (m_cursorStyle && m_hover && !m_panStart) {
+            painter.setPen(QPen(QColor(68,211,218,185),1,Qt::DashLine));
+            const auto p = m_view.project(*m_hover);
+            const double length = m_cursorStyle == 1 ? 12.0 : qMax(width(),height());
+            painter.drawLine(p-QPointF(length,0),p+QPointF(length,0));
+            painter.drawLine(p-QPointF(0,length),p+QPointF(0,length));
+        }
         painter.fillRect(QRect(0, 0, width(), 28), palette().base());
         painter.setPen(palette().text().color());
         QString caption = QStringLiteral("网格 %1 mil · Y 向上").arg(m_grid);
@@ -450,8 +498,19 @@ protected:
             return;
         }
         if (m_dragStart) m_delta = dragDelta(event->position());
-        m_hover = boardPoint(event->position().toPoint());
+        m_pointer = event->position().toPoint();
+        if (m_autoPan && hasFocus() && (m_start || !m_path.isEmpty() || !m_corners.isEmpty())
+            && !StudioViewport::edgePan(m_pointer,size()).isNull()) {
+            if (!m_scroll.isActive()) m_scroll.start();
+        } else m_scroll.stop();
+        m_hover = boardPoint(m_pointer);
         update();
+    }
+    void leaveEvent(QEvent* event) override {
+        m_scroll.stop();
+        m_hover.reset();
+        update();
+        QWidget::leaveEvent(event);
     }
     void mouseReleaseEvent(QMouseEvent* event) override {
         if (event->button() == Qt::MiddleButton) endPan();
@@ -526,7 +585,15 @@ private:
     QList<qsizetype> m_hits;
     std::optional<QPointF> m_dragStart;
     QPoint m_delta;
-    void endPan() { m_panStart.reset(); unsetCursor(); }
+    QTimer m_scroll;
+    QPoint m_pointer;
+    bool m_autoPan = false;
+    int m_cursorStyle = 0;
+    void endPan() {
+        m_scroll.stop();
+        m_panStart.reset();
+        setCursor(m_cursorStyle ? Qt::CrossCursor : Qt::ArrowCursor);
+    }
     void configureView() {
         m_view.configure(QRectF(rect()).adjusted(24, 30, -24, -24), {m_document.width, m_document.height});
         viewChanged();
@@ -715,6 +782,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     jump->setObjectName(QStringLiteral("studioJumpButton"));
     jump->setToolTip(QStringLiteral("J 跳转，O 设浮动原点，A 切换绝对／相对坐标，Home 返回原点。"));
     connect(jump,&QPushButton::clicked,m_canvas,&StudioCanvas::jump);
+    auto* settings = new QPushButton(QStringLiteral("画布设置"),this);
+    settings->setObjectName(QStringLiteral("studioViewSettings"));
+    connect(settings,&QPushButton::clicked,m_canvas,&StudioCanvas::settings);
+    header->addWidget(settings);
     header->addWidget(jump);
     header->addWidget(showNet);
     auto* split = new QSplitter(Qt::Horizontal, this);
