@@ -168,6 +168,8 @@ public:
     bool removeItem(qsizetype row, quint64 expectedRevision);
     std::optional<StudioObject> lastPlacement() const;
     bool repeatPlacement(int count, QPoint offset, QString* error = nullptr);
+    qsizetype deletedCount() const { return deleted().size(); }
+    bool undelete(int count, QString* error = nullptr);
     bool undo();
     bool redo();
     bool load(const QByteArray& bytes, const QString& path = {}, QString* error = nullptr);
@@ -179,8 +181,10 @@ private:
         StudioDocument before, after;
         quint64 beforeState = 0, afterState = 0;
         std::optional<StudioObject> placement;
+        QList<StudioObject> deletedBefore, deletedAfter;
     };
-    bool commit(StudioDocument candidate, QString* error, bool follow = true);
+    QList<StudioObject> deleted() const;
+    bool commit(StudioDocument candidate, QString* error, bool follow = true, int restore = 0);
     void advance();
 
     StudioDocument m_document;
