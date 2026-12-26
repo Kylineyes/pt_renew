@@ -203,6 +203,9 @@ void StudioDialog::autoRoute() {
     auto* grid = new QSpinBox(&dialog);
     grid->setRange(25,500); grid->setValue(50);
     form->addRow(QStringLiteral("网格 (mil)"),grid);
+    auto* fewerVias = new QCheckBox(QStringLiteral("优先减少新增过孔（逐条飞线，可增加线长和搜索时间）"), &dialog);
+    fewerVias->setObjectName(QStringLiteral("routeFewerVias"));
+    form->addRow(fewerVias);
     auto* notice = new QLabel(QStringLiteral("采用当前线宽、过孔参数、飞线偏好和间距规则。已布铜及禁布区作为障碍。\n限 30 万网格状态和搜索预算。不会拆除既有线，不代表生产检查。"),&dialog);
     notice->setWordWrap(true); notice->setTextFormat(Qt::PlainText); notice->setObjectName(QStringLiteral("routeNotice"));
     form->addRow(notice);
@@ -229,11 +232,14 @@ void StudioDialog::autoRoute() {
     };
     const auto current = [&] { return m_netBoard == board && m_network->activeFor(board.get()) == net && m_wires == wires; };
     for (auto* combo : {scope,mode}) connect(combo,&QComboBox::currentIndexChanged,&dialog,clear);
+    connect(fewerVias,&QCheckBox::toggled,&dialog,clear);
     connect(grid,&QSpinBox::valueChanged,&dialog,clear);
     connect(calculate,&QPushButton::clicked,&dialog,[&] {
         if (!current()) { dialog.reject(); return; }
         clear();
         RouterOptions options;
+        options.preferFewerVias = fewerVias->isChecked();
+        fewerVias->setEnabled(false);
         options.width = m_trackWidth->value();
         options.step = grid->value();
         options.diameter = findChild<QSpinBox*>(QStringLiteral("studioOuter"))->value();
@@ -251,6 +257,7 @@ void StudioDialog::autoRoute() {
     connect(&watcher,&QFutureWatcher<RouterResult>::finished,&dialog,[&] {
         if (!current()) { dialog.reject(); return; }
         result=watcher.result();
+        fewerVias->setEnabled(true);
         calculate->setEnabled(true); grid->setEnabled(true); mode->setEnabled(true); scope->setEnabled(true);
         if (!result.preview) { notice->setText(result.error); return; }
         preview->setDocument(result.preview);

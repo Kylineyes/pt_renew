@@ -53,21 +53,23 @@ struct Search {
         const auto pos = [&](int k) { return QPoint(xs.at(k%nx),ys.at(k%plane/nx)); };
         const auto layer = [&](int k) { return options.layers.at(k/plane); };
         const int count = plane*int(options.layers.size());
-        QList<int> parent(count,-1), cost(count,std::numeric_limits<int>::max());
-        using Entry = std::tuple<int,int,int>;
+        QList<int> parent(count,-1);
+        using Cost = std::pair<int,qint64>;
+        QList<Cost> cost(count,Cost{std::numeric_limits<int>::max(),std::numeric_limits<qint64>::max()});
+        using Entry = std::tuple<int,qint64,qint64,int>;
         std::priority_queue<Entry,std::vector<Entry>,std::greater<Entry>> pending;
-        const auto offer = [&](int k,int previous,int distance) {
-            if (distance >= cost.at(k)) return;
-            parent[k]=previous; cost[k]=distance;
-            pending.emplace(distance+(pos(k)-end).manhattanLength(),distance,k);
+        const auto offer = [&](int k,int previous,Cost value) {
+            if (value >= cost.at(k)) return;
+            parent[k]=previous; cost[k]=value;
+            pending.emplace(value.first,value.second+(pos(k)-end).manhattanLength(),value.second,k);
         };
-        for (int k=node(start); k<count; k+=plane) if (from.layer==13 || from.layer==layer(k)) offer(k,-1,0);
+        for (int k=node(start); k<count; k+=plane) if (from.layer==13 || from.layer==layer(k)) offer(k,-1,{0,0});
         int goal = -1;
         while (!pending.empty()) {
             if (--budget < 0 || timer.elapsed()>5000) return false;
-            const auto [estimate,distance,k] = pending.top(); pending.pop();
+            const auto [viaRank,estimate,distance,k] = pending.top(); pending.pop();
             Q_UNUSED(estimate);
-            if (cost.at(k)!=distance) continue;
+            if (cost.at(k)!=Cost{viaRank,distance}) continue;
             const auto p=pos(k);
             if (p==end && (to.layer==13 || to.layer==layer(k))) { goal=k; break; }
             for (int delta : {-1,1,-nx,nx}) {
@@ -79,13 +81,14 @@ struct Search {
                 int price = (p-q).manhattanLength()*(against?2:1);
                 const int previous=parent.at(k);
                 if (previous>=0 && layer(previous)==layer(k) && (pos(previous).y()==p.y())!=horizontal) price+=options.step;
-                if (distance+price >= cost.at(next)) continue;
-                if (clear({CopperKind::Track,{},layer(k),{p,q},options.width/2.0,false},net)) offer(next,k,distance+price);
+                const Cost value{viaRank,distance+price};
+                if (value >= cost.at(next)) continue;
+                if (clear({CopperKind::Track,{},layer(k),{p,q},options.width/2.0,false},net)) offer(next,k,value);
             }
             for (int next=k%plane; next<count; next+=plane) {
-                const int price=options.step*12;
-                if (distance+price >= cost.at(next)) continue;
-                if (clear({CopperKind::Via,{},13,{p},options.diameter/2.0,false},net)) offer(next,k,distance+price);
+                const Cost value{viaRank + (options.preferFewerVias ? 1 : 0),distance + options.step*12};
+                if (value >= cost.at(next)) continue;
+                if (clear({CopperKind::Via,{},13,{p},options.diameter/2.0,false},net)) offer(next,k,value);
             }
         }
         if (goal<0) return false;
