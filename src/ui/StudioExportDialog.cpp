@@ -2,6 +2,8 @@
 #include "io/NewFile.h"
 #include "io/StudioOutput.h"
 #include "ui/BoardRenderer.h"
+#include "ui/StudioPrint.h"
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -23,6 +25,7 @@ void StudioDialog::exportProject() {
     type->addItem(QStringLiteral("NC 钻孔 · 显式十进制"),QStringLiteral("drl"));
     type->addItem(QStringLiteral("钻孔刀具表"),QStringLiteral("csv"));
     type->addItem(QStringLiteral("Gerber · 单层正片"),QStringLiteral("gbr"));
+    type->addItem(QStringLiteral("分层打印 PDF"),QStringLiteral("pdf"));
     form->addRow(QStringLiteral("格式"),type);
     auto* layer = new QComboBox(&dialog);
     layer->setObjectName(QStringLiteral("exportLayer"));
@@ -47,17 +50,43 @@ void StudioDialog::exportProject() {
     auto* save = new QPushButton(QStringLiteral("另存新文件…"),&dialog);
     save->setObjectName(QStringLiteral("exportSave"));
     form->addRow(save);
+    auto* settings = new QWidget(&dialog);
+    auto* choices = new QHBoxLayout(settings);
+    auto* landscape = new QCheckBox(QStringLiteral("横向"),settings);
+    auto* fit = new QCheckBox(QStringLiteral("适配页面（关闭为 1:1）"),settings);
+    auto* mirror = new QCheckBox(QStringLiteral("水平镜像"),settings);
+    landscape->setObjectName(QStringLiteral("sheetLandscape"));
+    fit->setObjectName(QStringLiteral("sheetFit"));
+    mirror->setObjectName(QStringLiteral("sheetMirror"));
+    for (auto* option : {landscape,fit,mirror}) choices->addWidget(option);
+    form->addRow(settings);
+    auto* page = new QLabel(&dialog);
+    page->setAlignment(Qt::AlignCenter);
+    form->addRow(page);
     StudioOutput output;
     const auto preview = [&] {
         const bool gerber = type->currentData() == QStringLiteral("gbr");
-        layer->setEnabled(gerber);
-        output = gerber ? gerberOutput(*board,layer->currentData().toInt(),unit->currentIndex()==0)
-                        : drillOutput(*board,unit->currentIndex()==0,type->currentIndex()==1);
+        const bool pdf = type->currentData() == QStringLiteral("pdf");
+        layer->setEnabled(gerber || pdf);
+        unit->setEnabled(!pdf);
+        settings->setVisible(pdf);
+        page->setVisible(pdf);
+        text->setVisible(!pdf);
+        if (pdf) {
+            const auto sheet = printSheet(*board,layer->currentData().toInt(),landscape->isChecked(),fit->isChecked(),mirror->isChecked());
+            output = sheet.output;
+            page->clear();
+            if (!sheet.page.isNull()) page->setPixmap(QPixmap::fromImage(sheet.page.scaled(660,360,Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+        } else {
+            output = gerber ? gerberOutput(*board,layer->currentData().toInt(),unit->currentIndex()==0)
+                            : drillOutput(*board,unit->currentIndex()==0,type->currentIndex()==1);
+            text->setPlainText(QString::fromUtf8(output.bytes.left(65536)));
+            if (output.bytes.size()>65536) text->appendPlainText(QStringLiteral("…仅预览前 64 KiB"));
+        }
         summary->setText(output.error.isEmpty() ? output.summary : output.error);
-        text->setPlainText(QString::fromUtf8(output.bytes.left(65536)));
-        if (output.bytes.size()>65536) text->appendPlainText(QStringLiteral("…仅预览前 64 KiB"));
         save->setEnabled(output.error.isEmpty() && !output.bytes.isEmpty());
     };
+    for (auto* option : {landscape,fit,mirror}) connect(option,&QCheckBox::toggled,&dialog,preview);
     for (auto* choice : {type,unit,layer}) connect(choice,&QComboBox::currentIndexChanged,&dialog,preview);
     connect(save,&QPushButton::clicked,&dialog,[&] {
         const auto extension=type->currentData().toString();

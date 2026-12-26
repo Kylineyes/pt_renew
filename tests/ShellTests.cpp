@@ -1,3 +1,5 @@
+#include "ui/StudioPrint.h"
+#include "application/StudioBoard.h"
 #include "application/CommandCatalog.h"
 #include "io/LegacyPcbInspector.h"
 #include "ui/BoardCanvas.h"
@@ -103,6 +105,27 @@ private slots:
         const auto result = pt::LegacyPcbInspector::inspect(file.fileName());
         QVERIFY(!result.succeeded());
         QVERIFY(result.error.contains(QStringLiteral("64 MiB")));
+    }
+
+    void sheetScaleAndOrientation() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({500,1000},{1500,1000},60,1));
+        const auto b=s.snapshot();
+        const auto page=pt::printSheet(*b,1,false,false,false);
+        QVERIFY2(page.output.bytes.startsWith("%PDF-"),qPrintable(page.output.error));
+        QVERIFY(page.output.bytes.trimmed().endsWith("%%EOF"));
+        QCOMPARE(page.page.size(),QSize(840,1188));
+        QCOMPARE(page.scale,1.0);
+        QVERIFY(page.page.pixelColor(370,590).lightness()<100);
+        QVERIFY(page.page.pixelColor(470,590).lightness()>200);
+        const auto reflected=pt::printSheet(*b,1,false,false,true);
+        QVERIFY(reflected.page.pixelColor(470,590).lightness()<100);
+        QVERIFY(reflected.page.pixelColor(370,590).lightness()>200);
+        QVERIFY(s.resizeBoard(20000,20000));
+        QVERIFY(!pt::printSheet(*s.snapshot(),1,true,false,false).output.error.isEmpty());
+        auto scaled=pt::printSheet(*s.snapshot(),1,true,true,false);
+        QCOMPARE(scaled.page.size(),QSize(1188,840));
+        QVERIFY(scaled.scale<1 && scaled.scale>0);
     }
 
     void independentStudioCommandIsAvailableWithoutOpeningBoard() {
