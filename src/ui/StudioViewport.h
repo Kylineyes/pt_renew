@@ -1,0 +1,53 @@
+#pragma once
+
+#include <QRectF>
+
+namespace pt {
+
+class StudioViewport {
+public:
+    void configure(QRectF view, QSize board) {
+        m_view = view;
+        if (board != m_board) {
+            m_board = board;
+            fit();
+        }
+    }
+    void fit() {
+        m_zoom = 1;
+        m_center = {m_board.width() / 2.0, m_board.height() / 2.0};
+    }
+    qreal zoom() const { return m_zoom; }
+    qreal scale() const {
+        return m_zoom * qMin(m_view.width() / m_board.width(), m_view.height() / m_board.height());
+    }
+    QPointF project(QPointF point) const {
+        const auto d = point - m_center;
+        return m_view.center() + QPointF(d.x(), -d.y()) * scale();
+    }
+    QPointF unproject(QPointF pixel) const {
+        const auto d = (pixel - m_view.center()) / scale();
+        return m_center + QPointF(d.x(), -d.y());
+    }
+    QRectF boardRect() const {
+        return {project({0, qreal(m_board.height())}), project({qreal(m_board.width()), 0})};
+    }
+    void pan(QPointF pixels) {
+        m_center += QPointF(-pixels.x(), pixels.y()) / scale();
+        m_center.setX(qBound(0.0, m_center.x(), qreal(m_board.width())));
+        m_center.setY(qBound(0.0, m_center.y(), qreal(m_board.height())));
+    }
+    void zoomAt(qreal value, QPointF pixel) {
+        const auto point = unproject(pixel);
+        m_zoom = qBound(0.125, value, 64.0);
+        pan(pixel - project(point));
+    }
+    void zoomBy(qreal factor) { zoomAt(m_zoom * factor, m_view.center()); }
+private:
+    QRectF m_view{0, 0, 1, 1};
+    QSize m_board{1, 1};
+    QPointF m_center{0.5, 0.5};
+    qreal m_zoom = 1;
+};
+
+}

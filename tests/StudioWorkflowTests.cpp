@@ -1,4 +1,5 @@
 #include "application/StudioBoard.h"
+#include "ui/StudioViewport.h"
 
 #include <QFile>
 #include <QTemporaryDir>
@@ -60,6 +61,34 @@ private slots:
         QVERIFY(!session.load(bytes));
         QCOMPARE(session.revision(), revision);
         QVERIFY(!session.dirty());
+    }
+
+    void navigationKeepsBoardCoordinates() {
+        pt::StudioViewport view;
+        view.configure({0,0,600,400}, {3000,2000});
+        QCOMPARE(view.project({0,0}), QPointF(0,400));
+        QCOMPARE(view.unproject({400,100}), QPointF(2000,1500));
+        view.zoomAt(2, {400,100});
+        QCOMPARE(view.project({2000,1500}), QPointF(400,100));
+        view.pan({40,-80});
+        QCOMPARE(view.project({2000,1500}), QPointF(440,20));
+        const auto center = view.unproject({300,200});
+        view.configure({0,0,800,600}, {3000,2000});
+        QCOMPARE(view.unproject({400,300}), center);
+        view.zoomBy(1000);
+        QCOMPARE(view.zoom(), 64.0);
+        const auto beforeLimit = view.unproject({230,130});
+        view.zoomAt(1000, {230,130});
+        QCOMPARE(view.unproject({230,130}), beforeLimit);
+        view.pan({1e7,1e7});
+        QCOMPARE(view.unproject({400,300}), QPointF(0,2000));
+        view.zoomBy(0.0001);
+        QCOMPARE(view.zoom(), 0.125);
+        view.fit();
+        QCOMPARE(view.unproject({400,300}), QPointF(1500,1000));
+        view.pan({500,0});
+        view.configure({0,0,600,400}, {50000,200});
+        QCOMPARE(view.unproject({300,200}), QPointF(25000,100));
     }
 
     void projectChecks() {
