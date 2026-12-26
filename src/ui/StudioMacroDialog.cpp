@@ -31,7 +31,11 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
     };
     for (auto* key : {"studioLayer","studioGrid","studioTool"}) {
         auto* box=findChild<QComboBox*>(key);
-        connect(box,&QComboBox::currentIndexChanged,this,[box,record](int i){record(box->objectName(),i);});
+        connect(box,&QComboBox::currentIndexChanged,this,[box,record](int i) {
+            if (box->objectName() == QStringLiteral("studioGrid") && i >= 3)
+                record(QStringLiteral("snapGridMil"), box->currentData().toInt());
+            else record(box->objectName(),i);
+        });
     }
     for (auto* key : {"studioWidth","studioOuter","studioHole","routeRadius"}) {
         auto* field=findChild<QSpinBox*>(key);
@@ -46,7 +50,8 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
             const auto it=state->macros.bindings().constFind(k);
             if (it==state->macros.bindings().cend()) return;
             for (const auto& step : it->steps) {
-                if (auto* box=findChild<QComboBox*>(step.key)) box->setCurrentIndex(step.value);
+                if (step.key == QStringLiteral("snapGridMil")) selectSnapGrid(step.value);
+                else if (auto* box=findChild<QComboBox*>(step.key)) box->setCurrentIndex(step.value);
                 else if (auto* field=findChild<QSpinBox*>(step.key)) field->setValue(step.value);
             }
             m_status->setText(QStringLiteral("已应用宏：")+it->name);

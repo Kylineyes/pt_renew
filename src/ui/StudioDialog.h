@@ -27,6 +27,7 @@ private:
     bool confirmDiscard();
     bool m_confirmedClose = false;
     void refresh();
+    void selectSnapGrid(int mil);
     void installMacros(QWidget* canvas, QPushButton* control);
     void setupBackup();
     void backupNow();

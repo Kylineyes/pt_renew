@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：新目标为逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.35.1 [画布宏与删除询问](docs/topics/interaction.md)：[独立项目](docs/usage.md#独立画板项目)、[库维护](docs/topics/library.md)、[布线](docs/topics/connectivity.md)、[工程复核输出](docs/usage.md#工程输出仅供复核)。余设置、配套工具、完整原版及生产兼容。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧板精确写出仍待领取。
+[进度](PROGRESS.md)：新目标为逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.36 [独立网格、宏与删除询问](docs/topics/interaction.md)：[独立项目](docs/usage.md#独立画板项目)、[库维护](docs/topics/library.md)、[布线](docs/topics/connectivity.md)、[工程复核输出](docs/usage.md#工程输出仅供复核)。余设置、配套工具、完整原版及生产兼容。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧板精确写出仍待领取。
 
 <a id="plan"></a>
 

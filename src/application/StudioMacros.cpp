@@ -12,7 +12,8 @@ QString StudioMacros::bind(int key, const StudioMacro& macro) {
     for (const auto& step : macro.steps) {
         const auto v=step.value;
         if ((step.key=="studioTool" && v>=0 && v<=18) || (step.key=="studioLayer" && v>=0 && v<6)
-            || (step.key=="studioGrid" && v>=0 && v<3) || (step.key=="studioWidth" && v>=1 && v<=200)
+            || (step.key=="studioGrid" && v>=0 && v<3) || (step.key=="snapGridMil" && v>=1 && v<=1000)
+            || (step.key=="studioWidth" && v>=1 && v<=200)
             || (step.key=="studioOuter" && v>=2 && v<=400) || (step.key=="studioHole" && v>=1 && v<=399)
             || (step.key=="routeRadius" && v>=1 && v<=50000)) continue;
         return QStringLiteral("宏含未知操作或越界参数。");
