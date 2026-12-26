@@ -89,6 +89,25 @@ private slots:
         QVERIFY(!s.document().encode().contains("NETDEF"));
     }
 
+    void repeatTemplate() {
+        pt::StudioSession s;
+        QVERIFY(!s.repeatPlacement(1,{100,0}));
+        QVERIFY(s.addHole({200,200},40,20,false));
+        QVERIFY(s.repeatPlacement(3,{100,100}));
+        QCOMPARE(s.document().holes.size(),4);
+        QCOMPARE(s.document().holes.last().center,QPoint(500,500));
+        QVERIFY(s.repeatPlacement(1,{100,0}));
+        QCOMPARE(s.document().holes.last().center,QPoint(600,500));
+        QVERIFY(s.undo());
+        QVERIFY(!s.repeatPlacement(1000,{10000,0}));
+        QVERIFY(s.canRedo());
+        QVERIFY(s.repeatPlacement(1,{0,200}));
+        QCOMPARE(s.document().holes.last().center,QPoint(500,700));
+        QVERIFY(!s.canRedo());
+        QVERIFY(s.load(s.document().encode()));
+        QVERIFY(!s.lastPlacement());
+    }
+
     void blockFiles() {
         pt::StudioSession s;
         QVERIFY(s.addPart({400,400}));

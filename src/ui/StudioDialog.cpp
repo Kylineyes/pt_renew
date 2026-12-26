@@ -578,6 +578,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* redo = new QPushButton(QStringLiteral("重做"), this);
     redo->setObjectName(QStringLiteral("studioRedo"));
     tools->addWidget(redo);
+    auto* repeat = new QPushButton(QStringLiteral("重复放置"),this);
+    repeat->setObjectName(QStringLiteral("studioRepeat"));
+    connect(repeat,&QPushButton::clicked,this,&StudioDialog::repeatPlacement);
+    tools->addWidget(repeat);
     tools->addStretch(1);
     auto* save = new QPushButton(QStringLiteral("另存新 PCB…"), this);
     save->setObjectName(QStringLiteral("studioSave"));
@@ -922,6 +926,7 @@ void StudioDialog::refresh() {
     findChild<QPushButton*>(QStringLiteral("studioResizeBoard"))->setText(count ? QStringLiteral("恢复矩形") : QStringLiteral("应用尺寸"));
     if (count) m_status->setText(m_status->text() + QStringLiteral(" · 板框 %1 顶点").arg(count));
     findChild<QPushButton*>(QStringLiteral("studioUndo"))->setEnabled(m_session.canUndo());
+    findChild<QPushButton*>(QStringLiteral("studioRepeat"))->setEnabled(m_session.lastPlacement().has_value());
     findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());
 }
 

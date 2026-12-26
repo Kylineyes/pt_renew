@@ -376,12 +376,24 @@ bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow
             return false;
         }
     }
+    auto placement = lastPlacement();
+    if (candidate.itemCount() == m_document.itemCount() + 1) {
+        const auto remember = [&](const auto& before, const auto& after) {
+            if (after.size() == before.size() + 1) placement = after.last();
+        };
+        remember(m_document.tracks, candidate.tracks);
+        remember(m_document.holes, candidate.holes);
+        remember(m_document.parts, candidate.parts);
+        remember(m_document.zones, candidate.zones);
+        remember(m_document.arcs, candidate.arcs);
+        remember(m_document.texts, candidate.texts);
+    }
     m_history.resize(m_position);
     if (m_history.size() == maximumHistory) {
         m_history.removeFirst();
         --m_position;
     }
-    m_history.append({m_document, std::move(candidate), m_stateId, m_nextState});
+    m_history.append({m_document, std::move(candidate), m_stateId, m_nextState, placement});
     m_document = m_history.last().after;
     m_stateId = m_nextState++;
     ++m_position;

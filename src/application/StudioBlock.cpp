@@ -60,6 +60,50 @@ QByteArray StudioDocument::blockBytes(QRectF area, int layer) const {
     return "PT RENEW BLOCK 1\r\n" + bytes;
 }
 
+std::optional<StudioObject> StudioSession::lastPlacement() const {
+    return m_position ? m_history.at(m_position - 1).placement : std::nullopt;
+}
+
+bool StudioSession::repeatPlacement(int count, QPoint offset, QString* error) {
+    auto object = lastPlacement();
+    if (!object || count < 1 || count > 1000 || offset.isNull() || offset.x() < -10000 || offset.x() > 10000
+        || offset.y() < -10000 || offset.y() > 10000) {
+        if (error) *error = QStringLiteral("请先放置单个对象，并设置有效次数和非零偏移。");
+        return false;
+    }
+    auto candidate = m_document;
+    auto nextId = m_nextId;
+    auto nextPart = m_nextPart;
+    QSet<QString> names;
+    for (const auto& p : m_document.parts) names.insert(p.designator().toUpper());
+    std::visit([&](auto& item) {
+        using T = std::decay_t<decltype(item)>;
+        for (int i=0; i<count; ++i) {
+            move(item,offset);
+            if constexpr (std::is_same_v<T,StudioPart>) {
+                do {
+                    item.number = nextPart++;
+                    if (item.definition) item.reference = QStringLiteral("U%1").arg(item.number);
+                } while (names.contains(item.designator().toUpper()));
+                names.insert(item.designator().toUpper());
+                candidate.parts.append(item);
+            } else {
+                item.id = nextId++;
+                if constexpr (std::is_same_v<T,StudioItem>) candidate.tracks.append(item);
+                if constexpr (std::is_same_v<T,StudioHole>) candidate.holes.append(item);
+                if constexpr (std::is_same_v<T,StudioZone>) candidate.zones.append(item);
+                if constexpr (std::is_same_v<T,StudioText>) candidate.texts.append(item);
+                if constexpr (std::is_same_v<T,StudioArc>) candidate.arcs.append(item);
+            }
+        }
+    },*object);
+    if (!commit(std::move(candidate),error,false)) return false;
+    m_history.last().placement = object;
+    m_nextId = nextId;
+    m_nextPart = nextPart;
+    return true;
+}
+
 bool StudioSession::insertBlock(const QByteArray& bytes, QPoint anchor, QString* error) {
     const QByteArray magic("PT RENEW BLOCK 1\r\n");
     if (!bytes.startsWith(magic) || bytes.size() > 8*1024*1024 || anchor.x() < 0 || anchor.x() > m_document.width

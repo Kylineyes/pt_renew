@@ -166,6 +166,8 @@ public:
     bool changeSizes(qsizetype row, quint64 expectedRevision, const StudioObject& value, bool all, QString* error = nullptr);
     bool replaceItem(qsizetype row, quint64 expectedRevision, StudioObject value, QString* error = nullptr);
     bool removeItem(qsizetype row, quint64 expectedRevision);
+    std::optional<StudioObject> lastPlacement() const;
+    bool repeatPlacement(int count, QPoint offset, QString* error = nullptr);
     bool undo();
     bool redo();
     bool load(const QByteArray& bytes, const QString& path = {}, QString* error = nullptr);
@@ -176,6 +178,7 @@ private:
     struct Change {
         StudioDocument before, after;
         quint64 beforeState = 0, afterState = 0;
+        std::optional<StudioObject> placement;
     };
     bool commit(StudioDocument candidate, QString* error, bool follow = true);
     void advance();
