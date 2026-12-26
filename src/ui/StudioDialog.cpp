@@ -724,6 +724,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     footer->addWidget(help, 1);
     auto* close = new QPushButton(QStringLiteral("关闭独立项目"), this);
     close->setObjectName(QStringLiteral("studioClose"));
+    auto* spacing = new QPushButton(QStringLiteral("铜间距…"), this);
+    spacing->setObjectName(QStringLiteral("studioSpacing"));
+    connect(spacing,&QPushButton::clicked,this,&StudioDialog::inspectSpacingRules);
+    footer->addWidget(spacing);
     footer->addWidget(close);
     layout->addLayout(footer);
     connect(m_canvas, &StudioCanvas::cancelRequested, this, [this] {
@@ -889,6 +893,57 @@ void StudioDialog::refresh() {
     findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());
 }
 
+void StudioDialog::inspectSpacingRules() {
+    const auto board = m_session.snapshot();
+    if (!board) { m_status->setText(QStringLiteral("当前项目无法生成检查快照。")); return; }
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("studioRules"));
+    dialog.setWindowTitle(QStringLiteral("铜间距 · 修订 %1").arg(board->workingRevision));
+    dialog.resize(820,520);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* explanation = new QLabel(QStringLiteral("最小净间距 (mil)，孔指过孔外缘，盘指焊盘外缘。铜区、弧及铜字按走线类。\n"
+        "零间距单列，未按网络豁免；八角和圆角轮廓、铜字和圆弧结果仅作提示。规则在本窗口内保留，不写入 PCB。"),&dialog);
+    explanation->setWordWrap(true);
+    layout->addWidget(explanation);
+    auto* fields = new QHBoxLayout;
+    layout->addLayout(fields);
+    auto* report = new QPlainTextEdit(&dialog);
+    report->setObjectName(QStringLiteral("spacingReport"));
+    report->setReadOnly(true);
+    layout->addWidget(report,1);
+    auto candidate = m_spacing;
+    const auto labels = SpacingRules::labels();
+    for (int i=0; i<int(candidate.gaps.size()); ++i) {
+        auto* field = new QSpinBox(&dialog);
+        field->setObjectName(QStringLiteral("spacing%1").arg(i));
+        field->setRange(1,500);
+        field->setValue(candidate.gaps[i]);
+        fields->addWidget(new QLabel(labels.at(i),&dialog));
+        fields->addWidget(field);
+        connect(field,&QSpinBox::valueChanged,&dialog,[&,i](int value) {
+            candidate.gaps[i]=value;
+            report->setPlainText(QStringLiteral("规则已改动，请重新检查。"));
+        });
+    }
+    auto* buttons = new QHBoxLayout;
+    auto* run = new QPushButton(QStringLiteral("应用规则并检查"), &dialog);
+    run->setObjectName(QStringLiteral("runSpacing"));
+    buttons->addWidget(run);
+    auto* back = new QPushButton(QStringLiteral("返回画板"),&dialog);
+    buttons->addStretch();
+    buttons->addWidget(back);
+    layout->addLayout(buttons);
+    connect(back,&QPushButton::clicked,&dialog,&QDialog::reject);
+    const auto check = [&] {
+        if (board->workingRevision != m_session.revision()) { dialog.reject(); return; }
+        m_spacing = candidate;
+        report->setPlainText(inspectSpacing(*board,m_spacing).text());
+    };
+    connect(run,&QPushButton::clicked,&dialog,check);
+    check();
+    dialog.exec();
+}
+
 void StudioDialog::inspectProject() {
     const auto revision = m_session.revision();
     const auto& doc = m_session.document();
@@ -910,7 +965,7 @@ void StudioDialog::inspectProject() {
     items->addItems(report.items);
     layout->addWidget(items, 2);
     auto* rules = new QLabel(QStringLiteral("下限 (mil)：线宽 8，孔径 12，单边孔环 5，铜到板边 10，孔壁间距 10。\n"
-        "未检查铜间距、网络、断短路及制造约束。只检查已提交对象，不作为生产依据。"), &dialog);
+        "“铜间距”另查铜间距，此处未检查网络、断短路及制造约束。只检查已提交对象，不作为生产依据。"), &dialog);
     rules->setWordWrap(true);
     layout->addWidget(rules);
     auto* results = new QPlainTextEdit(&dialog);

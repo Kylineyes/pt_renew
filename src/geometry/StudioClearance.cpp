@@ -1,0 +1,132 @@
+#include "geometry/StudioClearance.h"
+#include "geometry/PrimitiveHit.h"
+#include "application/StudioBoard.h"
+#include <QElapsedTimer>
+#include <QLineF>
+#include <limits>
+
+namespace pt {
+
+int SpacingRules::minimum(CopperKind a, CopperKind b) const {
+    const auto low = int(qMin(a,b)), high = int(qMax(a,b));
+    return gaps.at(high*(high+1)/2 + low);
+}
+QStringList SpacingRules::labels() {
+    return {QStringLiteral("线线"),QStringLiteral("线孔"),QStringLiteral("孔孔"),
+            QStringLiteral("线盘"),QStringLiteral("孔盘"),QStringLiteral("盘盘")};
+}
+QRectF CopperShape::bounds() const {
+    return core.boundingRect().adjusted(-radius,-radius,radius,radius);
+}
+namespace {
+QPolygonF box(QRectF r) {
+    if (r.width() == 0 && r.height() == 0) return {r.center()};
+    if (r.width() == 0 || r.height() == 0) return {r.topLeft(),r.bottomRight()};
+    return {r.topLeft(),r.topRight(),r.bottomRight(),r.bottomLeft()};
+}
+QString label(const CopperShape& shape) {
+    const auto p = shape.core.constFirst();
+    return QStringLiteral("%1%2 层%3 (%4,%5)")
+        .arg(QStringList{"FT","FP","FV","FA","FF","FS"}.at(int(shape.id.kind)))
+        .arg(shape.id.index+1).arg(shape.layer).arg(p.x()).arg(p.y());
+}
+}
+QList<CopperShape> copperShapes(const BoardDocument& board) {
+    QList<CopperShape> shapes;
+    for (qsizetype i=0; i<board.tracks.size(); ++i) {
+        const auto& t = board.tracks.at(i);
+        if (signalLayer(t.layer)) shapes.append({CopperKind::Track,{PrimitiveKind::Track,i},t.layer,{t.start,t.end},t.width/2.0,false});
+    }
+    for (qsizetype i=0; i<board.vias.size(); ++i) {
+        const auto& v = board.vias.at(i);
+        shapes.append({CopperKind::Via,{PrimitiveKind::Via,i},13,{v.center},v.diameter/2.0,false});
+    }
+    for (qsizetype i=0; i<board.pads.size(); ++i) {
+        const auto& p = board.pads.at(i);
+        const QPointF half(p.width/2.0,p.height/2.0);
+        const auto r = padRadius(p);
+        const QRectF b(p.center-half,p.center+half);
+        auto vertices = box(b.adjusted(r,r,-r,-r));
+        if (p.shape == 3) {
+            const auto x=p.width*bevelFraction, y=p.height*bevelFraction;
+            vertices = QPolygonF{{b.left()+x,b.top()},{b.right()-x,b.top()},{b.right(),b.top()+y},{b.right(),b.bottom()-y},
+                {b.right()-x,b.bottom()},{b.left()+x,b.bottom()},{b.left(),b.bottom()-y},{b.left(),b.top()+y}};
+        }
+        shapes.append({CopperKind::Pad,{PrimitiveKind::Pad,i},p.layer,vertices,r,p.shape>=3});
+    }
+    for (qsizetype i=0; i<board.fills.size(); ++i) {
+        const auto& f = board.fills.at(i);
+        if (signalLayer(f.layer)) shapes.append({CopperKind::Track,{PrimitiveKind::Fill,i},f.layer,box(f.rectangle),0,false});
+    }
+    for (qsizetype i=0; i<board.arcs.size(); ++i) {
+        const auto& a = board.arcs.at(i);
+        if (!signalLayer(a.layer) && a.layer!=13) continue;
+        StudioArc arc{a.center.toPoint(),a.radius,a.quadrants,a.width,a.layer};
+        shapes.append({CopperKind::Track,{PrimitiveKind::Arc,i},a.layer,box(arc.bounds()),0,true});
+    }
+    for (qsizetype i=0; i<board.texts.size(); ++i) {
+        const auto& t=board.texts.at(i);
+        if (!signalLayer(t.layer)) continue;
+        StudioText text{t.position.toPoint(),t.value,t.height,t.direction,t.stroke,t.layer,t.mirrored};
+        shapes.append({CopperKind::Track,{PrimitiveKind::Text,i},t.layer,box(text.bounds()),0,true});
+    }
+    return shapes;
+}
+
+double copperGap(const CopperShape& a, const CopperShape& b) {
+    if (a.layer != b.layer && a.layer != 13 && b.layer != 13) return std::numeric_limits<double>::infinity();
+    const auto& p = a.core;
+    const auto& q = b.core;
+    if ((p.size()>2 && p.containsPoint(q.first(),Qt::OddEvenFill)) || (q.size()>2 && q.containsPoint(p.first(),Qt::OddEvenFill))) return 0;
+    double distance = std::numeric_limits<double>::infinity();
+    const auto count = [](qsizetype n) { return n <= 2 ? qsizetype(1) : n; };
+    for (qsizetype i=0; i<count(p.size()); ++i) {
+        const auto u=p.at(i), v=p.at((i+1)%p.size());
+        for (qsizetype j=0; j<count(q.size()); ++j) {
+            const auto x=q.at(j), y=q.at((j+1)%q.size());
+            if (QLineF(u,v).intersects(QLineF(x,y)) == QLineF::BoundedIntersection) return 0;
+            distance = std::min({distance,segmentDistance(u,x,y),segmentDistance(v,x,y),segmentDistance(x,u,v),segmentDistance(y,u,v)});
+        }
+    }
+    return qMax(0.0,distance-a.radius-b.radius);
+}
+
+SpacingReport inspectSpacing(const BoardDocument& board, const SpacingRules& rules, int budget) {
+    SpacingReport result;
+    QElapsedTimer timer; timer.start();
+    struct Entry { CopperShape shape; QRectF bounds; };
+    QList<Entry> entries;
+    for (const auto& s : copperShapes(board)) entries.append({s,s.bounds()});
+    std::stable_sort(entries.begin(),entries.end(),[](const Entry& a,const Entry& b){return a.bounds.left()<b.bounds.left();});
+    const auto maxGap = *std::max_element(rules.gaps.begin(),rules.gaps.end());
+    for (qsizetype i=0; i<entries.size(); ++i) {
+        const auto& a = entries.at(i);
+        for (qsizetype j=i+1; j<entries.size(); ++j) {
+            const auto& b = entries.at(j);
+            if (b.bounds.left() > a.bounds.right()+maxGap) break;
+            if (result.compared >= budget || timer.elapsed() > 1000) { result.complete=false; return result; }
+            ++result.compared;
+            const auto limit = rules.minimum(a.shape.kind,b.shape.kind);
+            if (a.bounds.bottom()+limit < b.bounds.top() || b.bounds.bottom()+limit < a.bounds.top()) continue;
+            const double gap = copperGap(a.shape,b.shape);
+            if (gap >= limit) continue;
+            auto* lines = &result.warnings;
+            if (a.shape.envelope || b.shape.envelope) { ++result.uncertain; lines = &result.estimates; }
+            else if (gap <= 0) { ++result.contacts; lines = &result.touches; }
+            else ++result.violations;
+            if (lines->size()<200) lines->append(QStringLiteral("%1 与 %2：%3 < %4 mil")
+                .arg(label(a.shape),label(b.shape)).arg(gap,0,'f',3).arg(limit));
+        }
+    }
+    return result;
+}
+QString SpacingReport::text() const {
+    QStringList rows;
+    if (!complete) rows << QStringLiteral("检查未完成：已达时间或比较次数上限，结果不可判为通过。");
+    rows << QStringLiteral("净间距不足 %1 对 · 接触 %2 对 · 近似待核 %3 对（每类最多列 200 对）").arg(violations).arg(contacts).arg(uncertain);
+    if (violations) rows << QStringLiteral("正间距小于下限：") << warnings;
+    if (contacts) rows << QStringLiteral("相切或重叠，需按网络区分连接与短路：") << touches;
+    if (uncertain) rows << QStringLiteral("近似轮廓或包围框，需人工核对：") << estimates;
+    return rows.join('\n');
+}
+}

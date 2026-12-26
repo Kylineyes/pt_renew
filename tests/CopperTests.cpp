@@ -1,4 +1,5 @@
 #include "geometry/CopperConnectivity.h"
+#include "geometry/StudioClearance.h"
 #include "application/BoardEditSession.h"
 #include "application/ComponentMovePreflight.h"
 #include "io/LegacyPcbWriter.h"
@@ -81,6 +82,32 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void spacingChecks() {
+        pt::SpacingRules rules;
+        rules.gaps = {10,11,12,13,14,15};
+        QCOMPARE(rules.minimum(pt::CopperKind::Pad,pt::CopperKind::Via),14);
+        QCOMPARE(rules.minimum(pt::CopperKind::Track,pt::CopperKind::Pad),13);
+        pt::BoardDocument b;
+        b.tracks.append({{100,100},{500,100},10,1,{}});
+        b.tracks.append({{100,120},{500,120},10,1,{}});
+        QCOMPARE(pt::inspectSpacing(b,rules).violations,0);
+        b.tracks[1].start.setY(119);
+        QCOMPARE(pt::inspectSpacing(b,rules).violations,1);
+        b.tracks[1].layer=6;
+        QCOMPARE(pt::inspectSpacing(b,rules).violations,0);
+        b.vias.append({{200,76},20,10,{}});
+        QCOMPARE(pt::inspectSpacing(b,rules).violations,1);
+        b.pads.append({{230,76},20,20,2,0,0,1,"1",{}});
+        const auto report=pt::inspectSpacing(b,rules);
+        QCOMPARE(report.violations,3);
+        QVERIFY(!pt::inspectSpacing(b,rules,0).complete);
+        b.vias.clear(); b.pads.clear(); b.tracks[1].layer=1;
+        b.tracks[1].start={300,80};
+        QCOMPARE(pt::inspectSpacing(b,rules).contacts,1);
+        b.arcs.append({{300,100},50,15,10,1,{}});
+        QVERIFY(pt::inspectSpacing(b,rules).uncertain > 0);
+    }
+
     void dynamicAirwires() {
         auto b = board();
         auto nets = netlist();
