@@ -44,7 +44,7 @@ private:
     void externalPlane(QRectF area);
     int m_planeGrid = 100, m_planeWidth = 20;
     void cleanRoutes();
-    void autoRoute();
+    void autoRoute(bool reroute = false);
     void improvePlacement();
     void populateFromNet();
     void placeLibraryPart(QPoint point, int replaceNumber = 0);

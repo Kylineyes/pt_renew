@@ -20,6 +20,10 @@ struct RouterResult {
     QString error;
     qsizetype connections = 0;
     std::shared_ptr<const BoardDocument> preview;
+    QList<qsizetype> removedRows;
+    qsizetype removedVias = 0;
+    QStringList replacedNets;
 };
+RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
 RouterResult routeStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
 }

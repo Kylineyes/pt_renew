@@ -418,7 +418,7 @@ bool StudioSession::respectsLocks(const StudioDocument& candidate) const {
     return found == m_locked.size();
 }
 
-bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow, int restore) {
+bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow, int restore, bool recordObjects) {
     if (error) error->clear();
     if (!respectsLocks(candidate)) {
         if (error) *error = QStringLiteral("操作会更改已锁定元件，请先选择位号并解除锁定。");
@@ -438,7 +438,7 @@ bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow
     const auto before = deleted();
     auto after = before;
     if (restore) after.resize(after.size()-restore);
-    else if (candidate.itemCount() < m_document.itemCount()) {
+    else if (recordObjects && candidate.itemCount() < m_document.itemCount()) {
         const auto collect = [&](const auto& oldList,const auto& newList,auto key) {
             if (oldList.size() == newList.size()) return;
             QSet<quint64> kept;
@@ -454,7 +454,7 @@ bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow
         collect(m_document.texts,candidate.texts,id);
         if (after.size() > maximumHistory) after.remove(0,after.size()-maximumHistory);
     }
-    if (!restore && candidate.itemCount() == m_document.itemCount() + 1) {
+    if (recordObjects && !restore && candidate.itemCount() == m_document.itemCount() + 1) {
         const auto remember = [&](const auto& oldList, const auto& newList) {
             if (newList.size() == oldList.size() + 1) placement = newList.last();
         };
@@ -537,6 +537,29 @@ bool StudioSession::addPad(StudioHole pad, QString* error) {
     candidate.holes.append(pad);
     if (!commit(std::move(candidate), error)) return false;
     ++m_nextId;
+    return true;
+}
+
+bool StudioSession::replaceRouting(quint64 expectedRevision, const QList<qsizetype>& rows, const QList<StudioItem>& tracks,
+                                   const QList<StudioHole>& vias, const QByteArray& expectedBytes, QString* error) {
+    const auto fail = [&](const QString& reason) { if (error) *error = reason; return false; };
+    if (expectedRevision != revision() || rows.isEmpty() || expectedBytes.isEmpty())
+        return fail(QStringLiteral("拆线清单为空或重布候选已失效。"));
+    for (const auto row : rows) {
+        const auto item = m_document.item(row);
+        if (!item) return fail(QStringLiteral("拆线清单越界。"));
+        const auto* track = std::get_if<StudioItem>(&*item);
+        const auto* hole = std::get_if<StudioHole>(&*item);
+        if (!(track && signalLayer(track->layer)) && !(hole && hole->via))
+            return fail(QStringLiteral("重布只允许拆除信号层走线和过孔。"));
+    }
+    auto temp = *this;
+    if (!temp.editBlock(rows,expectedRevision,BlockAction::Remove,{},1,error)
+        || !temp.appendRouting(temp.revision(),tracks,vias,error)) return false;
+    if (temp.document().encode() != expectedBytes) return fail(QStringLiteral("重布内容与已复核预览不一致。"));
+    if (expectedBytes == m_document.encode()) return fail(QStringLiteral("重布结果与原板相同。"));
+    if (!commit(std::move(temp.m_document),error,false,0,false)) return false;
+    m_nextId = temp.m_nextId;
     return true;
 }
 

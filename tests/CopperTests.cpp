@@ -158,6 +158,54 @@ private slots:
         QVERIFY2(uncertain.error.contains(QStringLiteral("不确定")),qPrintable(uncertain.error));
     }
 
+    void ripupRouteTransaction() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({400,500}));
+        QVERIFY(s.addPart({400,1500}));
+        QVERIFY(s.addTrack({400,500},{200,500},12,1));
+        QVERIFY(s.addTrack({200,500},{200,1500},12,1));
+        QVERIFY(s.addTrack({200,1500},{400,1500},12,1));
+        QVERIFY(s.addTrack({700,500},{700,1500},20,1));
+        QVERIFY(s.addTrack({1200,900},{1900,900},12,1));
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        net.nets.append({"B",{{"R1-2"},{"R2-2"}}});
+        pt::RouterOptions options;
+        options.net = 0;
+        options.layers = {6};
+        const auto old = s.document().encode();
+        const auto rev = s.revision();
+        const auto result = pt::rerouteStudio(s,net,options);
+        QVERIFY2(result.preview,qPrintable(result.error));
+        QCOMPARE(result.removedRows.size(),3);
+        QCOMPARE(result.tracks.size(),1);
+        QCOMPARE(result.tracks.first().layer,6);
+        QVERIFY(!s.replaceRouting(rev,result.removedRows,result.tracks,result.vias,"wrong"));
+        QVERIFY(!s.replaceRouting(rev,{5},result.tracks,result.vias,result.preview->sourceBytes));
+        QCOMPARE(s.revision(),rev);
+        QCOMPARE(s.document().encode(),old);
+        QVERIFY(s.replaceRouting(rev,result.removedRows,result.tracks,result.vias,result.preview->sourceBytes));
+        QCOMPARE(s.deletedCount(),0);
+        QCOMPARE(s.document().tracks.size(),3);
+        QCOMPARE(s.document().tracks.first().width,20);
+        QCOMPARE(s.document().tracks.at(1).start,QPoint(1200,900));
+        QCOMPARE(s.document().encode(),result.preview->sourceBytes);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),old);
+        QVERIFY(!s.replaceRouting(rev,result.removedRows,result.tracks,result.vias,result.preview->sourceBytes));
+        QVERIFY(s.canRedo());
+        options.net = -1;
+        const auto all = pt::rerouteStudio(s,net,options);
+        QVERIFY2(all.preview,qPrintable(all.error));
+        QCOMPARE(all.removedRows.size(),4);
+        QCOMPARE(all.replacedNets.size(),2);
+        QVERIFY(s.addTrack({400,500},{400,200},12,1));
+        QVERIFY(!pt::rerouteStudio(s,net,options).preview);
+        QVERIFY(s.undo());
+        QVERIFY(s.addHole({200,900},80,30,false));
+        QVERIFY(!pt::rerouteStudio(s,net,options).preview);
+    }
+
     void signalPlaneMesh() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
@@ -263,6 +311,23 @@ private slots:
         const auto required = pt::routeStudio(s,netlist(),options);
         QVERIFY2(required.preview,qPrintable(required.error));
         QCOMPARE(required.vias.size(),2);
+        QVERIFY(s.appendRouting(s.revision(),required.tracks,required.vias));
+        const auto before = s.document().encode();
+        const auto rev = s.revision();
+        options.layers = {1};
+        const auto blocked = pt::rerouteStudio(s,netlist(),options);
+        QVERIFY(!blocked.preview && blocked.removedRows.isEmpty());
+        QCOMPARE(s.document().encode(),before);
+        QCOMPARE(s.revision(),rev);
+        options.layers = {1,6};
+        options.width = 16;
+        const auto rerouted = pt::rerouteStudio(s,netlist(),options);
+        QVERIFY2(rerouted.preview,qPrintable(rerouted.error));
+        QCOMPARE(rerouted.removedVias,2);
+        QVERIFY(s.replaceRouting(rev,rerouted.removedRows,rerouted.tracks,rerouted.vias,rerouted.preview->sourceBytes));
+        QCOMPARE(s.document().holes.size(),2);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),before);
     }
 
     void twoLayerMaze() {
