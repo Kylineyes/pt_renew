@@ -81,6 +81,16 @@ protected:
             painter.setPen(QPen(track.layer == 1 ? QColor(225, 95, 72) : QColor(82, 158, 239), qMax<qreal>(2, track.width * scale)));
             painter.drawLine(map(track.start), map(track.end));
         }
+        auto ring = [&](QPoint p, int diameter, int drill, QColor color) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(color);
+            painter.drawEllipse(map(p), diameter * scale / 2, diameter * scale / 2);
+            painter.setBrush(QColor(17, 21, 28));
+            painter.drawEllipse(map(p), drill * scale / 2, drill * scale / 2);
+            painter.setBrush(Qt::NoBrush);
+        };
+        for (const auto& h : m_document.holes)
+            ring(h.center, h.diameter, h.drill, h.via ? QColor(93, 209, 180) : QColor(246, 187, 91));
         if (m_start) {
             painter.setPen(QPen(QColor(255, 220, 77), 2, Qt::DashLine));
             painter.drawEllipse(map(*m_start), 5, 5);
@@ -131,11 +141,22 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* tools = new QHBoxLayout;
     auto* modeLabel = new QLabel(QStringLiteral("工具"), this);
     tools->addWidget(modeLabel);
-    auto* line = new QPushButton(QStringLiteral("自由走线"), this);
-    line->setObjectName(QStringLiteral("studioTrace"));
-    line->setCheckable(true);
-    line->setChecked(true);
-    tools->addWidget(line);
+    auto* tool = new QComboBox(this);
+    tool->setObjectName(QStringLiteral("studioTool"));
+    tool->addItems({QStringLiteral("自由走线"), QStringLiteral("通孔焊盘"), QStringLiteral("过孔")});
+    tools->addWidget(tool);
+    auto* params = new QHBoxLayout;
+    params->addWidget(new QLabel(QStringLiteral("通孔外径 / 孔径 (mil)"), this));
+    auto* diameter = new QSpinBox(this);
+    diameter->setRange(2, 400);
+    diameter->setValue(80);
+    params->addWidget(diameter);
+    auto* drill = new QSpinBox(this);
+    drill->setRange(1, 399);
+    drill->setValue(30);
+    params->addWidget(drill);
+    params->addStretch();
+    layout->addLayout(params);
     auto* layerLabel = new QLabel(QStringLiteral("铜层"), this);
     tools->addWidget(layerLabel);
     m_layer = new QComboBox(this);
@@ -180,18 +201,20 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         m_start.reset();
         refresh();
     });
-    connect(m_canvas, &StudioCanvas::pointPicked, this, [this, line] (QPoint point) {
-        if (!line->isChecked()) return;
-        if (!m_start) { m_start = point; refresh(); return; }
+    connect(m_canvas, &StudioCanvas::pointPicked, this, [=](QPoint point) {
         QString error;
-        m_session.addTrack(*m_start, point, m_trackWidth->value(), m_layer->currentData().toInt(), &error);
+        if (tool->currentIndex() == 0) {
+            if (!m_start) { m_start = point; refresh(); return; }
+            m_session.addTrack(*m_start, point, m_trackWidth->value(), m_layer->currentData().toInt(), &error);
+        } else {
+            m_session.addHole(point, diameter->value(), drill->value(), tool->currentIndex() == 2, &error);
+        }
         m_start.reset();
         refresh();
         if (!error.isEmpty()) m_status->setText(error);
     });
-    connect(line, &QPushButton::toggled, this, [this](bool active) {
-        if (!active) m_start.reset();
-        m_status->setToolTip(active ? QStringLiteral("点击起点，再点击终点；线段安全校验失败时整段拒绝。") : QString());
+    connect(tool, &QComboBox::currentIndexChanged, this, [this] {
+        m_start.reset();
         refresh();
     });
     connect(m_layer, &QComboBox::currentIndexChanged, this, [this] { refresh(); });
@@ -212,6 +235,7 @@ void StudioDialog::refresh() {
     m_status->setText(QStringLiteral("独立画板 · %1 × %2 mil · %3 条自由走线 · 修订 %4 · %5")
         .arg(m_session.document().width).arg(m_session.document().height).arg(m_session.document().tracks.size())
         .arg(m_session.revision()).arg(m_session.dirty() ? QStringLiteral("未保存") : QStringLiteral("无未保存修改")));
+    m_status->setText(m_status->text() + QStringLiteral(" · 通孔 %1").arg(m_session.document().holes.size()));
     findChild<QPushButton*>(QStringLiteral("studioUndo"))->setEnabled(m_session.canUndo());
     findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());
 }

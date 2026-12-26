@@ -62,6 +62,25 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void platedHoles() {
+        pt::StudioSession s;
+        QVERIFY(s.addHole({500, 500}, 40, 20, true));
+        QVERIFY(s.addHole({800, 500}, 80, 30, false));
+        const auto bytes = s.document().encode();
+        QVERIFY(bytes.endsWith("FV\r\n500 500 40 20\r\nFP\r\n800 500 80 80 1 30 0 13\r\nP\r\nENDPCB\r\n"));
+        QVERIFY(!s.addHole({500, 500}, 40, 40, true));
+        QVERIFY(!s.addHole({20, 500}, 41, 10, false));
+        QVERIFY(!s.resizeBoard(820, 1000));
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().holes.size(), 1);
+        QVERIFY(s.redo());
+        QVERIFY(!s.load(QByteArray(bytes).replace("30 0 13", "30 1 13")));
+        QCOMPARE(s.document().encode(), bytes);
+        QVERIFY(s.load(bytes));
+        QVERIFY(s.addTrack({500,500}, {800,500}, 10, 6));
+        QVERIFY(pt::StudioDocument::decode(s.document().encode()));
+    }
+
     void savesNewFileAndReopensIndependently() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

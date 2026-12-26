@@ -61,6 +61,10 @@
 
 [项目能力概览](../../PROGRESS.md#implemented)。后续焊盘、封装、交互布线、铜区与检查仍按 EX-043 分阶段推进。
 
+## 独立项目的扩展记录
+
+- 0.16：在自由 FT 后按添加次序写入 FP/FV；每次打开按顺序重建非零身份，编辑和撤销保留身份。圆形通孔约束见[使用指南](../usage.md#独立画板项目)。Pi `v16a` 双配置各 30/30，离屏 EXE 复核 5 张图及 80/30 mil 焊盘、过孔重开。仅为本程序约定，旧板图元改写仍见 [EX-043](../exploration-backlog.md#ex-043)。
+
 ## 下一步怎样推进
 
 已有[原生单线保存与独立重开](../verification/legacy/native-ft-created-roundtrip.md#native-single-track-result)的有限基准；其他图元与布局仍须分别比较字段、布局和显示。编辑与原字节保护见[编辑主题](editing.md)，字形见[原软件研究](legacy.md)。
