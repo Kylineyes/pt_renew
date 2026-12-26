@@ -28,8 +28,10 @@ struct RoutePrunePlan {
     QString error;
     QList<qsizetype> rows;
     double removedMil = 0;
+    QList<StudioItem> replacements;
     std::shared_ptr<const BoardDocument> preview;
 };
+RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules);
 enum class RoutePruneMode { Loops, Stubs };
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode);
 RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
