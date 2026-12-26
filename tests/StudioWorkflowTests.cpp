@@ -1,4 +1,5 @@
 #include "application/StudioBoard.h"
+#include "application/PadProfiles.h"
 #include "ui/StudioViewport.h"
 #include "application/NetlistMapping.h"
 #include "io/LegacyNetlistReader.h"
@@ -128,6 +129,22 @@ private slots:
         QVERIFY(pt::gerberOutput(*board,9,true).bytes.isEmpty());
         QVERIFY(s.addText({{100,100},QStringLiteral("A"),60,0,8,1}));
         QVERIFY(pt::gerberOutput(*s.snapshot(),1,true).bytes.isEmpty());
+    }
+
+    void padProfileSet() {
+        pt::PadProfiles through,smd,profiles;
+        QVERIFY(through.add("A",{{500,100},80,30,false,55,60,2,13,"3"}).isEmpty());
+        QVERIFY(smd.add("B",{{400,400},90,0,false,88,45,4,6,"2"}).isEmpty());
+        QVERIFY(profiles.read(through.encode(),false).isEmpty());
+        QVERIFY(profiles.read(smd.encode(),true).isEmpty());
+        QCOMPARE(profiles.entries().size(),2);
+        QCOMPARE(profiles.entries().value("A").id,0);
+        QCOMPARE(profiles.entries().value("B").name,QStringLiteral("P"));
+        const auto both=profiles.encode();
+        QVERIFY(!profiles.read(smd.encode(),true).isEmpty());
+        QVERIFY(!profiles.read("{}",false).isEmpty());
+        QCOMPARE(profiles.encode(),both);
+        QVERIFY(!profiles.add("C",{{},10,12,false,0}).isEmpty());
     }
 
     void separateBackups() {
