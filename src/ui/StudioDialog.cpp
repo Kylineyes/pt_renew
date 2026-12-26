@@ -38,6 +38,7 @@ public:
         setMouseTracking(true);
     }
     void setDocument(const StudioDocument& document, int layer, quint64 revision, std::optional<QPoint> start = {}) {
+        if (m_revision != revision) m_path.clear();
         if (m_revision != revision || m_layer != layer) {
             clearSelection();
             m_corners.clear();
@@ -70,8 +71,10 @@ public:
         m_selecting = enabled;
         clearSelection();
     }
-    void setRouting(bool routing, int grid) {
-        m_routing = routing;
+    void setRouting(bool routing, int grid, bool continuous) {
+        if (!continuous || grid != m_grid) m_path.clear();
+        m_continuous = continuous;
+        m_routing = routing || continuous;
         m_grid = grid;
         m_hover.reset();
         update();
@@ -84,6 +87,7 @@ public:
     void zoom(qreal factor) { m_view.zoomBy(factor); viewChanged(); }
 signals:
     void zoomChanged(qreal percent);
+    void polylineRequested(QList<StudioVertex> path);
     void outlineRequested(QList<QPoint> points);
     void pointPicked(QPoint point);
     void moveRequested(qsizetype row, quint64 revision, QPoint delta);
@@ -92,6 +96,13 @@ signals:
     void cancelRequested();
 protected:
     void keyPressEvent(QKeyEvent* event) override {
+        if (m_continuous && !m_path.isEmpty()) {
+            if (event->key() == Qt::Key_Backspace) { m_path.removeLast(); update(); return; }
+            if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+                emit polylineRequested(m_path);
+                return;
+            }
+        }
         if (m_outlineTool && !m_corners.isEmpty()) {
             if (event->key() == Qt::Key_Backspace) { m_corners.removeLast(); update(); return; }
             if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
@@ -100,6 +111,7 @@ protected:
             }
         }
         if (event->key() == Qt::Key_Escape) {
+            m_path.clear();
             m_corners.clear();
             clearSelection();
             emit cancelRequested();
@@ -273,6 +285,27 @@ protected:
             }
             painter.restore();
         }
+        if (!m_path.isEmpty()) {
+            painter.save();
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(QColor(255,220,77),2));
+            painter.drawEllipse(map(m_path.first().point),4,4);
+            for (qsizetype i = 1; i < m_path.size(); ++i) {
+                const auto& a = m_path.at(i-1);
+                const auto& b = m_path.at(i);
+                painter.setPen(QPen(layerColor(b.layer),3,Qt::DashLine));
+                painter.drawLine(map(a.point),map(b.point));
+                if (a.layer != b.layer) {
+                    painter.setPen(QPen(QColor(93,209,180),2));
+                    painter.drawEllipse(map(a.point),7,7);
+                }
+            }
+            if (m_hover) {
+                painter.setPen(QPen(QColor(255,220,77),2,Qt::DotLine));
+                painter.drawLine(map(m_path.last().point),map(*m_hover));
+            }
+            painter.restore();
+        }
         if (m_start) {
             painter.setPen(QPen(QColor(255, 220, 77), 2, Qt::DashLine));
             painter.drawEllipse(map(*m_start), 5, 5);
@@ -303,6 +336,7 @@ protected:
         painter.fillRect(QRect(0, 0, width(), 28), palette().base());
         painter.setPen(palette().text().color());
         QString caption = QStringLiteral("网格 %1 mil · Y 向上").arg(m_grid);
+        if (!m_path.isEmpty()) caption += QStringLiteral(" · 预览 %1 段（Enter 提交）").arg(m_path.size()-1);
         if (m_hover) caption += QStringLiteral(" · (%1, %2)").arg(m_hover->x()).arg(m_hover->y());
         if (!m_hits.isEmpty()) caption += QStringLiteral(" · 清单第 %1 项 · 命中 %2 项 · 位移 (%3, %4)")
             .arg(m_hits.first()+1).arg(m_hits.size()).arg(m_delta.x()).arg(m_delta.y());
@@ -355,6 +389,13 @@ protected:
             return;
         }
         if (m_panStart || event->button() != Qt::LeftButton || event->position().y() < 28) return;
+        if (m_continuous) {
+            if (!m_view.boardRect().contains(event->position())) return;
+            const auto p = boardPoint(event->position().toPoint());
+            if (m_path.size() < 513 && (m_path.isEmpty() || m_path.last().point != p)) m_path.append({p,m_layer});
+            update();
+            return;
+        }
         if (m_outlineTool) {
             const auto p = boardPoint(event->position().toPoint());
             if (p.x() < 0 || p.y() < 0 || p.x() > m_document.width || p.y() > m_document.height) return;
@@ -381,6 +422,8 @@ private:
     }
     void cancelDrag() { m_dragStart.reset(); m_delta = {}; update(); }
     void clearSelection() { m_hits.clear(); cancelDrag(); }
+    bool m_continuous = false;
+    QList<StudioVertex> m_path;
     bool m_outlineTool = false;
     QList<QPoint> m_corners;
     bool m_selecting = false;
@@ -614,6 +657,12 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tool->addItem(QStringLiteral("库元件"));
     tool->addItem(QStringLiteral("自由板框"));
     tool->addItem(QStringLiteral("禁布区"));
+    tool->addItem(QStringLiteral("连续布线"));
+    connect(m_canvas, &StudioCanvas::polylineRequested, this, [=](const QList<StudioVertex>& path) {
+        QString error;
+        if (m_session.addPolyline(path, m_trackWidth->value(), diameter->value(), drill->value(), &error)) refresh();
+        else m_status->setText(error);
+    });
     connect(m_canvas, &StudioCanvas::outlineRequested, this, [this](const QList<QPoint>& points) {
         QString error;
         if (m_session.setOutline(points, &error)) { refresh(); m_canvas->fit(); }
@@ -632,7 +681,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("点击锚点，填写文字并选择丝印或铜层。系统字体仅近似显示。"),
             QStringLiteral("点击落点后选择 LIB 文件、目录槽、锚点引脚和位号。"),
             QStringLiteral("点选 3–128 个顶点，Enter 或点击首点闭合，Backspace 退点。"),
-            QStringLiteral("点击对角两点放置全信号层禁布矩形。")};
+            QStringLiteral("点击对角两点放置全信号层禁布矩形。"),
+            QStringLiteral("水平、垂直或 45°；换层自动加孔。Backspace 退点，Enter 提交。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不继承主窗口的板图或网表。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -692,7 +742,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         m_start.reset();
         m_canvas->setOutlineTool(tool->currentIndex() == 12);
         m_canvas->setSelecting(tool->currentIndex() == 7);
-        m_canvas->setRouting(tool->currentIndex() == 5, grid->currentData().toInt());
+        m_canvas->setRouting(tool->currentIndex() == 5, grid->currentData().toInt(), tool->currentIndex() == 14);
         refresh();
     };
     for (auto* choice : {tool, grid, m_layer}) connect(choice, &QComboBox::currentIndexChanged, this, changeTool);

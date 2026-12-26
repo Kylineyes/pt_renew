@@ -15,6 +15,11 @@ namespace pt {
 constexpr bool signalLayer(int layer) { return layer >= 1 && layer <= 6; }
 constexpr int overlayFor(int layer) { return layer == 1 ? 7 : layer == 6 ? 8 : 0; }
 
+struct StudioVertex {
+    QPoint point;
+    int layer;
+};
+
 struct StudioItem {
     QPoint start, end;
     quint64 id = 0;
@@ -141,6 +146,7 @@ public:
     bool addArc(StudioArc arc, QString* error = nullptr);
     bool addPad(StudioHole pad, QString* error = nullptr);
     bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
+    bool addPolyline(const QList<StudioVertex>& path, int width, int diameter, int drill, QString* error = nullptr);
     bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool addZone(QPoint a, QPoint b, int layer, QString* error = nullptr);
     bool moveItem(qsizetype row, quint64 expectedRevision, QPoint delta, QString* error = nullptr);
