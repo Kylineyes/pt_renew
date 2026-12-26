@@ -1,6 +1,7 @@
 #include "ui/StudioDialog.h"
 #include "ui/StudioViewport.h"
 #include "geometry/BoardGeometry.h"
+#include "ui/BoardRenderer.h"
 #include <QWheelEvent>
 #include "application/Version.h"
 
@@ -160,6 +161,16 @@ protected:
             }
         }
         for (const auto& part : m_document.parts) {
+            if (part.definition) {
+                const auto geometry = part.placed();
+                painter.save();
+                painter.setWorldTransform(boardTransform);
+                drawBoard(painter, geometry, {m_layer, m_layer == 1 ? 7 : 8, 13});
+                painter.restore();
+                painter.setPen(QColor(220, 225, 232));
+                painter.drawText(map(part.origin) + QPointF(5,-8), part.designator());
+                continue;
+            }
             const auto a = map(part.origin), b = map(part.second());
             painter.setPen(QPen(QColor(202, 207, 223), 2));
             painter.drawLine(a, b);
@@ -450,17 +461,19 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tool->addItem(QStringLiteral("贴片焊盘"));
     tool->addItem(QStringLiteral("圆弧"));
     tool->addItem(QStringLiteral("文字"));
+    tool->addItem(QStringLiteral("库元件"));
     auto* help = new QLabel(this);
     help->setWordWrap(true);
     const auto updateHelp = [tool, help] {
         const QStringList hints{QStringLiteral("依次点击起点和终点。"), QStringLiteral("单击放置通孔焊盘。"),
             QStringLiteral("单击放置过孔。"), QStringLiteral("单击放置第一脚，第二脚位于右侧 300 mil。"),
-            QStringLiteral("选择位号，再单击新的第一脚位置。"), QStringLiteral("点击起点，预览先水平后垂直的路径，再点终点。不避障。"),
+            QStringLiteral("选择位号，再单击新的锚点位置。"), QStringLiteral("点击起点，预览先水平后垂直的路径，再点终点。不避障。"),
             QStringLiteral("点击两个对角放置实心铜区，不自动避让。"),
             QStringLiteral("拖动移动，E 或双击编辑，Ctrl+Tab 轮选，Delete 删除。"),
             QStringLiteral("单击放置当前层矩形贴片。切到选择工具后双击修改形状、编号和尺寸。"),
             QStringLiteral("依次点击圆心和圆周。用选择工具双击弧线设置象限。"),
-            QStringLiteral("点击锚点，填写文字并选择丝印或铜层。系统字体仅近似显示。")};
+            QStringLiteral("点击锚点，填写文字并选择丝印或铜层。系统字体仅近似显示。"),
+            QStringLiteral("点击落点后选择 LIB 文件、目录槽、锚点引脚和位号。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不关联旧板或 NET。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -476,6 +489,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     connect(m_canvas, &StudioCanvas::pointPicked, this, [=](QPoint point) {
         QString error;
+        if (tool->currentIndex() == 11) { placeLibraryPart(point); return; }
         if (tool->currentIndex() == 10) {
             const bool bottom = m_layer->currentData().toInt() == 6;
             showProperties(-1, m_session.revision(), StudioText{point, {}, 100, 0, 6, bottom ? 8 : 7, bottom});
@@ -535,7 +549,7 @@ void StudioDialog::refresh() {
     const bool added = m_session.document().parts.size() > m_parts->count();
     m_parts->clear();
     for (const auto& p : m_session.document().parts)
-        m_parts->addItem(QStringLiteral("R%1").arg(p.number), p.number);
+        m_parts->addItem(p.designator(), p.number);
     if (added) m_parts->setCurrentIndex(m_parts->count() - 1);
     else if (previous.isValid()) m_parts->setCurrentIndex(qMax(0, m_parts->findData(previous)));
     findChild<QPushButton*>(QStringLiteral("studioRotate"))->setEnabled(m_parts->count() > 0);

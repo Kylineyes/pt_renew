@@ -22,6 +22,11 @@ QList<qsizetype> StudioDocument::hits(QPointF point, int layer, double tolerance
         ++row;
     }
     for (const auto& p : parts) {
+        if (p.definition) {
+            if (p.hit(point, layer, tolerance)) rows.prepend(row);
+            ++row;
+            continue;
+        }
         const auto first = point - p.origin, second = point - p.second();
         if (std::hypot(first.x(), first.y()) <= tolerance + 40 || std::hypot(second.x(), second.y()) <= tolerance + 40
             || segmentDistance(point, p.origin, p.second()) <= tolerance) rows.prepend(row);
@@ -76,6 +81,11 @@ bool StudioSession::replaceItem(qsizetype row, quint64 expectedRevision, StudioO
         h->via = dest.via;
         dest = *h;
     } else if (const auto* p = std::get_if<StudioPart>(&value)) {
+        const auto& old = std::get<StudioPart>(*current);
+        if (p->definition != old.definition || (old.definition && (p->number != old.number || p->footprint != old.footprint))) {
+            if (error) *error = QStringLiteral("属性编辑不能替换封装定义。");
+            return false;
+        }
         candidate.parts[row - candidate.tracks.size() - candidate.holes.size()] = *p;
     } else if (auto* text = std::get_if<StudioText>(&value)) {
         auto& dest = candidate.texts[row - candidate.firstText()];
@@ -114,6 +124,7 @@ QRectF StudioDocument::itemBounds(qsizetype row) const {
     row -= holes.size();
     if (row < parts.size()) {
         const auto& p = parts.at(row);
+        if (p.definition) return p.placed().bounds();
         return expanded(p.origin, p.second(), 40);
     }
     row -= parts.size();

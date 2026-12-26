@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 #include <QRectF>
+#include "domain/BoardDocument.h"
 #include <optional>
 #include <variant>
 
@@ -32,11 +33,19 @@ struct StudioHole {
     QRectF bounds() const;
 };
 
+struct FootprintLibrary;
 struct StudioPart {
     int number;
     QPoint origin;
     int turns;
     QPoint second() const;
+    QString reference, footprint, comment;
+    std::shared_ptr<const BoardDocument> definition;
+    QString designator() const { return definition ? reference : QStringLiteral("R%1").arg(number); }
+    BoardDocument placed() const;
+    QString validateInstance(int width, int height) const;
+    QByteArray encodeInstance() const;
+    bool hit(QPointF point, int layer, double tolerance) const;
 };
 
 struct StudioZone {
@@ -99,6 +108,8 @@ enum class PartAction { Move, Rotate, Remove };
 class StudioSession final {
     int m_nextPart = 1;
 public:
+    bool placeFootprint(const FootprintLibrary& library, int slot, const QString& anchor, QPoint target,
+                        const QString& reference, const QString& comment, int turns, QString* error = nullptr);
     bool addPart(QPoint origin, QString* error = nullptr);
     bool editPart(int number, PartAction action, QPoint origin = {}, QString* error = nullptr);
     StudioSession();
