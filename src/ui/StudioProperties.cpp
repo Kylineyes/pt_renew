@@ -41,7 +41,7 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
     const auto layer = [&](int& value, bool multi = false) {
         auto* box = new QComboBox(&dialog);
         box->setObjectName(QStringLiteral("itemLayer"));
-        for (int i = 1; i <= 6; ++i) box->addItem(layerName(i), i);
+        for (int i = 1; i <= 8; ++i) box->addItem(layerName(i), i);
         if (multi) box->addItem(QStringLiteral("多层"), 13);
         box->setCurrentIndex(box->findData(value));
         form->addRow(QStringLiteral("铜层"), box);

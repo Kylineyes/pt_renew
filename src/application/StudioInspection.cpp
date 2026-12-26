@@ -40,6 +40,7 @@ StudioInspection StudioDocument::inspect() const {
         const auto label = QStringLiteral("走线 %1 · 层 %2 · %3 至 %4 · 宽 %5")
             .arg(report.items.size()+1).arg(t.layer).arg(xy(t.start), xy(t.end)).arg(t.width);
         report.items.append(label);
+        if (!signalLayer(t.layer)) continue;
         record(label, QStringLiteral("线宽"), t.width, 8);
         record(label, QStringLiteral("板边距"), edgeClearance(t.start,t.end) - t.width / 2.0, 10);
     }
@@ -78,6 +79,11 @@ StudioInspection StudioDocument::inspect() const {
         hole(name + QStringLiteral("-2 ") + xy(p.second()), p.second(), 80, 30);
     }
     for (const auto& z : zones) {
+        if (z.layer == 7 || z.layer == 8) {
+            report.items.append(QStringLiteral("丝印矩形 %1 · 层 %2 · %3 至 %4")
+                .arg(report.items.size()+1).arg(z.layer).arg(xy(z.low),xy(z.high)));
+            continue;
+        }
         if (z.layer == 12) {
             report.items.append(QStringLiteral("禁布区 %1 · 全信号层 · %2 至 %3")
                 .arg(report.items.size()+1).arg(xy(z.low), xy(z.high)));
@@ -92,6 +98,7 @@ StudioInspection StudioDocument::inspect() const {
         const auto label = QStringLiteral("圆弧 %1 · 层 %2 · 圆心 %3 · 半径 %4 · 象限掩码 %5 · 宽 %6")
             .arg(report.items.size()+1).arg(a.layer).arg(xy(a.center)).arg(a.radius).arg(a.quadrants).arg(a.width);
         report.items.append(label);
+        if (a.layer == 7 || a.layer == 8) continue;
         const auto box = a.bounds();
         record(label, QStringLiteral("线宽"), a.width, 8);
         record(label, QStringLiteral("板边距"), edgeClearance(box), 10);

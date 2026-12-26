@@ -15,7 +15,7 @@ QList<qsizetype> StudioDocument::hits(QPointF point, int layer, double tolerance
     QList<qsizetype> rows;
     qsizetype row = 0;
     for (const auto& t : tracks) {
-        if (t.layer == layer && segmentDistance(point, t.start, t.end) <= tolerance + t.width / 2.0)
+        if (visibleArtwork(t.layer,layer) && segmentDistance(point, t.start, t.end) <= tolerance + t.width / 2.0)
             rows.prepend(row);
         ++row;
     }
@@ -36,11 +36,11 @@ QList<qsizetype> StudioDocument::hits(QPointF point, int layer, double tolerance
     }
     for (qsizetype i = zones.size(); i-- > 0;) {
         const auto& z = zones.at(i);
-        if ((z.layer == layer || z.layer == 12) && expanded(z.low, z.high, tolerance).contains(point)) rows.append(row + i);
+        if ((visibleArtwork(z.layer,layer) || z.layer == 12) && expanded(z.low, z.high, tolerance).contains(point)) rows.append(row + i);
     }
     for (qsizetype i = 0; i < arcs.size(); ++i) {
         const auto& a = arcs.at(i);
-        if ((a.layer == 13 || a.layer == layer) && arcHit(a.arc(), point, tolerance)) rows.prepend(firstArc() + i);
+        if ((a.layer == 13 || visibleArtwork(a.layer,layer)) && arcHit(a.arc(), point, tolerance)) rows.prepend(firstArc() + i);
     }
     for (qsizetype i = 0; i < texts.size(); ++i) {
         const auto& text = texts.at(i);

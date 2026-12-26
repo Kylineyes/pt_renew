@@ -48,6 +48,7 @@ QString StudioDocument::validateKeepouts() const {
     for (const auto& zone : zones) if (zone.layer == 12) forbidden.append(QRectF(zone.low, zone.high));
     if (forbidden.isEmpty()) return {};
     for (const auto& line : tracks) {
+        if (!signalLayer(line.layer)) continue;
         const auto r = line.width / 2.0;
         const auto bounds = QRectF(line.start,line.end).normalized().adjusted(-r,-r,r,r);
         for (const auto& box : std::as_const(forbidden)) {
@@ -62,7 +63,8 @@ QString StudioDocument::validateKeepouts() const {
     }
     const auto firstZone = firstArc() - zones.size();
     for (qsizetype row = tracks.size(); row < firstText() + texts.size(); ++row) {
-        if (row >= firstZone && row < firstArc() && zones.at(row-firstZone).layer == 12) continue;
+        if (row >= firstZone && row < firstArc() && !signalLayer(zones.at(row-firstZone).layer)) continue;
+        if (row >= firstArc() && row < firstText() && (arcs.at(row-firstArc()).layer == 7 || arcs.at(row-firstArc()).layer == 8)) continue;
         if (row >= firstText() && !signalLayer(texts.at(row-firstText()).layer)) continue;
         const auto bounds = itemBounds(row);
         for (const auto& box : std::as_const(forbidden)) {

@@ -190,13 +190,13 @@ protected:
                 painter.restore();
                 continue;
             }
-            if (z.layer != m_layer) continue;
+            if (!visibleArtwork(z.layer,m_layer)) continue;
             auto color = layerColor(z.layer);
             color.setAlpha(175);
             painter.fillRect(QRectF(map(z.low), map(z.high)).normalized(), color);
         }
         for (const auto& track : m_document.tracks) {
-            if (track.layer != m_layer) continue;
+            if (!visibleArtwork(track.layer,m_layer)) continue;
             painter.setPen(QPen(layerColor(track.layer), qMax<qreal>(2, track.width * scale)));
             painter.drawLine(map(track.start), map(track.end));
         }
@@ -249,7 +249,7 @@ protected:
             ring(part.second(), 80, 30, QColor(250, 216, 117));
         }
         for (const auto& a : m_document.arcs) {
-            if (a.layer != 13 && a.layer != m_layer) continue;
+            if (a.layer != 13 && !visibleArtwork(a.layer,m_layer)) continue;
             const auto color = a.layer == 13 ? QColor(246, 187, 91) : layerColor(a.layer);
             painter.setPen(QPen(color, qMax(2.0, a.width * scale), Qt::SolidLine, Qt::RoundCap));
             painter.drawPath(boardTransform.map(arcCenterline(a.arc())));
@@ -545,6 +545,23 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     remove->setObjectName(QStringLiteral("studioRemove"));
     params->addWidget(rotate);
     params->addWidget(remove);
+    auto* explode = new QPushButton(QStringLiteral("拆散"),this);
+    explode->setObjectName(QStringLiteral("studioExplode"));
+    params->addWidget(explode);
+    connect(explode,&QPushButton::clicked,this,[this] {
+        const auto revision=m_session.revision();
+        const int number=m_parts->currentData().toInt();
+        if (m_network->netlist()) { m_status->setText(QStringLiteral("请先移除项目网表，再拆散元件。")); return; }
+        QMessageBox confirm(QMessageBox::Warning,QStringLiteral("拆散元件"),QStringLiteral("将 %1 拆成自由图元，移除位号和备注，保留引脚与轮廓层。")
+            .arg(m_parts->currentText()),QMessageBox::Yes|QMessageBox::Cancel,this);
+        confirm.button(QMessageBox::Yes)->setText(QStringLiteral("拆散"));
+        confirm.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+        confirm.setDefaultButton(QMessageBox::Cancel);
+        if (confirm.exec()!=QMessageBox::Yes || revision!=m_session.revision() || m_network->netlist()) return;
+        QString error;
+        if (m_session.explodePart(number,&error)) { m_start.reset(); refresh(); }
+        else m_status->setText(error);
+    });
     const auto editPart = [this](PartAction action) {
         m_start.reset();
         QString error;
@@ -943,6 +960,7 @@ void StudioDialog::refresh() {
     if (added) m_parts->setCurrentIndex(m_parts->count() - 1);
     else if (previous.isValid()) m_parts->setCurrentIndex(qMax(0, m_parts->findData(previous)));
     findChild<QPushButton*>(QStringLiteral("studioRotate"))->setEnabled(m_parts->count() > 0);
+    findChild<QPushButton*>(QStringLiteral("studioExplode"))->setEnabled(m_parts->count() > 0);
     findChild<QPushButton*>(QStringLiteral("studioRemove"))->setEnabled(m_parts->count() > 0);
     m_width->setValue(m_session.document().width);
     m_height->setValue(m_session.document().height);
