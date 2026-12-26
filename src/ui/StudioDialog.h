@@ -41,6 +41,8 @@ private:
     void saveCurrent();
     void saveAs();
     void openProject();
+    void externalPlane(QRectF area);
+    int m_planeGrid = 100, m_planeWidth = 20;
     void cleanRoutes();
     void autoRoute();
     void improvePlacement();

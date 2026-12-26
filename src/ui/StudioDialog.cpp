@@ -1119,6 +1119,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tool->addItem(QStringLiteral("块操作"));
     tool->addItem(QStringLiteral("插入块"));
     tool->addItem(QStringLiteral("模板焊盘"));
+    tool->addItem(QStringLiteral("外部平面（网格铺铜）"));
     auto* profiles = new QPushButton(QStringLiteral("焊盘模板"),this);
     profiles->setObjectName(QStringLiteral("studioProfiles"));
     footer->addWidget(profiles);
@@ -1172,7 +1173,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("选择圆角半径，依次点击起点和终点。红色折线表示半径不可用。"),
             QStringLiteral("选择两个对角，操作完整在框内或框外的图元。"),
             QStringLiteral("点击插入块的左下角，然后选择 .ptblock 文件。"),
-            QStringLiteral("单击放置当前焊盘模板。先点“焊盘模板”收录或载入。")};
+            QStringLiteral("单击放置当前焊盘模板。先点“焊盘模板”收录或载入。"),
+            QStringLiteral("单击两对角指定网格铺铜范围，再选择网络、间距和线宽。仅限当前信号层。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不继承主窗口的板图或网表。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -1227,6 +1229,14 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     connect(m_canvas, &StudioCanvas::pointPicked, this, [=](QPoint point) {
         QString error;
+        if (tool->currentIndex() == 19) {
+            if (!m_start) { m_start = point; refresh(); return; }
+            const auto area = QRectF(*m_start,point).normalized();
+            m_start.reset();
+            refresh();
+            externalPlane(area);
+            return;
+        }
         if (tool->currentIndex() == 18) {
             if (!m_profiles.entries().contains(m_profileName)) { m_status->setText(QStringLiteral("请先选择焊盘模板。")); return; }
             auto pad=m_profiles.entries().value(m_profileName);
@@ -1299,7 +1309,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(m_canvas, &StudioCanvas::deleteRequested, this, &StudioDialog::deleteItem);
     const auto changeTool = [=] {
         m_start.reset();
-        m_canvas->setBlockTool(tool->currentIndex() == 16);
+        m_canvas->setBlockTool(tool->currentIndex() == 16 || tool->currentIndex() == 19);
         m_canvas->setOutlineTool(tool->currentIndex() == 12);
         m_canvas->setSelecting(tool->currentIndex() == 7);
         m_canvas->setRouting(tool->currentIndex() == 5 || tool->currentIndex() == 15, grid->currentData().toInt(), tool->currentIndex() == 14);
