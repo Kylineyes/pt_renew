@@ -12,8 +12,13 @@
 namespace pt {
 
 void StudioDialog::editItem(qsizetype row, quint64 revision) {
-    auto object = m_session.document().item(row);
-    if (!object || revision != m_session.revision()) return;
+    const auto selected = m_session.document().item(row);
+    if (!selected || revision != m_session.revision()) return;
+    showProperties(row, revision, *selected);
+}
+
+void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject value) {
+    auto* object = &value;
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("studioProperties"));
     dialog.setWindowTitle(QStringLiteral("编辑图元 · mil"));
@@ -46,12 +51,12 @@ void StudioDialog::editItem(qsizetype row, quint64 revision) {
         auto* field = number(title, name, value, low, high);
         connect(field, &QSpinBox::valueChanged, &dialog, [&value](int v) { value = v; });
     };
-    if (auto* t = std::get_if<StudioItem>(&*object)) {
-        position(QStringLiteral("起点"), t->start);
-        position(QStringLiteral("终点"), t->end, true);
-        integer(QStringLiteral("线宽"), "itemWidth", t->width, 1, 200);
-        layer(t->layer);
-    } else if (auto* h = std::get_if<StudioHole>(&*object)) {
+    if (auto* track = std::get_if<StudioItem>(object)) {
+        position(QStringLiteral("起点"), track->start);
+        position(QStringLiteral("终点"), track->end, true);
+        integer(QStringLiteral("线宽"), "itemWidth", track->width, 1, 200);
+        layer(track->layer);
+    } else if (auto* h = std::get_if<StudioHole>(object)) {
         position(h->via ? QStringLiteral("过孔中心") : QStringLiteral("焊盘中心"), h->center);
         if (h->via) {
             integer(QStringLiteral("外径"), "itemDiameter", h->diameter, 2, 400);
@@ -97,7 +102,7 @@ void StudioDialog::editItem(qsizetype row, quint64 revision) {
             for (auto* field : {x,y,drill}) connect(field, &QSpinBox::valueChanged, &dialog, sync);
             connect(side, &QComboBox::currentIndexChanged, &dialog, sync);
         }
-    } else if (auto* p = std::get_if<StudioPart>(&*object)) {
+    } else if (auto* p = std::get_if<StudioPart>(object)) {
         position(QStringLiteral("第一脚"), p->origin);
         integer(QStringLiteral("电阻编号 R"), "itemNumber", p->number, 1, 999999);
         auto* angle = new QComboBox(&dialog);
@@ -105,7 +110,37 @@ void StudioDialog::editItem(qsizetype row, quint64 revision) {
         angle->setCurrentIndex(p->turns);
         form->addRow(QStringLiteral("转角"), angle);
         connect(angle, &QComboBox::currentIndexChanged, &dialog, [p](int index) { p->turns = index; });
-    } else if (auto* a = std::get_if<StudioArc>(&*object)) {
+    } else if (auto* t = std::get_if<StudioText>(object)) {
+        dialog.setWindowTitle(row < 0 ? QStringLiteral("放置文字 · mil") : QStringLiteral("编辑文字 · mil"));
+        auto* edit = new QLineEdit(t->value, &dialog);
+        edit->setObjectName(QStringLiteral("textValue"));
+        edit->setPlaceholderText(QStringLiteral("1–32 个可打印 ASCII 字符"));
+        form->addRow(QStringLiteral("正文"), edit);
+        connect(edit, &QLineEdit::textChanged, &dialog, [t](const QString& v) { t->value = v; });
+        position(QStringLiteral("锚点"), t->position);
+        integer(QStringLiteral("字高"), "textHeight", t->height, 1, 1000);
+        integer(QStringLiteral("线宽"), "itemWidth", t->stroke, 1, 200);
+        auto* side = new QComboBox(&dialog);
+        side->setObjectName(QStringLiteral("textLayer"));
+        side->addItem(QStringLiteral("顶层丝印"), 7);
+        side->addItem(QStringLiteral("底层丝印"), 8);
+        side->addItem(QStringLiteral("顶层铜"), 1);
+        side->addItem(QStringLiteral("底层铜"), 6);
+        side->setCurrentIndex(side->findData(t->layer));
+        form->addRow(QStringLiteral("图层"), side);
+        connect(side, &QComboBox::currentIndexChanged, &dialog, [side,t] { t->layer = side->currentData().toInt(); });
+        auto* angle = new QComboBox(&dialog);
+        angle->setObjectName(QStringLiteral("textAngle"));
+        angle->addItems({QStringLiteral("0°"),QStringLiteral("90°"),QStringLiteral("180°"),QStringLiteral("270°")});
+        angle->setCurrentIndex(t->direction);
+        form->addRow(QStringLiteral("转角"), angle);
+        connect(angle, &QComboBox::currentIndexChanged, &dialog, [t](int i) { t->direction = i; });
+        auto* mirror = new QCheckBox(QStringLiteral("水平镜像"), &dialog);
+        mirror->setObjectName(QStringLiteral("textMirror"));
+        mirror->setChecked(t->mirrored);
+        form->addRow(mirror);
+        connect(mirror, &QCheckBox::toggled, &dialog, [t](bool on) { t->mirrored = on; });
+    } else if (auto* a = std::get_if<StudioArc>(object)) {
         position(QStringLiteral("圆心"), a->center);
         integer(QStringLiteral("半径"), "arcRadius", a->radius, 1, 50000);
         integer(QStringLiteral("线宽"), "itemWidth", a->width, 1, 200);
@@ -121,7 +156,7 @@ void StudioDialog::editItem(qsizetype row, quint64 revision) {
                 else a->quadrants &= ~(1 << i);
             });
         }
-    } else if (auto* z = std::get_if<StudioZone>(&*object)) {
+    } else if (auto* z = std::get_if<StudioZone>(object)) {
         position(QStringLiteral("左下角"), z->low);
         position(QStringLiteral("右上角"), z->high, true);
         layer(z->layer);
@@ -135,7 +170,10 @@ void StudioDialog::editItem(qsizetype row, quint64 revision) {
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
         QString error;
-        if (m_session.replaceItem(row, revision, *object, &error)) dialog.accept();
+        if (revision != m_session.revision()) { dialog.reject(); return; }
+        const bool accepted = row < 0 ? m_session.addText(std::get<StudioText>(*object), &error)
+                                      : m_session.replaceItem(row, revision, *object, &error);
+        if (accepted) dialog.accept();
         else message->setText(error);
     });
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

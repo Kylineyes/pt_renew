@@ -173,6 +173,25 @@ protected:
             painter.setPen(QPen(color, qMax(2.0, a.width * scale), Qt::SolidLine, Qt::RoundCap));
             painter.drawPath(boardTransform.map(arcCenterline(a.arc())));
         }
+        for (const auto& text : m_document.texts) {
+            if (!text.visibleOn(m_layer)) continue;
+            QPainterPath glyphs;
+            glyphs.addText(QPointF(), boardTextFont(), text.value);
+            const auto ink = glyphs.boundingRect();
+            if (ink.isEmpty()) continue;
+            painter.save();
+            painter.translate(map(text.position));
+            painter.scale(text.mirrored ? -scale : scale, -scale);
+            painter.rotate(text.direction * 90);
+            QTransform normalize;
+            normalize.scale(text.advance() / ink.width(), -text.height / ink.height());
+            normalize.translate(-ink.left(), -ink.bottom());
+            const auto color = text.layer >= 7 ? QColor(238, 232, 203) : text.layer == 1 ? QColor(225,95,72) : QColor(82,158,239);
+            painter.setPen(QPen(color, text.stroke, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.setBrush(color);
+            painter.drawPath(normalize.map(glyphs));
+            painter.restore();
+        }
         if (m_start) {
             painter.setPen(QPen(QColor(255, 220, 77), 2, Qt::DashLine));
             painter.drawEllipse(map(*m_start), 5, 5);
@@ -430,6 +449,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tool->addItem(QStringLiteral("选择 / 移动"));
     tool->addItem(QStringLiteral("贴片焊盘"));
     tool->addItem(QStringLiteral("圆弧"));
+    tool->addItem(QStringLiteral("文字"));
     auto* help = new QLabel(this);
     help->setWordWrap(true);
     const auto updateHelp = [tool, help] {
@@ -439,7 +459,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("点击两个对角放置实心铜区，不自动避让。"),
             QStringLiteral("拖动移动，E 或双击编辑，Ctrl+Tab 轮选，Delete 删除。"),
             QStringLiteral("单击放置当前层矩形贴片。切到选择工具后双击修改形状、编号和尺寸。"),
-            QStringLiteral("依次点击圆心和圆周。用选择工具双击弧线设置象限。")};
+            QStringLiteral("依次点击圆心和圆周。用选择工具双击弧线设置象限。"),
+            QStringLiteral("点击锚点，填写文字并选择丝印或铜层。系统字体仅近似显示。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不关联旧板或 NET。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -455,6 +476,11 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     connect(m_canvas, &StudioCanvas::pointPicked, this, [=](QPoint point) {
         QString error;
+        if (tool->currentIndex() == 10) {
+            const bool bottom = m_layer->currentData().toInt() == 6;
+            showProperties(-1, m_session.revision(), StudioText{point, {}, 100, 0, 6, bottom ? 8 : 7, bottom});
+            return;
+        }
         if (tool->currentIndex() == 9) {
             if (!m_start) { m_start = point; refresh(); return; }
             const int radius = qRound(QLineF(*m_start, point).length());
@@ -522,7 +548,8 @@ void StudioDialog::refresh() {
         .arg(m_session.revision()).arg(m_session.dirty() ? QStringLiteral("未保存") : QStringLiteral("无未保存修改")));
     m_status->setText(m_status->text() + QStringLiteral(" · 焊盘与过孔 %1 · 铜区 %2")
         .arg(m_session.document().holes.size()).arg(m_session.document().zones.size()));
-    m_status->setText(m_status->text() + QStringLiteral(" · 圆弧 %1").arg(m_session.document().arcs.size()));
+    m_status->setText(m_status->text() + QStringLiteral(" · 圆弧 %1 · 文字 %2")
+        .arg(m_session.document().arcs.size()).arg(m_session.document().texts.size()));
     findChild<QPushButton*>(QStringLiteral("studioUndo"))->setEnabled(m_session.canUndo());
     findChild<QPushButton*>(QStringLiteral("studioRedo"))->setEnabled(m_session.canRedo());
 }

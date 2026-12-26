@@ -25,6 +25,7 @@ private:
     void saveAs();
     void openProject();
     void editItem(qsizetype row, quint64 revision);
+    void showProperties(qsizetype row, quint64 revision, StudioObject object);
     void inspectProject();
     void updateBoardSize();
     StudioSession m_session;

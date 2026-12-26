@@ -60,9 +60,22 @@ struct StudioArc {
     Arc arc() const;
 };
 
-using StudioObject = std::variant<StudioItem, StudioHole, StudioPart, StudioZone, StudioArc>;
+struct StudioText {
+    QPoint position;
+    QString value;
+    int height = 100, direction = 0, stroke = 6, layer = 7;
+    bool mirrored = false;
+    quint64 id = 0;
+    bool visibleOn(int copper) const { return layer == copper || (layer == 7 && copper == 1) || (layer == 8 && copper == 6); }
+    double advance() const { return height * 0.65 * value.size(); }
+    QRectF bounds() const;
+};
+
+using StudioObject = std::variant<StudioItem, StudioHole, StudioPart, StudioZone, StudioArc, StudioText>;
 
 struct StudioDocument {
+    QList<StudioText> texts;
+    qsizetype firstText() const { return firstArc() + arcs.size(); }
     QList<StudioArc> arcs;
     qsizetype firstArc() const { return tracks.size() + holes.size() + parts.size() + zones.size(); }
     std::optional<StudioObject> item(qsizetype row) const;
@@ -99,6 +112,7 @@ public:
     bool canRedo() const { return m_position < m_history.size(); }
     bool resizeBoard(int width, int height, QString* error = nullptr);
     bool addTrack(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
+    bool addText(StudioText text, QString* error = nullptr);
     bool addArc(StudioArc arc, QString* error = nullptr);
     bool addPad(StudioHole pad, QString* error = nullptr);
     bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
