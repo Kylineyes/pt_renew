@@ -30,7 +30,8 @@ struct RoutePrunePlan {
     double removedMil = 0;
     std::shared_ptr<const BoardDocument> preview;
 };
-RoutePrunePlan removeRouteLoops(StudioSession session, const Netlist& nets, qsizetype net);
+enum class RoutePruneMode { Loops, Stubs };
+RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode);
 RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
 RouterResult routeStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
 }

@@ -46,7 +46,7 @@ struct Topology {
 };
 }
 
-RoutePrunePlan removeRouteLoops(StudioSession session, const Netlist& nets, qsizetype net) {
+RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode) {
     const auto fail = [](const QString& reason) { RoutePrunePlan result; result.error = reason; return result; };
     const auto board = session.snapshot();
     if (!board || net < 0 || net >= nets.nets.size()) return fail(QStringLiteral("请选择有效的网络。"));
@@ -80,8 +80,27 @@ RoutePrunePlan removeRouteLoops(StudioSession session, const Netlist& nets, qsiz
         width = t.width;
         edges.push_back({i,graph.endpoint(net,t.start,layer),graph.endpoint(net,t.end,layer),QLineF(t.start,t.end).length()});
     }
-    if (edges.empty() || edges.size() > 512 || !graph.anchored())
-        return fail(QStringLiteral("需要 1–512 段端点清楚、没有悬空支路的走线。"));
+    if (edges.empty() || edges.size() > 512) return fail(QStringLiteral("需要 1–512 段单层等宽走线。"));
+    if (mode == RoutePruneMode::Loops && !graph.anchored()) return fail(QStringLiteral("请先检查悬空支路。"));
+    if (mode == RoutePruneMode::Stubs) {
+        const auto shapes = copperShapes(*board);
+        for (const auto& edge : edges) {
+            const auto& t = doc.tracks.at(edge.row);
+            const CopperShape line{CopperKind::Track,{PrimitiveKind::Track,first+edge.row},layer,{t.start,t.end},width/2.0,false};
+            for (const auto& other : shapes) {
+                if (other.id == line.id || ownership.owner(other.id) != net) continue;
+                if (other.kind == CopperKind::Pad) {
+                    const auto center = board->pads.at(other.id.index).center;
+                    if (center == t.start || center == t.end) continue;
+                } else if (other.kind == CopperKind::Track) {
+                    const auto& line2 = board->tracks.at(other.id.index);
+                    if (line2.start == t.start || line2.end == t.start || line2.start == t.end || line2.end == t.end) continue;
+                }
+                if (line.bounds().intersects(other.bounds()) && copperGap(line,other) <= 0)
+                    return fail(QStringLiteral("存在非端点接触或引脚未对中，不能可靠剪除支路。"));
+            }
+        }
+    }
     std::stable_sort(edges.begin(),edges.end(),[](const Edge& a,const Edge& b) { return a.length < b.length; });
     const auto drop = [&](Edge& edge) {
         edge.remove = true;
@@ -90,8 +109,8 @@ RoutePrunePlan removeRouteLoops(StudioSession session, const Netlist& nets, qsiz
     };
     for (auto& edge : edges) {
         const auto a = graph.root(edge.a), b = graph.root(edge.b);
-        if (a == b) drop(edge);
-        else graph.parents.emplace(a,b);
+        if (a != b) graph.parents.emplace(a,b);
+        else if (mode == RoutePruneMode::Loops) drop(edge);
     }
     const auto root = graph.root(*graph.pins.begin());
     for (const auto& pin : graph.pins)
@@ -112,7 +131,8 @@ RoutePrunePlan removeRouteLoops(StudioSession session, const Netlist& nets, qsiz
         result.rows.append(edge.row);
         result.removedMil += edge.length;
     }
-    if (result.rows.isEmpty()) return fail(QStringLiteral("未找到可去除的回路。"));
+    if (result.rows.isEmpty()) return fail(mode == RoutePruneMode::Loops ? QStringLiteral("未找到可去除的回路。")
+        : QStringLiteral("没有可剪除的悬空支路。"));
     std::sort(result.rows.begin(),result.rows.end());
     QString error;
     if (!session.editBlock(result.rows,session.revision(),BlockAction::Remove,{},1,&error)) return fail(error);

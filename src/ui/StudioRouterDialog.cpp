@@ -21,8 +21,12 @@ void StudioDialog::pruneNetwork() {
     if (!board || !net || net->nets.isEmpty()) { m_status->setText(QStringLiteral("请先载入项目网表。")); return; }
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("routePrune"));
-    dialog.setWindowTitle(QStringLiteral("网络回路 · 仅限等宽单层端点图"));
+    dialog.setWindowTitle(QStringLiteral("网络整理 · 仅限等宽单层端点图"));
     auto* form = new QFormLayout(&dialog);
+    auto* mode = new QComboBox(&dialog);
+    mode->setObjectName(QStringLiteral("pruneMode"));
+    mode->addItems({QStringLiteral("消除回路"),QStringLiteral("剪除悬空支路")});
+    form->addRow(QStringLiteral("方式"),mode);
     auto* target = new QComboBox(&dialog);
     target->setObjectName(QStringLiteral("pruneTarget"));
     for (const auto& n : net->nets) target->addItem(n.name);
@@ -56,10 +60,10 @@ void StudioDialog::pruneNetwork() {
     form->addRow(actions);
     QFutureWatcher<RoutePrunePlan> watcher;
     RoutePrunePlan result;
-    int index = -1;
+    int index = -1, method = -1;
     const auto current = [&] {
         return board == m_netBoard && m_session.revision() == board->workingRevision
-            && net == m_network->activeFor(board.get()) && index == target->currentIndex();
+            && net == m_network->activeFor(board.get()) && index == target->currentIndex() && method == mode->currentIndex();
     };
     const auto clear = [&] {
         result = {};
@@ -68,18 +72,28 @@ void StudioDialog::pruneNetwork() {
         view->setDocument(board);
         info->clear();
     };
+    connect(mode,&QComboBox::currentIndexChanged,&dialog,[&](int i) {
+        clear();
+        warning->setText(i ? QStringLiteral("只剪除不通向引脚的悬空支路。不适用于测试点、天线、调谐或故意留出的引线。")
+                           : QStringLiteral("仅保留连接全部引脚的一棵树。不要用于有意并联、冗余供电、屏蔽或阻抗控制走线。"));
+    });
     connect(target,&QComboBox::currentIndexChanged,&dialog,clear);
     connect(calculate,&QPushButton::clicked,&dialog,[&] {
         clear();
         index = target->currentIndex();
+        method = mode->currentIndex();
+        mode->setEnabled(false);
         if (!current()) { dialog.reject(); return; }
         target->setEnabled(false);
         calculate->setEnabled(false);
         info->setText(QStringLiteral("正在检查铜归属和端点连接…"));
-        watcher.setFuture(QtConcurrent::run([session=m_session,net,index] { return removeRouteLoops(session,*net,index); }));
+        watcher.setFuture(QtConcurrent::run([session=m_session,net,index,method] {
+            return pruneSimpleRoutes(session,*net,index,method ? RoutePruneMode::Stubs : RoutePruneMode::Loops);
+        }));
     });
     connect(&watcher,&QFutureWatcher<RoutePrunePlan>::finished,&dialog,[&] {
         if (!current()) { dialog.reject(); return; }
+        mode->setEnabled(true);
         target->setEnabled(true);
         calculate->setEnabled(true);
         result = watcher.result();
