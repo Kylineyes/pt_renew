@@ -50,11 +50,11 @@ void BoardRenderIndex::draw(QPainter& painter, const QSet<int>& visible) const {
     if (m_document) drawImpl(painter,*m_document,visible);
 }
 
-void drawBoard(QPainter& painter, const BoardDocument& board, const QSet<int>& visible) {
-    BoardRenderIndex().drawImpl(painter,board,visible);
+void drawBoard(QPainter& painter, const BoardDocument& board, const QSet<int>& visible, const QHash<int,QColor>& colors) {
+    BoardRenderIndex().drawImpl(painter,board,visible,colors);
 }
 
-void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, const QSet<int>& visible) const {
+void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, const QSet<int>& visible, const QHash<int,QColor>& colors) const {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     // 只对当前视口内的图元提交绘图；图元从不创建 QWidget 子控件。
@@ -78,7 +78,7 @@ void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, c
     const bool missingFont=!board.texts.isEmpty() && !boardTextFontAvailable();
     for (int layer : boardLayerDrawOrder) {
         if (!visible.contains(layer)) continue;
-        const QColor color = layerColor(layer);
+        const QColor color = colors.value(layer,layerColor(layer));
         painter.setPen(Qt::NoPen); painter.setBrush(color);
         for (const auto& fill : board.fills) {
             if (fill.layer == layer && inView(fill.rectangle)) painter.drawRect(fill.rectangle);

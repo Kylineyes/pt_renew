@@ -12,6 +12,7 @@
 
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QFile>
 #include <QFileDialog>
@@ -71,6 +72,37 @@ public:
         pan->setObjectName(QStringLiteral("autoPan"));
         pan->setChecked(m_autoPan);
         form->addRow(pan);
+        auto colors = m_colors;
+        auto* target = new QComboBox(&dialog);
+        target->setObjectName(QStringLiteral("colorTarget"));
+        for (int i : {1,2,3,4,5,6,7,8,11,12,13}) target->addItem(layerName(i),i);
+        target->addItem(QStringLiteral("画板背景"),0);
+        target->addItem(QStringLiteral("网格"),14);
+        target->addItem(QStringLiteral("飞线"),15);
+        target->addItem(QStringLiteral("网络高亮"),16);
+        target->setCurrentIndex(target->findData(m_layer));
+        form->addRow(QStringLiteral("配色对象"),target);
+        auto* pick = new QPushButton(&dialog);
+        pick->setObjectName(QStringLiteral("colorPick"));
+        form->addRow(pick);
+        auto* reset = new QPushButton(QStringLiteral("恢复全部默认配色"),&dialog);
+        reset->setObjectName(QStringLiteral("colorsReset"));
+        form->addRow(reset);
+        const auto preview = [&] {
+            const auto color = colors.value(target->currentData().toInt());
+            QPixmap sample(30,16); sample.fill(color);
+            pick->setIcon(QIcon(sample));
+            pick->setText(QStringLiteral("选颜色 · ") + color.name());
+        };
+        connect(target,&QComboBox::currentIndexChanged,&dialog,preview);
+        connect(reset,&QPushButton::clicked,&dialog,[&] { colors = defaults(); preview(); });
+        connect(pick,&QPushButton::clicked,&dialog,[&] {
+            const auto key = target->currentData().toInt();
+            const auto color = QColorDialog::getColor(colors.value(key),&dialog,QStringLiteral("选择显示颜色"),QColorDialog::DontUseNativeDialog);
+            if (color.isValid()) colors.insert(key,color);
+            preview();
+        });
+        preview();
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,&dialog);
         buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("应用"));
         buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
@@ -78,6 +110,7 @@ public:
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         form->addRow(buttons);
         if (dialog.exec()!=QDialog::Accepted) return;
+        m_colors = colors;
         m_autoPan = pan->isChecked();
         m_cursorStyle = style->currentIndex();
         endPan();
@@ -272,12 +305,12 @@ protected:
         perimeter.moveTo(m_view.project(corners.first()));
         for (qsizetype i = 1; i < corners.size(); ++i) perimeter.lineTo(m_view.project(corners.at(i)));
         perimeter.closeSubpath();
-        painter.fillPath(perimeter, QColor(33, 38, 44));
-        painter.setPen(QPen(QColor(235, 215, 120), 1.4));
+        painter.fillPath(perimeter, layerColor(0));
+        painter.setPen(QPen(layerColor(11), 1.4));
         painter.drawPath(perimeter);
         painter.save();
         painter.setClipPath(perimeter);
-        painter.setPen(QPen(QColor(74, 80, 88), 1));
+        painter.setPen(QPen(layerColor(14), 1));
         if (scale * m_grid >= 5) {
             for (int x = 0; x <= m_document.width; x += m_grid) {
                 const auto px = board.left() + x * scale;
@@ -321,7 +354,7 @@ protected:
         boardTransform.scale(scale, -scale);
         for (const auto& h : m_document.holes) {
             if (!h.visibleOn(m_layer)) continue;
-            const QColor color = h.via ? QColor(93, 209, 180) : QColor(246, 187, 91);
+            const QColor color = layerColor(h.layer);
             painter.fillPath(boardTransform.map(padOutline(h.pad())), color);
             if (h.drill) {
                 painter.setPen(Qt::NoPen);
@@ -339,7 +372,7 @@ protected:
                 const auto geometry = part.placed();
                 painter.save();
                 painter.setWorldTransform(boardTransform);
-                drawBoard(painter, geometry, {m_layer, overlayFor(m_layer), 13});
+                drawBoard(painter, geometry, {m_layer, overlayFor(m_layer), 13},m_colors);
                 painter.restore();
                 if (m_layer == (part.flipped ? 6 : 1)) {
                     painter.setPen(QColor(220, 225, 232));
@@ -353,12 +386,12 @@ protected:
                 painter.drawLine(a, b);
                 painter.drawText((a + b) / 2 + QPointF(6, -6), QStringLiteral("R%1").arg(part.number));
             }
-            ring(part.origin, 80, 30, QColor(250, 216, 117));
-            ring(part.second(), 80, 30, QColor(250, 216, 117));
+            ring(part.origin, 80, 30, layerColor(13));
+            ring(part.second(), 80, 30, layerColor(13));
         }
         for (const auto& a : m_document.arcs) {
             if (a.layer != 13 && !visibleArtwork(a.layer,m_layer)) continue;
-            const auto color = a.layer == 13 ? QColor(246, 187, 91) : layerColor(a.layer);
+            const auto color = layerColor(a.layer);
             painter.setPen(QPen(color, qMax(2.0, a.width * scale), Qt::SolidLine, Qt::RoundCap));
             painter.drawPath(boardTransform.map(arcCenterline(a.arc())));
         }
@@ -375,7 +408,7 @@ protected:
             QTransform normalize;
             normalize.scale(text.advance() / ink.width(), -text.height / ink.height());
             normalize.translate(-ink.left(), -ink.bottom());
-            const auto color = text.layer >= 7 ? QColor(238, 232, 203) : layerColor(text.layer);
+            const auto color = layerColor(text.layer);
             painter.setPen(QPen(color, text.stroke, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter.setBrush(color);
             painter.drawPath(normalize.map(glyphs));
@@ -383,7 +416,7 @@ protected:
         }
         if (!m_airwires.isEmpty()) {
             painter.save();
-            painter.setPen(QPen(QColor(88,232,239), 1.5, Qt::DashLine));
+            painter.setPen(QPen(layerColor(15), 1.5, Qt::DashLine));
             for (const auto& wire : m_airwires)
                 painter.drawLine(m_view.project(wire.p1()), m_view.project(wire.p2()));
             painter.restore();
@@ -391,7 +424,7 @@ protected:
         if (!m_highlight.isEmpty()) {
             painter.save();
             painter.setBrush(Qt::NoBrush);
-            painter.setPen(QPen(QColor(142, 253, 141), 2));
+            painter.setPen(QPen(layerColor(16), 2));
             for (const auto& pin : m_highlight) {
                 if (pin.layer != m_layer && pin.layer != 13) continue;
                 painter.drawEllipse(m_view.project(pin.center), 4 + pin.width * scale / 2, 4 + pin.height * scale / 2);
@@ -585,6 +618,16 @@ private:
     QList<qsizetype> m_hits;
     std::optional<QPointF> m_dragStart;
     QPoint m_delta;
+    static QHash<int,QColor> defaults() {
+        QHash<int,QColor> result{{0,QColor(33,38,44)}, {14,QColor(74,80,88)},
+                                  {15,QColor(88,232,239)}, {16,QColor(142,253,141)}};
+        for (int i=1; i<=13; ++i) result.insert(i,pt::layerColor(i));
+        result.insert(11,QColor(235,215,120));
+        result.insert(13,QColor(246,187,91));
+        return result;
+    }
+    QHash<int,QColor> m_colors = defaults();
+    QColor layerColor(int layer) const { return m_colors.value(layer); }
     QTimer m_scroll;
     QPoint m_pointer;
     bool m_autoPan = false;
