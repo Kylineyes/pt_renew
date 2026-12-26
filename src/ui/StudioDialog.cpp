@@ -526,10 +526,12 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* params = new QHBoxLayout;
     params->addWidget(new QLabel(QStringLiteral("通孔外径 / 孔径 (mil)"), this));
     auto* diameter = new QSpinBox(this);
+    diameter->setObjectName(QStringLiteral("studioOuter"));
     diameter->setRange(2, 400);
     diameter->setValue(80);
     params->addWidget(diameter);
     auto* drill = new QSpinBox(this);
+    drill->setObjectName(QStringLiteral("studioHole"));
     drill->setRange(1, 399);
     drill->setValue(30);
     params->addWidget(drill);
@@ -645,6 +647,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* populate = new QPushButton(QStringLiteral("按网表排件…"),wireBar);
     populate->setObjectName(QStringLiteral("studioPopulate"));
     wireLayout->addWidget(populate);
+    auto* route = new QPushButton(QStringLiteral("自动布线…"),wireBar);
+    route->setObjectName(QStringLiteral("studioRouter"));
+    wireLayout->addWidget(route);
+    connect(route,&QPushButton::clicked,this,&StudioDialog::autoRoute);
     connect(populate, &QPushButton::clicked, this, &StudioDialog::populateFromNet);
     wireLayout->addWidget(m_wireMode);
     wireLayout->addWidget(m_wireBias);

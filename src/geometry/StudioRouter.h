@@ -1,0 +1,23 @@
+#pragma once
+
+#include "application/StudioBoard.h"
+#include "geometry/StudioClearance.h"
+#include "geometry/CopperConnectivity.h"
+
+namespace pt {
+struct RouterOptions {
+    int width = 12, step = 50, diameter = 50, drill = 20;
+    QList<int> layers{1};
+    WireBias bias = WireBias::Shortest;
+    SpacingRules spacing;
+    qsizetype net = -1, wire = -1;
+};
+struct RouterResult {
+    QList<StudioItem> tracks;
+    QList<StudioHole> vias;
+    QString error;
+    qsizetype connections = 0;
+    std::shared_ptr<const BoardDocument> preview;
+};
+RouterResult routeStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
+}
