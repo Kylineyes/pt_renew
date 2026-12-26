@@ -59,7 +59,7 @@
 
 本阶段由实际 Qt 离屏 `pt-renew.exe` 回归：顶/底层宽度线绘制、ESC 取消起点、撤销重做、两种关闭路径在取消后保留未保存内容、另存和重开；另核对父窗口文档／修订、NET 状态与实际打开后取消的 `file.save_as`，输入 SHA-256 前后相同。详见 [阶段验收记录](../verification/product/studio-v0.15.md#result)。这不表示 Windows 前景窗口或被动原生布局已验收。
 
-[项目能力概览](../../PROGRESS.md#implemented)。后续焊盘、封装、交互布线、铜区与检查仍按 EX-043 分阶段推进。
+[项目能力概览](../../PROGRESS.md#implemented)。以下为各版本引入时的边界；当前独立画板请按[使用指南](../usage.md#独立画板项目)操作。
 
 ## 独立项目的扩展记录
 
