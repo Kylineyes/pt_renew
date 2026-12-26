@@ -57,6 +57,7 @@ private:
     void manageLibrary();
     void exportProject();
     void designReport();
+    void generateNetlist();
     void inspectSpacingRules();
     void inspectProject();
     void deleteItem(qsizetype row, quint64 revision);

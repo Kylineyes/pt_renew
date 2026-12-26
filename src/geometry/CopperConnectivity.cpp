@@ -1,6 +1,7 @@
 #include "geometry/CopperConnectivity.h"
 #include <limits>
 #include "geometry/BoardGeometry.h"
+#include "io/LegacyNetlistReader.h"
 
 #include <QHash>
 #include <QElapsedTimer>
@@ -379,6 +380,76 @@ CopperNetState relation(const PinGroup& a, const PinGroup& b) {
     if (a.possible != b.possible) return CopperNetState::Separated;
     return CopperNetState::Indeterminate;
 }
+}
+
+CopperNetlistDraft deriveCopperNetlist(const BoardDocument& board, const CopperAnalysisLimits& limits) {
+    const auto fail = [](const QString& reason) { return CopperNetlistDraft{{}, reason}; };
+    const auto printable = [](const QString& value) {
+        return value.size() <= 255 && std::all_of(value.cbegin(), value.cend(), [](QChar ch) {
+            return ch.unicode() >= 32 && ch.unicode() <= 126;
+        });
+    };
+    QByteArray bytes;
+    QSet<QString> names;
+    for (const auto& part : board.components) {
+        if (part.designator.isEmpty() || names.contains(part.designator) || part.designator.contains(' ')
+            || !printable(part.designator) || !printable(part.footprint) || !printable(part.comment))
+            return fail(QStringLiteral("元件标号重复或声明无法用受支持的 ASCII 网表表示。"));
+        names.insert(part.designator);
+        bytes += "[\r\n" + part.designator.toLatin1() + "\r\n" + part.footprint.toLatin1() + "\r\n"
+            + part.comment.toLatin1() + "\r\n]\r\n";
+    }
+    // 探针只列举全部元件引脚，不把同一声明当成铜连接。
+    Netlist probe;
+    Net terminals;
+    terminals.name = QStringLiteral("BOARD");
+    for (const auto& pad : board.pads) {
+        const auto owner = pad.source.component;
+        if (owner == -1) continue;
+        if (owner < 0 || owner >= board.components.size() || pad.name.isEmpty() || pad.name.contains(' '))
+            return fail(QStringLiteral("存在无效引脚名或元件归属。"));
+        const auto token = board.components.at(owner).designator + '-' + pad.name;
+        if (!printable(token)) return fail(QStringLiteral("引脚标识超长或不是可打印 ASCII。"));
+        terminals.nodes.append({token});
+    }
+    probe.nets.append(terminals);
+    QList<PinGroup> pins;
+    if (const auto reason = collectPins(board, probe, limits, pins); !reason.isEmpty()) return fail(reason);
+    QHash<qsizetype, qsizetype> possibleOwners, groupIds;
+    QList<QList<qsizetype>> groups;
+    for (const auto& pin : pins) {
+        if (possibleOwners.value(pin.possible, pin.definite) != pin.definite)
+            return fail(QStringLiteral("不同引脚组之间存在相切或不确定接触，不能可靠生成网表。"));
+        possibleOwners.insert(pin.possible, pin.definite);
+        if (!groupIds.contains(pin.definite)) {
+            groupIds.insert(pin.definite, groups.size());
+            groups.emplaceBack();
+        }
+        groups[groupIds.value(pin.definite)].append(pin.pad);
+    }
+    CopperNetlistDraft draft;
+    QList<QList<qsizetype>> expected;
+    for (const auto& group : groups) {
+        if (group.size() == 1) { ++draft.isolatedPins; continue; }
+        expected.append(group);
+        bytes += "(\r\nCOPPER_" + QByteArray::number(++draft.nets) + "\r\n";
+        for (const auto index : group) {
+            const auto& pad = board.pads.at(index);
+            bytes += board.components.at(pad.source.component).designator.toLatin1() + '-' + pad.name.toLatin1() + "\r\n";
+            ++draft.connectedPins;
+        }
+        bytes += ")\r\n";
+    }
+    if (!draft.nets) return fail(QStringLiteral("没有明确连通两个或更多元件引脚的铜组。"));
+    const auto read = LegacyNetlistReader::parse(bytes);
+    if (!read.succeeded()) return fail(read.error);
+    const auto mapped = mapNetlist(*read.netlist, &board);
+    if (!mapped.diagnostics.isEmpty() || mapped.nets.size() != expected.size() || mapped.resolved != draft.connectedPins)
+        return fail(QStringLiteral("生成的网表重读后与板图声明不一致。"));
+    for (qsizetype i = 0; i < expected.size(); ++i)
+        if (mapped.nets.at(i).uniquePads != expected.at(i)) return fail(QStringLiteral("重读后引脚分组不一致。"));
+    draft.bytes = bytes;
+    return draft;
 }
 
 AirwirePlan planAirwires(const BoardDocument& board, const Netlist& netlist, WireBias bias) {

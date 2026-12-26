@@ -57,6 +57,13 @@ struct CopperAnalysisLimits {
 // 用内接/外接多边形建立两个接触图；边界接触只进入“可能图”，避免近似误报通过。
 CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,
                             const CopperAnalysisLimits& limits={});
+struct CopperNetlistDraft {
+    QByteArray bytes;
+    QString error;
+    qsizetype nets = 0, connectedPins = 0, isolatedPins = 0;
+};
+CopperNetlistDraft deriveCopperNetlist(const BoardDocument& board, const CopperAnalysisLimits& limits = {});
+
 struct ComponentCopperImpact {
     QString error;
     qsizetype declaredPads = 0;

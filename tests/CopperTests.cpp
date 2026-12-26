@@ -85,6 +85,48 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void reverseCopperNetlist() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1400}));
+        QVERIFY(pt::deriveCopperNetlist(*s.snapshot()).bytes.isEmpty());
+        QVERIFY(s.addTrack({500,500},{500,950},12,1));
+        QVERIFY(s.addTrack({500,950},{500,1400},12,6));
+        QVERIFY(pt::deriveCopperNetlist(*s.snapshot()).bytes.isEmpty());
+        QVERIFY(s.addHole({500,950},80,30,true));
+        const auto one = pt::deriveCopperNetlist(*s.snapshot());
+        QVERIFY2(one.error.isEmpty(),qPrintable(one.error));
+        QCOMPARE(one.nets,1);
+        QCOMPARE(one.isolatedPins,2);
+        QCOMPARE(one.connectedPins,2);
+        QVERIFY(one.bytes.endsWith("(\r\nCOPPER_1\r\nR1-1\r\nR2-1\r\n)\r\n"));
+        QVERIFY(s.addTrack({800,500},{800,1400},12,2));
+        const auto snapshot = s.snapshot();
+        const auto two = pt::deriveCopperNetlist(*snapshot);
+        QCOMPARE(two.nets,2);
+        QCOMPARE(two.isolatedPins,0);
+        QCOMPARE(two.bytes,pt::deriveCopperNetlist(*snapshot).bytes);
+        const auto read = pt::LegacyNetlistReader::parse(two.bytes);
+        QVERIFY(read.succeeded());
+        QCOMPARE(read.netlist->components.size(),2);
+        QCOMPARE(pt::mapNetlist(*read.netlist,snapshot.get()).resolved,4);
+        QVERIFY(pt::deriveCopperNetlist(*snapshot,{1,1,1000}).bytes.isEmpty());
+        auto bad = *snapshot;
+        bad.pads[0].name = bad.pads[1].name;
+        QVERIFY(pt::deriveCopperNetlist(bad).bytes.isEmpty());
+        bad = *snapshot;
+        bad.components[0].comment = "bad\ntext";
+        QVERIFY(pt::deriveCopperNetlist(bad).bytes.isEmpty());
+        bad = *snapshot;
+        bad.pads[0].shape = 3;
+        QVERIFY(pt::deriveCopperNetlist(bad).bytes.isEmpty());
+        bad = *snapshot;
+        bad.pads.append({{880,1400},80,80,1,30,0,13,"3",{0,1}});
+        const auto uncertain = pt::deriveCopperNetlist(bad);
+        QVERIFY(uncertain.bytes.isEmpty());
+        QVERIFY2(uncertain.error.contains(QStringLiteral("不确定")),qPrintable(uncertain.error));
+    }
+
     void twoLayerMaze() {
         auto pcb=pt::StudioDocument{}.encode();
         QByteArray parts;
