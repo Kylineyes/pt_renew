@@ -1,6 +1,8 @@
 #include "application/StudioBoard.h"
 
 #include "geometry/PrimitiveHit.h"
+#include <QHash>
+#include <QSet>
 
 namespace pt {
 namespace {
@@ -134,6 +136,51 @@ QRectF StudioDocument::itemBounds(qsizetype row) const {
     row -= arcs.size();
     if (row < texts.size()) return texts.at(row).bounds();
     return {};
+}
+
+QString StudioSession::followPins(StudioDocument& candidate) const {
+    if (candidate.parts.size() != m_document.parts.size() || candidate.tracks.isEmpty()
+        || candidate.parts.constData() == m_document.parts.constData()) return {};
+    const auto pins = [](const StudioPart& part) {
+        if (part.definition) return part.placed().pads;
+        return QList<Pad>{{part.origin,80,80,1,30,0,13,QStringLiteral("1"),{}},
+                          {part.second(),80,80,1,30,0,13,QStringLiteral("2"),{}}};
+    };
+    using Key = QPair<QPoint,int>;
+    QHash<Key,QPair<QPoint,int>> targets;
+    QSet<Key> ambiguous, changed;
+    auto insert = [&](QPoint from, int layer, QPoint to, int targetLayer) {
+        for (int l = 1; l <= 6; ++l) {
+            if (layer != 13 && layer != l) continue;
+            const Key key{from,l};
+            if (from != to || layer != targetLayer) changed.insert(key);
+            if (targets.contains(key)) ambiguous.insert(key);
+            targets.insert(key,{to,targetLayer});
+        }
+    };
+    for (const auto& h : m_document.holes) insert(h.center,h.layer,h.center,h.layer);
+    for (qsizetype i = 0; i < candidate.parts.size(); ++i) {
+        const auto before = pins(m_document.parts.at(i)), after = pins(candidate.parts.at(i));
+        if (before.size() != after.size()) return QStringLiteral("元件引脚集合发生变化，不能自动拖线。");
+        for (qsizetype j = 0; j < before.size(); ++j) {
+            const auto& p = before.at(j);
+            const auto& q = after.at(j);
+            if (p.name != q.name) return QStringLiteral("引脚次序变化，不能自动拖线。");
+            insert(p.center.toPoint(),p.layer,q.center.toPoint(),q.layer);
+        }
+    }
+    for (auto& line : candidate.tracks) {
+        for (auto* endpoint : {&line.start,&line.end}) {
+            const Key key{*endpoint,line.layer};
+            if (!changed.contains(key)) continue;
+            const auto it = targets.constFind(key);
+            if (it == targets.cend()) continue;
+            if (ambiguous.contains(key)) return QStringLiteral("走线端点有多个同心焊盘或过孔，不能确认跟随对象。");
+            if (it->second != 13 && it->second != line.layer) return QStringLiteral("翻面会让端点离开原铜层，请先处理走线。");
+            *endpoint = it->first;
+        }
+    }
+    return candidate.validate();
 }
 
 bool StudioSession::moveItem(qsizetype row, quint64 expectedRevision, QPoint delta, QString* error) {

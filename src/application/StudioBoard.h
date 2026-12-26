@@ -124,8 +124,11 @@ struct StudioDocument {
 enum class PartAction { Move, Rotate, Remove };
 
 class StudioSession final {
+    bool m_dragPins = false;
+    QString followPins(StudioDocument& candidate) const;
     int m_nextPart = 1;
 public:
+    void setDragPins(bool enabled) { m_dragPins = enabled; }
     bool placeFootprint(const FootprintLibrary& library, int slot, const QString& anchor, QPoint target,
                         const QString& reference, const QString& comment, int turns, QString* error = nullptr);
     bool populate(const Netlist& net, const FootprintLibrary& library, int clearance, int grid, QString* error = nullptr);
