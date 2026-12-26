@@ -1,6 +1,7 @@
 #include "ui/StudioDialog.h"
 #include "io/NewFile.h"
 #include "io/StudioOutput.h"
+#include "ui/BoardRenderer.h"
 #include <QComboBox>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -21,7 +22,13 @@ void StudioDialog::exportProject() {
     type->setObjectName(QStringLiteral("exportType"));
     type->addItem(QStringLiteral("NC 钻孔 · 显式十进制"),QStringLiteral("drl"));
     type->addItem(QStringLiteral("钻孔刀具表"),QStringLiteral("csv"));
+    type->addItem(QStringLiteral("Gerber · 单层正片"),QStringLiteral("gbr"));
     form->addRow(QStringLiteral("格式"),type);
+    auto* layer = new QComboBox(&dialog);
+    layer->setObjectName(QStringLiteral("exportLayer"));
+    for (int i : {1,2,3,4,5,6,7,8,11,12}) layer->addItem(layerName(i),i);
+    layer->setCurrentIndex(layer->findData(m_layer->currentData()));
+    form->addRow(QStringLiteral("输出层"),layer);
     auto* unit = new QComboBox(&dialog);
     unit->setObjectName(QStringLiteral("exportUnit"));
     unit->addItems({QStringLiteral("毫米"),QStringLiteral("英寸")});
@@ -42,13 +49,16 @@ void StudioDialog::exportProject() {
     form->addRow(save);
     StudioOutput output;
     const auto preview = [&] {
-        output = drillOutput(*board,unit->currentIndex()==0,type->currentIndex()==1);
+        const bool gerber = type->currentData() == QStringLiteral("gbr");
+        layer->setEnabled(gerber);
+        output = gerber ? gerberOutput(*board,layer->currentData().toInt(),unit->currentIndex()==0)
+                        : drillOutput(*board,unit->currentIndex()==0,type->currentIndex()==1);
         summary->setText(output.error.isEmpty() ? output.summary : output.error);
         text->setPlainText(QString::fromUtf8(output.bytes.left(65536)));
         if (output.bytes.size()>65536) text->appendPlainText(QStringLiteral("…仅预览前 64 KiB"));
         save->setEnabled(output.error.isEmpty() && !output.bytes.isEmpty());
     };
-    for (auto* choice : {type,unit}) connect(choice,&QComboBox::currentIndexChanged,&dialog,preview);
+    for (auto* choice : {type,unit,layer}) connect(choice,&QComboBox::currentIndexChanged,&dialog,preview);
     connect(save,&QPushButton::clicked,&dialog,[&] {
         const auto extension=type->currentData().toString();
         const auto bytes=output.bytes;

@@ -90,6 +90,31 @@ private slots:
         QVERIFY(!s.document().encode().contains("NETDEF"));
     }
 
+    void positiveGerberLayers() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({100,100},{1100,100},12,1));
+        QVERIFY(s.addHole({100,600},50,20,true));
+        QVERIFY(s.addPad({{1000,600},100,0,false,0,50,2,6}));
+        QVERIFY(s.addZone({500,800},{601,851},1));
+        QVERIFY(s.addArc({{1000,1000},100,1,12,1}));
+        const auto board=s.snapshot();
+        const auto top=pt::gerberOutput(*board,1,true);
+        QVERIFY(top.bytes.contains("%FSLAX46Y46*%\r\n%MOMM*%"));
+        QVERIFY(top.bytes.contains("R,2.565400X1.295400*%"));
+        QVERIFY(top.bytes.contains("X13982700Y20967700D03*"));
+        QVERIFY(top.bytes.contains("X2540000Y2540000D02*\r\nX27940000Y2540000D01*"));
+        QVERIFY(top.bytes.contains("X25400000Y27940000I-2540000J0D01*"));
+        QCOMPARE(top.bytes.count("D03*"),2);
+        auto bottom=pt::gerberOutput(*board,6,false);
+        QVERIFY(bottom.bytes.contains("R,0.100000X0.050000*%"));
+        QCOMPARE(bottom.bytes.count("D03*"),2);
+        QVERIFY(!bottom.bytes.contains("D01*"));
+        QCOMPARE(pt::gerberOutput(*board,11,true).bytes.count("D01*"),4);
+        QVERIFY(pt::gerberOutput(*board,9,true).bytes.isEmpty());
+        QVERIFY(s.addText({{100,100},QStringLiteral("A"),60,0,8,1}));
+        QVERIFY(pt::gerberOutput(*s.snapshot(),1,true).bytes.isEmpty());
+    }
+
     void drillCoordinates() {
         pt::StudioSession s;
         QVERIFY(pt::drillOutput(*s.snapshot(),true,false).bytes.isEmpty());
