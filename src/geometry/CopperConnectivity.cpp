@@ -24,6 +24,7 @@ struct Element {
     int layers=0;
     qsizetype pad=-1;
     bool bandApplied=false;
+    double centerlineMil=0;
 };
 struct DisjointSet {
     explicit DisjointSet(qsizetype count):parent(count) { std::iota(parent.begin(),parent.end(),qsizetype(0)); }
@@ -141,8 +142,13 @@ struct PinGroup {
     qsizetype pad, net, definite, possible;
 };
 
+struct LineTotals {
+    QHash<qsizetype, double> length;
+    QHash<qsizetype, qsizetype> definiteCount, possibleCount;
+};
+
 CopperAnalysis analyzeCopperImpl(const BoardDocument& board, const Netlist& netlist,
-                                 const CopperAnalysisLimits& limits, QList<PinGroup>* pins) {
+                                 const CopperAnalysisLimits& limits, QList<PinGroup>* pins, LineTotals* lines = nullptr) {
     CopperAnalysis result;QElapsedTimer timer;timer.start();
     QList<Element> elements;QHash<qsizetype,qsizetype> padElements;
     QSet<QString> unsupported;
@@ -176,6 +182,14 @@ CopperAnalysis analyzeCopperImpl(const BoardDocument& board, const Netlist& netl
         if (item.inside.isEmpty() || item.outside.isEmpty()) { unknown(QStringLiteral("铜图元没有可验证的正面积轮廓。"),primitive);return; }
         item.bounds=item.outside.boundingRect().adjusted(-numericalBand,-numericalBand,numericalBand,numericalBand);
         if (item.pad>=0) padElements.insert(item.pad,elements.size());
+        if (lines && primitive.kind == PrimitiveKind::Track) {
+            const auto& track = board.tracks.at(primitive.index);
+            const auto delta = track.end - track.start;
+            item.centerlineMil = std::hypot(delta.x(),delta.y());
+        } else if (lines && primitive.kind == PrimitiveKind::Arc) {
+            // 每个弧元素只对应一个已启用的象限。
+            item.centerlineMil = board.arcs.at(primitive.index).radius * std::acos(-1.0) / 2;
+        }
         if (primitive.kind==PrimitiveKind::Pad || primitive.kind==PrimitiveKind::Via)
             result.modeledPadsAndVias.append(primitive);
         elements.append(std::move(item));
@@ -293,6 +307,16 @@ CopperAnalysis analyzeCopperImpl(const BoardDocument& board, const Netlist& netl
         }
     }
     if (!result.limitReached && result.pairChecks>0) contactTimeExceeded();
+    if (lines && result.coverageComplete) {
+        for (qsizetype i = 0; i < elements.size(); ++i) {
+            const double length = elements.at(i).centerlineMil;
+            if (!length) continue;
+            const auto root = definite.find(i);
+            lines->length[root] += length;
+            ++lines->definiteCount[root];
+            ++lines->possibleCount[possible.find(i)];
+        }
+    }
     const auto mapping=mapNetlist(netlist,&board);
     struct AssignedPad { qsizetype index,definiteRoot; QString net; };
     using Groups=QHash<qsizetype,QList<AssignedPad>>;
@@ -454,8 +478,10 @@ CopperNetlistDraft deriveCopperNetlist(const BoardDocument& board, const CopperA
 
 AirwirePlan planAirwires(const BoardDocument& board, const Netlist& netlist, WireBias bias) {
     QList<PinGroup> pins;
-    const auto analysis = analyzeCopperImpl(board,netlist,{},&pins);
+    LineTotals lines;
+    const auto analysis = analyzeCopperImpl(board,netlist,{},&pins,&lines);
     AirwirePlan plan;
+    plan.lengths.resize(netlist.nets.size());
     if (!analysis.coverageComplete || analysis.limitReached) {
         plan.error = QStringLiteral("铜模型覆盖不全，飞线暂停；请查看铜分析。");
         return plan;
@@ -473,6 +499,20 @@ AirwirePlan planAirwires(const BoardDocument& board, const Netlist& netlist, Wir
             || item.definiteGroups != item.possibleGroups || count > 2048) {
             ++plan.skipped;
             continue;
+        }
+        auto& length = plan.lengths[net];
+        length.airwireMil = 0;
+        length.copperMil = 0;
+        QSet<qsizetype> counted;
+        for (qsizetype i = first; i < begin; ++i) {
+            const auto& pin = pins.at(i);
+            if (counted.contains(pin.definite)) continue;
+            counted.insert(pin.definite);
+            if (lines.definiteCount.value(pin.definite) != lines.possibleCount.value(pin.possible)) {
+                length.copperMil.reset();
+                break;
+            }
+            *length.copperMil += lines.length.value(pin.definite);
         }
         if (item.state == CopperNetState::Connected || count < 2) continue;
         // 已连通的整组引脚同时加入树，组内不再画飞线。
@@ -498,10 +538,38 @@ AirwirePlan planAirwires(const BoardDocument& board, const Netlist& netlist, Wir
             for (qsizetype i = 0; i < count; ++i)
                 if (!used.at(i) && (chosen < 0 || best.at(i) < best.at(chosen))) chosen = i;
             if (chosen < 0) break;
-            plan.edges.append({pins.at(first+parent.at(chosen)).pad, pins.at(first+chosen).pad, net});
+            const auto a = pins.at(first+parent.at(chosen)).pad;
+            const auto b = pins.at(first+chosen).pad;
+            const auto delta = board.pads.at(a).center - board.pads.at(b).center;
+            *length.airwireMil += std::hypot(delta.x(), delta.y());
+            plan.edges.append({a,b,net});
         }
     }
     return plan;
+}
+
+QString networkLengthsText(const Netlist& netlist, const AirwirePlan& plan) {
+    if (!plan.error.isEmpty()) return plan.error;
+    if (netlist.nets.size() != plan.lengths.size()) return QStringLiteral("网表与计算结果不一致。");
+    const auto format = [](std::optional<double> mil) {
+        if (!mil) return QStringLiteral("未判定");
+        return QStringLiteral("%1 mil (%2 mm)").arg(*mil,0,'f',2).arg(*mil * 0.0254,0,'f',4);
+    };
+    double copper = 0, air = 0;
+    qsizetype copperCount = 0, airCount = 0;
+    QStringList rows;
+    for (qsizetype i = 0; i < plan.lengths.size(); ++i) {
+        const auto& length = plan.lengths.at(i);
+        if (length.copperMil) { copper += *length.copperMil; ++copperCount; }
+        if (length.airwireMil) { air += *length.airwireMil; ++airCount; }
+        rows << QStringLiteral("%1：已布 %2；剩余飞线 %3").arg(netlist.nets.at(i).name, format(length.copperMil), format(length.airwireMil));
+    }
+    const auto total = [&](qsizetype count, double sum) {
+        return QStringLiteral("%1（%2/%3 网）").arg(count ? format(sum) : QStringLiteral("未判定")).arg(count).arg(plan.lengths.size());
+    };
+    return QStringLiteral("已布小计 %1\n剩余飞线小计 %2\n\n已布按明确连接引脚的铜组累计直线与弧中心线，包含支路和重叠记录，不计过孔深度、焊盘和填充。\n"
+        "飞线按当前偏好的连接树取直线距离，不受显示筛选影响。未判定项不参与小计。两者不相加，不代表电气延迟或实际布通所需长度。\n\n")
+        .arg(total(copperCount,copper),total(airCount,air)) + rows.join('\n');
 }
 
 CopperAnalysis analyzeCopper(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits) {

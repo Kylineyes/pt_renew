@@ -85,6 +85,36 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void lineAndAirwireLengths() {
+        auto b = board();
+        const auto nets = netlist();
+        auto plan = pt::planAirwires(b,nets);
+        QCOMPARE(plan.lengths.size(),1);
+        QCOMPARE(plan.lengths.first().airwireMil.value_or(-1),200.0);
+        QCOMPARE(plan.lengths.first().copperMil.value_or(-1),0.0);
+        b.tracks.append({{0,0},{30,40},10,1});
+        b.tracks.append({{0,0},{200,0},10,6});
+        b.tracks.append({{500,500},{600,500},10,1});
+        plan = pt::planAirwires(b,nets);
+        QCOMPARE(plan.lengths.first().copperMil.value_or(-1),50.0);
+        QCOMPARE(plan.lengths.first().airwireMil.value_or(-1),200.0);
+        b.tracks.append({{0,0},{200,0},10,1});
+        b.arcs.append({{100,0},100,1,10,1});
+        plan = pt::planAirwires(b,nets);
+        QVERIFY(std::abs(plan.lengths.first().copperMil.value_or(-1) - (250 + 50*std::acos(-1.0))) < 1e-8);
+        QCOMPARE(plan.lengths.first().airwireMil.value_or(-1),0.0);
+        QVERIFY(pt::networkLengthsText(nets,plan).contains("407.08 mil"));
+        b.tracks.append({{225,0},{300,0},10,1});
+        plan = pt::planAirwires(b,nets);
+        QVERIFY(!plan.lengths.first().copperMil);
+        QCOMPARE(plan.lengths.first().airwireMil.value_or(-1),0.0);
+        b.pads[0].name = "missing";
+        plan = pt::planAirwires(b,nets);
+        QVERIFY(!plan.lengths.first().airwireMil);
+        QVERIFY(!plan.lengths.first().copperMil);
+        QVERIFY(pt::networkLengthsText(nets,plan).contains(QStringLiteral("未判定（0/1 网）")));
+    }
+
     void reverseCopperNetlist() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
