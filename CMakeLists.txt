@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PtRenew VERSION 0.28.4 LANGUAGES CXX)
+project(PtRenew VERSION 0.29.0 LANGUAGES CXX)
 option(PT_RENEW_RELEASE_BUILD "构建固定能力范围的 Windows 发行候选" OFF)
 option(PT_RENEW_TRACK_CREATION "开放规范简单板的新建、单段与折线放置、端点编辑、换层、分段与框选编辑" ON)
 if(PT_RENEW_RELEASE_BUILD)
@@ -89,6 +89,8 @@ add_library(pt_geometry STATIC
     src/geometry/EndpointSnapIndex.h
     src/geometry/EndpointSnapIndex.cpp
     src/geometry/StudioClearance.cpp
+    src/geometry/StudioRouter.cpp
+    src/geometry/StudioRouter.h
     src/geometry/StudioClearance.h
     src/geometry/CopperConnectivity.h
     src/geometry/CopperConnectivity.cpp
@@ -102,6 +104,7 @@ add_library(pt_ui STATIC
     src/ui/StudioBlockDialog.cpp
     src/ui/StudioProperties.cpp
     src/ui/StudioReport.cpp
+    src/ui/StudioRouterDialog.cpp
     src/io/NewFile.h
     src/ui/StudioLibraryDialog.cpp
     src/ui/BoardCanvas.cpp

@@ -508,6 +508,24 @@ bool StudioSession::addPad(StudioHole pad, QString* error) {
     return true;
 }
 
+bool StudioSession::appendRouting(quint64 expectedRevision, const QList<StudioItem>& tracks, const QList<StudioHole>& vias, QString* error) {
+    if (expectedRevision != revision() || tracks.isEmpty()) {
+        if (error) *error = QStringLiteral("没有新走线或候选修订已过期。");
+        return false;
+    }
+    auto candidate = m_document;
+    auto id = m_nextId;
+    for (auto t : tracks) { t.id = id++; candidate.tracks.append(t); }
+    for (auto v : vias) {
+        if (!v.via) { if (error) *error = QStringLiteral("候选含非过孔对象。"); return false; }
+        v.id = id++;
+        candidate.holes.append(v);
+    }
+    if (!commit(std::move(candidate),error,false)) return false;
+    m_nextId = id;
+    return true;
+}
+
 bool StudioSession::addPolyline(const QList<StudioVertex>& path, int width, int diameter, int drill, QString* error) {
     auto fail = [error](const QString& reason) { if (error) *error = reason; return false; };
     if (path.size() < 2 || path.size() > 513) return fail(QStringLiteral("连续布线需 1–512 段。"));

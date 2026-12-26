@@ -26,6 +26,7 @@ private:
     void refresh();
     void saveAs();
     void openProject();
+    void autoRoute();
     void populateFromNet();
     void placeLibraryPart(QPoint point);
     int m_repeatCount = 1;

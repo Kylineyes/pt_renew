@@ -1,5 +1,6 @@
 #include "geometry/CopperConnectivity.h"
 #include "geometry/StudioClearance.h"
+#include "geometry/StudioRouter.h"
 #include "application/StudioBoard.h"
 #include "io/NewFile.h"
 #include "application/BoardEditSession.h"
@@ -84,6 +85,58 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void twoLayerMaze() {
+        auto pcb=pt::StudioDocument{}.encode();
+        QByteArray parts;
+        for (int i=0;i<4;++i) {
+            const auto p=QByteArray::number(i%2?2400:500)+' '+QByteArray::number(i/2?1500:500);
+            parts+="COMP\r\nU"+QByteArray::number(i+1)+"\r\nSMD\r\nC\r\n"+(p+" 11 0 1 7\r\n").repeated(2)+p+" 2 2 2\r\nCP\r\n"+p+" 80 80 2 0 0 1\r\n1\r\nENDCOMP\r\n";
+        }
+        pcb.replace("ENDPCB",parts+"FF\r\n1400 0 1600 2000 1\r\nENDPCB");
+        pt::StudioSession session;
+        QVERIFY(session.load(pcb));
+        auto net = pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n(\nB\nU3-1\nU4-1\n)\n");
+        QVERIFY(net.succeeded());
+        pt::RouterOptions options;
+        QVERIFY(!pt::routeStudio(session,*net.netlist,options).preview);
+        options.layers={1,6};
+        const auto result=pt::routeStudio(session,*net.netlist,options);
+        QVERIFY2(result.preview,qPrintable(result.error));
+        QCOMPARE(result.connections,2);
+        QCOMPARE(result.vias.size(),4);
+        QVERIFY(session.appendRouting(session.revision(),result.tracks,result.vias));
+        QVERIFY(pt::planAirwires(*session.snapshot(),*net.netlist).edges.isEmpty());
+        QVERIFY(session.undo());
+        QCOMPARE(session.document().encode(),pcb);
+    }
+
+    void routeAroundBox() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({300,1000}));
+        QVERIFY(s.addPart({2400,1000}));
+        QVERIFY(s.addZone({1200,650},{1800,1350},12));
+        const auto net=pt::LegacyNetlistReader::parse("(\nSIG\nR1-2\nR2-1\n)\n");
+        QVERIFY(net.succeeded());
+        pt::RouterOptions options;
+        const auto before=s.document().encode();
+        const auto plan=pt::routeStudio(s,*net.netlist,options);
+        QVERIFY2(plan.preview,qPrintable(plan.error));
+        QVERIFY(plan.tracks.size()>=3);
+        QCOMPARE(plan.connections,1);
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.appendRouting(s.revision(),plan.tracks,plan.vias));
+        QCOMPARE(pt::analyzeCopper(*s.snapshot(),*net.netlist).nets.first().state,pt::CopperNetState::Connected);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.addZone({1400,0},{1500,2000},12));
+        QVERIFY(!pt::routeStudio(s,*net.netlist,options).preview);
+        QVERIFY(s.undo());
+        options.layers={1,6}; options.wire=0;
+        QVERIFY(pt::routeStudio(s,*net.netlist,options).preview);
+        options.net=1;
+        QVERIFY(!pt::routeStudio(s,*net.netlist,options).preview);
+    }
+
     void projectReport() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));

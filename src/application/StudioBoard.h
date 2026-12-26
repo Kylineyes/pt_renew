@@ -158,6 +158,7 @@ public:
     bool addArc(StudioArc arc, QString* error = nullptr);
     bool addPad(StudioHole pad, QString* error = nullptr);
     bool addHole(QPoint center, int diameter, int drill, bool via, QString* error = nullptr);
+    bool appendRouting(quint64 expectedRevision, const QList<StudioItem>& tracks, const QList<StudioHole>& vias, QString* error = nullptr);
     bool addPolyline(const QList<StudioVertex>& path, int width, int diameter, int drill, QString* error = nullptr);
     bool addRoundedRoute(QPoint start, QPoint end, int radius, int width, int layer, QString* error = nullptr);
     bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);

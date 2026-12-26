@@ -1,6 +1,6 @@
 # PT Renew
 
-**v0.20.0-alpha 独立画板（源码）**：按 Ctrl+Alt+B [新建项目](docs/usage.md#独立画板项目)，可画双层走线，放置通孔焊盘、过孔和双引脚电阻，添加矩形铜区并检查几何规则。只另存新文件，不改旧工作板或库。源码标签不含 Windows 附件。
+**独立画板（源码）**：按 Ctrl+Alt+B [新建项目](docs/usage.md#独立画板项目)，可编辑六个信号层和多边形板框，放置受支持的 LIB 元件，按外部 NET 排件、生成飞线、预览自动布线并输出检查报告。旧工作板与新项目相互隔离。源码标签不含 Windows 附件。
 
 **主窗口自由走线与 [0.14 自由走线编辑候选](docs/releases/v0.14.0-alpha.md)**：在规范简单板上按 F3，勾选[连续折线](docs/usage.md#polyline)，可依次画出水平、垂直或 45° 的自由走线。画布 Backspace 退一点，提交后 Ctrl+Z 一次撤销整条。不检查网络或避障。
 
@@ -24,7 +24,7 @@
 | main 和 dev 源码 | 已载入自由走线（FT）的整数整线移动、删除、撤销重做、保存点及另存全新 PCB | 不覆盖原件或已有目标，Ctrl+S 未开放；[48 项窗口验收](docs/releases/v0.12.0-alpha-verification.md#gui-matrix)对应固定编辑候选 |
 | main 和 dev 受限新增 | 符合[源文件条件](docs/reference/editing/track-placement-ui.md#restricted-product-candidate)的简单板可新增 12 mil 顶层／底层自由走线 | 未随只读包发布，不适用于含 NETDEF 的板；见[操作指南](docs/usage.md)和[验收边界](docs/topics/editing.md) |
 
-文字与部分轮廓为近似显示，旧格式覆盖受限。网络引脚映射与铜几何接触各有独立边界；当前不提供完整 DRC、断短路确认、自动布线、任意封装放置或生产输出。
+文字与部分轮廓为近似显示，旧格式覆盖受限。网络引脚映射与铜几何接触各有独立边界；当前不提供完整 DRC、生产级断短路确认、任意封装放置或制造放行。
 
 ## 开始使用
 
