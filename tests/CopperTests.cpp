@@ -158,6 +158,31 @@ private slots:
         QVERIFY2(uncertain.error.contains(QStringLiteral("不确定")),qPrintable(uncertain.error));
     }
 
+    void pruneEndpointStubs() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        pt::Netlist net;
+        net.nets.append({"SIG",{{"R1-1"},{"R2-1"}}});
+        QVERIFY(s.addTrack({500,500},{500,1000},12,1));
+        QVERIFY(s.addTrack({500,1000},{500,1500},12,1));
+        QVERIFY(s.addTrack({500,1000},{900,1000},12,1));
+        QVERIFY(s.addTrack({900,1000},{900,1200},12,1));
+        QVERIFY(s.addTrack({500,1000},{200,1000},12,1));
+        const auto bytes = s.document().encode();
+        const auto plan = pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Stubs);
+        QVERIFY2(plan.preview,qPrintable(plan.error));
+        QCOMPARE(plan.rows,QList<qsizetype>({2,3,4}));
+        QCOMPARE(plan.removedMil,900.0);
+        QVERIFY(s.editBlock(plan.rows,s.revision(),pt::BlockAction::Remove,{},1));
+        QCOMPARE(s.document().tracks.size(),2);
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Stubs).preview);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),bytes);
+        QVERIFY(s.addTrack({500,700},{300,700},12,1));
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Stubs).preview);
+    }
+
     void pruneEndpointLoop() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
@@ -165,12 +190,12 @@ private slots:
         QVERIFY(s.addTrack({500,500},{500,1500},12,1));
         pt::Netlist net;
         net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
-        QVERIFY(!pt::removeRouteLoops(s,net,0).preview);
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Loops).preview);
         QVERIFY(s.addTrack({500,500},{200,500},12,1));
         QVERIFY(s.addTrack({200,500},{200,1500},12,1));
         QVERIFY(s.addTrack({200,1500},{500,1500},12,1));
         const auto bytes = s.document().encode();
-        const auto result = pt::removeRouteLoops(s,net,0);
+        const auto result = pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Loops);
         QVERIFY2(result.preview,qPrintable(result.error));
         QCOMPARE(result.removedMil,1600.0);
         QCOMPARE(result.rows,QList<qsizetype>({1,2,3}));
@@ -179,10 +204,10 @@ private slots:
         QVERIFY(s.undo());
         QCOMPARE(s.document().encode(),bytes);
         QVERIFY(s.addTrack({200,500},{100,500},12,1));
-        QVERIFY(!pt::removeRouteLoops(s,net,0).preview);
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Loops).preview);
         QVERIFY(s.undo());
         QVERIFY(s.addHole({200,1000},80,30,true));
-        QVERIFY(!pt::removeRouteLoops(s,net,0).preview);
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Loops).preview);
     }
 
     void ripupRouteTransaction() {
