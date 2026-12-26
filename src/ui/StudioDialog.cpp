@@ -31,13 +31,20 @@ public:
         m_start = start;
         update();
     }
+    void setRouting(bool routing, int grid) {
+        m_routing = routing;
+        m_grid = grid;
+        m_hover.reset();
+        update();
+    }
     QPoint boardPoint(QPoint point) const {
         const auto area = boardArea();
         const qreal scale = qMin(area.width() / m_document.width, area.height() / m_document.height);
         if (scale <= 0) return {};
         const auto topLeft = area.center() - QPointF(m_document.width * scale, m_document.height * scale) / 2.0;
-        return {qBound(0, qRound((point.x() - topLeft.x()) / scale / 100.0) * 100, m_document.width),
-                qBound(0, qRound((topLeft.y() + m_document.height * scale - point.y()) / scale / 100.0) * 100, m_document.height)};
+        const QPoint raw(qRound((point.x() - topLeft.x()) / scale),
+                         qRound(m_document.height - (point.y() - topLeft.y()) / scale));
+        return m_document.snap(raw, m_layer, m_routing ? qBound(5, qRound(9 / scale), 60) : -1, m_grid);
     }
 signals:
     void pointPicked(QPoint point);
@@ -65,12 +72,12 @@ protected:
         painter.save();
         painter.setClipRect(board);
         painter.setPen(QPen(QColor(74, 80, 88), 1));
-        if (scale * 100 >= 8) {
-            for (int x = 0; x <= m_document.width; x += 100) {
+        if (scale * m_grid >= 5) {
+            for (int x = 0; x <= m_document.width; x += m_grid) {
                 const auto px = board.left() + x * scale;
                 painter.drawLine(QPointF(px, board.top()), QPointF(px, board.bottom()));
             }
-            for (int y = 0; y <= m_document.height; y += 100) {
+            for (int y = 0; y <= m_document.height; y += m_grid) {
                 const auto py = board.bottom() - y * scale;
                 painter.drawLine(QPointF(board.left(), py), QPointF(board.right(), py));
             }
@@ -102,11 +109,20 @@ protected:
         if (m_start) {
             painter.setPen(QPen(QColor(255, 220, 77), 2, Qt::DashLine));
             painter.drawEllipse(map(*m_start), 5, 5);
+            if (m_routing && m_hover) {
+                const auto corner = map({m_hover->x(), m_start->y()});
+                painter.drawLine(map(*m_start), corner);
+                painter.drawLine(corner, map(*m_hover));
+            }
         }
         painter.restore();
         painter.setPen(QColor(220, 225, 232));
         painter.drawText(board.adjusted(8, 6, -8, -6), Qt::AlignLeft | Qt::AlignTop,
-            QStringLiteral("独立画板 · 100 mil 网格 · %1 × %2 mil · Y 向上").arg(m_document.width).arg(m_document.height));
+            QStringLiteral("网格 %1 mil · Y 向上").arg(m_grid) + (m_hover ? QStringLiteral(" · (%1, %2)").arg(m_hover->x()).arg(m_hover->y()) : QString()));
+    }
+    void mouseMoveEvent(QMouseEvent* event) override {
+        m_hover = boardPoint(event->position().toPoint());
+        update();
     }
     void mousePressEvent(QMouseEvent* event) override {
         if (event->button() != Qt::LeftButton || m_document.width <= 0 || m_document.height <= 0) return;
@@ -115,8 +131,9 @@ protected:
 private:
     QRectF boardArea() const { return QRectF(rect()).adjusted(24, 30, -24, -24); }
     StudioDocument m_document;
-    int m_layer = 1;
-    std::optional<QPoint> m_start;
+    int m_layer = 1, m_grid = 100;
+    bool m_routing = false;
+    std::optional<QPoint> m_start, m_hover;
 };
 
 StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
@@ -182,6 +199,11 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     };
     connect(rotate, &QPushButton::clicked, this, [editPart] { editPart(PartAction::Rotate); });
     connect(remove, &QPushButton::clicked, this, [editPart] { editPart(PartAction::Remove); });
+    tool->addItem(QStringLiteral("直角布线"));
+    auto* grid = new QComboBox(this);
+    grid->setObjectName(QStringLiteral("studioGrid"));
+    for (const int g : {100, 50, 25}) grid->addItem(QStringLiteral("网格 %1 mil").arg(g), g);
+    params->addWidget(grid);
     params->addStretch();
     layout->addLayout(params);
     auto* layerLabel = new QLabel(QStringLiteral("铜层"), this);
@@ -230,9 +252,11 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     connect(m_canvas, &StudioCanvas::pointPicked, this, [=](QPoint point) {
         QString error;
-        if (tool->currentIndex() == 0) {
+        if (tool->currentIndex() == 0 || tool->currentIndex() == 5) {
             if (!m_start) { m_start = point; refresh(); return; }
-            m_session.addTrack(*m_start, point, m_trackWidth->value(), m_layer->currentData().toInt(), &error);
+            const auto layer = m_layer->currentData().toInt();
+            if (tool->currentIndex() == 5) m_session.addRoute(*m_start, point, m_trackWidth->value(), layer, &error);
+            else m_session.addTrack(*m_start, point, m_trackWidth->value(), layer, &error);
         } else if (tool->currentIndex() == 3) {
             m_session.addPart(point, &error);
         } else if (tool->currentIndex() == 4) {
@@ -244,15 +268,16 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         refresh();
         if (!error.isEmpty()) m_status->setText(error);
     });
-    connect(tool, &QComboBox::currentIndexChanged, this, [this] {
+    const auto changeTool = [=] {
         m_start.reset();
+        m_canvas->setRouting(tool->currentIndex() == 5, grid->currentData().toInt());
         refresh();
-    });
-    connect(m_layer, &QComboBox::currentIndexChanged, this, [this] { refresh(); });
+    };
+    for (auto* choice : {tool, grid, m_layer}) connect(choice, &QComboBox::currentIndexChanged, this, changeTool);
     connect(m_trackWidth, &QSpinBox::valueChanged, this, [this] { refresh(); });
     connect(resize, &QPushButton::clicked, this, &StudioDialog::updateBoardSize);
-    connect(undo, &QPushButton::clicked, this, [this] { m_session.undo(); refresh(); });
-    connect(redo, &QPushButton::clicked, this, [this] { m_session.redo(); refresh(); });
+    connect(undo, &QPushButton::clicked, this, [this] { m_start.reset(); m_session.undo(); refresh(); });
+    connect(redo, &QPushButton::clicked, this, [this] { m_start.reset(); m_session.redo(); refresh(); });
     connect(save, &QPushButton::clicked, this, &StudioDialog::saveAs);
     connect(open, &QPushButton::clicked, this, &StudioDialog::openProject);
     connect(close, &QPushButton::clicked, this, &StudioDialog::reject);
