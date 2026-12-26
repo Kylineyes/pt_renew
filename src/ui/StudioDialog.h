@@ -36,6 +36,7 @@ private:
     void editItem(qsizetype row, quint64 revision);
     void showProperties(qsizetype row, quint64 revision, StudioObject object);
     SpacingRules m_spacing;
+    void manageLibrary();
     void exportProject();
     void designReport();
     void inspectSpacingRules();

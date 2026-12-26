@@ -99,6 +99,23 @@ private slots:
         QCOMPARE(s.document().encode(),bytes);
     }
 
+    void catalogManagement() {
+        const auto first=library({{3,"PART",1,track()}});
+        const auto second=library({{7,"OTHER",6,allPrimitives()}});
+        QList<pt::CatalogItem> items;
+        QVERIFY(pt::mergeCatalog(items,first).isEmpty());
+        QVERIFY(!pt::mergeCatalog(items,first).isEmpty());
+        QCOMPARE(items.size(),1);
+        QVERIFY(!pt::mergeCatalog(items,second.left(second.size()-16)).isEmpty());
+        QCOMPARE(items.size(),1);
+        QVERIFY(pt::mergeCatalog(items,second).isEmpty());
+        items.first().name=QStringLiteral("RENAMED");
+        QCOMPARE(pt::encodeCatalog(items).bytes,library({{0,"RENAMED",1,track()},{1,"OTHER",6,allPrimitives()}}));
+        items.removeLast();
+        QCOMPARE(pt::encodeCatalog(items).bytes,library({{0,"RENAMED",1,track()}}));
+        QCOMPARE(first,library({{3,"PART",1,track()}}));
+    }
+
     void catalogFromSelection() {
         pt::StudioSession s;
         QVERIFY(s.addHole({200,500},80,30,false));
