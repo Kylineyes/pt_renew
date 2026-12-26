@@ -1,5 +1,6 @@
 #include "application/BoardEditSession.h"
 #include "application/StudioBoard.h"
+#include "application/StudioPlacement.h"
 #include "application/NetlistMapping.h"
 #include "io/StudioCatalog.h"
 #include "io/LegacyLibraryReader.h"
@@ -65,6 +66,39 @@ QByteArray library(const QList<Entry>& entries) {
 class LibraryTests final : public QObject {
     Q_OBJECT
 private slots:
+    void optimizeUnroutedBoard() {
+        pt::StudioSession s;
+        for (int x : {300,2100,900,1500}) QVERIFY(s.addPart({x,500}));
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        net.nets.append({"B",{{"R3-1"},{"R4-1"}}});
+        QVERIFY(s.setPartLocked(1,true));
+        const auto old = s.document().encode();
+        const auto rev = s.revision();
+        auto plan = pt::optimizePlacement(s,net,50);
+        QVERIFY2(plan.preview,qPrintable(plan.error));
+        QCOMPARE(plan.beforeMil,2400);
+        QCOMPARE(plan.afterMil,1200);
+        QCOMPARE(plan.targets.first(),QPoint(300,500));
+        QCOMPARE(s.revision(),rev);
+        QCOMPARE(s.document().encode(),old);
+        QVERIFY(!s.repositionParts(rev,plan.targets,400));
+        QVERIFY(s.setPartLocked(2,true));
+        QVERIFY(!s.repositionParts(rev,plan.targets,50));
+        QVERIFY(!pt::optimizePlacement(s,net,50).preview);
+        QVERIFY(s.setPartLocked(2,false));
+        QVERIFY(s.repositionParts(rev,plan.targets,50));
+        QVERIFY(!s.repositionParts(rev,plan.targets,50));
+        QCOMPARE(s.document().encode(),plan.preview->sourceBytes);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),old);
+        net.nets[0].nodes[0].token="missing";
+        QVERIFY(!pt::optimizePlacement(s,net,50).preview);
+        net.nets[0].nodes[0].token="R1-1";
+        QVERIFY(s.addTrack({300,500},{300,800},12,1));
+        QVERIFY(!pt::optimizePlacement(s,net,50).preview);
+    }
+
     void replaceCompatiblePattern() {
         auto p = record(13,3);
         putWord(p,6,80); putWord(p,8,80); putWord(p,10,30); p[12]=1;

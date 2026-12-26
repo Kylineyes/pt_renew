@@ -141,6 +141,7 @@ public:
                           const QString& anchor, QString* error = nullptr);
     bool placeFootprint(const FootprintLibrary& library, int slot, const QString& anchor, QPoint target,
                         const QString& reference, const QString& comment, int turns, QString* error = nullptr);
+    bool repositionParts(quint64 revision, const QList<QPoint>& targets, int gap, QString* error = nullptr);
     bool populate(const Netlist& net, const FootprintLibrary& library, int clearance, int grid, QString* error = nullptr);
     bool editBlock(const QList<qsizetype>& rows, quint64 revision, BlockAction action, QPoint delta, int count, QString* error = nullptr);
     bool insertBlock(const QByteArray& bytes, QPoint anchor, QString* error = nullptr);
