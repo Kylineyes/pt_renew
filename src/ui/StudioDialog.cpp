@@ -3,6 +3,9 @@
 #include "geometry/BoardGeometry.h"
 #include "ui/BoardRenderer.h"
 #include "ui/NetlistBrowser.h"
+#include "geometry/CopperConnectivity.h"
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QSplitter>
 #include <QWheelEvent>
 #include "application/Version.h"
@@ -53,6 +56,7 @@ public:
         }
         update();
     }
+    void setAirwires(QList<QLineF> wires) { m_airwires = std::move(wires); update(); }
     void centerOn(QPointF p) {
         m_view.centerOn(p);
         viewChanged();
@@ -252,6 +256,13 @@ protected:
             painter.drawPath(normalize.map(glyphs));
             painter.restore();
         }
+        if (!m_airwires.isEmpty()) {
+            painter.save();
+            painter.setPen(QPen(QColor(88,232,239), 1.5, Qt::DashLine));
+            for (const auto& wire : m_airwires)
+                painter.drawLine(m_view.project(wire.p1()), m_view.project(wire.p2()));
+            painter.restore();
+        }
         if (!m_highlight.isEmpty()) {
             painter.save();
             painter.setBrush(Qt::NoBrush);
@@ -390,6 +401,7 @@ private:
     }
     StudioViewport m_view;
     std::optional<QPointF> m_panStart;
+    QList<QLineF> m_airwires;
     QList<Pad> m_highlight;
     StudioDocument m_document;
     int m_layer = 1, m_grid = 100;
@@ -549,6 +561,30 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         m_network->setVisible(on);
         if (on) syncNetwork();
     });
+    auto* wireBar = new QWidget(this);
+    auto* wireLayout = new QHBoxLayout(wireBar);
+    wireLayout->setContentsMargins(0,0,0,0);
+    m_wireMode = new QComboBox(wireBar);
+    m_wireMode->setObjectName(QStringLiteral("wireMode"));
+    m_wireMode->addItems({QStringLiteral("全部飞线"),QStringLiteral("当前网络"),QStringLiteral("当前元件相关网络"),QStringLiteral("隐藏飞线")});
+    m_wireBias = new QComboBox(wireBar);
+    m_wireBias->setObjectName(QStringLiteral("wireBias"));
+    m_wireBias->addItems({QStringLiteral("最短距离"),QStringLiteral("偏水平"),QStringLiteral("偏垂直")});
+    m_wireStatus = new QLabel(QStringLiteral("未载入项目网表"),wireBar);
+    m_wireStatus->setObjectName(QStringLiteral("wireStatus"));
+    m_wireStatus->setWordWrap(true);
+    wireLayout->addWidget(m_wireMode);
+    wireLayout->addWidget(m_wireBias);
+    wireLayout->addWidget(m_wireStatus,1);
+    layout->addWidget(wireBar);
+    wireBar->hide();
+    connect(showNet, &QPushButton::toggled, wireBar, &QWidget::setVisible);
+    connect(m_network, &NetlistBrowser::activeNetlistChanged, this, &StudioDialog::updateAirwires);
+    connect(m_wireBias, &QComboBox::currentIndexChanged, this, &StudioDialog::updateAirwires);
+    connect(m_wireMode, &QComboBox::currentIndexChanged, this, &StudioDialog::displayAirwires);
+    connect(m_parts, &QComboBox::currentIndexChanged, this, &StudioDialog::displayAirwires);
+    connect(m_network->findChild<QListWidget*>(QStringLiteral("netlistNets")), &QListWidget::currentRowChanged,
+            this, &StudioDialog::displayAirwires);
     connect(m_network, &NetlistBrowser::padsHighlighted, this, [this](const QList<qsizetype>& indices) {
         m_canvas->highlight(m_netBoard, indices);
     });
@@ -670,7 +706,66 @@ void StudioDialog::syncNetwork(bool newProject) {
     if (!newProject && !m_netBoard && m_network->isHidden()) return;
     if (!newProject && m_netBoard && m_netBoard->workingRevision == m_session.revision()) return;
     m_netBoard = newProject && m_network->isHidden() ? nullptr : m_session.snapshot();
+    m_wires.reset();
+    m_canvas->setAirwires({});
     m_network->setBoard(m_netBoard, !newProject);
+    updateAirwires();
+}
+
+void StudioDialog::updateAirwires() {
+    const auto generation = ++m_wireGeneration;
+    m_wires.reset();
+    m_canvas->setAirwires({});
+    const auto board = m_netBoard;
+    const auto net = m_network->activeFor(board.get());
+    if (!net) { m_wireStatus->setText(QStringLiteral("未载入项目网表")); return; }
+    m_wireStatus->setText(QStringLiteral("正在重算飞线…"));
+    if (m_wireBusy) return;
+    m_wireBusy = true;
+    const auto bias = static_cast<WireBias>(m_wireBias->currentIndex());
+    auto* watcher = new QFutureWatcher<AirwirePlan>(this);
+    connect(watcher,&QFutureWatcher<AirwirePlan>::finished,this,[this,watcher,generation,board,net] {
+        watcher->deleteLater();
+        m_wireBusy = false;
+        if (generation != m_wireGeneration || board != m_netBoard || m_network->activeFor(board.get()) != net) {
+            updateAirwires();
+            return;
+        }
+        m_wires = std::make_shared<AirwirePlan>(watcher->result());
+        displayAirwires();
+    });
+    watcher->setFuture(QtConcurrent::run([board,net,bias] { return planAirwires(*board,*net,bias); }));
+}
+
+void StudioDialog::displayAirwires() {
+    if (!m_wires || !m_netBoard) return;
+    if (!m_wires->error.isEmpty()) { m_wireStatus->setText(m_wires->error); return; }
+    const int mode = m_wireMode->currentIndex();
+    const int selected = m_network->findChild<QListWidget*>(QStringLiteral("netlistNets"))->currentRow();
+    QSet<qsizetype> related;
+    if (mode == 2) {
+        const auto& nets = m_network->mapping().nets;
+        for (qsizetype i = 0; i < nets.size(); ++i) {
+            for (auto pad : nets.at(i).uniquePads) {
+                const auto owner = m_netBoard->pads.at(pad).source.component;
+                if (owner >= 0 && m_netBoard->components.at(owner).designator == m_parts->currentText()) {
+                    related.insert(i);
+                    break;
+                }
+            }
+        }
+    }
+    QList<QLineF> wires;
+    qreal length = 0;
+    for (const auto& edge : m_wires->edges) {
+        if (mode == 3 || (mode == 1 && edge.net != selected) || (mode == 2 && !related.contains(edge.net))) continue;
+        QLineF line(m_netBoard->pads.at(edge.a).center, m_netBoard->pads.at(edge.b).center);
+        wires.append(line);
+        length += line.length();
+    }
+    m_wireStatus->setText(QStringLiteral("飞线 %1 / %2 条 · 可见合计 %3 mil · 跳过 %4 个网络（不代表 DRC 通过）")
+        .arg(wires.size()).arg(m_wires->edges.size()).arg(length,0,'f',1).arg(m_wires->skipped));
+    m_canvas->setAirwires(std::move(wires));
 }
 
 void StudioDialog::refresh() {

@@ -1,4 +1,5 @@
 #include "geometry/CopperConnectivity.h"
+#include <limits>
 #include "geometry/BoardGeometry.h"
 
 #include <QHash>
@@ -378,6 +379,58 @@ CopperNetState relation(const PinGroup& a, const PinGroup& b) {
     if (a.possible != b.possible) return CopperNetState::Separated;
     return CopperNetState::Indeterminate;
 }
+}
+
+AirwirePlan planAirwires(const BoardDocument& board, const Netlist& netlist, WireBias bias) {
+    QList<PinGroup> pins;
+    const auto analysis = analyzeCopperImpl(board,netlist,{},&pins);
+    AirwirePlan plan;
+    if (!analysis.coverageComplete || analysis.limitReached) {
+        plan.error = QStringLiteral("铜模型覆盖不全，飞线暂停；请查看铜分析。");
+        return plan;
+    }
+    QSet<QString> unsafe;
+    for (const auto& contact : analysis.crossNetContacts) for (const auto& n : contact.nets) unsafe.insert(n);
+    for (const auto& contact : analysis.uncertainCrossNetContacts) for (const auto& n : contact.nets) unsafe.insert(n);
+    qsizetype begin = 0;
+    for (qsizetype net = 0; net < analysis.nets.size(); ++net) {
+        const auto& item = analysis.nets.at(net);
+        const auto first = begin;
+        while (begin < pins.size() && pins.at(begin).net == net) ++begin;
+        const auto count = begin - first;
+        if (unsafe.contains(item.name) || count != netlist.nets.at(net).nodes.size() || item.state == CopperNetState::Indeterminate
+            || item.definiteGroups != item.possibleGroups || count > 2048) {
+            ++plan.skipped;
+            continue;
+        }
+        if (item.state == CopperNetState::Connected || count < 2) continue;
+        // 已连通的整组引脚同时加入树，组内不再画飞线。
+        QList<bool> used(count, false);
+        QList<double> best(count, std::numeric_limits<double>::infinity());
+        QList<qsizetype> parent(count, -1);
+        qsizetype chosen = 0;
+        for (;;) {
+            const auto group = pins.at(first+chosen).definite;
+            for (qsizetype i = 0; i < count; ++i) {
+                if (used.at(i) || pins.at(first+i).definite != group) continue;
+                used[i] = true;
+                const auto a = board.pads.at(pins.at(first+i).pad).center;
+                for (qsizetype j = 0; j < count; ++j) {
+                    if (used.at(j)) continue;
+                    const auto d = board.pads.at(pins.at(first+j).pad).center - a;
+                    const auto cost = d.x()*d.x()*(bias == WireBias::Vertical ? 4 : 1)
+                                    + d.y()*d.y()*(bias == WireBias::Horizontal ? 4 : 1);
+                    if (cost < best.at(j)) { best[j] = cost; parent[j] = i; }
+                }
+            }
+            chosen = -1;
+            for (qsizetype i = 0; i < count; ++i)
+                if (!used.at(i) && (chosen < 0 || best.at(i) < best.at(chosen))) chosen = i;
+            if (chosen < 0) break;
+            plan.edges.append({pins.at(first+parent.at(chosen)).pad, pins.at(first+chosen).pad, net});
+        }
+    }
+    return plan;
 }
 
 CopperAnalysis analyzeCopper(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits) {

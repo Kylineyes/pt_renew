@@ -34,6 +34,13 @@ private:
     NetlistBrowser* m_network = nullptr;
     std::shared_ptr<const BoardDocument> m_netBoard;
     void syncNetwork(bool newProject = false);
+    void updateAirwires();
+    void displayAirwires();
+    bool m_wireBusy = false;
+    quint64 m_wireGeneration = 0;
+    QComboBox *m_wireMode = nullptr, *m_wireBias = nullptr;
+    QLabel* m_wireStatus = nullptr;
+    std::shared_ptr<const struct AirwirePlan> m_wires;
     StudioCanvas* m_canvas = nullptr;
     QSpinBox* m_width = nullptr;
     QSpinBox* m_height = nullptr;
