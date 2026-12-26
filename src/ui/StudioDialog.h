@@ -24,6 +24,7 @@ private:
     bool confirmDiscard();
     bool m_confirmedClose = false;
     void refresh();
+    void saveCurrent();
     void saveAs();
     void openProject();
     void autoRoute();

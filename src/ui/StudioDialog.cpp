@@ -791,6 +791,12 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(repeat,&QPushButton::clicked,this,&StudioDialog::repeatPlacement);
     tools->addWidget(repeat);
     tools->addStretch(1);
+    auto* saveCurrent = new QPushButton(QStringLiteral("保存"),this);
+    saveCurrent->setObjectName(QStringLiteral("studioSaveCurrent"));
+    saveCurrent->setShortcut(QKeySequence::Save);
+    saveCurrent->setToolTip(QStringLiteral("Ctrl+S：仅更新本窗口另存的文件；其他项目须另存新文件。"));
+    connect(saveCurrent,&QPushButton::clicked,this,&StudioDialog::saveCurrent);
+    tools->addWidget(saveCurrent);
     auto* save = new QPushButton(QStringLiteral("另存新 PCB…"), this);
     save->setObjectName(QStringLiteral("studioSave"));
     tools->addWidget(save);
@@ -1288,6 +1294,27 @@ void StudioDialog::updateBoardSize() {
     m_session.resizeBoard(m_width->value(), m_height->value(), &error);
     refresh();
     if (!error.isEmpty()) m_status->setText(error);
+}
+
+void StudioDialog::saveCurrent() {
+    if (!m_session.ownsOutput()) { saveAs(); return; }
+    if (!m_session.dirty()) { refresh(); return; }
+    if (const auto error = m_session.outputConflict(); !error.isEmpty()) { m_status->setText(error); return; }
+    const auto revision=m_session.revision();
+    const auto path=m_session.path();
+    QMessageBox box(QMessageBox::Question,QStringLiteral("确认更新独立画板"),{},QMessageBox::Yes|QMessageBox::Cancel,this);
+    box.setObjectName(QStringLiteral("confirmOwnedSave"));
+    box.setTextFormat(Qt::PlainText);
+    box.setText(QStringLiteral("先在同目录另存旧版备份，再更新本窗口创建的文件：\n")+path);
+    box.button(QMessageBox::Yes)->setText(QStringLiteral("备份并更新"));
+    box.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+    box.setDefaultButton(QMessageBox::Cancel);
+    if (box.exec()!=QMessageBox::Yes) return;
+    QString backup;
+    const auto reason=m_session.saveOwned(revision,path,&backup);
+    refresh();
+    if (!reason.isEmpty()) m_status->setText(reason);
+    else m_status->setText(m_status->text()+QStringLiteral(" · 旧版备份：")+QFileInfo(backup).fileName());
 }
 
 void StudioDialog::saveAs() {

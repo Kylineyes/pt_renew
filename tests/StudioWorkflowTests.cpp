@@ -130,6 +130,35 @@ private slots:
         QVERIFY(pt::gerberOutput(*s.snapshot(),1,true).bytes.isEmpty());
     }
 
+    void guardedSave() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("owned.pcb"));
+        pt::StudioSession s;
+        QVERIFY(!s.ownsOutput());
+        QVERIFY(s.saveAs(path).isEmpty());
+        const auto initial=s.document().encode();
+        QVERIFY(s.ownsOutput());
+        const auto revision=s.revision();
+        QVERIFY(s.addTrack({100,100},{300,300},12,1));
+        QString backup;
+        QVERIFY(!s.saveOwned(revision,s.path(),&backup).isEmpty());
+        QVERIFY(backup.isEmpty());
+        QVERIFY(s.saveOwned(s.revision(),s.path(),&backup).isEmpty());
+        QVERIFY(!s.dirty());
+        QFile copy(backup); QVERIFY(copy.open(QIODevice::ReadOnly)); QCOMPARE(copy.readAll(),initial);
+        pt::StudioSession read;
+        QVERIFY(read.loadFile(path));
+        QVERIFY(!read.ownsOutput());
+        QVERIFY(!read.saveOwned(read.revision(),path,nullptr).isEmpty());
+        QVERIFY(s.undo()); QVERIFY(s.dirty());
+        QFile changed(path); QVERIFY(changed.open(QIODevice::Append)); QCOMPARE(changed.write("other"),5); changed.close();
+        QVERIFY(!s.outputConflict().isEmpty());
+        QVERIFY(!s.saveOwned(s.revision(),s.path(),&backup).isEmpty());
+        QVERIFY(s.dirty());
+        QVERIFY(changed.open(QIODevice::ReadOnly)); QCOMPARE(changed.readAll(),read.document().encode()+"other");
+    }
+
     void drillCoordinates() {
         pt::StudioSession s;
         QVERIFY(pt::drillOutput(*s.snapshot(),true,false).bytes.isEmpty());
