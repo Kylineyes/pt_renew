@@ -1,5 +1,6 @@
 #include "application/StudioBoard.h"
 #include "application/PadProfiles.h"
+#include "application/StudioMacros.h"
 #include "ui/StudioViewport.h"
 #include "application/NetlistMapping.h"
 #include "io/LegacyNetlistReader.h"
@@ -129,6 +130,21 @@ private slots:
         QVERIFY(pt::gerberOutput(*board,9,true).bytes.isEmpty());
         QVERIFY(s.addText({{100,100},QStringLiteral("A"),60,0,8,1}));
         QVERIFY(pt::gerberOutput(*s.snapshot(),1,true).bytes.isEmpty());
+    }
+
+    void commandMacroAllowlist() {
+        pt::StudioMacros m,n;
+        QVERIFY(m.bind(1,{"test",{{"studioWidth",32},{"studioLayer",5}}}).isEmpty());
+        QVERIFY(!m.bind(2,{"test",{{"studioWidth",1}}}).isEmpty());
+        QVERIFY(!m.bind(2,{"bad",{{"file.save",1}}}).isEmpty());
+        QVERIFY(!m.bind(2,{"loop",{{"macro",1}}}).isEmpty());
+        QVERIFY(!m.bind(2,{"bad",{{"studioTool",500}}}).isEmpty());
+        const auto saved=m.encode();
+        QVERIFY(n.load(saved,false).isEmpty());
+        QCOMPARE(n.bindings().value(1).steps.last().value,5);
+        QVERIFY(!n.load(saved,true).isEmpty());
+        QVERIFY(!n.load(QByteArray(saved).replace("studioWidth","file.open"),false).isEmpty());
+        QCOMPARE(n.encode(),saved);
     }
 
     void padProfileSet() {

@@ -8,6 +8,7 @@
 class QComboBox;
 class QLabel;
 class QTimer;
+class QPushButton;
 class QSpinBox;
 
 namespace pt {
@@ -26,6 +27,7 @@ private:
     bool confirmDiscard();
     bool m_confirmedClose = false;
     void refresh();
+    void installMacros(QWidget* canvas, QPushButton* control);
     void setupBackup();
     void backupNow();
     QTimer* m_backupTimer = nullptr;
