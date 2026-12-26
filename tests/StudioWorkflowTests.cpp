@@ -63,6 +63,39 @@ private slots:
         QVERIFY(!session.dirty());
     }
 
+    void objectProperties() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({100,100},{500,500},10,1));
+        QVERIFY(s.addHole({200,200},50,25,true));
+        QVERIFY(s.addPart({800,500}));
+        QVERIFY(s.addZone({100,100},{200,200},1));
+        const auto revision = s.revision();
+        auto t = std::get<pt::StudioItem>(*s.document().item(0));
+        QVERIFY(!s.replaceItem(0,revision,t));
+        t.width = 30; t.layer = 6; t.id = 12345;
+        QVERIFY(s.replaceItem(0,revision,t));
+        QCOMPARE(s.document().tracks.first().id, quint64(1));
+        QVERIFY(!s.replaceItem(0,revision,t));
+        QVERIFY(!s.replaceItem(1,s.revision(),t));
+        auto hole = s.document().holes.first();
+        hole.drill = 60;
+        QVERIFY(!s.replaceItem(1,s.revision(),hole));
+        hole.diameter = 100;
+        QVERIFY(s.replaceItem(1,s.revision(),hole));
+        QVERIFY(s.replaceItem(2,s.revision(),pt::StudioPart{8,{900,800},1}));
+        QVERIFY(s.replaceItem(3,s.revision(),pt::StudioZone{{150,150},{250,250},6,0}));
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().zones.first().layer, 1);
+        QVERIFY(s.redo());
+        QVERIFY(s.addPart({1400,500}));
+        QCOMPARE(s.document().parts.last().number, 9);
+        const auto bytes = s.document().encode();
+        QVERIFY(s.load(bytes));
+        QCOMPARE(s.document().tracks.first().width, 30);
+        QCOMPARE(s.document().holes.first().drill, 60);
+        QCOMPARE(s.document().zones.first().layer, 6);
+    }
+
     void selectAndMove() {
         pt::StudioSession s;
         QVERIFY(s.addZone({50,50},{900,900},1));

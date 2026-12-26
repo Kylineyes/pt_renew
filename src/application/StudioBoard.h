@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QRectF>
 #include <optional>
+#include <variant>
 
 namespace pt {
 
@@ -43,7 +44,10 @@ struct StudioInspection {
     int violations = 0;
 };
 
+using StudioObject = std::variant<StudioItem, StudioHole, StudioPart, StudioZone>;
+
 struct StudioDocument {
+    std::optional<StudioObject> item(qsizetype row) const;
     StudioInspection inspect() const;
     QList<qsizetype> hits(QPointF point, int layer, double tolerance) const;
     QRectF itemBounds(qsizetype row) const;
@@ -81,6 +85,7 @@ public:
     bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool addZone(QPoint a, QPoint b, int layer, QString* error = nullptr);
     bool moveItem(qsizetype row, quint64 expectedRevision, QPoint delta, QString* error = nullptr);
+    bool replaceItem(qsizetype row, quint64 expectedRevision, StudioObject value, QString* error = nullptr);
     bool removeItem(qsizetype row, quint64 expectedRevision);
     bool undo();
     bool redo();

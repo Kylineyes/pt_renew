@@ -58,6 +58,7 @@ signals:
     void zoomChanged(qreal percent);
     void pointPicked(QPoint point);
     void moveRequested(qsizetype row, quint64 revision, QPoint delta);
+    void editRequested(qsizetype row, quint64 revision);
     void deleteRequested(qsizetype row, quint64 revision);
     void cancelRequested();
 protected:
@@ -72,6 +73,10 @@ protected:
         if (!m_hits.isEmpty() && event->key() == Qt::Key_Tab && event->modifiers() == Qt::ControlModifier) {
             m_hits.append(m_hits.takeFirst());
             update();
+            return;
+        }
+        if (!m_hits.isEmpty() && event->key() == Qt::Key_E && !event->modifiers()) {
+            if (!event->isAutoRepeat()) emit editRequested(m_hits.first(), m_revision);
             return;
         }
         if (!m_hits.isEmpty() && event->key() == Qt::Key_Delete && !event->modifiers()) {
@@ -200,6 +205,14 @@ protected:
         cancelDrag();
         endPan();
         QWidget::focusOutEvent(event);
+    }
+    void mouseDoubleClickEvent(QMouseEvent* event) override {
+        if (!m_selecting) { QWidget::mouseDoubleClickEvent(event); return; }
+        mousePressEvent(event);
+        if (m_dragStart && event->button() == Qt::LeftButton) {
+            cancelDrag();
+            emit editRequested(m_hits.first(), m_revision);
+        }
     }
     void mousePressEvent(QMouseEvent* event) override {
         if (m_dragStart) return;
@@ -399,7 +412,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("单击放置过孔。"), QStringLiteral("单击放置第一脚，第二脚位于右侧 300 mil。"),
             QStringLiteral("选择位号，再单击新的第一脚位置。"), QStringLiteral("点击起点，预览先水平后垂直的路径，再点终点。不避障。"),
             QStringLiteral("点击两个对角放置实心铜区，不自动避让。"),
-            QStringLiteral("拖动移动，Ctrl+Tab 切换重叠图元，Delete 删除。")};
+            QStringLiteral("拖动移动，E 或双击编辑，Ctrl+Tab 轮选，Delete 删除。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不关联旧板或 NET。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -432,6 +445,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         refresh();
         if (!error.isEmpty()) m_status->setText(error);
     });
+    connect(m_canvas, &StudioCanvas::editRequested, this, &StudioDialog::editItem);
     connect(m_canvas, &StudioCanvas::moveRequested, this, [this](qsizetype row, quint64 revision, QPoint delta) {
         QString error;
         if (m_session.moveItem(row, revision, delta, &error)) refresh();
