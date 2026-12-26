@@ -1,4 +1,5 @@
 #include "ui/StudioDialog.h"
+#include "ui/BoardRenderer.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -40,8 +41,7 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
     const auto layer = [&](int& value, bool multi = false) {
         auto* box = new QComboBox(&dialog);
         box->setObjectName(QStringLiteral("itemLayer"));
-        box->addItem(QStringLiteral("顶层铜"), 1);
-        box->addItem(QStringLiteral("底层铜"), 6);
+        for (int i = 1; i <= 6; ++i) box->addItem(layerName(i), i);
         if (multi) box->addItem(QStringLiteral("多层"), 13);
         box->setCurrentIndex(box->findData(value));
         form->addRow(QStringLiteral("铜层"), box);
@@ -142,8 +142,7 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
         side->setObjectName(QStringLiteral("textLayer"));
         side->addItem(QStringLiteral("顶层丝印"), 7);
         side->addItem(QStringLiteral("底层丝印"), 8);
-        side->addItem(QStringLiteral("顶层铜"), 1);
-        side->addItem(QStringLiteral("底层铜"), 6);
+        for (int i = 1; i <= 6; ++i) side->addItem(layerName(i), i);
         side->setCurrentIndex(side->findData(t->layer));
         form->addRow(QStringLiteral("图层"), side);
         connect(side, &QComboBox::currentIndexChanged, &dialog, [side,t] { t->layer = side->currentData().toInt(); });

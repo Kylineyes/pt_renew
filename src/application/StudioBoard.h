@@ -12,6 +12,9 @@
 
 namespace pt {
 
+constexpr bool signalLayer(int layer) { return layer >= 1 && layer <= 6; }
+constexpr int overlayFor(int layer) { return layer == 1 ? 7 : layer == 6 ? 8 : 0; }
+
 struct StudioItem {
     QPoint start, end;
     quint64 id = 0;

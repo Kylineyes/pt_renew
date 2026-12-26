@@ -241,7 +241,7 @@ private slots:
         row("extra-track-zero", mutated("12 1\r\n", "12 1 0\r\n"));
         row("extra-track-value", mutated("12 1\r\n", "12 1 42\r\n"));
         row("missing-track-layer", mutated("12 1\r\n", "12\r\n"));
-        row("wrong-layer", mutated("12 1\r\n", "12 2\r\n"));
+        row("non-signal-layer", mutated("12 1\r\n", "12 9\r\n"));
         row("zero-width", mutated("12 1\r\n", "0 1\r\n"));
         row("excess-width", mutated("12 1\r\n", "201 1\r\n"));
         row("zero-length", mutated("500 200", "100 200"));

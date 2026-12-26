@@ -126,12 +126,13 @@ protected:
         const auto map = [&](QPoint p) { return QPointF(board.left() + p.x() * scale, board.bottom() - p.y() * scale); };
         for (const auto& z : m_document.zones) {
             if (z.layer != m_layer) continue;
-            painter.fillRect(QRectF(map(z.low), map(z.high)).normalized(),
-                             z.layer == 1 ? QColor(225, 95, 72, 175) : QColor(82, 158, 239, 175));
+            auto color = layerColor(z.layer);
+            color.setAlpha(175);
+            painter.fillRect(QRectF(map(z.low), map(z.high)).normalized(), color);
         }
         for (const auto& track : m_document.tracks) {
             if (track.layer != m_layer) continue;
-            painter.setPen(QPen(track.layer == 1 ? QColor(225, 95, 72) : QColor(82, 158, 239), qMax<qreal>(2, track.width * scale)));
+            painter.setPen(QPen(layerColor(track.layer), qMax<qreal>(2, track.width * scale)));
             painter.drawLine(map(track.start), map(track.end));
         }
         auto ring = [&](QPoint p, int diameter, int drill, QColor color) {
@@ -165,24 +166,26 @@ protected:
                 const auto geometry = part.placed();
                 painter.save();
                 painter.setWorldTransform(boardTransform);
-                drawBoard(painter, geometry, {m_layer, m_layer == 1 ? 7 : 8, 13});
+                drawBoard(painter, geometry, {m_layer, overlayFor(m_layer), 13});
                 painter.restore();
-                if (part.flipped == (m_layer == 6)) {
+                if (m_layer == (part.flipped ? 6 : 1)) {
                     painter.setPen(QColor(220, 225, 232));
                     painter.drawText(map(part.origin) + QPointF(5,-8), part.designator());
                 }
                 continue;
             }
             const auto a = map(part.origin), b = map(part.second());
-            painter.setPen(QPen(QColor(202, 207, 223), 2));
-            painter.drawLine(a, b);
-            painter.drawText((a + b) / 2 + QPointF(6, -6), QStringLiteral("R%1").arg(part.number));
+            if (m_layer == 1) {
+                painter.setPen(QPen(QColor(202, 207, 223), 2));
+                painter.drawLine(a, b);
+                painter.drawText((a + b) / 2 + QPointF(6, -6), QStringLiteral("R%1").arg(part.number));
+            }
             ring(part.origin, 80, 30, QColor(250, 216, 117));
             ring(part.second(), 80, 30, QColor(250, 216, 117));
         }
         for (const auto& a : m_document.arcs) {
             if (a.layer != 13 && a.layer != m_layer) continue;
-            const auto color = a.layer == 13 ? QColor(246, 187, 91) : a.layer == 1 ? QColor(225, 95, 72) : QColor(82, 158, 239);
+            const auto color = a.layer == 13 ? QColor(246, 187, 91) : layerColor(a.layer);
             painter.setPen(QPen(color, qMax(2.0, a.width * scale), Qt::SolidLine, Qt::RoundCap));
             painter.drawPath(boardTransform.map(arcCenterline(a.arc())));
         }
@@ -199,7 +202,7 @@ protected:
             QTransform normalize;
             normalize.scale(text.advance() / ink.width(), -text.height / ink.height());
             normalize.translate(-ink.left(), -ink.bottom());
-            const auto color = text.layer >= 7 ? QColor(238, 232, 203) : text.layer == 1 ? QColor(225,95,72) : QColor(82,158,239);
+            const auto color = text.layer >= 7 ? QColor(238, 232, 203) : layerColor(text.layer);
             painter.setPen(QPen(color, text.stroke, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter.setBrush(color);
             painter.drawPath(normalize.map(glyphs));
@@ -408,8 +411,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tools->addWidget(layerLabel);
     m_layer = new QComboBox(this);
     m_layer->setObjectName(QStringLiteral("studioLayer"));
-    m_layer->addItem(QStringLiteral("顶层铜"), 1);
-    m_layer->addItem(QStringLiteral("底层铜"), 6);
+    for (int layer = 1; layer <= 6; ++layer) m_layer->addItem(layerName(layer), layer);
     tools->addWidget(m_layer);
     auto* widthLabel = new QLabel(QStringLiteral("线宽 (mil)"), this);
     tools->addWidget(widthLabel);
@@ -493,8 +495,9 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         QString error;
         if (tool->currentIndex() == 11) { placeLibraryPart(point); return; }
         if (tool->currentIndex() == 10) {
-            const bool bottom = m_layer->currentData().toInt() == 6;
-            showProperties(-1, m_session.revision(), StudioText{point, {}, 100, 0, 6, bottom ? 8 : 7, bottom});
+            const int layer = m_layer->currentData().toInt();
+            const auto overlay = overlayFor(layer);
+            showProperties(-1, m_session.revision(), StudioText{point, {}, 100, 0, 6, overlay ? overlay : layer, layer == 6});
             return;
         }
         if (tool->currentIndex() == 9) {

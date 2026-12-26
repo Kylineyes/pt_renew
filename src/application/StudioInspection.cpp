@@ -95,7 +95,7 @@ StudioInspection StudioDocument::inspect() const {
         const auto label = QStringLiteral("文字 %1 · 层 %2 · %3 · 高 %4 · 线宽 %5 · ")
             .arg(report.items.size()+1).arg(text.layer).arg(xy(text.position)).arg(text.height).arg(text.stroke) + text.value;
         report.items.append(label);
-        if (text.layer == 1 || text.layer == 6) {
+        if (signalLayer(text.layer)) {
             record(label, QStringLiteral("线宽"), text.stroke, 8);
             const auto box = text.bounds();
             record(label, QStringLiteral("板边距（近似）"), std::min({box.left(), box.top(), width-box.right(), height-box.bottom()}), 10);

@@ -29,7 +29,7 @@ QList<qsizetype> StudioDocument::hits(QPointF point, int layer, double tolerance
         }
         const auto first = point - p.origin, second = point - p.second();
         if (std::hypot(first.x(), first.y()) <= tolerance + 40 || std::hypot(second.x(), second.y()) <= tolerance + 40
-            || segmentDistance(point, p.origin, p.second()) <= tolerance) rows.prepend(row);
+            || (layer == 1 && segmentDistance(point, p.origin, p.second()) <= tolerance)) rows.prepend(row);
         ++row;
     }
     for (qsizetype i = zones.size(); i-- > 0;) {
