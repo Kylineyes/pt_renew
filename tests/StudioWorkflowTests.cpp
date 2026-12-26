@@ -89,6 +89,26 @@ private slots:
         QVERIFY(!s.document().encode().contains("NETDEF"));
     }
 
+    void blockFiles() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({400,400}));
+        QVERIFY(s.addTrack({400,400},{800,400},12,1));
+        const auto before = s.document().encode();
+        auto block = s.document().blockBytes({200,200,800,600},0);
+        QVERIFY(block.startsWith("PT RENEW BLOCK 1\r\nPCB FILE 4\r\n"));
+        QVERIFY(!s.insertBlock(before,{0,0}));
+        QVERIFY(!s.insertBlock(block,{2900,0}));
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.insertBlock(block,{1200,200}));
+        QCOMPARE(s.document().parts.last().number,2);
+        QCOMPARE(s.document().parts.last().origin,QPoint(1400,400));
+        QCOMPARE(s.document().tracks.last().start,QPoint(1400,400));
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(!s.insertBlock(block + "\r\n",{0,0}));
+        QVERIFY(s.canRedo());
+    }
+
     void mixedBlocks() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({200,200},{300,200},12,1));

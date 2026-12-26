@@ -97,6 +97,7 @@ using StudioObject = std::variant<StudioItem, StudioHole, StudioPart, StudioZone
 struct StudioDocument {
     QList<QPoint> outline;
     qsizetype itemCount() const { return firstText() + texts.size(); }
+    QByteArray blockBytes(QRectF area, int layer) const;
     QList<qsizetype> blockRows(QRectF area, int layer, bool outside = false) const;
     QList<QPoint> perimeter() const;
     QString validateKeepouts() const;
@@ -136,6 +137,7 @@ public:
                         const QString& reference, const QString& comment, int turns, QString* error = nullptr);
     bool populate(const Netlist& net, const FootprintLibrary& library, int clearance, int grid, QString* error = nullptr);
     bool editBlock(const QList<qsizetype>& rows, quint64 revision, BlockAction action, QPoint delta, int count, QString* error = nullptr);
+    bool insertBlock(const QByteArray& bytes, QPoint anchor, QString* error = nullptr);
     bool addPart(QPoint origin, QString* error = nullptr);
     bool editPart(int number, PartAction action, QPoint origin = {}, QString* error = nullptr);
     StudioSession();

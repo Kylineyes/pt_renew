@@ -13,6 +13,7 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -680,6 +681,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tool->addItem(QStringLiteral("连续布线"));
     tool->addItem(QStringLiteral("圆角布线"));
     tool->addItem(QStringLiteral("块操作"));
+    tool->addItem(QStringLiteral("插入块"));
     auto* radius = new QSpinBox(this);
     radius->setObjectName(QStringLiteral("routeRadius"));
     radius->setPrefix(QStringLiteral("半径 "));
@@ -721,7 +723,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("点击对角两点放置全信号层禁布矩形。"),
             QStringLiteral("水平、垂直或 45°；换层自动加孔。Backspace 退点，Enter 提交。"),
             QStringLiteral("选择圆角半径，依次点击起点和终点。红色折线表示半径不可用。"),
-            QStringLiteral("选择两个对角，操作完整在框内或框外的图元。")};
+            QStringLiteral("选择两个对角，操作完整在框内或框外的图元。"),
+            QStringLiteral("点击插入块的左下角，然后选择 .ptblock 文件。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不继承主窗口的板图或网表。"));
     };
     connect(tool, &QComboBox::currentIndexChanged, this, updateHelp);
@@ -745,6 +748,18 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     });
     connect(m_canvas, &StudioCanvas::pointPicked, this, [=](QPoint point) {
         QString error;
+        if (tool->currentIndex() == 17) {
+            const auto revision = m_session.revision();
+            const auto path = QFileDialog::getOpenFileName(this, QStringLiteral("插入块"), {}, QStringLiteral("PT Renew 块 (*.ptblock)"));
+            if (path.isEmpty() || revision != m_session.revision()) return;
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) { m_status->setText(file.errorString()); return; }
+            const auto bytes = file.read(8*1024*1024+1);
+            if (file.error() != QFile::NoError) { m_status->setText(file.errorString()); return; }
+            if (m_session.insertBlock(bytes, point, &error)) refresh();
+            else m_status->setText(error);
+            return;
+        }
         if (tool->currentIndex() == 16) {
             if (!m_start) { m_start = point; refresh(); return; }
             const QRectF area(*m_start,point);
