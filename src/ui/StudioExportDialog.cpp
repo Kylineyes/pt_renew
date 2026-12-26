@@ -26,6 +26,7 @@ void StudioDialog::exportProject() {
     type->addItem(QStringLiteral("钻孔刀具表"),QStringLiteral("csv"));
     type->addItem(QStringLiteral("Gerber · 单层正片"),QStringLiteral("gbr"));
     type->addItem(QStringLiteral("分层打印 PDF"),QStringLiteral("pdf"));
+    type->addItem(QStringLiteral("DXF · 全板分层草图"),QStringLiteral("dxf"));
     form->addRow(QStringLiteral("格式"),type);
     auto* layer = new QComboBox(&dialog);
     layer->setObjectName(QStringLiteral("exportLayer"));
@@ -78,8 +79,9 @@ void StudioDialog::exportProject() {
             page->clear();
             if (!sheet.page.isNull()) page->setPixmap(QPixmap::fromImage(sheet.page.scaled(660,360,Qt::KeepAspectRatio,Qt::SmoothTransformation)));
         } else {
-            output = gerber ? gerberOutput(*board,layer->currentData().toInt(),unit->currentIndex()==0)
-                            : drillOutput(*board,unit->currentIndex()==0,type->currentIndex()==1);
+            output = type->currentData() == QStringLiteral("dxf") ? dxfOutput(*board,unit->currentIndex()==0)
+                     : gerber ? gerberOutput(*board,layer->currentData().toInt(),unit->currentIndex()==0)
+                              : drillOutput(*board,unit->currentIndex()==0,type->currentIndex()==1);
             text->setPlainText(QString::fromUtf8(output.bytes.left(65536)));
             if (output.bytes.size()>65536) text->appendPlainText(QStringLiteral("…仅预览前 64 KiB"));
         }
