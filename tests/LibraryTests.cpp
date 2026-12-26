@@ -1,6 +1,7 @@
 #include "application/BoardEditSession.h"
 #include "application/StudioBoard.h"
 #include "application/NetlistMapping.h"
+#include "io/StudioCatalog.h"
 #include "io/LegacyLibraryReader.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
@@ -96,6 +97,28 @@ private slots:
         net.components.append({"U3","B",""});
         QVERIFY(!s.populate(net,*lib,50,100));
         QCOMPARE(s.document().encode(),bytes);
+    }
+
+    void catalogFromSelection() {
+        pt::StudioSession s;
+        QVERIFY(s.addHole({200,500},80,30,false));
+        QVERIFY(s.addHole({500,500},80,30,false));
+        QVERIFY(s.addTrack({200,600},{500,600},10,1));
+        const QRectF region(100,300,600,600);
+        QVERIFY(pt::footprintFromBlock(s.document(),region,"TEST",false).bytes.isEmpty());
+        auto output=pt::footprintFromBlock(s.document(),region,"TEST",true);
+        QVERIFY2(!output.bytes.isEmpty(),qPrintable(output.error));
+        auto pad=record(13,3); putWord(pad,2,100); putWord(pad,4,200);
+        putWord(pad,6,80); putWord(pad,8,80); putWord(pad,10,30); pad[12]=1;
+        auto line=record(7,5); putWord(line,2,100); putWord(line,4,300); putWord(line,6,400); putWord(line,8,300); putWord(line,10,10);
+        auto evidence=line+pad+stringRecord(4,"1"); putWord(pad,2,400); evidence+=pad+stringRecord(4,"2");
+        QCOMPARE(output.bytes,library({{0,"TEST",3,evidence}}));
+        auto loaded=pt::LegacyLibraryReader::parse(output.bytes);
+        QVERIFY(loaded.succeeded());
+        QVERIFY(s.placeFootprint(*loaded.library,0,"1",{1500,500},"U1","",0));
+        QCOMPARE(s.document().parts.first().placed().pads.last().center,QPointF(1800,500));
+        QVERIFY(s.addHole({400,500},70,30,true));
+        QVERIFY(pt::footprintFromBlock(s.document(),region,"TEST",true).bytes.isEmpty());
     }
 
     void flipPlacedPart() {
