@@ -6,6 +6,7 @@
 
 class QComboBox;
 class QLabel;
+class QTimer;
 class QSpinBox;
 
 namespace pt {
@@ -24,6 +25,11 @@ private:
     bool confirmDiscard();
     bool m_confirmedClose = false;
     void refresh();
+    void setupBackup();
+    void backupNow();
+    QTimer* m_backupTimer = nullptr;
+    QString m_backupDirectory;
+    std::optional<quint64> m_backupRevision;
     void saveCurrent();
     void saveAs();
     void openProject();

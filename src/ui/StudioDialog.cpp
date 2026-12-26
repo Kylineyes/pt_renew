@@ -797,6 +797,14 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     saveCurrent->setToolTip(QStringLiteral("Ctrl+S：仅更新本窗口另存的文件；其他项目须另存新文件。"));
     connect(saveCurrent,&QPushButton::clicked,this,&StudioDialog::saveCurrent);
     tools->addWidget(saveCurrent);
+    auto* backup = new QPushButton(QStringLiteral("备份…"),this);
+    backup->setObjectName(QStringLiteral("studioBackup"));
+    tools->addWidget(backup);
+    m_backupTimer = new QTimer(this);
+    m_backupTimer->setObjectName(QStringLiteral("backupTimer"));
+    m_backupTimer->setInterval(5*60000);
+    connect(m_backupTimer,&QTimer::timeout,this,&StudioDialog::backupNow);
+    connect(backup,&QPushButton::clicked,this,&StudioDialog::setupBackup);
     auto* save = new QPushButton(QStringLiteral("另存新 PCB…"), this);
     save->setObjectName(QStringLiteral("studioSave"));
     tools->addWidget(save);
@@ -1088,7 +1096,12 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
 }
 
 void StudioDialog::syncNetwork(bool newProject) {
-    if (newProject) m_canvas->resetOrigin();
+    if (newProject) {
+        m_canvas->resetOrigin();
+        m_backupTimer->stop();
+        m_backupDirectory.clear();
+        m_backupRevision.reset();
+    }
     if (!newProject && !m_netBoard && m_network->isHidden()) return;
     if (!newProject && m_netBoard && m_netBoard->workingRevision == m_session.revision()) return;
     m_netBoard = newProject && m_network->isHidden() ? nullptr : m_session.snapshot();
