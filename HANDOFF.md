@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.66 [PS/EPS 图纸](docs/usage.md#光绘图纸-ps-和-eps) `66a`。仅复核，未验设备。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
+[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.67 [单连接高亮](docs/usage.md#单条待布连接高亮) `67a`，GUI 两次 524 后原会话恢复，单次运行、七图及两配置通过。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
 
 <a id="plan"></a>
 

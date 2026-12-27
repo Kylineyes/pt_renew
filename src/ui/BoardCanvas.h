@@ -26,6 +26,8 @@ public:
     void setDocument(std::shared_ptr<const BoardDocument> document, bool preserveView = false);
     const BoardDocument* document() const { return m_document.get(); }
     void setNetPads(const QList<qsizetype>& pads);
+    void setConnection(qsizetype first, qsizetype second);
+    bool hasConnection() const { return m_connection; }
     const QList<qsizetype>& netPads() const { return m_netPads; }
     bool focusPrimitive(PrimitiveId id);
     bool focusPad(qsizetype index);
@@ -146,6 +148,7 @@ private:
     std::optional<SnapPoint> m_snapPreview;
     std::optional<PrimitiveId> m_startAnchor;
     QList<qsizetype> m_netPads;
+    bool m_connection=false;
 };
 
 }

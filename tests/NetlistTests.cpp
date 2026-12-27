@@ -277,6 +277,54 @@ private slots:
         QCOMPARE(pt::mapNetlist(*input.netlist,board.get()).ambiguous,1);
     }
 
+    void highlightSinglePendingConnection() {
+        QTemporaryDir dir;
+        QFile board(dir.filePath("pins.pcb")), file(dir.filePath("pins.net"));
+        QVERIFY(board.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        board.write(pcb()); board.close();
+        QVERIFY(file.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        file.write("(\nGND\nU1-1\nU1-2\n)\n(\nLOST\nU9-1\n)\n"); file.close();
+        pt::MainWindow window;
+        auto* action=window.findChild<QAction*>("highlight.connection");
+        auto* browser=window.findChild<pt::NetlistBrowser*>();
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QVERIFY(action && !action->isEnabled());
+        QVERIFY(window.inspectFile(board.fileName()));
+        QVERIFY(!action->isEnabled());
+        QVERIFY(browser->loadFile(file.fileName()));
+        QVERIFY(action->isEnabled());
+        auto inspect=[&](int mode) {
+            bool seen=false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(5000,dlg,&QDialog::reject);
+                auto* info=dlg->findChild<QLabel*>("connectionInfo");
+                auto* list=dlg->findChild<QListWidget*>("connectionList");
+                auto* search=dlg->findChild<QLineEdit*>("connectionSearch");
+                auto* ok=dlg->findChild<QPushButton*>("connectionApply");
+                QVERIFY(info && list && search && ok);
+                QVERIFY(QTest::qWaitFor([&] { return !info->text().contains("正在分析"); },3000));
+                QCOMPARE(list->count(),mode==2 ? 0 : 1);
+                if (mode==2) { QVERIFY(!ok->isEnabled()); seen=true; dlg->reject(); return; }
+                QVERIFY(list->item(0)->text().contains("100.00 mil"));
+                search->setText("LOST"); QVERIFY(!ok->isEnabled());
+                search->setText("u1-2"); QVERIFY(ok->isEnabled());
+                seen=true;
+                if (mode==1) browser->clearExternal(); else ok->click();
+            });
+            action->trigger();
+            QVERIFY(seen);
+        };
+        inspect(0);
+        QVERIFY(canvas->hasConnection());
+        QCOMPARE(canvas->netPads().size(),2);
+        window.findChild<QAction*>("highlight.reset")->trigger();
+        QVERIFY(!canvas->hasConnection() && canvas->netPads().isEmpty());
+        canvas->setLayerVisible(13,false); inspect(2); canvas->setLayerVisible(13,true);
+        inspect(0); inspect(1);
+        QVERIFY(!canvas->hasConnection() && !action->isEnabled() && !window.editSession().dirty());
+    }
     void namedNetTargets() {
         QTemporaryDir dir;
         QFile board(dir.filePath("target.pcb"));

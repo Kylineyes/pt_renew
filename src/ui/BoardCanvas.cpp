@@ -92,6 +92,7 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     m_selectedTracks.clear();
     m_document = std::move(document);
     m_netPads.clear();
+    m_connection=false;
     m_panning=false;
     m_background = {};
     m_snapIndex.reset();
@@ -116,7 +117,15 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     } else { update(); emit viewChanged(); }
 }
 
+void BoardCanvas::setConnection(qsizetype first, qsizetype second) {
+    setNetPads({first,second});
+    m_connection=m_netPads.size()==2;
+    if (!m_connection) m_netPads.clear();
+    update();
+}
+
 void BoardCanvas::setNetPads(const QList<qsizetype>& pads) {
+    m_connection=false;
     m_netPads.clear();QSet<qsizetype> seen;
     if (m_document) for (const auto index:pads) if (index>=0 && index<m_document->pads.size() && !seen.contains(index)) {
         seen.insert(index);m_netPads.append(index);
@@ -507,6 +516,16 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
     if (m_document) {
         painter.save();
         applyBoardTransform(painter);
+        if (m_connection && m_netPads.size()==2) {
+            const auto& a=m_document->pads[m_netPads.first()];
+            const auto& b=m_document->pads[m_netPads.last()];
+            if (layerVisible(a.layer) && layerVisible(b.layer)) {
+                QPen connection(QColor(255,187,91),2,Qt::DashLine);
+                connection.setCosmetic(true);
+                painter.setPen(connection);
+                painter.drawLine(a.center,b.center);
+            }
+        }
         if (!m_netPads.isEmpty()) {
             QPen netPen(QColor(100,240,220));netPen.setCosmetic(true);netPen.setWidthF(2);
             painter.setPen(netPen);painter.setBrush(Qt::NoBrush);

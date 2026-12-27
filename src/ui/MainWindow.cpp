@@ -675,10 +675,11 @@ void MainWindow::executeCommand(const QString& id) {
     const auto component = m_canvas->focusedComponent();
     const auto network = m_netlistBrowser->activeFor(before.document.get());
     emit commandInvoked(id);
-    if (id == QStringLiteral("jump.net") || id == QStringLiteral("highlight.net")) {
+    if (id == QStringLiteral("jump.net") || id == QStringLiteral("highlight.net") || id == QStringLiteral("highlight.connection")) {
         if (startedDuringLoad || !isCurrent(before) || !network || m_confirmingDiscard || QApplication::activeModalWidget()
             || network != m_netlistBrowser->activeFor(before.document.get()) || !m_actions.value(id)->isEnabled()) return;
-        findNetTarget(id == QStringLiteral("jump.net"));
+        if (id == QStringLiteral("highlight.connection")) highlightConnection();
+        else findNetTarget(id == QStringLiteral("jump.net"));
         return;
     }
     if (id == QStringLiteral("netlist.drc")) {
@@ -1163,7 +1164,7 @@ void MainWindow::updateEditingActions() {
     const bool boardContext = !m_libraryBrowser->isActiveWindow();
     const bool netTargets = boardContext && !m_loading && !placing && !m_canvas->definingBlock()
         && m_netlistBrowser->activeFor(m_editSession.document().get()) && m_netlistBrowser->mapping().resolved > 0;
-    for (const auto& id : {"jump.net","highlight.net"}) {
+    for (const auto& id : {"jump.net","highlight.net","highlight.connection"}) {
         m_actions.value(QString::fromLatin1(id))->setEnabled(netTargets);
         if (generation != m_editActionsGeneration) return;
     }
