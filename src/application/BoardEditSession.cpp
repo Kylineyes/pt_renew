@@ -53,6 +53,8 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_simpleSource.reset();
     // 深历史的容量不跨板保留；clear 只销毁操作，不释放存储。
     std::vector<HistoryEntry>().swap(m_history);
+    m_recordBytes.clear();
+    m_recordEdits=0;
     m_deletedTracks=0;
     std::vector<size_t>().swap(m_placementIndices);
     m_position = 0; m_savedPosition = 0; ++m_revision;
@@ -217,7 +219,7 @@ bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const Boar
 }
 
 bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
-    return revision == m_revision && m_current && !hasViaEdits() && !hasWidthEdits() && !hasSilkEdits() && !hasPadEdits() && m_identitiesValid && m_original->sourceContext.isEmpty()
+    return revision == m_revision && m_current && !hasRecordEdits() && !hasViaEdits() && !hasWidthEdits() && !hasSilkEdits() && !hasPadEdits() && m_identitiesValid && m_original->sourceContext.isEmpty()
         && id.kind == PrimitiveKind::Track && id.index >= 0 && id.index < m_current->tracks.size()
         && m_current->tracks[id.index].source.component < 0;
 }
@@ -747,6 +749,11 @@ bool BoardEditSession::PolylineAddition::replay(const QList<Track>& current, QLi
 bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QString* error) {
     if (!m_current) return false;
     const bool forward = action != HistoryAction::Undo;
+    if (const auto* edit=std::get_if<RecordEdit>(&entry)) return replayRecord(*edit,forward,error);
+    if (hasRecordEdits()) {
+        if (error) *error=QStringLiteral("请另存重开图元增删，或先撤销全部增删。");
+        return false;
+    }
     const auto* component = std::get_if<ComponentMove>(&entry);
     if (const auto* via=std::get_if<ViaEdit>(&entry)) {
         if (m_viaEdits!=m_position || via->index<0 || via->index>=m_current->vias.size()) return false;

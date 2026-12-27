@@ -516,6 +516,7 @@ bool MainWindow::pickTrackPlacementPoint(QPointF point, QString* error) {
 
 QString MainWindow::trackPlacementEntryRejection(bool requireNonModal) const {
     if (!trackPlacementUserEntryAvailable()) return QStringLiteral("当前版本未开放正式新增走线。");
+    if (m_editSession.hasRecordEdits()) return QStringLiteral("请先另存重开增删图元的板图，或撤销全部增删。");
     if (m_editSession.hasWidthEdits()) return QStringLiteral("线宽修改须另存重开或全部撤销后才能新增走线。");
     if (m_loading) return QStringLiteral("板图正在读取，请等待读取结束再新增走线。");
     if (m_libraryBrowser->isActiveWindow()) return QStringLiteral("库预览不能新增板图走线，请返回主板窗口。");
@@ -745,6 +746,14 @@ void MainWindow::executeCommand(const QString& id) {
         if (isCurrent(before)) dialog.exec();
         return;
     }
+    if (id=="place.arc" || id=="place.fill" || id=="place.string" || id=="delete.arc" || id=="delete.fill" || id=="delete.string") {
+        if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || QApplication::activeModalWidget()
+            || !m_actions.value(id)->isEnabled() || selection!=m_canvas->selection()) return;
+        const auto kind=id.endsWith(".arc") ? PrimitiveKind::Arc : id.endsWith(".fill") ? PrimitiveKind::Fill : PrimitiveKind::Text;
+        if (id.startsWith("place.")) editSilk({kind,-1},false,true);
+        else if (selection && selection->kind==kind) removeSilk(*selection);
+        return;
+    }
     if (id==QStringLiteral("edit.undelete")) {
         if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
             && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()) restoreTracksDialog();
@@ -954,7 +963,7 @@ void MainWindow::executeCommand(const QString& id) {
                            "支持自由走线移动、删除及撤销重做；原输入只读，另存仅创建新 PCB。\n"
                            "%2\n库/网表只读，铜层分析受限，不是完整 DRC。\n"
                            "Ctrl+Alt+B 进入独立画板，支持双脚封装和基本几何检查。\n"
-                           "文字与部分轮廓为近似显示；旧板不支持其它图元新增、自动布线或生产输出。")
+                           "文字与部分轮廓为近似显示；旧板仅支持部分图元增删，不支持直接自动布线或生产输出。")
                 .arg(QString::fromLatin1(ApplicationVersion), trackCreationDescription()));
     }
     // 读取失败不会换板或改变修订，但其提示可能已在命令的模态框内交付。
@@ -1151,7 +1160,7 @@ bool MainWindow::blockSelectionAvailable() const {
     const auto& board = m_editSession.document();
     return trackPlacementUserEntryAvailable() && !m_loading && !m_libraryBrowser->isActiveWindow()
         && !m_canvas->measurementMode() && trackPlacement().state() == TrackPlacementState::Idle
-        && !m_editSession.hasWidthEdits() && board && m_canvas->document() == board.get() && !board->tracks.isEmpty()
+        && !m_editSession.hasWidthEdits() && !m_editSession.hasRecordEdits() && board && m_canvas->document() == board.get() && !board->tracks.isEmpty()
         && m_trackPolicyOriginal.lock() == m_editSession.original() && m_trackPolicyRejection.isEmpty();
 }
 
@@ -1215,6 +1224,29 @@ void MainWindow::updateEditingActions() {
         && m_editSession.document() && m_canvas->document() == m_editSession.document().get());
     if (generation != m_editActionsGeneration) return;
     const auto selected=m_canvas->selection();
+    const bool records=!m_loading && !placing && !m_libraryBrowser->isActiveWindow() && !m_canvas->measurementMode()
+        && !m_canvas->definingBlock() && m_canvas->document()==m_editSession.document().get()
+        && m_editSession.canEditRecords(m_editSession.revision());
+    const bool placeSilk=records && (m_canvas->layerVisible(7) || m_canvas->layerVisible(8));
+    const auto removable=[&](const auto& list) {
+        if (!selected || selected->index<0 || selected->index>=list.size()) return false;
+        const auto& item=list.at(selected->index);
+        return item.source.component<0 && (item.layer==7 || item.layer==8) && m_canvas->layerVisible(item.layer);
+    };
+    const auto& doc=m_editSession.document();
+    const bool dropArc=records && selected && selected->kind==PrimitiveKind::Arc && removable(doc->arcs);
+    const bool dropFill=records && selected && selected->kind==PrimitiveKind::Fill && removable(doc->fills);
+    const bool dropText=records && selected && selected->kind==PrimitiveKind::Text && removable(doc->texts);
+    for (const auto& id : {"place.arc","place.fill","place.string"}) {
+        m_actions.value(QString::fromLatin1(id))->setEnabled(placeSilk);
+        if (generation!=m_editActionsGeneration) return;
+    }
+    m_actions.value("delete.arc")->setEnabled(dropArc);
+    if (generation!=m_editActionsGeneration) return;
+    m_actions.value("delete.fill")->setEnabled(dropFill);
+    if (generation!=m_editActionsGeneration) return;
+    m_actions.value("delete.string")->setEnabled(dropText);
+    if (generation!=m_editActionsGeneration) return;
     const bool silk=!m_loading && !placing && selected && !m_libraryBrowser->isActiveWindow()
         && !m_canvas->measurementMode() && m_canvas->document()==m_editSession.document().get()
         && m_editSession.silkEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(),*selected));
@@ -1246,7 +1278,7 @@ void MainWindow::updateEditingActions() {
     m_actions.value(QStringLiteral("edit.width"))->setEnabled(width);
     if (generation!=m_editActionsGeneration) return;
     const bool movePart = !m_loading && !placing && !m_editSession.hasSilkEdits() && !m_editSession.hasPadEdits()
-        && !m_editSession.hasWidthEdits() && !m_editSession.hasViaEdits()
+        && !m_editSession.hasWidthEdits() && !m_editSession.hasViaEdits() && !m_editSession.hasRecordEdits()
         && m_canvas->focusedComponent() && !m_libraryBrowser->isActiveWindow()
         && m_editSession.document() && !m_editSession.document()->embeddedNetlist && componentPadsVisible()
         && m_canvas->document() == m_editSession.document().get() && m_netlistBrowser->activeFor(m_canvas->document());
@@ -1402,7 +1434,9 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
         options = &policyEncoding;
     }
     const auto edits = m_editSession.trackEdits();
-    const auto result = m_editSession.hasViaEdits()
+    const auto result = m_editSession.hasRecordEdits()
+        ? LegacyPcbWriter::saveRecordCopy(path,m_editSession,m_editSession.revision())
+        : m_editSession.hasViaEdits()
         ? LegacyPcbWriter::saveViaCopy(path,m_editSession,m_editSession.revision())
         : m_editSession.hasWidthEdits()
         ? LegacyPcbWriter::saveWidthCopy(path,m_editSession,m_editSession.revision())

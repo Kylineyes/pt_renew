@@ -676,6 +676,23 @@ BoardWriteResult LegacyPcbWriter::saveSilkCopy(const QString& path,const BoardEd
     return publish(path,*session.original(),prepareFields(*session.original(),*session.document(),Fields::Silk));
 }
 
+BoardWriteResult LegacyPcbWriter::saveRecordCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
+    const auto fail=[] { return BoardWriteResult{{},{},{},QStringLiteral("图元增删来源、修订或字节核对失败。")}; };
+    if (!session.hasRecordEdits() || !session.canEditRecords(revision)) return fail();
+    const auto& original=*session.original();
+    const auto& current=*session.document();
+    const auto& bytes=session.m_recordBytes;
+    const auto base=LegacyPcbReader::parseWithLayout(original.sourceBytes,original.filePath);
+    const auto result=LegacyPcbReader::parseWithLayout(bytes,original.filePath);
+    const auto* last=std::get_if<BoardEditSession::RecordEdit>(&session.m_history.at(session.m_position-1));
+    if (!last || !matchesOriginal(original,base) || base.document->sha256!=original.sha256
+        || original.byteSize!=original.sourceBytes.size() || current.filePath!=original.filePath
+        || current.sha256!=original.sha256 || current.sourceBytes!=original.sourceBytes || current.byteSize!=original.byteSize
+        || !result.succeeded() || result.document->sha256!=last->afterDigest || result.layout.netdefCount
+        || !sameList(result.document->tracks,current.tracks,true) || !sameOtherGeometry(*result.document,current,true)) return fail();
+    return publish(path,original,{bytes,{},result.document->sha256,{}});
+}
+
 BoardWriteResult LegacyPcbWriter::saveViaCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
     if (!session.hasViaEdits() || session.m_viaEdits!=session.m_position || session.revision()!=revision
         || !session.document() || session.document()->workingRevision!=revision || !session.original())

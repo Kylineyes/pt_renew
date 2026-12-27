@@ -27,6 +27,11 @@ public:
     bool canRedo() const { return m_position < m_history.size(); }
     bool editable(PrimitiveId id, quint64 revision) const;
     bool hasComponentEdits() const { return m_componentMoves != 0; }
+    bool hasRecordEdits() const { return m_recordEdits!=0; }
+    bool canEditRecords(quint64 revision) const;
+    using Artwork=std::variant<Arc,Fill,BoardText>;
+    bool addArtwork(quint64 revision,const Artwork& art,QString* error=nullptr);
+    bool removeArtwork(quint64 revision,PrimitiveId id,QString* error=nullptr);
     bool hasViaEdits() const { return m_viaEdits!=0; }
     bool viaEditable(PrimitiveId id, quint64 revision) const;
     bool changeFreeVia(PrimitiveId id,quint64 revision,QPoint center,int diameter,int drill,QString* error=nullptr);
@@ -144,7 +149,16 @@ private:
         qsizetype index;
         Fill before,after;
     };
-    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition, SilkEdit, ArcEdit, FillEdit, PadEdit, WidthEdit, ViaEdit>;
+    struct RecordEdit {
+        qsizetype offset;
+        QByteArray before,after;
+        QString beforeDigest,afterDigest;
+    };
+    size_t m_recordEdits=0;
+    QByteArray m_recordBytes;
+    bool spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error);
+    bool replayRecord(const RecordEdit& edit,bool forward,QString* error);
+    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition, SilkEdit, ArcEdit, FillEdit, PadEdit, WidthEdit, ViaEdit, RecordEdit>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     enum class HistoryAction { Commit, Undo, Redo };

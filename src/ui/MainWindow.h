@@ -92,7 +92,8 @@ private:
     void editingOptions();
     void editTrackWidth(PrimitiveId id);
     void editFreePad(PrimitiveId id,bool moveOnly);
-    void editSilk(PrimitiveId id,bool moveOnly=false);
+    void editSilk(PrimitiveId id,bool moveOnly=false,bool placing=false);
+    void removeSilk(PrimitiveId id);
     void editFocusedComponent();
     void findNetTarget(bool jump);
     void highlightConnection();

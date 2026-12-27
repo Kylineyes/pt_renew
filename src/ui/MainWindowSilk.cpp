@@ -1,7 +1,10 @@
 #include "ui/MainWindow.h"
 #include "ui/BoardCanvas.h"
+#include "ui/BoardRenderer.h"
 #include "ui/LibraryBrowser.h"
 #include <QApplication>
+#include <QCheckBox>
+#include <QMessageBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -13,20 +16,43 @@
 #include <QStatusBar>
 
 namespace pt {
-void MainWindow::editSilk(PrimitiveId id,bool moveOnly) {
+void MainWindow::removeSilk(PrimitiveId id) {
+    const auto state=fileState();
+    if (!state.document || !m_editSession.canEditRecords(state.revision) || id!=m_canvas->selection()) return;
+    const auto layer=primitiveLayer(*state.document,id);
+    if ((layer!=7 && layer!=8) || !m_canvas->layerVisible(layer)) return;
+    const auto kind=id.kind==PrimitiveKind::Fill ? QStringLiteral("填充") : id.kind==PrimitiveKind::Arc ? QStringLiteral("圆弧") : QStringLiteral("文字");
+    QMessageBox prompt(QMessageBox::Question,QStringLiteral("删除自由丝印"),
+        QStringLiteral("从工作副本删除%1的第 %2 个%3？可撤销，原文件不变。")
+            .arg(layerName(layer)).arg(id.index+1).arg(kind),QMessageBox::Yes|QMessageBox::Cancel,this);
+    prompt.setObjectName(QStringLiteral("deleteSilkPrompt"));
+    prompt.setDefaultButton(QMessageBox::Cancel);
+    prompt.button(QMessageBox::Yes)->setText(QStringLiteral("删除"));
+    prompt.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+    connect(m_canvas,&BoardCanvas::selectionChanged,&prompt,&QDialog::reject);
+    if (prompt.exec()!=QMessageBox::Yes || !isCurrent(state) || m_loading || m_confirmingDiscard || m_canvas->selection()!=id
+        || !m_canvas->layerVisible(layer) || m_libraryBrowser->isActiveWindow() || m_canvas->measurementMode()
+        || trackPlacement().state()!=TrackPlacementState::Idle) return;
+    QString error;
+    if (m_editSession.removeArtwork(state.revision,id,&error)) publishWorkingDocument();
+    else statusBar()->showMessage(error,10000);
+}
+
+void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing) {
     const auto state=fileState();
     const auto current=[&] {
         return isCurrent(state) && state.document && m_canvas->document()==state.document.get()
-            && m_canvas->selection()==id && !m_libraryBrowser->isActiveWindow() && !m_loading && !m_confirmingDiscard
-            && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode()
-            && m_editSession.silkEditable(id,state.revision) && m_canvas->layerVisible(primitiveLayer(*state.document,id));
+            && (placing || m_canvas->selection()==id) && !m_libraryBrowser->isActiveWindow() && !m_loading && !m_confirmingDiscard
+            && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
+            && (placing ? m_editSession.canEditRecords(state.revision)
+                        : m_editSession.silkEditable(id,state.revision) && m_canvas->layerVisible(primitiveLayer(*state.document,id)));
     };
     if (!current() || QApplication::activeModalWidget()) return;
     const bool arc=id.kind==PrimitiveKind::Arc;
     const bool fill=id.kind==PrimitiveKind::Fill;
-    const auto rect=fill ? state.document->fills[id.index] : Fill{};
-    const auto original=arc || fill ? BoardText{} : state.document->texts[id.index];
-    const auto circle=arc ? state.document->arcs[id.index] : Arc{};
+    const auto rect=fill && !placing ? state.document->fills[id.index] : Fill{QRectF(0,0,100,100),7};
+    const auto original=arc || fill || placing ? BoardText{{},100,0,6,7,false,{}} : state.document->texts[id.index];
+    const auto circle=arc && !placing ? state.document->arcs[id.index] : Arc{{},100,15,8,7};
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("silkDialog"));
     if (fill) dialog.setWindowTitle(moveOnly ? QStringLiteral("移动自由丝印填充") : QStringLiteral("编辑自由丝印填充"));
@@ -36,7 +62,20 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly) {
         : arc ? QStringLiteral("原第 %1 行 · 层 %2 · 保持原图层。").arg(circle.source.line).arg(circle.layer)
         : QStringLiteral("原第 %1 行 · 层 %2 · %3 · 保持原图层与镜像。")
             .arg(original.source.line).arg(original.layer).arg(original.mirrored ? QStringLiteral("镜像") : QStringLiteral("非镜像"));
-    form->addRow(new QLabel(title));
+    auto* side=new QComboBox(&dialog);
+    side->setObjectName(QStringLiteral("silkLayer"));
+    auto* mirror=new QCheckBox(QStringLiteral("水平镜像"),&dialog);
+    mirror->setObjectName(QStringLiteral("silkMirror"));
+    if (placing) {
+        dialog.setWindowTitle(fill ? QStringLiteral("放置自由丝印填充") : arc ? QStringLiteral("放置自由丝印圆弧") : QStringLiteral("放置自由丝印文字"));
+        for (int layer : {7,8}) if (m_canvas->layerVisible(layer)) side->addItem(layerName(layer),layer);
+        if (!side->count()) return;
+        form->addRow(QStringLiteral("丝印面"),side);
+        if (!fill && !arc) form->addRow(mirror);
+        form->addRow(new QLabel(QStringLiteral("按绝对坐标新增。只改副本，不检查板边或丝印重叠。"),&dialog));
+    } else form->addRow(new QLabel(title));
+    side->setVisible(placing);
+    mirror->setVisible(placing && !fill && !arc);
     auto* text=new QLineEdit(original.value,&dialog);
     text->setObjectName(QStringLiteral("silkValue"));
     form->addRow(QStringLiteral("正文（1–32 个 ASCII 字符）"),text);
@@ -94,18 +133,25 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly) {
         if (QApplication::activeModalWidget()!=&dialog || !current()) { dialog.reject(); return; }
         const QPointF target(x->value(),y->value());
         QString error;
+        if (placing && !m_canvas->layerVisible(side->currentData().toInt())) { dialog.reject(); return; }
+        const auto submit=[&](const auto& value) {
+            return m_editSession.addArtwork(state.revision,value,&error);
+        };
         if (fill) {
             const auto size=moveOnly ? rect.rectangle.size() : QSizeF(stroke->value(),height->value());
-            committed=m_editSession.changeSilkFill(id,state.revision,QRectF(target,size),&error);
+            committed=placing ? submit(Fill{QRectF(target,size),side->currentData().toInt()})
+                              : m_editSession.changeSilkFill(id,state.revision,QRectF(target,size),&error);
         } else if (arc) {
             auto value=circle;
             value.center=target; value.radius=height->value(); value.width=stroke->value(); value.quadrants=mask->value();
-            committed=m_editSession.changeSilkArc(id,state.revision,value,&error);
+            if (placing) value.layer=side->currentData().toInt();
+            committed=placing ? submit(value) : m_editSession.changeSilkArc(id,state.revision,value,&error);
         } else {
             auto value=original;
             value.value=text->text(); value.position=target;
             value.height=height->value(); value.stroke=stroke->value(); value.direction=direction->currentIndex();
-            committed=m_editSession.changeSilkText(id,state.revision,value,&error);
+            if (placing) { value.layer=side->currentData().toInt(); value.mirrored=mirror->isChecked(); }
+            committed=placing ? submit(value) : m_editSession.changeSilkText(id,state.revision,value,&error);
         }
         if (!committed) { notice->setText(error); return; }
         dialog.accept();
