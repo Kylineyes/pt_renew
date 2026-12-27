@@ -64,6 +64,7 @@ public:
         });
     }
     bool questionDelete() const { return m_questionDelete; }
+    ViaPolicy viaPolicy() const { return m_viaPolicy; }
     void settings() {
         QDialog dialog(this);
         dialog.setWindowTitle(QStringLiteral("画布设置"));
@@ -78,6 +79,10 @@ public:
         pan->setObjectName(QStringLiteral("autoPan"));
         pan->setChecked(m_autoPan);
         form->addRow(pan);
+        auto* autoVia=new QCheckBox(QStringLiteral("连续布线换层时自动加孔（关闭后只复用已有贯穿孔）"),&dialog);
+        autoVia->setObjectName(QStringLiteral("autoVia"));
+        autoVia->setChecked(m_viaPolicy==ViaPolicy::AutoPlace);
+        form->addRow(autoVia);
         auto* ask = new QCheckBox(QStringLiteral("删除单个对象前询问"), &dialog);
         ask->setObjectName(QStringLiteral("questionDelete"));
         ask->setChecked(m_questionDelete);
@@ -175,6 +180,7 @@ public:
         m_designatorHeight = designator->value();
         m_commentHeight = comment->value();
         m_labelColor = labelColor->currentIndex();
+        m_viaPolicy=autoVia->isChecked() ? ViaPolicy::AutoPlace : ViaPolicy::ExistingOnly;
         m_autoPan = pan->isChecked();
         m_questionDelete = ask->isChecked();
         m_showGrid = show->isChecked();
@@ -654,6 +660,7 @@ protected:
         QString caption = QStringLiteral("吸附 %1 mil · %2 · Y 向上").arg(m_grid).arg(drawGrid
             ? QStringLiteral("显示 %1 mil").arg(spacing)
             : m_showGrid ? QStringLiteral("网格过密隐藏") : QStringLiteral("网格已关"));
+        if (m_continuous) caption+=m_viaPolicy==ViaPolicy::AutoPlace ? QStringLiteral(" · 换层自动加孔") : QStringLiteral(" · 换层只用已有孔");
         if (!m_draft.isEmpty()) caption+=QStringLiteral(" · 草图 %1 类").arg(m_draft.size());
         if (!m_path.isEmpty()) caption += QStringLiteral(" · 预览 %1 段（Enter 提交）").arg(m_path.size()-1);
         if (m_view.relative()) {
@@ -786,6 +793,7 @@ private:
     QColor layerColor(int layer) const { return m_colors.value(layer); }
     QTimer m_scroll;
     QPoint m_pointer;
+    ViaPolicy m_viaPolicy=ViaPolicy::AutoPlace;
     bool m_autoPan = false;
     QSet<PrimitiveKind> m_draft;
     int m_designatorHeight = 60, m_commentHeight = 0, m_labelColor = 0;
@@ -1222,7 +1230,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(m_trackWidth, &QSpinBox::valueChanged, this, syncBend);
     connect(m_canvas, &StudioCanvas::polylineRequested, this, [=](const QList<StudioVertex>& path) {
         QString error;
-        if (m_session.addPolyline(path, m_trackWidth->value(), diameter->value(), drill->value(), &error)) refresh();
+        if (m_session.addPolyline(path,m_trackWidth->value(),diameter->value(),drill->value(),&error,m_canvas->viaPolicy())) refresh();
         else m_status->setText(error);
     });
     connect(m_canvas, &StudioCanvas::outlineRequested, this, [this](const QList<QPoint>& points) {
@@ -1244,7 +1252,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("点击落点后选择 LIB 文件、目录槽、锚点引脚和位号。"),
             QStringLiteral("点选 3–128 个顶点，Enter 或点击首点闭合，Backspace 退点。"),
             QStringLiteral("点击对角两点放置全信号层禁布矩形。"),
-            QStringLiteral("水平、垂直或 45°；换层自动加孔。Backspace 退点，Enter 提交。"),
+            QStringLiteral("水平、垂直或 45°；换层加孔方式见画布设置。Backspace 退点，Enter 提交。"),
             QStringLiteral("选择圆角半径，依次点击起点和终点。红色折线表示半径不可用。"),
             QStringLiteral("选择两个对角，操作完整在框内或框外的图元。"),
             QStringLiteral("点击插入原点，选择 .ptblock 或 PCB FILE 4 图元块。"),

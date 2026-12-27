@@ -18,6 +18,7 @@ constexpr bool artworkLayer(int layer) { return layer >= 1 && layer <= 8; }
 constexpr int overlayFor(int layer) { return layer == 1 ? 7 : layer == 6 ? 8 : 0; }
 constexpr bool visibleArtwork(int layer, int copper) { return layer == copper || layer == overlayFor(copper); }
 
+enum class ViaPolicy { AutoPlace, ExistingOnly };
 struct StudioVertex {
     QPoint point;
     int layer;
@@ -173,7 +174,8 @@ public:
     bool replaceRouting(quint64 expectedRevision, const QList<qsizetype>& rows, const QList<StudioItem>& tracks,
                         const QList<StudioHole>& vias, const QByteArray& expectedBytes, QString* error = nullptr);
     bool appendRouting(quint64 expectedRevision, const QList<StudioItem>& tracks, const QList<StudioHole>& vias, QString* error = nullptr);
-    bool addPolyline(const QList<StudioVertex>& path, int width, int diameter, int drill, QString* error = nullptr);
+    bool addPolyline(const QList<StudioVertex>& path, int width, int diameter, int drill, QString* error = nullptr,
+                     ViaPolicy policy = ViaPolicy::AutoPlace);
     bool addRoundedRoute(QPoint start, QPoint end, int radius, int width, int layer, QString* error = nullptr);
     bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool addZone(QPoint a, QPoint b, int layer, QString* error = nullptr);

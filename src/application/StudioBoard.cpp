@@ -581,7 +581,8 @@ bool StudioSession::appendRouting(quint64 expectedRevision, const QList<StudioIt
     return true;
 }
 
-bool StudioSession::addPolyline(const QList<StudioVertex>& path, int width, int diameter, int drill, QString* error) {
+bool StudioSession::addPolyline(const QList<StudioVertex>& path, int width, int diameter, int drill, QString* error,
+                                ViaPolicy policy) {
     auto fail = [error](const QString& reason) { if (error) *error = reason; return false; };
     if (path.size() < 2 || path.size() > 513) return fail(QStringLiteral("连续布线需 1–512 段。"));
     auto candidate = m_document;
@@ -612,6 +613,9 @@ bool StudioSession::addPolyline(const QList<StudioVertex>& path, int width, int 
                     through = true;
                 }
             }
+            if (!through && policy!=ViaPolicy::AutoPlace)
+                return fail(QStringLiteral("自动加孔已关闭。换层点 (%1, %2) mil 没有同心贯穿孔，整条路径未提交。")
+                    .arg(from.point.x()).arg(from.point.y()));
             if (!through) candidate.holes.append({from.point, diameter, drill, true, id++});
         }
         candidate.tracks.append({from.point,to.point,id++,width,to.layer});
