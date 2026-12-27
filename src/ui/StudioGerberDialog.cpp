@@ -1,5 +1,12 @@
 #include "ui/StudioDialog.h"
 #include "geometry/StudioGerberView.h"
+#include "io/NewFile.h"
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QGridLayout>
+#include <QMessageBox>
+#include <QSignalBlocker>
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -18,6 +25,7 @@ public:
     using QWidget::QWidget;
     GerberPlot plot;
     int highlight = 0;
+    int selected = -1;
     void fit() { zoom = 1; offset = {}; update(); }
     void scaleBy(double factor, QPointF point) {
         const auto next = qBound(0.125,zoom*factor,64.0);
@@ -43,6 +51,10 @@ protected:
             const auto color = !highlight ? QColor(225,173,77) : mark.aperture == highlight ? QColor(95,255,172) : QColor(97,103,111);
             painter.fillPath(mark.area,mark.dark ? color : background);
         }
+        if (selected>=0 && selected<plot.marks.size()) {
+            painter.setPen(QPen(QColor(95,255,210),0,Qt::DashLine));
+            painter.drawPath(plot.marks[selected].area);
+        }
         if (highlight) {
             painter.setPen(QPen(QColor(95,255,172),0,Qt::DashLine));
             for (const auto& mark : plot.marks) if (!mark.dark && mark.aperture == highlight && visible.intersects(mark.area.boundingRect()))
@@ -65,6 +77,196 @@ private:
     QPointF offset;
     std::optional<QPointF> drag;
 };
+
+QString kindName(PlotKind kind) {
+    if (kind==PlotKind::Flash) return QStringLiteral("闪光");
+    return kind==PlotKind::Line ? QStringLiteral("直线") : QStringLiteral("象限弧");
+}
+
+class PlotEditor final : public QDialog {
+    const GerberPlot& source;
+    PlotCanvas* canvas=new PlotCanvas(this);
+    QListWidget* rows=new QListWidget(this);
+    QLabel* status=new QLabel(this);
+    QPushButton *undo, *redo, *save, *modify, *remove;
+    QList<QList<PlotOperation>> past, future;
+    QByteArray bytes, saved;
+    const QList<PlotOperation>& operations() const { return canvas->plot.operations; }
+    void refresh(int index) {
+        const QSignalBlocker block(rows);
+        rows->clear();
+        int n=0;
+        for (const auto& op : operations()) {
+            rows->addItem(QStringLiteral("%1  %2 D%3 %4  (%5, %6)").arg(++n)
+                .arg(op.dark ? QStringLiteral("绘制") : QStringLiteral("清除")).arg(op.aperture).arg(kindName(op.kind))
+                .arg(double(op.x)/1e6,0,'f',6).arg(double(op.y)/1e6,0,'f',6));
+        }
+        canvas->selected=qMin(index,n-1);
+        rows->setCurrentRow(canvas->selected);
+        canvas->fit();
+        undo->setEnabled(!past.isEmpty());
+        redo->setEnabled(!future.isEmpty());
+        modify->setEnabled(n!=0);
+        remove->setEnabled(n!=0);
+        save->setEnabled(!bytes.isEmpty());
+        status->setText(QStringLiteral("副本 %1 个图元 · %2 · 青色虚线表示选中图元。")
+            .arg(n).arg(bytes==saved ? QStringLiteral("无未保存修改") : QStringLiteral("尚未另存")));
+    }
+    bool apply(QList<PlotOperation> next, int index, int history=0) {
+        if (next.size()>3000) { status->setText(QStringLiteral("编辑副本最多 3000 个图元。")); return false; }
+        if (!history && next==operations()) return true;
+        QByteArray encoded;
+        GerberPlot checked;
+        if (!next.isEmpty()) {
+            checked=source.rebuild(next,&encoded);
+            if (!checked.error.isEmpty()) { status->setText(checked.error); return false; }
+        }
+        if (history<0) {
+            future.append(operations());
+            past.removeLast();
+        } else {
+            past.append(operations());
+            if (past.size()>64) past.removeFirst();
+            if (history>0) future.removeLast(); else future.clear();
+        }
+        canvas->plot=std::move(checked);
+        bytes=std::move(encoded);
+        refresh(index);
+        return true;
+    }
+    void edit(PlotKind kind, int index) {
+        const bool adding=index<0;
+        PlotOperation op=adding ? PlotOperation{source.tools.firstKey(),true,kind,0,0,0,0} : operations()[index];
+        QDialog detail(this);
+        detail.setObjectName(QStringLiteral("plotDetail"));
+        detail.setWindowTitle((adding ? QStringLiteral("放置") : QStringLiteral("编辑"))+kindName(kind));
+        auto* form=new QGridLayout(&detail);
+        auto* tool=new QComboBox(&detail);
+        tool->setObjectName(QStringLiteral("editCode"));
+        for (auto it=source.tools.cbegin(); it!=source.tools.cend(); ++it) {
+            if (kind!=PlotKind::Flash && it->shape!='C') continue;
+            tool->addItem(QStringLiteral("D%1 · %2 · %3 × %4 mm").arg(it.key()).arg(it->shape)
+                .arg(it->width,0,'f',6).arg(it->height,0,'f',6),it.key());
+        }
+        if (!tool->count()) { status->setText(QStringLiteral("当前没有可描线的圆光圈。")); return; }
+        tool->setCurrentIndex(qMax(0,tool->findData(op.aperture)));
+        form->addWidget(tool,0,0,1,3);
+        auto* clear=new QCheckBox(QStringLiteral("清除极性（从此前图形扣除）"),&detail);
+        clear->setObjectName(QStringLiteral("editClear"));
+        clear->setChecked(!op.dark);
+        form->addWidget(clear,1,0,1,3);
+        const auto field=[&](const char* name,qint64 value,int row,int column) {
+            auto* input=new QDoubleSpinBox(&detail);
+            input->setObjectName(QString::fromLatin1(name));
+            input->setDecimals(6);
+            input->setRange(-9999.999999,9999.999999);
+            input->setValue(double(value)/1e6);
+            input->setSuffix(source.metric ? QStringLiteral(" mm") : QStringLiteral(" in"));
+            form->addWidget(input,row,column);
+            return input;
+        };
+        form->addWidget(new QLabel(kind==PlotKind::Flash ? QStringLiteral("中心 X/Y") : QStringLiteral("起点 X/Y")),2,0);
+        auto* x=field("editX",op.x,2,1);
+        auto* y=field("editY",op.y,2,2);
+        QDoubleSpinBox *endX=nullptr,*endY=nullptr;
+        if (kind==PlotKind::Line) {
+            form->addWidget(new QLabel(QStringLiteral("终点 X/Y")),3,0);
+            endX=field("editEndX",op.endX,3,1);
+            endY=field("editEndY",op.endY,3,2);
+        } else if (kind==PlotKind::Arc) {
+            form->addWidget(new QLabel(QStringLiteral("修改起点会整体平移圆弧，保留半径和象限。")),3,0,1,3);
+        }
+        auto* error=new QLabel(&detail);
+        form->addWidget(error,4,0,1,3);
+        auto* ok=new QPushButton(QStringLiteral("应用到副本"),&detail);
+        ok->setObjectName(QStringLiteral("editApply"));
+        form->addWidget(ok,5,1);
+        auto* cancel=new QPushButton(QStringLiteral("取消"),&detail);
+        form->addWidget(cancel,5,2);
+        connect(cancel,&QPushButton::clicked,&detail,&QDialog::reject);
+        connect(ok,&QPushButton::clicked,&detail,[&] {
+            auto draft=op;
+            draft.aperture=tool->currentData().toInt();
+            draft.dark=!clear->isChecked();
+            draft.x=qRound64(x->value()*1e6); draft.y=qRound64(y->value()*1e6);
+            draft.endX=endX ? qRound64(endX->value()*1e6) : op.endX+draft.x-op.x;
+            draft.endY=endY ? qRound64(endY->value()*1e6) : op.endY+draft.y-op.y;
+            auto next=operations();
+            if (adding) next.append(draft); else next[index]=draft;
+            if (apply(next,adding ? int(next.size()-1) : index)) detail.accept();
+            else error->setText(status->text());
+        });
+        detail.exec();
+    }
+    void reject() override {
+        if (bytes!=saved && QMessageBox::question(this,QStringLiteral("光绘副本"),QStringLiteral("放弃未另存的编辑并返回原图？"),
+            QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) return;
+        QDialog::reject();
+    }
+public:
+    PlotEditor(const GerberPlot& plot,QWidget* parent) : QDialog(parent),source(plot) {
+        setObjectName(QStringLiteral("plotEditor"));
+        setWindowTitle(QStringLiteral("光绘编辑副本 · 仅供复核"));
+        resize(1030,610);
+        auto* form=new QVBoxLayout(this);
+        form->addWidget(new QLabel(QStringLiteral("坐标单位：%1。按绘制顺序编辑；另存为绝对 4.6，保留光圈和极性，不保留原注释和空移指令。")
+            .arg(source.metric ? QStringLiteral("毫米") : QStringLiteral("英寸"))));
+        auto* bar=new QHBoxLayout;
+        form->addLayout(bar);
+        const auto button=[&](const char* id,const QString& title,auto action) {
+            auto* b=new QPushButton(title,this);
+            b->setAutoDefault(false);
+            b->setObjectName(QString::fromLatin1(id));
+            bar->addWidget(b);
+            connect(b,&QPushButton::clicked,this,action);
+            return b;
+        };
+        button("addFlash",QStringLiteral("放闪光…"),[this] { edit(PlotKind::Flash,-1); });
+        button("addStroke",QStringLiteral("放直线…"),[this] { edit(PlotKind::Line,-1); });
+        modify=button("plotModify",QStringLiteral("编辑选中…"),[this] {
+            const int index=rows->currentRow();
+            if (index>=0) edit(operations()[index].kind,index);
+        });
+        remove=button("plotDelete",QStringLiteral("删除"),[this] {
+            const int index=rows->currentRow();
+            if (index<0) return;
+            auto next=operations(); next.removeAt(index); apply(next,index);
+        });
+        undo=button("plotUndo",QStringLiteral("撤销"),[this] { apply(past.last(),qMax(0,rows->currentRow()),-1); });
+        redo=button("plotRedo",QStringLiteral("重做"),[this] { apply(future.last(),qMax(0,rows->currentRow()),1); });
+        button("plotEditFit",QStringLiteral("适配全图"),[this] { canvas->fit(); });
+        save=button("plotSave",QStringLiteral("另存副本…"),[this] {
+            auto path=QFileDialog::getSaveFileName(this,QStringLiteral("另存复核副本"),{},QStringLiteral("Gerber (*.gbr)"));
+            if (path.isEmpty()) return;
+            if (QFileInfo(path).suffix().isEmpty()) path+=QStringLiteral(".gbr");
+            const auto error=writeNewFile(path,QStringLiteral("gbr"),bytes);
+            if (!error.isEmpty()) { status->setText(error); return; }
+            saved=bytes;
+            status->setText(QStringLiteral("已另存：%1").arg(path));
+        });
+        button("plotBack",QStringLiteral("返回原图"),[this] { reject(); });
+        auto* body=new QHBoxLayout;
+        canvas->setMinimumSize(410,340);
+        rows->setMinimumWidth(380);
+        rows->setObjectName(QStringLiteral("plotObjects"));
+        body->addWidget(canvas,3);
+        body->addWidget(rows,2);
+        form->addLayout(body,1);
+        status->setTextFormat(Qt::PlainText);
+        status->setWordWrap(true);
+        status->setObjectName(QStringLiteral("plotEditStatus"));
+        form->addWidget(status);
+        connect(rows,&QListWidget::currentRowChanged,this,[this](int row) { canvas->selected=row; canvas->update(); });
+        canvas->plot=source.rebuild(source.operations,&bytes);
+        saved=bytes;
+        refresh(0);
+        if (!canvas->plot.error.isEmpty()) {
+            status->setText(canvas->plot.error);
+            findChild<QPushButton*>(QStringLiteral("addFlash"))->setEnabled(false);
+            findChild<QPushButton*>(QStringLiteral("addStroke"))->setEnabled(false);
+        }
+    }
+};
 }
 
 void StudioDialog::viewGerber(QWidget* parent) {
@@ -82,6 +284,8 @@ void StudioDialog::viewGerber(QWidget* parent) {
         return b;
     };
     auto* open = button("plotOpen",QStringLiteral("打开 Gerber…"));
+    auto* editor=button("plotEdit",QStringLiteral("编辑副本…"));
+    editor->setEnabled(false);
     auto* table = button("plotApt",QStringLiteral("光圈表…"));
     connect(table,&QPushButton::clicked,&dialog,[&] { manageApertures(&dialog); });
     auto* zoomIn = button("plotZoomIn",QStringLiteral("放大"));
@@ -117,6 +321,14 @@ void StudioDialog::viewGerber(QWidget* parent) {
         canvas->highlight = item ? item->data(Qt::UserRole).toInt() : 0;
         canvas->update();
     });
+    connect(editor,&QPushButton::clicked,&dialog,[&] {
+        if (canvas->plot.operations.size()>3000) {
+            status->setText(QStringLiteral("超过 3000 个图元，仅支持查看。"));
+            return;
+        }
+        PlotEditor copy(canvas->plot,&dialog);
+        copy.exec();
+    });
     connect(open,&QPushButton::clicked,&dialog,[&] {
         const auto path = QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开光绘"),{},QStringLiteral("光绘 (*.gbr *.ger *.gtl *.gbl);;所有文件 (*)"));
         if (path.isEmpty()) return;
@@ -127,6 +339,7 @@ void StudioDialog::viewGerber(QWidget* parent) {
         auto data = GerberPlot::parse(bytes);
         if (!data.error.isEmpty()) { status->setText(data.error + QStringLiteral(" 未替换当前视图。")); return; }
         canvas->plot = std::move(data);
+        editor->setEnabled(true);
         canvas->fit();
         const auto& plot = canvas->plot;
         tools->clear();

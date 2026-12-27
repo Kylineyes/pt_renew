@@ -22,6 +22,7 @@ GerberPlot GerberPlot::parse(const QByteArray& bytes) {
     int code = 0;
     double unit = 0;
     qint64 rawX = 0, rawY = 0, divisor = 1;
+    qint64 fromX=0, fromY=0;
     std::optional<QPointF> position;
     for (auto row : bytes.split('\n')) {
         ++line;
@@ -58,6 +59,7 @@ GerberPlot GerberPlot::parse(const QByteArray& bytes) {
             if (plot.tools.contains(id) || (shape == 'C') == match.hasCaptured(4) || w <= 0 || h <= 0 || w > 2000 || h > 2000)
                 return fail(QStringLiteral("光圈重号、尺寸不合法或含未支持的开孔。"));
             plot.tools.insert(id,{shape,w,h});
+            plot.definitions+=row+"\r\n";
             continue;
         }
         if (row == "%LPD*%" || row == "%LPC*%") {
@@ -97,6 +99,11 @@ GerberPlot GerberPlot::parse(const QByteArray& bytes) {
         const int operation = cmd.captured(5).toInt();
         if (cmd.hasCaptured(3) != (operation == 1 && circular)) return fail(QStringLiteral("圆心参数与绘制方式不符。"));
         if (operation!=1 && position) plot.lightOff+=QLineF(*position,to).length();
+        const qint64 factor=1000000/divisor;
+        const auto x=rawX*factor, y=rawY*factor;
+        const auto startX=fromX, startY=fromY;
+        fromX=x;
+        fromY=y;
         if (operation == 2) { position = to; continue; }
         if (plot.marks.size() >= 30000) return fail(QStringLiteral("图元超过 30000 个。"));
         auto& tool = plot.tools[code];
@@ -134,10 +141,62 @@ GerberPlot GerberPlot::parse(const QByteArray& bytes) {
             area = stroker.createStroke(centerline);
         }
         plot.bounds = plot.bounds.united(area.boundingRect());
+        const auto kind=operation==3 ? PlotKind::Flash : circular ? PlotKind::Arc : PlotKind::Line;
+        plot.operations.append({code,dark,kind,operation==3 ? x : startX,operation==3 ? y : startY,
+                                x,y,coordinates[2]*factor,coordinates[3]*factor});
         plot.marks.append({code,dark,std::move(area)});
         position = to;
     }
     if (!end || plot.marks.isEmpty() || !plot.bounds.isValid()) return fail(QStringLiteral("没有可显示图元或文件未完整结束。"));
     return plot;
+}
+
+bool PlotOperation::operator==(const PlotOperation& o) const {
+    return aperture==o.aperture && dark==o.dark && kind==o.kind && x==o.x && y==o.y
+        && endX==o.endX && endY==o.endY && i==o.i && j==o.j;
+}
+
+GerberPlot GerberPlot::rebuild(const QList<PlotOperation>& edits, QByteArray* output) const {
+    output->clear();
+    GerberPlot rejected;
+    if (!error.isEmpty() || edits.isEmpty() || edits.size()>30000 || definitions.isEmpty()) {
+        rejected.error=QStringLiteral("需要有效光圈和 1–30000 个光绘图元。");
+        return rejected;
+    }
+    QByteArray data="G04 PT Renew review copy*\r\n%FSLAX46Y46*%\r\n";
+    data+=metric ? "%MOMM*%\r\n" : "%MOIN*%\r\n";
+    data+=definitions+"%LPD*%\r\n";
+    const auto point=[](qint64 x,qint64 y) { return 'X'+QByteArray::number(x)+'Y'+QByteArray::number(y); };
+    int code=0;
+    bool polarity=true;
+    for (const auto& op : edits) {
+        if (polarity!=op.dark) {
+            polarity=op.dark;
+            data+=polarity ? "%LPD*%\r\n" : "%LPC*%\r\n";
+        }
+        if (code!=op.aperture) {
+            code=op.aperture;
+            data+='D'+QByteArray::number(code)+"*\r\n";
+        }
+        if (op.kind==PlotKind::Flash) {
+            data+=point(op.x,op.y)+"D03*\r\n";
+        } else {
+            data+="G01*\r\n"+point(op.x,op.y)+"D02*\r\n";
+            if (op.kind==PlotKind::Arc) data+="G75*\r\nG03*\r\n";
+            data+=point(op.endX,op.endY);
+            if (op.kind==PlotKind::Arc) data+='I'+QByteArray::number(op.i)+'J'+QByteArray::number(op.j);
+            data+="D01*\r\n";
+            if (op.kind==PlotKind::Arc) data+="G01*\r\n";
+        }
+    }
+    data+="M02*\r\n";
+    auto result=parse(data);
+    if (!result.error.isEmpty()) return result;
+    if (result.operations!=edits || result.definitions!=definitions || result.metric!=metric) {
+        rejected.error=QStringLiteral("光绘重读与编辑图元不一致。该次变更未应用。");
+        return rejected;
+    }
+    *output=std::move(data);
+    return result;
 }
 }
