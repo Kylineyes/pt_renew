@@ -1,6 +1,7 @@
 #include "ui/StudioDialog.h"
 #include "ui/NetlistBrowser.h"
 #include "ui/BoardRenderer.h"
+#include "ui/BoardCanvas.h"
 #include "geometry/StudioStack.h"
 #include "io/NewFile.h"
 #include <QComboBox>
@@ -144,6 +145,8 @@ void StudioDialog::planeStack() {
     auto* apply = button("stackApply",QStringLiteral("记住并返回"));
     auto* forget = button("stackForget",QStringLiteral("解除本板定义"));
     forget->setEnabled(!m_stackProfile.isEmpty());
+    auto* stringers=button("stackStringers",QStringLiteral("贴片引出…"));
+    stringers->setAutoDefault(false);
     auto* cancel = button("stackCancel",QStringLiteral("取消"));
     form->addRow(actions);
     auto* units = new QComboBox(&dialog);
@@ -209,8 +212,74 @@ void StudioDialog::planeStack() {
     });
     const auto enable = [&](bool on) {
         ground->setEnabled(on); power->setEnabled(on); inset->setEnabled(on); gap->setEnabled(on);
-        calculate->setEnabled(on); load->setEnabled(on);
+        calculate->setEnabled(on); load->setEnabled(on); stringers->setEnabled(on);
     };
+    connect(stringers,&QPushButton::clicked,&dialog,[&] {
+        const auto config=read();
+        if (!current()) { dialog.reject(); return; }
+        const auto binding=config.encode(*board,*net);
+        if (binding.isEmpty()) { info->setText(QStringLiteral("请先选择地层或电源层网络，两层不能同名。")); return; }
+        const auto spacing=m_spacing;
+        const int width=m_trackWidth->value();
+        const int outer=findChild<QSpinBox*>(QStringLiteral("studioOuter"))->value();
+        const int drill=findChild<QSpinBox*>(QStringLiteral("studioHole"))->value();
+        const int step=findChild<QComboBox*>(QStringLiteral("studioGrid"))->currentData().toInt();
+        QDialog preview(&dialog);
+        preview.setObjectName(QStringLiteral("stringerDialog"));
+        preview.setWindowTitle(QStringLiteral("贴片引出到电源／地平面 · 一组一孔"));
+        auto* layout=new QVBoxLayout(&preview);
+        auto* notice=new QLabel(QStringLiteral("线宽 %1 mil · 过孔 %2/%3 mil · 步长 %4 mil。按当前参数生成直线和过孔。\n确认将整批提交并记住平面定义；定义须另存，六层飞线不计内平面。")
+            .arg(width).arg(outer).arg(drill).arg(step),&preview);
+        layout->addWidget(notice);
+        auto* canvas=new BoardCanvas(&preview);
+        canvas->setMinimumSize(600,300);
+        canvas->setDocument(board); layout->addWidget(canvas);
+        auto* rows=new QListWidget(&preview);
+        rows->setObjectName(QStringLiteral("stringerRows")); rows->setMaximumHeight(120); layout->addWidget(rows);
+        auto* message=new QLabel(QStringLiteral("正在逐组试算并重建内平面…"),&preview);
+        message->setWordWrap(true); message->setTextFormat(Qt::PlainText);
+        message->setObjectName(QStringLiteral("stringerStatus")); layout->addWidget(message);
+        auto* buttons=new QHBoxLayout;
+        auto* confirm=new QPushButton(QStringLiteral("确认引出并记住平面"),&preview);
+        confirm->setObjectName(QStringLiteral("stringerApply")); confirm->setEnabled(false); confirm->setAutoDefault(false);
+        auto* back=new QPushButton(QStringLiteral("取消"),&preview);
+        back->setDefault(true); back->setObjectName(QStringLiteral("stringerCancel"));
+        buttons->addWidget(confirm); buttons->addWidget(back); layout->addLayout(buttons);
+        QFutureWatcher<StringerPlan> job;
+        StringerPlan plan;
+        const auto valid=[&] {
+            return current() && binding==read().encode(*board,*net) && spacing.gaps==m_spacing.gaps && width==m_trackWidth->value()
+                && outer==findChild<QSpinBox*>(QStringLiteral("studioOuter"))->value() && drill==findChild<QSpinBox*>(QStringLiteral("studioHole"))->value()
+                && step==findChild<QComboBox*>(QStringLiteral("studioGrid"))->currentData().toInt();
+        };
+        connect(&job,&QFutureWatcher<StringerPlan>::finished,&preview,[&] {
+            if (!valid()) { preview.reject(); return; }
+            plan=job.result();
+            if (!plan.preview || plan.profile.isEmpty()) { message->setText(plan.error); return; }
+            rows->addItems(plan.details); canvas->setDocument(plan.preview);
+            message->setText(QStringLiteral("新增 %1 段引线、%2 个直连过孔；已复核引脚铜组和内平面避空。").arg(plan.tracks.size()).arg(plan.vias.size()));
+            confirm->setEnabled(true);
+        });
+        connect(confirm,&QPushButton::clicked,&preview,&QDialog::accept);
+        connect(back,&QPushButton::clicked,&preview,&QDialog::reject);
+        job.setFuture(QtConcurrent::run([session=m_session,net,config,spacing,step,width,outer,drill] {
+            return planStringers(session,*net,config,spacing,step,width,outer,drill);
+        }));
+        if (preview.exec()!=QDialog::Accepted || !valid() || !plan.preview || plan.profile.isEmpty()) return;
+        auto candidate=m_session;
+        QString reason;
+        if (!candidate.appendRouting(board->workingRevision,plan.tracks,plan.vias,&reason)
+            || candidate.document().encode()!=plan.preview->sourceBytes || config.encode(*plan.preview,*net)!=plan.profile) {
+            info->setText(QStringLiteral("引出预览已失效。")+reason);
+            return;
+        }
+        m_session=std::move(candidate);
+        m_stackProfile=plan.profile;
+        m_start.reset();
+        dialog.reject();
+        refresh();
+        m_status->setText(QStringLiteral("已引出 %1 个贴片铜组。请另存平面定义；撤销板图变更后旧定义不会参与检查。").arg(plan.vias.size()));
+    });
     QByteArray requested;
     connect(calculate,&QPushButton::clicked,&dialog,[&] {
         if (!current()) { dialog.reject(); return; }
