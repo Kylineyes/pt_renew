@@ -233,6 +233,22 @@ private slots:
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
     }
 
+    void originalPadsPhysicalRoutes() {
+        const QByteArray asc="!PADS-POWERPCB-V3.5-MILS!\n*PCB*\nORIGIN 10 -5\n*LINES*\nL LINES 100 20 1 0\n"
+            "OPEN 2 12 1\n10 10\n50 50\n*ROUTE*\n*SIGNAL* SIG 15\nU1.1 J1.A R\n0 0 T2\n100 0\n100 500 T31\n"
+            "*SIGNAL* REF 18\nU1.2 J1.B P\n0 10 T1 20\n50 200 T31\n*END*\n";
+        const QByteArray dat="1 TopLayer\n2 BottomLayer\n";
+        const auto convert=[&](const QByteArray& data) { return pt::convertPadsBoard(data,dat,true); };
+        const auto result=convert(asc);
+        QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+        QCOMPARE(result.bytes,QByteArray("PCB FILE 4\r\nFT\r\n10 -5 110 -5 15 6 0\r\nFT\r\n110 -5 110 495 15 6 0\r\n"
+            "FT\r\n10 5 60 195 20 1 0\r\nFT\r\n120 25 160 65 12 1 1\r\nENDPCB\r\n"));
+        const QList<QByteArray> bad={QByteArray(asc).replace("T2\n","T4\n"),QByteArray(asc).replace("100 0\n","100 0 T1 20\n"),
+            QByteArray(asc).replace("T31","T0"),QByteArray(asc).replace("J1.B","J1.A"),QByteArray(asc).replace("J1.A R","J1.A 0"),
+            QByteArray(asc).replace("REF 18","SIG 18"),QByteArray(asc).replace("100 500 T31","100 0 T31"),
+            QByteArray(asc).replace("50 200 T31","1000000 200 T31"),asc+"*END*\n",asc.chopped(7)};
+        for (const auto& data : bad) QVERIFY2(convert(data).bytes.isEmpty(),data.constData());
+    }
     void originalPadsGeometry() {
         const QByteArray asc="!PADS-POWERPCB-V3.5-MILS!\n*PCB*\nORIGIN -20 100\n*LINES*\nL LINES 10 -32 2 0\n"
             "OPEN 2 12 2\n5 0\n20 100\nCIRCLE 2 8 2\n-20 20\n20 -20\n*END*\n";

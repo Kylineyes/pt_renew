@@ -1,4 +1,5 @@
 #include "io/StudioPadsBoard.h"
+#include "io/StudioPadsRoute.h"
 #include "application/StudioBoard.h"
 #include "io/DosText.h"
 #include "io/LegacyPcbReader.h"
@@ -59,6 +60,59 @@ QMap<int,int> layerTable(const QByteArray& bytes) {
     if (map.isEmpty()) table.fail(QStringLiteral("必须明确提供层对照表。"));
     return map;
 }
+QByteArray segment(QPoint a,QPoint b,int width,int layer) {
+    return "FT\r\n"+QByteArray::number(a.x())+' '+QByteArray::number(a.y())+' '+QByteArray::number(b.x())+' '
+        +QByteArray::number(b.y())+' '+QByteArray::number(width)+' '+QByteArray::number(layer);
+}
+QByteArray routes(Lines& source,const QMap<int,int>& map,QSet<int>& used,QPoint origin,int limit,int& count) {
+    QByteArray body,signal;
+    QHash<QByteArray,QByteArray> claims;
+    QSet<QByteArray> networks;
+    int defaultWidth=0;
+    bool havePair=false;
+    for (;;) {
+        const auto line=source.next();
+        if (line=="*END*") {
+            if (!havePair) source.fail(QStringLiteral("路由段缺少完整信号。"));
+            return body;
+        }
+        const auto words=line.split(' ');
+        if (words.size()!=3) source.fail(QStringLiteral("需要信号名及线宽，或一组 R/P 端点。"));
+        if (words[0]=="*SIGNAL*") {
+            if ((!signal.isEmpty() && !havePair) || networks.contains(words[1]) || words[1].startsWith('*'))
+                source.fail(QStringLiteral("信号重名、无效或没有端点。"));
+            signal=words[1]; networks.insert(signal);
+            defaultWidth=source.number(words[2],1,10000);
+            havePair=false;
+            continue;
+        }
+        if (signal.isEmpty() || (words[2]!="R" && words[2]!="P") || words[0]==words[1])
+            source.fail(QStringLiteral("路由需要两个不同的端点和 R/P 标记。"));
+        for (const auto& endpoint : {words[0],words[1]}) {
+            if (endpoint.count('.')!=1 || endpoint.startsWith('.') || endpoint.endsWith('.') || endpoint.startsWith('*')
+                || (claims.contains(endpoint) && claims.value(endpoint)!=signal)) source.fail(QStringLiteral("路由端点缺失或跨网冲突。"));
+            claims.insert(endpoint,signal);
+        }
+        PadsRoutePoint start;
+        if (!padsRoutePoint(source.next().split(' '),true,false,start)) source.fail(QStringLiteral("路由首点应为 X Y T层 [线宽]。"));
+        const int layer=map.value(start.layer);
+        if (!signalLayer(layer)) source.fail(QStringLiteral("路由层必须明确映射到信号层。"));
+        used.insert(start.layer);
+        const int width=start.width ? start.width : defaultWidth;
+        auto from=origin+start.position;
+        for (;;) {
+            PadsRoutePoint point;
+            if (!padsRoutePoint(source.next().split(' '),false,false,point)) source.fail(QStringLiteral("路由点无效或缺少 T31 终点。"));
+            if (point.layer>=0) source.fail(QStringLiteral("中间换层缺少确认的过孔尺寸，拒绝转换。"));
+            const auto to=origin+point.position;
+            if (to==from || ++count>limit) source.fail(QStringLiteral("路由出现零长线或总图元数超限。"));
+            body+=segment(from,to,width,layer)+" 0\r\n";
+            from=to;
+            if (point.last) break;
+        }
+        havePair=true;
+    }
+}
 QString checkLoop(const QList<QPoint>& points) {
     StudioDocument draft;
     int x=points.first().x(), y=points.first().y();
@@ -98,12 +152,18 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
             section=source.next();
         }
         if (section!="*LINES*" && !section.startsWith("*LINES* ")) source.fail(QStringLiteral("需要 *LINES* 几何段。"));
-        QByteArray bytes="PCB FILE 4\r\n";
+        QByteArray bytes;
         QSet<int> used;
-        int segments=0,loops=0,circles=0;
+        int segments=0,loops=0,circles=0,routed=0;
         for (;;) {
             const auto line=source.next();
             if (line=="*END*") break;
+            if (originalStyle && (line=="*ROUTE*" || line.startsWith("*ROUTE* "))) {
+                if (!segments && !circles) source.fail(QStringLiteral("路由前需要有效的线图对象。"));
+                bytes.prepend(routes(source,map,used,origin,20000-segments-circles,routed));
+                segments+=routed;
+                break;
+            }
             if (line.isEmpty()) source.fail(QStringLiteral("缺少 *END*。"));
             const auto object=line.split(' ');
             if (object.size()!=6 || object[0].startsWith('*') || (object[1]!="BOARD" && object[1]!="LINES")
@@ -156,12 +216,12 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
                 for (int i=1; i<points.size(); ++i) {
                     const auto a=points[i-1], b=points[i];
                     if (a==b || ++segments+circles>20000) source.fail(QStringLiteral("零长线或图元超过 20000 个。"));
-                    bytes+="FT\r\n"+QByteArray::number(a.x())+' '+QByteArray::number(a.y())+' '+QByteArray::number(b.x())+' '
-                        +QByteArray::number(b.y())+' '+QByteArray::number(width)+' '+QByteArray::number(layer)+(originalStyle ? " 1\r\n" : "\r\n");
+                    bytes+=segment(a,b,width,layer)+(originalStyle ? " 1\r\n" : "\r\n");
                 }
             }
         }
         if ((!segments && !circles) || !source.next().isEmpty()) source.fail(QStringLiteral("无几何图元或结束后仍有记录。"));
+        bytes.prepend("PCB FILE 4\r\n");
         bytes+="ENDPCB\r\n";
         const auto check=LegacyPcbReader::parse(bytes);
         if (!check.succeeded() || check.document->tracks.size()!=segments || check.document->arcs.size()!=circles)
@@ -172,6 +232,7 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
             .arg(segments).arg(loops).arg(layers.join(QStringLiteral("、")));
         if (originalStyle) summary+=QStringLiteral(" 原点 (%1,%2)，整圆 %3 个，保留 FT 附加词，补写 ENDPCB。")
             .arg(origin.x()).arg(origin.y()).arg(circles);
+        if (routed) summary+=QStringLiteral(" 其中路由 %1 段，未生成 NETDEF。").arg(routed);
         return {bytes,summary,{}};
     } catch (const QString& reason) { return {{},{},reason}; }
 }
