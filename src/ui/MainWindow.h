@@ -72,6 +72,7 @@ private:
     bool selectedTrackEditable() const;
     void editFocusedComponent();
     void findNetTarget(bool jump);
+    void highlightConnection();
     void trackBlockFile(bool write);
     bool blockSelectionAvailable() const;
     enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };
