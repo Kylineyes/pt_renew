@@ -14,8 +14,11 @@ QString LegacyKey::shortcut() const {
     return m.captured(1).replace("SHIFT-","Shift+").replace("ALT-","Alt+").replace('^',"Ctrl+");
 }
 
-QString LegacyKey::action() const {
-    if (shortcut().isEmpty()) return {};
+QString LegacyKey::action(bool manual) const {
+    if (!manual && shortcut().isEmpty()) return {};
+    if (manual && tokens == QStringList{"<ESC>","<ESC>","F","Q"}) return QStringLiteral("closeRequest");
+    if (manual && tokens == QStringList{"<ESC>","<ESC>","C","S"}) return QStringLiteral("defaults");
+    if (manual && tokens == QStringList{"<ESC>","<ESC>","M","S","<ENTER>"}) return QStringLiteral("item:moveText");
     static const QMap<QString,QString> actions{
         {"<ESC>|<ESC>|P|P|<ENTER>|<ESC>","pad"}, {"<ESC>|<ESC>|P|T|<ENTER>","track"},
         {"<ESC>|<ESC>|P|A|<ENTER>","arc"}, {"<ESC>|<ESC>|P|F","fill"},
@@ -47,7 +50,7 @@ QString LegacyKey::action() const {
     return actions.value(tokens.join('|'));
 }
 
-KeyExpansion LegacyKeyTable::expand(const QString& trigger) const {
+KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
     QMap<QString,qsizetype> bindings;
     for (qsizetype i = 0; i < m_entries.size(); ++i) bindings.insert(m_entries.at(i).trigger,i);
     KeyExpansion result;
@@ -78,17 +81,26 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger) const {
     result = flatten(flatten,bindings.value(key),0);
     if (result.queueFull) result.reason = QStringLiteral("超过 2000 键，未执行");
     else if (result.depthLimit) result.reason = QStringLiteral("超过 10 层调用，未执行");
-    else if (entry.shortcut().isEmpty()) result.reason = QStringLiteral("保留触发键，不绑定");
+    else if (!manual && entry.shortcut().isEmpty()) result.reason = QStringLiteral("保留触发键，不绑定");
     if (!result.reason.isEmpty()) return result;
+    if (manual && !result.keys.isEmpty()) {
+        bool literal = true;
+        for (const auto& token : std::as_const(result.keys)) if (token.size() != 1) { literal = false; break; }
+        if (literal && result.keys.count(QStringLiteral("+")) != result.keys.size()) {
+            result.literal = result.keys.join(QString());
+            return result;
+        }
+    }
     static const QSet<QString> terminal{"split","jump","grid","width","inspect","planes","reroute","pads","netlist","restore"};
     for (qsizetype i = 0; i < result.keys.size();) {
         QString action;
         auto count = qMin<qsizetype>(7,result.keys.size()-i);
         for (; count > 0; --count) {
-            action = LegacyKey{entry.name,entry.trigger,result.keys.mid(i,count)}.action();
+            action = LegacyKey{entry.name,entry.trigger,result.keys.mid(i,count)}.action(manual);
             if (!action.isEmpty()) break;
         }
-        const bool object = action.startsWith("item:") || action == "listHighlight" || action == "removeHighlight";
+        const bool object = action.startsWith("item:") || action == "listHighlight" || action == "removeHighlight"
+            || action == "closeRequest" || action == "defaults";
         if (action.isEmpty() || ((terminal.contains(action) || action == "library" || object) && i+count != result.keys.size())
             || (object && i != 0)) {
             result.reason = action.isEmpty() ? QStringLiteral("第 %1 键未适配").arg(i+1)

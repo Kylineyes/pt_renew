@@ -1366,6 +1366,7 @@ void StudioDialog::dispatchSelected(const QString& action) {
     if (part && m_session.partLocked(part->number)) { m_status->setText(QStringLiteral("元件已锁定。")); return; }
     if (action.startsWith("delete")) { deleteItem(row,m_session.revision(),true); return; }
     QString focus;
+    if (action == "moveText") focus = QStringLiteral("firstX");
     if (action == "namePad") focus = QStringLiteral("padName");
     if (action == "layerTrack") focus = QStringLiteral("itemLayer");
     if (action == "widthTrack") focus = QStringLiteral("itemWidth");

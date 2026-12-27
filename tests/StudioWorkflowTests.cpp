@@ -282,6 +282,21 @@ private slots:
         QCOMPARE(n.encode(),saved);
     }
 
+    void manualLegacyKeyContexts() {
+        pt::LegacyKeyTable table;
+        QVERIFY(table.update(-1,{"move","<ALT-F4>",{"<ESC>","<ESC>","M","S","<ENTER>"}}).isEmpty());
+        QVERIFY(table.update(-1,{"defaults","<^S>",{"<ESC>","<ESC>","C","S"}}).isEmpty());
+        QVERIFY(table.update(-1,{"quit","<^Q>",{"<ESC>","<ESC>","F","Q"}}).isEmpty());
+        QVERIFY(table.update(-1,{"literal","<^F1>",{"a"," ","b","<","^","F","1",">"}}).isEmpty());
+        for (const auto& entry : table.entries()) QVERIFY(table.expand(entry.trigger).commands.isEmpty());
+        QCOMPARE(table.expand("<ALT-F4>",true).commands,QStringList({"item:moveText"}));
+        QCOMPARE(table.expand("<^S>",true).commands,QStringList({"defaults"}));
+        QCOMPARE(table.expand("<^Q>",true).commands,QStringList({"closeRequest"}));
+        QCOMPARE(table.expand("<^F1>",true).literal,QStringLiteral("a b<^F1>"));
+        QVERIFY(table.update(-1,{"compound","<F2>",{"<^Q>","<ENTER>"}}).isEmpty());
+        QVERIFY(table.expand("<F2>",true).commands.isEmpty());
+    }
+
     void keySelectedContext() {
         pt::LegacyKeyTable table;
         QVERIFY(table.update(-1,{"width","<F7>",{"<ESC>","<ESC>","E","T","<ENTER>","W"}}).isEmpty());
