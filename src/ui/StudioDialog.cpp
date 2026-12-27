@@ -48,6 +48,12 @@ public:
         setMinimumSize(520, 340);
         setFocusPolicy(Qt::StrongFocus);
         setMouseTracking(true);
+        m_blink.setInterval(500);
+        connect(&m_blink,&QTimer::timeout,this,[this] {
+            if (!canBlink()) { stopBlink(); return; }
+            m_crossVisible=!m_crossVisible;
+            update();
+        });
         m_scroll.setInterval(30);
         connect(&m_scroll,&QTimer::timeout,this,[this] {
             const auto step = StudioViewport::edgePan(m_pointer,size());
@@ -74,7 +80,15 @@ public:
         style->setObjectName(QStringLiteral("cursorStyle"));
         style->addItems({QStringLiteral("箭头"),QStringLiteral("小十字"),QStringLiteral("全屏十字")});
         style->setCurrentIndex(m_cursorStyle);
-        form->addRow(QStringLiteral("光标"),style);
+        auto* flash=new QCheckBox(QStringLiteral("闪烁吸附十字"),&dialog);
+        flash->setObjectName(QStringLiteral("flashCursor"));
+        flash->setChecked(m_flashCursor);
+        flash->setEnabled(m_cursorStyle!=0);
+        connect(style,&QComboBox::currentIndexChanged,flash,[flash](int i) { flash->setEnabled(i!=0); });
+        auto* cursors=new QHBoxLayout;
+        cursors->addWidget(style,1);
+        cursors->addWidget(flash);
+        form->addRow(QStringLiteral("光标"),cursors);
         auto* pan = new QCheckBox(QStringLiteral("取点时边缘自动平移"),&dialog);
         pan->setObjectName(QStringLiteral("autoPan"));
         pan->setChecked(m_autoPan);
@@ -187,7 +201,9 @@ public:
         m_visibleGrid = spacing->value();
         if (snap->value() != m_grid) emit snapGridRequested(snap->value());
         m_cursorStyle = style->currentIndex();
+        m_flashCursor=flash->isChecked();
         endPan();
+        updateBlink();
         update();
     }
     void setDocument(const StudioDocument& document, int layer, quint64 revision, std::optional<QPoint> start = {}) {
@@ -240,6 +256,7 @@ public:
         m_routing = routing || continuous;
         m_grid = grid;
         m_hover.reset();
+        stopBlink();
         update();
     }
     QPoint boardPoint(QPoint point) const {
@@ -648,7 +665,7 @@ protected:
             if (m_hover) draft.append(map(*m_hover));
             painter.drawPolyline(draft);
         }
-        if (m_cursorStyle && m_hover && !m_panStart) {
+        if (m_cursorStyle && m_crossVisible && m_hover && !m_panStart) {
             painter.setPen(QPen(QColor(68,211,218,185),1,Qt::DashLine));
             const auto p = m_view.project(*m_hover);
             const double length = m_cursorStyle == 1 ? 12.0 : qMax(width(),height());
@@ -700,23 +717,30 @@ protected:
             if (!m_scroll.isActive()) m_scroll.start();
         } else m_scroll.stop();
         m_hover = boardPoint(m_pointer);
+        updateBlink();
         update();
     }
     void leaveEvent(QEvent* event) override {
         m_scroll.stop();
         m_hover.reset();
+        stopBlink();
         update();
         QWidget::leaveEvent(event);
     }
     void mouseReleaseEvent(QMouseEvent* event) override {
-        if (event->button() == Qt::MiddleButton) endPan();
+        if (event->button() == Qt::MiddleButton) { endPan(); updateBlink(); update(); }
         if (event->button() != Qt::LeftButton || !m_dragStart) return;
         const auto delta = dragDelta(event->position());
         cancelDrag();
         if (!delta.isNull() && event->position().y() >= 28 && rect().contains(event->pos()))
             emit moveRequested(m_hits.first(), m_revision, delta);
     }
+    void focusInEvent(QFocusEvent* event) override {
+        QWidget::focusInEvent(event);
+        updateBlink();
+    }
     void focusOutEvent(QFocusEvent* event) override {
+        stopBlink();
         cancelDrag();
         endPan();
         QWidget::focusOutEvent(event);
@@ -733,6 +757,7 @@ protected:
         if (m_dragStart) return;
         if (event->button() == Qt::MiddleButton) {
             m_panStart = event->position();
+            stopBlink();
             setCursor(Qt::ClosedHandCursor);
             return;
         }
@@ -799,6 +824,19 @@ private:
     int m_designatorHeight = 60, m_commentHeight = 0, m_labelColor = 0;
     bool m_questionDelete = false;
     int m_cursorStyle = 0;
+    QTimer m_blink;
+    bool m_flashCursor=false, m_crossVisible=true;
+    bool canBlink() const {
+        return m_flashCursor && m_cursorStyle && m_hover && !m_panStart && isVisible() && hasFocus();
+    }
+    void stopBlink() {
+        m_blink.stop();
+        if (!m_crossVisible) { m_crossVisible=true; update(); }
+    }
+    void updateBlink() {
+        if (!canBlink()) stopBlink();
+        else if (!m_blink.isActive()) m_blink.start();
+    }
     void endPan() {
         m_scroll.stop();
         m_panStart.reset();
@@ -811,6 +849,7 @@ private:
     void viewChanged() {
         cancelDrag();
         m_hover.reset();
+        stopBlink();
         emit zoomChanged(100 * m_view.zoom());
         update();
     }
