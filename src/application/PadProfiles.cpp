@@ -33,6 +33,13 @@ QString LegacyPadTable::replace(qsizetype row, const LegacyPadType& pad) {
     return {};
 }
 
+QString LegacyPadTable::mergeNamed(const LegacyPadTable& source, const QString& name) {
+    for (const auto& pad : source.entries()) {
+        if (pad.name.compare(name,Qt::CaseInsensitive)==0) return add(pad);
+    }
+    return QStringLiteral("源表中没有完整匹配的定义。");
+}
+
 QString LegacyPadTable::read(const QByteArray& data, bool merge) {
     if (data.size() > 128*1024 || dosTextEnd(data) < 0) return QStringLiteral("PAD 文件过大或文件尾无效。");
     auto rows = data.left(dosTextEnd(data)).split('\n');

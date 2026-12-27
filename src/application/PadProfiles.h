@@ -12,6 +12,7 @@ public:
     const QList<LegacyPadType>& entries() const { return m_entries; }
     QString add(const LegacyPadType& pad);
     QString replace(qsizetype row, const LegacyPadType& pad);
+    QString mergeNamed(const LegacyPadTable& source, const QString& name);
     void remove(qsizetype row) { if (row >= 0 && row < m_entries.size()) m_entries.removeAt(row); }
     QString read(const QByteArray& data, bool merge);
     QByteArray encode() const;
