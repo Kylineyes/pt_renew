@@ -96,6 +96,61 @@ private:
     std::optional<QPointF> drag;
 };
 
+void exportPlotDrawing(QWidget* parent,const GerberPlot& plot) {
+    QDialog dialog(parent);
+    dialog.setObjectName(QStringLiteral("postScriptDialog"));
+    dialog.setWindowTitle(QStringLiteral("另存整幅光绘图纸 · 非生产输出"));
+    dialog.resize(550,260);
+    auto* form=new QGridLayout(&dialog);
+    auto* format=new QComboBox(&dialog);
+    format->setObjectName(QStringLiteral("postScriptType"));
+    format->addItems({QStringLiteral("封装 PostScript（EPS）"),QStringLiteral("单页 PostScript（PS）")});
+    form->addWidget(format,0,0,1,4);
+    const auto size=[&](int col,const QString& title,const char* name,double value) {
+        auto* field=new QDoubleSpinBox(&dialog);
+        field->setObjectName(QString::fromLatin1(name));
+        field->setRange(1,2000);
+        field->setDecimals(3);
+        field->setValue(value);
+        field->setSuffix(QStringLiteral(" mm"));
+        form->addWidget(new QLabel(title),1,col);
+        form->addWidget(field,1,col+1);
+        return field;
+    };
+    auto* width=size(0,QStringLiteral("图纸宽"),"psWidth",210);
+    auto* height=size(2,QStringLiteral("图纸高"),"psHeight",297);
+    form->addWidget(new QLabel(QStringLiteral("黑色绘制，白底和白色清除，等比例居中适配整幅。\n不含高亮、网格或窗口缩放，不表示原尺寸，不调用打印机。")),2,0,1,4);
+    auto* status=new QLabel(&dialog);
+    status->setObjectName(QStringLiteral("postScriptStatus"));
+    status->setWordWrap(true);
+    status->setTextFormat(Qt::PlainText);
+    form->addWidget(status,3,0,1,4);
+    auto* save=new QPushButton(QStringLiteral("另存新文件…"),&dialog);
+    save->setObjectName(QStringLiteral("postScriptSave"));
+    form->addWidget(save,4,1);
+    auto* back=new QPushButton(QStringLiteral("返回"),&dialog);
+    back->setObjectName(QStringLiteral("postScriptBack"));
+    form->addWidget(back,4,3);
+    QObject::connect(back,&QPushButton::clicked,&dialog,&QDialog::reject);
+    const auto reset=[&] { status->clear(); };
+    QObject::connect(format,&QComboBox::currentIndexChanged,&dialog,reset);
+    for (auto* field : {width,height}) QObject::connect(field,&QDoubleSpinBox::valueChanged,&dialog,reset);
+    QObject::connect(save,&QPushButton::clicked,&dialog,[&] {
+        const bool eps=format->currentIndex()==0;
+        QString error;
+        const auto bytes=plot.postScript(eps,width->value(),height->value(),&error);
+        if (!error.isEmpty()) { status->setText(error); return; }
+        const auto suffix=eps ? QStringLiteral("eps") : QStringLiteral("ps");
+        auto path=QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存复核图纸"),{},QStringLiteral("PostScript (*.%1)").arg(suffix));
+        if (path.isEmpty()) return;
+        if (QFileInfo(path).suffix().isEmpty()) path+='.'+suffix;
+        error=writeNewFile(path,suffix,bytes);
+        status->setText(error.isEmpty() ? QStringLiteral("已另存 %1，%2 个图元，%3 字节。")
+            .arg(QFileInfo(path).fileName()).arg(plot.marks.size()).arg(bytes.size()) : error);
+    });
+    dialog.exec();
+}
+
 QString kindName(PlotKind kind) {
     if (kind==PlotKind::Flash) return QStringLiteral("闪光");
     return kind==PlotKind::Line ? QStringLiteral("直线") : QStringLiteral("象限弧");
@@ -463,6 +518,8 @@ void StudioDialog::viewGerber(QWidget* parent) {
     auto* open = button("plotOpen",QStringLiteral("打开 Gerber…"));
     auto* editor=button("plotEdit",QStringLiteral("编辑副本…"));
     editor->setEnabled(false);
+    auto* drawing=button("plotDrawing",QStringLiteral("图纸 PS/EPS…"));
+    drawing->setEnabled(false);
     auto* table = button("plotApt",QStringLiteral("光圈表…"));
     connect(table,&QPushButton::clicked,&dialog,[&] { manageApertures(&dialog); });
     auto* zoomIn = button("plotZoomIn",QStringLiteral("放大"));
@@ -498,6 +555,7 @@ void StudioDialog::viewGerber(QWidget* parent) {
         canvas->highlight = item ? item->data(Qt::UserRole).toInt() : 0;
         canvas->update();
     });
+    connect(drawing,&QPushButton::clicked,&dialog,[&] { exportPlotDrawing(&dialog,canvas->plot); });
     connect(editor,&QPushButton::clicked,&dialog,[&] {
         if (canvas->plot.operations.size()>3000) {
             status->setText(QStringLiteral("超过 3000 个图元，仅支持查看。"));
@@ -517,6 +575,7 @@ void StudioDialog::viewGerber(QWidget* parent) {
         if (!data.error.isEmpty()) { status->setText(data.error + QStringLiteral(" 未替换当前视图。")); return; }
         canvas->plot = std::move(data);
         editor->setEnabled(true);
+        drawing->setEnabled(true);
         canvas->fit();
         const auto& plot = canvas->plot;
         tools->clear();

@@ -598,6 +598,30 @@ private slots:
         QVERIFY(wide.error.isEmpty());
         QVERIFY(!wide.rebuild(wide.atOrigin(),&bytes).error.isEmpty() && bytes.isEmpty());
     }
+    void vectorReviewPostScript() {
+        const QByteArray input="G04 private label*\n%FSLAX24Y24*%\n%MOMM*%\n%ADD10R,20X10*%\n%ADD11C,2*%\n"
+            "%LPD*%\nD10*\nX0Y0D03*\n%LPC*%\nD11*\nX0Y0D03*\n%LPD*%\nX-50000Y10000D02*\nX50000Y10000D01*\n"
+            "G75*\nG03*\nX40000Y20000I-10000J0D01*\nM02*\n";
+        const auto plot=pt::GerberPlot::parse(input);
+        QVERIFY2(plot.error.isEmpty(),qPrintable(plot.error));
+        QString error;
+        const auto eps=plot.postScript(true,25.4,25.4,&error);
+        QVERIFY2(error.isEmpty(),qPrintable(error));
+        QVERIFY(eps.startsWith("%!PS-Adobe-3.0 EPSF-3.0\n"));
+        QVERIFY(eps.contains("%%BoundingBox: 0 0 72 72\n"));
+        QVERIFY(eps.contains("0.000000 18.000000 moveto"));
+        QVERIFY(eps.contains(" curveto\n"));
+        QCOMPARE(eps.count("newpath\n"),4);
+        QVERIFY(!eps.contains("private label") && !eps.contains("showpage") && !eps.contains("setpagedevice"));
+        const auto ps=plot.postScript(false,25.4,25.4,&error);
+        QVERIFY(ps.startsWith("%!PS-Adobe-3.0\n"));
+        QVERIFY(ps.contains("/PageSize [72.000000 72.000000]"));
+        QVERIFY(ps.endsWith("grestore\nshowpage\n%%EOF\n"));
+        QVERIFY(plot.postScript(false,0,29,&error).isEmpty() && !error.isEmpty());
+        QVERIFY(plot.postScript(true,2001,1,&error).isEmpty());
+        QVERIFY(plot.postScript(true,qQNaN(),1,&error).isEmpty());
+        QVERIFY(pt::GerberPlot().postScript(true,1,1,&error).isEmpty());
+    }
     void readGerberArtwork() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({300,600},{1200,600},24,1));

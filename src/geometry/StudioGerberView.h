@@ -47,6 +47,7 @@ struct GerberPlot {
     int integerDigits = 4, fractionalDigits = 6;
     double lightOn = 0, lightOff = 0;
     QString error;
+    QByteArray postScript(bool encapsulated, double widthMm, double heightMm, QString* reason) const;
     static GerberPlot parse(const QByteArray& bytes);
 };
 enum class PlotBlockAction { Move, Copy, InsideDelete, OutsideDelete, Write, Read };
