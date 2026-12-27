@@ -25,7 +25,7 @@ void convertPads(QWidget* parent) {
     dialog.setObjectName(QStringLiteral("padsBoardDialog"));
     dialog.resize(570,260);
     auto* form=new QFormLayout(&dialog);
-    form->addRow(new QLabel(QStringLiteral("仅接受明确标注 MILS 的 *LINES* 与单独的 DAT 层对照。\n原式可含丝印文字与同层 R/P 路由，不切换项目或导入网络。")));
+    form->addRow(new QLabel(QStringLiteral("仅接受明确标注 MILS 的 *LINES* 与单独的 DAT 层对照。\n原式可含丝印、元件和同层 R/P 路由，不切换项目或嵌入网络。")));
     auto* originalStyle=new QCheckBox(QStringLiteral("PADS2PCB 原式：按原点和对象偏移，保留 FT 第七字段"),&dialog);
     originalStyle->setObjectName(QStringLiteral("padsOriginalStyle"));
     form->addRow(originalStyle);

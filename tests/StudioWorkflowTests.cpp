@@ -249,6 +249,26 @@ private slots:
             QByteArray(input).replace("90 1 100","90 5 100"),QByteArray(input).replace("*TEXT*","*TEXT*\n*END*")};
         for (const auto& bytes : bad) QVERIFY(pt::convertPadsBoard(bytes,dat,true).bytes.isEmpty());
     }
+    void padsPlacedPartsAndPins() {
+        const QByteArray input="!PADS-PCB-V3.5-MILS!\n*PCB*\nREFNAMESIZE 60 10\n*LINES*\nL LINES 0 0 1 0\nOPEN 2 10 0\n0 0\n0 10\n"
+            "*PARTDECAL*\nAX 0 0 0 0 0 1 2 2 0\nOPEN 2 8 0\n-20 60\n220 60\nT-50 10 0 0\nT200 35 0 0\n"
+            "PAD 2 1\n0 60 R 0\nPAD 1 3\n-2 80 S 30\n-1 80 S 30\n0 80 S 30\n"
+            "*PARTTYPE*\nRES AX R 0 0 0\n*PART*\nR1 RES 400 350 90 G N 0 0 0 0\n*ROUTE*\n*SIGNAL* N 12\n"
+            "R1.1 R1.2 R\n390 300 T2\n365 550 T31\n*END*\n";
+        const auto convert=[](const QByteArray& data) { return pt::convertPadsBoard(data,"0 TopOverlay\n1 TopLayer\n2 BottomLayer\n",true); };
+        const auto result=convert(input);
+        QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+        QCOMPARE(result.bytes,QByteArray("PCB FILE 4\r\nFT\r\n390 300 365 550 12 6 0\r\nCOMP\r\nR1\r\nRES\r\n\r\n445 350 45 1 10 7\r\n"
+            "400 350 45 1 10 7\r\n400 350 1 1 2\r\nCT\r\n340 330 340 570 8 7 1\r\nCP\r\n390 300 80 80 2 30 1 13\r\n1\r\n"
+            "CP\r\n365 550 60 60 1 0 1 6\r\n2\r\nENDCOMP\r\nFT\r\n0 0 0 10 10 7 1\r\nENDPCB\r\n"));
+        const auto mirrored=convert(input.left(input.indexOf("*ROUTE*")).replace("90 G N","0 G M")+"*END*\n");
+        QVERIFY(mirrored.summary.contains("丝印线不镜像"));
+        QVERIFY(mirrored.bytes.contains("CT\r\n380 410 620 410 8 7 1\r\nCP\r\n450 360 80 80 2 30 1 13"));
+        for (const auto& change : QList<QPair<QByteArray,QByteArray>>{{"R1.2","R1.3"},{"365 550","365 549"},{"T2\n","T1\n"},
+            {"PAD 2 1","PAD 1 1"},{"-1 80 S","-1 70 S"},{"0 60 R 0","0 60 R 20"},{"T200 35","T-50 10"},
+            {"RES AX R","RES BAD R"},{"90 G N","45 G N"},{"REFNAMESIZE 60 10","ORIGIN 0 0"},{"0 0 0 0\n*ROUTE*","0 0 0 0\nR1 RES 400 500 0 G N 0 0 0 0\n*ROUTE*"}})
+            QVERIFY2(convert(QByteArray(input).replace(change.first,change.second)).bytes.isEmpty(),change.first.constData());
+    }
     void originalPadsPhysicalRoutes() {
         const QByteArray asc="!PADS-POWERPCB-V3.5-MILS!\n*PCB*\nORIGIN 10 -5\n*LINES*\nL LINES 100 20 1 0\n"
             "OPEN 2 12 1\n10 10\n50 50\n*ROUTE*\n*SIGNAL* SIG 15\nU1.1 J1.A R\n0 0 T2\n100 0\n100 500 T31\n"
