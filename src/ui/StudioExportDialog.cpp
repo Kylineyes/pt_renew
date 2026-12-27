@@ -20,6 +20,10 @@ void StudioDialog::exportProject() {
     dialog.setWindowTitle(QStringLiteral("工程输出 · 未经生产验证"));
     dialog.resize(760,560);
     auto* form = new QFormLayout(&dialog);
+    auto* viewer = new QPushButton(QStringLiteral("查看已有 Gerber 文件…"), &dialog);
+    viewer->setObjectName(QStringLiteral("gerberViewer"));
+    connect(viewer,&QPushButton::clicked,&dialog,[&] { viewGerber(&dialog); });
+    form->addRow(viewer);
     auto* type = new QComboBox(&dialog);
     type->setObjectName(QStringLiteral("exportType"));
     type->addItem(QStringLiteral("NC 钻孔 · 显式十进制"),QStringLiteral("drl"));

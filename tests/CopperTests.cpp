@@ -1,6 +1,7 @@
 #include "geometry/CopperConnectivity.h"
 #include "geometry/StudioClearance.h"
 #include "geometry/StudioPlane.h"
+#include "geometry/StudioGerberView.h"
 #include "geometry/StudioStack.h"
 #include "geometry/StudioRouter.h"
 #include "application/StudioBoard.h"
@@ -292,6 +293,29 @@ private slots:
         QVERIFY(!pt::rerouteStudio(s,net,options).preview);
     }
 
+    void readGerberArtwork() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({300,600},{1200,600},24,1));
+        QVERIFY(s.addArc({{800,800},200,15,20,1}));
+        QVERIFY(s.addHole({1500,500},80,30,true));
+        QVERIFY(s.addZone({1700,500},{1800,600},1));
+        for (const bool mm : {true,false}) {
+            const auto bytes = pt::gerberOutput(*s.snapshot(),1,mm).bytes;
+            const auto plot = pt::GerberPlot::parse(bytes);
+            QVERIFY2(plot.error.isEmpty(),qPrintable(plot.error));
+            QCOMPARE(plot.metric,mm);
+            QCOMPARE(plot.marks.size(),7);
+            QCOMPARE(plot.tools.size(),4);
+            QVERIFY(plot.marks.at(3).area.contains(QPointF(941.42,941.42)*0.0254));
+            QVERIFY(!plot.marks.at(3).area.contains(QPointF(941.42,658.58)*0.0254));
+            QVERIFY(!pt::GerberPlot::parse(bytes+"G01*\n").error.isEmpty());
+            QVERIFY(!pt::GerberPlot::parse(QByteArray(bytes).replace("M02*", "")).error.isEmpty());
+            QVERIFY(!pt::GerberPlot::parse(QByteArray(bytes).replace("G03*", "G37*")).error.isEmpty());
+            QVERIFY(!pt::GerberPlot::parse(QByteArray(bytes).replace("D10*", "D999*")).error.isEmpty());
+            QVERIFY(!pt::GerberPlot::parse(QByteArray(bytes).replace("X46Y46", "X24Y24")).error.isEmpty());
+        }
+    }
+
     void independentPowerPlanes() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
@@ -340,6 +364,17 @@ private slots:
         QCOMPARE(plot.bytes.count("%LPD*%"),2);
         QCOMPARE(plot.bytes.count("%LPC*%"),1);
         QCOMPARE(plot.bytes.count("D03*"),12);
+        const auto parsedPlot = pt::GerberPlot::parse(plot.bytes);
+        QVERIFY2(parsedPlot.error.isEmpty(),qPrintable(parsedPlot.error));
+        const auto plotted = [&](QPointF mil) {
+            bool copper = false;
+            for (const auto& mark : parsedPlot.marks) if (mark.area.contains(mil*0.0254)) copper = mark.dark;
+            return copper;
+        };
+        QVERIFY(plotted({550,500}));
+        QVERIFY(!plotted({535,535}));
+        QVERIFY(!plotted({800,500}));
+        QVERIFY(plotted({610,500}));
         QVERIFY(plot.bytes.contains("R,3.098800X0.304800"));
         const auto imperial = pt::planeArtwork(thermal.layers.last(),false);
         QVERIFY(imperial.bytes.contains("%MOIN*%"));

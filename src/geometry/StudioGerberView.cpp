@@ -1,0 +1,115 @@
+#include "geometry/StudioGerberView.h"
+#include <QRegularExpression>
+#include <cmath>
+#include <optional>
+
+namespace pt {
+GerberPlot GerberPlot::parse(const QByteArray& bytes) {
+    qsizetype line = 0;
+    const auto fail = [&](QString reason) {
+        GerberPlot rejected;
+        rejected.error = QStringLiteral("Gerber 第 %1 行：").arg(line) + reason;
+        return rejected;
+    };
+    if (bytes.size() > maxBytes || bytes.count('\n') > 120000) return fail(QStringLiteral("文件超过 4 MiB 或 12 万行。"));
+    static const QRegularExpression toolPattern(QStringLiteral(R"(^%ADD([1-9][0-9]{1,2})([CRO]),([0-9]{1,4}(?:\.[0-9]{1,6})?)(?:X([0-9]{1,4}(?:\.[0-9]{1,6})?))?\*%$)"));
+    static const QRegularExpression codePattern(QStringLiteral(R"(^D([1-9][0-9]{1,2})\*$)"));
+    static const QRegularExpression pointPattern(QStringLiteral(R"(^X(-?[0-9]{1,10})Y(-?[0-9]{1,10})(?:I(-?[0-9]{1,10})J(-?[0-9]{1,10}))?D0([123])\*$)"));
+    GerberPlot plot;
+    bool format = false, started = false, dark = true, end = false, circular = false, multi = false;
+    int code = 0;
+    double unit = 0;
+    std::optional<QPointF> position;
+    for (auto row : bytes.split('\n')) {
+        ++line;
+        if (row.endsWith('\r')) row.chop(1);
+        if (row.isEmpty()) continue;
+        if (end || row.size() > 1024) return fail(QStringLiteral("结束符后还有内容或单行过长。"));
+        for (const auto ch : row) if (ch < 32 || ch > 126) return fail(QStringLiteral("仅支持可打印 ASCII。"));
+        if (row.startsWith("G04 ") && row.endsWith('*') && row.count('*') == 1) continue;
+        if (!format) {
+            if (row != "%FSLAX46Y46*%") return fail(QStringLiteral("仅支持明确声明的绝对坐标 4.6、前导零省略格式。"));
+            format = true;
+            continue;
+        }
+        if (!unit) {
+            if (row != "%MOMM*%" && row != "%MOIN*%") return fail(QStringLiteral("缺少明确的毫米或英寸声明。"));
+            plot.metric = row == "%MOMM*%";
+            unit = plot.metric ? 1.0 : 25.4;
+            continue;
+        }
+        const auto text = QString::fromLatin1(row);
+        if (!started && row.startsWith("%ADD")) {
+            const auto match = toolPattern.match(text);
+            if (!match.hasMatch()) return fail(QStringLiteral("不支持此光圈定义。"));
+            const int id = match.captured(1).toInt();
+            const auto shape = match.captured(2).at(0);
+            const double w = match.captured(3).toDouble()*unit;
+            const double h = match.hasCaptured(4) ? match.captured(4).toDouble()*unit : w;
+            if (plot.tools.contains(id) || (shape == 'C') == match.hasCaptured(4) || w <= 0 || h <= 0 || w > 2000 || h > 2000)
+                return fail(QStringLiteral("光圈重号、尺寸不合法或含未支持的开孔。"));
+            plot.tools.insert(id,{shape,w,h});
+            continue;
+        }
+        if (row == "%LPD*%" || row == "%LPC*%") {
+            dark = row == "%LPD*%";
+            if (!started && !dark) return fail(QStringLiteral("首个极性必须为绘制。"));
+            started = true;
+            continue;
+        }
+        if (!started) return fail(QStringLiteral("缺少图层极性或存在未支持的参数。"));
+        if (row == "M02*") { end = true; continue; }
+        if (row == "G01*") { circular = false; continue; }
+        if (row == "G75*") { multi = true; continue; }
+        if (row == "G03*" && multi) { circular = true; continue; }
+        if (const auto select = codePattern.match(text); select.hasMatch()) {
+            code = select.captured(1).toInt();
+            if (!plot.tools.contains(code)) return fail(QStringLiteral("使用了未定义的光圈。"));
+            continue;
+        }
+        const auto cmd = pointPattern.match(text);
+        if (!cmd.hasMatch() || !code) return fail(QStringLiteral("未知命令、缺少光圈或坐标不完整。"));
+        const auto number = [&](int i) { return cmd.captured(i).toLongLong() * unit / 1000000.0; };
+        const QPointF to(number(1),number(2));
+        const int operation = cmd.captured(5).toInt();
+        if (cmd.hasCaptured(3) != (operation == 1 && circular)) return fail(QStringLiteral("圆心参数与绘制方式不符。"));
+        if (operation == 2) { position = to; continue; }
+        if (plot.marks.size() >= 30000) return fail(QStringLiteral("图元超过 30000 个。"));
+        auto& tool = plot.tools[code];
+        QPainterPath area;
+        if (operation == 3) {
+            const QRectF box(to.x()-tool.width/2,to.y()-tool.height/2,tool.width,tool.height);
+            if (tool.shape == 'C') area.addEllipse(box);
+            else if (tool.shape == 'R') area.addRect(box);
+            else {
+                const auto r = qMin(tool.width,tool.height)/2;
+                area.addRoundedRect(box,r,r);
+            }
+            ++tool.flashes;
+        } else {
+            if (!position || tool.shape != 'C' || *position == to) return fail(QStringLiteral("仅支持有起点、非零长的圆光圈描线。"));
+            QPainterPath centerline(*position);
+            if (!circular) { centerline.lineTo(to); ++tool.lines; }
+            else {
+                const QPointF offset(number(3),number(4));
+                const auto center = *position + offset;
+                const double radius = std::hypot(offset.x(),offset.y());
+                if (!radius || (offset.x() && offset.y()) || (to-center-QPointF(offset.y(),-offset.x())).manhattanLength() > 1e-7)
+                    return fail(QStringLiteral("仅支持逆时针整象限圆弧。"));
+                const auto angle = std::atan2(offset.y(),-offset.x())*180/std::acos(-1.0);
+                centerline.arcTo(center.x()-radius,center.y()-radius,2*radius,2*radius,angle,-90);
+                ++tool.arcs;
+            }
+            QPainterPathStroker stroker;
+            stroker.setWidth(tool.width);
+            stroker.setCapStyle(Qt::RoundCap);
+            area = stroker.createStroke(centerline);
+        }
+        plot.bounds = plot.bounds.united(area.boundingRect());
+        plot.marks.append({code,dark,std::move(area)});
+        position = to;
+    }
+    if (!end || plot.marks.isEmpty() || !plot.bounds.isValid()) return fail(QStringLiteral("没有可显示图元或文件未完整结束。"));
+    return plot;
+}
+}
