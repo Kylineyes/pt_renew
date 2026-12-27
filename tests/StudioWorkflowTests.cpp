@@ -9,6 +9,7 @@
 #include "io/StudioApertures.h"
 #include "io/StudioEdif.h"
 #include "io/StudioV3.h"
+#include "io/StudioPadsBoard.h"
 #include "io/LegacyLibraryReader.h"
 #include <QtEndian>
 
@@ -232,6 +233,27 @@ private slots:
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
     }
 
+    void padsDrawingImport() {
+        const QByteArray asc="!PADS-POWERPCB-V3.5-MILS!\n*LINES*\n*REMARK* header\nB BOARD 0 0 1 0\n"
+            "CLOSED 4 8 21\n-100 0\n300 0\n300 600\n-100 600\nA LINES 0 0 1 0\nOPEN 2 15 4\n30 120\n50 240\n*END*\n";
+        const QByteArray dat="21 BoardLayer\n4 midlayer2\n";
+        const auto result=pt::convertPadsBoard(asc+"\x1a",dat);
+        QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+        QCOMPARE(result.bytes,QByteArray("PCB FILE 4\r\nFT\r\n-100 0 300 0 8 11\r\nFT\r\n300 0 300 600 8 11\r\n"
+            "FT\r\n300 600 -100 600 8 11\r\nFT\r\n-100 600 -100 0 8 11\r\nFT\r\n30 120 50 240 15 3\r\nENDPCB\r\n"));
+        const QList<QByteArray> invalid={asc.chopped(6),asc+"*PART*\n",asc+"\x1a?",QByteArray(asc).replace("MILS","METRIC"),
+            QByteArray(asc).replace("30 120","30.5 120"),QByteArray(asc).replace("50 240","30 120"),
+            QByteArray(asc).replace("30 120","30 120 0 90"),QByteArray(asc).replace("300 600","-200 200"),
+            QByteArray(asc).replace("BOARD 0","BOARD 1"),QByteArray(asc).replace("CLOSED","OPEN"),
+            QByteArray(asc).replace("*END*","*ROUTE*\n*END*"),QByteArray(asc).replace("OPEN 2","OPEN 3")};
+        for (const auto& bad : invalid) {
+            const auto denied=pt::convertPadsBoard(bad,dat);
+            QVERIFY2(denied.bytes.isEmpty() && !denied.error.isEmpty(),bad.constData());
+        }
+        const QList<QByteArray> maps={"","4 TopLayer",dat+"4 TopLayer",dat+"31 MidLayer3",dat+"2 BadLayer",
+            "21 TopLayer\n4 BottomLayer","21 BoardLayer\n4 GroundLayer"};
+        for (const auto& map : maps) QVERIFY(pt::convertPadsBoard(asc,map).bytes.isEmpty());
+    }
     void padsNetlistImport() {
         const QByteArray input="!PADS-POWERPCB-V3.5-MILS!\n*PARTTYPE* ITEMS\nIC QFP U 0 0 0\n*PART* ITEMS\n"
             "*REMARK* example\nU1 IC 100 300 90 0 N 0 0 0 0\nU2 IC 0 -300 0 0 M 0 0 0 0\n"
