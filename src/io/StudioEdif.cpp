@@ -1,6 +1,7 @@
 #include "io/StudioEdif.h"
 #include "io/LegacyNetlistReader.h"
 #include "io/NewFile.h"
+#include <QRegularExpression>
 #include <QHash>
 #include <QSet>
 
@@ -74,7 +75,180 @@ StudioOutput netToEdif(const Netlist& netlist) {
         .arg(ids.size()).arg(names.size()).arg(nodes.size()),{}};
 }
 
+namespace {
+struct EdifReader {
+    struct Name { QString id, text; };
+    struct Cell { QString view; QHash<QString,QString> pins; };
+    struct Instance { QString ref, cell; };
+    const QByteArray& data;
+    qsizetype pos = 0;
+    QHash<QString,Cell> cells;
+    QHash<QString,Instance> instances;
+    QSet<QString> networks;
+    QByteArray output;
+    QString library, top;
+    int nodes = 0;
+
+    explicit EdifReader(const QByteArray& bytes) : data(bytes) {}
+    [[noreturn]] void fail() const {
+        throw QStringLiteral("EDIF 字节 %1：不支持的结构、重复定义或无效引用。").arg(pos+1);
+    }
+    char peek() {
+        while (pos < data.size() && QByteArrayView(" \r\n\t").contains(data.at(pos))) ++pos;
+        return pos < data.size() ? data.at(pos) : 0;
+    }
+    void expect(char symbol) { if (peek() != symbol) fail(); ++pos; }
+    QString word() {
+        peek();
+        const auto start = pos;
+        while (pos < data.size() && !QByteArrayView("() \r\n\t\"").contains(data.at(pos))) ++pos;
+        if (start == pos || pos-start > 255) fail();
+        return QString::fromLatin1(data.constData()+start,pos-start);
+    }
+    QString id() {
+        static const QRegularExpression pattern(QStringLiteral("^(?:[a-zA-Z]|&[0-9])[a-zA-Z0-9_]*$"));
+        const auto value = word();
+        if (!pattern.match(value).hasMatch()) fail();
+        return value;
+    }
+    void keyword(const QString& value) { if (word().compare(value,Qt::CaseInsensitive)) fail(); }
+    void open(const QString& tag) { expect('('); keyword(tag); }
+    void close() { expect(')'); }
+    QString quoted() {
+        expect('"');
+        const auto last = data.indexOf('"',pos);
+        if (last < pos || last-pos > 255) fail();
+        const auto text = QString::fromLatin1(data.constData()+pos,last-pos);
+        if (!plain(text)) fail();
+        pos = last+1;
+        return text;
+    }
+    Name name() {
+        if (peek() != '(') { const auto n = id(); return {n.toUpper(),n}; }
+        open("rename");
+        Name n{id().toUpper(),quoted()};
+        if (n.text.isEmpty() || n.text.trimmed() != n.text) fail();
+        close();
+        return n;
+    }
+    void cellRef(const QString& cell) {
+        open("cellRef");
+        if (id().toUpper() != cell) fail();
+        if (peek() == '(') { open("libraryRef"); keyword(library); close(); }
+        close();
+    }
+    void instance() {
+        const auto item = name();
+        if (instances.contains(item.id) || instances.size() >= 4096) fail();
+        open("viewRef");
+        const auto view = id().toUpper();
+        open("cellRef");
+        const auto cell = id().toUpper();
+        if (!cells.contains(cell) || cells.value(cell).view != view) fail();
+        if (peek() == '(') { open("libraryRef"); keyword(library); close(); }
+        close(); close();
+        QHash<QString,QString> fields;
+        while (peek() == '(') {
+            open("property");
+            const auto field = id().toUpper();
+            if (fields.contains(field) || (field != "FOOTPRINT" && field != "COMMENT_TEXT")) fail();
+            open("string"); fields.insert(field,quoted()); close(); close();
+        }
+        close();
+        instances.insert(item.id,{item.text,cell});
+        output += "[\r\n" + item.text.toLatin1() + "\r\n" + fields.value("FOOTPRINT").toLatin1() + "\r\n"
+            + fields.value("COMMENT_TEXT").toLatin1() + "\r\n]\r\n";
+    }
+    void network() {
+        const auto n = name();
+        if (networks.contains(n.id) || networks.size() >= 8192) fail();
+        networks.insert(n.id);
+        output += "(\r\n" + n.text.toLatin1() + "\r\n";
+        open("joined");
+        if (peek() != '(') fail();
+        while (peek() == '(') {
+            open("portRef"); const auto port = id().toUpper();
+            open("instanceRef"); const auto key = id().toUpper(); close(); close();
+            const auto part = instances.constFind(key);
+            if (part == instances.cend() || ++nodes > 20000) fail();
+            const auto pin = cells.value(part->cell).pins.value(port);
+            if (pin.isEmpty() || part->ref.contains(' ') || pin.contains(' ')) fail();
+            output += part->ref.toLatin1() + '-' + pin.toLatin1() + "\r\n";
+        }
+        close(); close();
+        output += ")\r\n";
+    }
+    void cell() {
+        open("cell");
+        const auto key = name().id;
+        if (cells.contains(key) || cells.size() > 4096 || !top.isEmpty()) fail();
+        open("cellType"); keyword("generic"); close();
+        open("view");
+        Cell def{name().id,{}};
+        open("viewType"); keyword("netlist"); close();
+        open("interface");
+        QSet<QString> labels;
+        while (peek() == '(') {
+            open("port"); const auto port = name(); close();
+            if (def.pins.contains(port.id) || labels.contains(port.text) || def.pins.size() >= 20000) fail();
+            labels.insert(port.text);
+            def.pins.insert(port.id,port.text);
+        }
+        close();
+        if (peek() == '(') {
+            if (!def.pins.isEmpty()) fail();
+            top = key;
+            open("contents");
+            while (peek() == '(') {
+                expect('(');
+                const auto tag = word().toLower();
+                if (tag == "instance" && networks.isEmpty()) instance();
+                else if (tag == "net") network();
+                else fail();
+            }
+            close();
+        } else cells.insert(key,def);
+        close(); close();
+    }
+    void parse() {
+        open("edif"); name();
+        open("edifVersion"); keyword("2"); keyword("0"); keyword("0"); close();
+        open("edifLevel"); keyword("0"); close();
+        open("keywordMap"); open("keywordLevel"); keyword("0"); close(); close();
+        open("library"); library = name().id;
+        open("edifLevel"); keyword("0"); close();
+        open("technology"); open("numberDefinition"); close(); close();
+        while (peek() == '(') cell();
+        close();
+        open("design"); name(); cellRef(top); close(); close();
+        peek();
+        if (pos != data.size() || top.isEmpty() || !nodes || output.size() > 8*1024*1024) fail();
+    }
+};
+}
+
+StudioOutput edifToNet(const QByteArray& bytes) {
+    if (bytes.size() > 8*1024*1024) return {{},{},QStringLiteral("EDIF 超过 8 MiB。")};
+    EdifReader reader(bytes);
+    try { reader.parse(); } catch (const QString& error) { return {{},{},error}; }
+    const auto check = LegacyNetlistReader::parse(reader.output);
+    if (!check.succeeded()) return {{},{},check.error};
+    const auto verified = netToEdif(*check.netlist);
+    if (!verified.error.isEmpty()) return {{},{},verified.error};
+    return {reader.output,QStringLiteral("NET · %1 个元件、%2 个网络、%3 个节点。")
+        .arg(reader.instances.size()).arg(reader.networks.size()).arg(reader.nodes),{}};
+}
+
 QString convertNetworkFile(const QString& source, const QString& target) {
+    if (QFileInfo(target).suffix().compare("net",Qt::CaseInsensitive) == 0) {
+        QFile file(source);
+        if (!file.open(QIODevice::ReadOnly)) return file.errorString();
+        const auto bytes = file.read(8*1024*1024+1);
+        if (file.error() != QFile::NoError) return file.errorString();
+        const auto out = edifToNet(bytes);
+        if (!out.error.isEmpty()) return out.error;
+        return writeNewFile(target,QStringLiteral("net"),out.bytes);
+    }
     const auto read = LegacyNetlistReader::readFile(source);
     if (!read.succeeded()) return read.error;
     const auto out = netToEdif(*read.netlist);
