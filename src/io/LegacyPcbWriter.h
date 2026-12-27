@@ -34,6 +34,7 @@ public:
 private:
     friend class BoardEditSession;
     friend class ComponentMovePreflight;
+    static BoardWriteResult publishComponentCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified);
     static BoardWriteResult prepareComponentState(const BoardDocument& original, const BoardDocument& current,
                                                   const QList<int>& turns = {});
 };

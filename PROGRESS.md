@@ -12,6 +12,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 
 | 引入版本 | 新增功能 | 操作范围 | 限制 |
 | --- | --- | --- | --- |
+| 0.55 主窗口 | 旧板元件直接位移与旋转 | 外部 NET 预检、精确逐词补丁、工作副本历史及另存 | 仅受支持的隔离顶层矩形贴片板；不覆盖原件 |
 | 0.54.1 独立项目 | KEY 手动入口和文本试放 | 不占用系统保留键；退出必须人工确认 | 文本仅进入专用只读试放区 |
 | 0.54 独立项目 | 高亮网引脚清单与拆线 | 导出清单、试拆、确认与整批撤销 | 不删除元件、焊盘或未确定归属的铜 |
 | 0.53.2 宏工具 | KEY 全表诊断 | 画布队列预览及只读 pt-key-check | 数量和展开结果不是旧版运行证明 |
@@ -122,7 +123,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 | [交互与测量](docs/topics/interaction.md) | 顶部菜单、旧式字母和快捷键；缩放平移、重叠切换、属性、检索定位、两点测量和端点捕捉 | 只读测量捕捉不等于编辑吸附 |
 | [编辑与保存](docs/topics/editing.md) | 自由走线按整数 mil 整线移动、删除，撤销／重做；另存新 PCB，保留原件、历史和保存点 | [极端远移已修复漏选](docs/verification/product/editing-stability-windows.md#extreme-track)；[逐条保护自由文字](docs/reference/editing/pcb-save-as.md#free-text-preservation)及[元件整块](docs/reference/editing/pcb-save-as.md#component-preservation)，不覆盖已有文件 |
 | [受限新增](docs/reference/editing/track-placement-ui.md#restricted-product-candidate) | 菜单、画布 F3 或 P→T，选择可见层、取点、预览或提交、另存并重开；[面板终点](docs/reference/editing/track-placement-ui.md#panel-end-source)不随悬停改变 | Ctrl+N 新建内存空板或载入规范 CRLF 空板或纯自由走线板，不支持含元件或 NETDEF 的输入 |
-| [封装库](docs/topics/library.md) | 独立浏览 LIB，筛选名称、预览封装、[定位坏记录或读取上界](docs/reference/board/library-analysis.md#field-evidence)、[核对数据区间摘要](docs/reference/board/library-analysis.md#library-record-ranges)和[目录同显碰撞](docs/reference/board/library-analysis.md#encoding-summary)；板上元件可检索定位，dev 的[只读位移与旋转预览](docs/usage.md#component-preview)也检查隐藏与空标签，可按活动网表[比较铜连接变化](docs/reference/board/copper-analysis.md#component-impact)，平移、旋转及两者组合通过[受限预检](docs/reference/editing/pcb-save-as.md#component-preflight)后可[跨元件连续试摆、撤销与重做](docs/reference/editing/pcb-save-as.md#component-sequence)，并可[汇总净变化和定位](docs/reference/editing/pcb-save-as.md#component-summary)、[复核已接受的整板试摆](docs/reference/editing/pcb-save-as.md#layout-review)（RC1 不含） | [元件平移](docs/reference/editing/pcb-save-as.md#component-history)和[旋转事务](docs/reference/editing/pcb-save-as.md#component-rotation-history)仅核心验证；不能提交或保存元件变换、放置、替换或写库 |
+| [封装库](docs/topics/library.md) | 独立浏览 LIB，筛选名称、预览封装、[定位坏记录或读取上界](docs/reference/board/library-analysis.md#field-evidence)、[核对数据区间摘要](docs/reference/board/library-analysis.md#library-record-ranges)和[目录同显碰撞](docs/reference/board/library-analysis.md#encoding-summary)；板上元件可检索定位，dev 的[只读位移与旋转预览](docs/usage.md#component-preview)也检查隐藏与空标签，可按活动网表[比较铜连接变化](docs/reference/board/copper-analysis.md#component-impact)，平移、旋转及两者组合通过[受限预检](docs/reference/editing/pcb-save-as.md#component-preflight)后可[跨元件连续试摆、撤销与重做](docs/reference/editing/pcb-save-as.md#component-sequence)，并可[汇总净变化和定位](docs/reference/editing/pcb-save-as.md#component-summary)、[复核已接受的整板试摆](docs/reference/editing/pcb-save-as.md#layout-review)（RC1 不含） | 只有[受检子集](docs/usage.md#旧板元件直接编辑)允许直接提交工作副本并另存新文件，连续试摆仍只读，旧板不开放任意放置、替换或改写源库 |
 | [网络与检查](docs/topics/connectivity.md) | 外部 NET 与[内嵌 NETDEF](docs/reference/board/netlist-compatibility.md#netdef-blocks-v61) 分源查看，[换板时作废旧选择并保留新请求](docs/reference/editing/mainwindow-load-lifecycle.md#net-owner-generation)，[引脚映射](docs/reference/board/netlist-compatibility.md#replacement-key-v59)、[按需显示节点](docs/reference/board/netlist-compatibility.md#node-model)、冲突报告、焊盘高亮；[受限铜几何分析](docs/reference/board/copper-arcs.md#arc-axis-v60)区分[明确和不确定的跨网组](docs/reference/board/copper-analysis.md#cross-net-envelope-v62) | 不合并来源，不把外部 NET 写入 PCB；[孔环无法确认连续](docs/reference/board/copper-analysis.md#annulus-v61)时保持未知，不模拟钻削其他图元 |
 | [工程工具](docs/usage.md) | 只读检查 PCB（含[文字](docs/reference/board/pcb-check.md#free-text-summary)及[孔位摘要](docs/reference/board/pcb-check.md#hole-summary)）、LIB、NET（含[封装声明对照](docs/reference/board/netlist-compatibility.md#assigned-pad-footprints)）和铜层（含[层孔入图统计](docs/reference/board/copper-analysis.md#pad-stack-matrix)）；独立脚本比对[显式十进制钻孔子集](docs/reference/board/reverse-architecture.md#drill-compare) | 不生成钻孔文件，不证明原软件兼容、DRC 通过或生产可用 |
 
@@ -139,7 +140,7 @@ PT Renew 的开发版可以查看旧板、测量、核对网表、编辑自由�
 ## 其余未实现或未开放
 
 - **常规编辑**：以上独立项目功能不自动适用于旧板；尚缺原程序块文件往返实测、原程序负片及热焊盘标志对照、全套设置、完整旧式宏调度及真实运行语义对照。
-- **文件和元件**：主窗口 Ctrl+S 覆盖保存、任意已有目标替换、任意板型新增、任意库封装放置／替换、旧板元件直接编辑、原库原位修改及未知 LIB 字段的无损维护。
+- **文件和元件**：主窗口 Ctrl+S 覆盖保存、任意已有目标替换、任意板型新增、任意库封装放置／替换、旧板任意元件编辑（当前限受检位置与转角）、原库原位修改及未知 LIB 字段的无损维护。
 - **电气设计和制造**：完整 DRC、可靠断短路判定、通用布局优化（当前只支持有限锚点交换和网格对齐）、任意手工铜形状的拆线重布、完整原版布线优化轮次、生产打印、完整光绘、原设备刀表及钻孔生产验证。
 
 另有一类是**兼容性尚未证实**，不能简单算成缺少功能：历史文件变体、非 ASCII 代码页、精确字形和焊盘轮廓、FT 第七字段、真实 NETDEF、铜层与孔的电气语义。见[原软件研究](docs/topics/legacy.md)和[按问题分组的探索清单](docs/exploration-backlog.md)。待办数、菜单实现数和测试通过数不是项目完成百分比。

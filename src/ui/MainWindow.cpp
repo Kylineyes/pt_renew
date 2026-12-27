@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 
 #include "application/CommandCatalog.h"
+#include "application/ComponentMovePreflight.h"
 #include "application/Version.h"
 #include "io/LegacyPcbWriter.h"
 #include "io/NewFile.h"
@@ -715,6 +716,13 @@ void MainWindow::executeCommand(const QString& id) {
         if (isCurrent(before)) dialog.exec();
         return;
     }
+    if (id == QStringLiteral("move.component") || id == QStringLiteral("edit.component")) {
+        if (startedDuringLoad || m_loading || m_confirmingDiscard || !component || !isCurrent(before)
+            || QApplication::activeModalWidget() || m_libraryBrowser->isActiveWindow() || m_canvas->focusedComponent() != component
+            || !network || network != m_netlistBrowser->activeFor(before.document.get()) || !m_actions.value(id)->isEnabled()) return;
+        editFocusedComponent();
+        return;
+    }
     if (id == QStringLiteral("move.preview")) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || m_libraryBrowser->isActiveWindow()
             || QApplication::activeModalWidget() || !component || !before.document || !isCurrent(before)
@@ -802,6 +810,7 @@ void MainWindow::executeCommand(const QString& id) {
         if (m_trackPlacement.undo()) publishWorkingDocument();
     } else if (id == QStringLiteral("edit.redo")) {
         cancelInteraction();
+        if (!isCurrent(before) || !m_editSession.componentNetworkMatches(m_netlistBrowser->activeFor(before.document.get()).get(),true)) return;
         if (m_trackPlacement.redo()) publishWorkingDocument();
     } else if (id == QStringLiteral("app.exit")) {
         close();
@@ -1053,7 +1062,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 
 bool MainWindow::selectedTrackEditable() const {
     const auto id = m_canvas->selection();
-    return !m_libraryBrowser->isActiveWindow() && id && m_canvas->document()==m_editSession.document().get()
+    return !m_libraryBrowser->isActiveWindow() && !m_editSession.hasComponentEdits() && id && m_canvas->document()==m_editSession.document().get()
         && m_editSession.editable(*id, m_editSession.revision())
         && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(), *id));
 }
@@ -1121,6 +1130,13 @@ void MainWindow::updateEditingActions() {
     m_actions.value(QStringLiteral("move.preview"))->setEnabled(!m_loading && !placing && m_canvas->focusedComponent()
         && m_editSession.document() && m_canvas->document() == m_editSession.document().get());
     if (generation != m_editActionsGeneration) return;
+    const bool movePart = !m_loading && !placing && m_canvas->focusedComponent() && !m_libraryBrowser->isActiveWindow()
+        && m_editSession.document() && !m_editSession.document()->embeddedNetlist && m_canvas->layerVisible(1)
+        && m_canvas->document() == m_editSession.document().get() && m_netlistBrowser->activeFor(m_canvas->document());
+    for (const auto& id : {"move.component", "edit.component"}) {
+        m_actions.value(QString::fromLatin1(id))->setEnabled(movePart);
+        if (generation != m_editActionsGeneration) return;
+    }
     const bool editable = selectedTrackEditable();
     const bool simple = selectedSimpleTrackEditable();
     m_canvas->setEndpointDragEnabled(simple);
@@ -1147,11 +1163,13 @@ void MainWindow::updateEditingActions() {
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("edit.undo"))->setEnabled(boardContext && (placing || m_editSession.canUndo()));
     if (generation != m_editActionsGeneration) return;
-    m_actions.value(QStringLiteral("edit.redo"))->setEnabled(boardContext && (placing || m_editSession.canRedo()));
+    const auto active = m_netlistBrowser->activeFor(m_editSession.document().get());
+    m_actions.value(QStringLiteral("edit.redo"))->setEnabled(boardContext && (placing || (m_editSession.canRedo()
+        && m_editSession.componentNetworkMatches(active.get(),true))));
     if (generation != m_editActionsGeneration) return;
     const auto& original = m_editSession.original();
     m_actions.value(QStringLiteral("file.save_as"))->setEnabled(boardContext && !m_loading && original
-        && original->sourceContext.isEmpty() && !original->sourceBytes.isEmpty());
+        && original->sourceContext.isEmpty() && !original->sourceBytes.isEmpty() && m_editSession.componentNetworkMatches(active.get()));
 }
 
 bool MainWindow::moveSelectedTrack(QPointF delta, QString* error) {
@@ -1208,8 +1226,10 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
         options = &policyEncoding;
     }
     const auto edits = m_editSession.trackEdits();
-    const auto result = options ? LegacyPcbWriter::saveAsWithCreated(path, *original, current, *options, edits)
-                                : LegacyPcbWriter::saveAs(path, *original, current, edits);
+    const auto result = m_editSession.hasComponentEdits()
+        ? ComponentMovePreflight::saveCheckedCopy(path,m_editSession,m_editSession.revision(),m_netlistBrowser->activeFor(&current))
+        : options ? LegacyPcbWriter::saveAsWithCreated(path, *original, current, *options, edits)
+                  : LegacyPcbWriter::saveAs(path, *original, current, edits);
     if (!result.succeeded()) {
         if (error) *error = result.error;
         statusBar()->showMessage(QStringLiteral("另存为失败：%1；工作副本和历史已保留。").arg(result.error), 15000);
@@ -1230,6 +1250,7 @@ void MainWindow::saveAsDialog() {
     cancelTrackPlacement();
     if (m_loading || !m_editSession.original() || !m_actions.value(QStringLiteral("file.save_as"))->isEnabled()) return;
     const auto before = fileState();
+    const auto checkedNet = m_editSession.hasComponentEdits() ? m_netlistBrowser->activeFor(before.document.get()) : nullptr;
     const auto previous = m_savedPath.isEmpty() ? before.original->filePath : m_savedPath;
     const QFileInfo info(previous);
     const auto path = QFileDialog::getSaveFileName(this, QStringLiteral("另存为新 PCB（不覆盖已有文件）"),
@@ -1237,8 +1258,9 @@ void MainWindow::saveAsDialog() {
                            : info.dir().filePath(info.completeBaseName() + QStringLiteral("-edited.pcb")),
         QStringLiteral("AUTOTRAX 板图 (*.pcb)"), nullptr, QFileDialog::DontConfirmOverwrite);
     if (path.isEmpty()) return;
-    if (!isCurrent(before) || m_loading) {
-        QMessageBox::warning(this, QStringLiteral("尚未另存为"), QStringLiteral("选择路径期间板图或保存状态已变化，或正在载入，请重新另存为。"));
+    if (!isCurrent(before) || m_loading || (m_editSession.hasComponentEdits()
+        && (!checkedNet || checkedNet != m_netlistBrowser->activeFor(before.document.get())))) {
+        QMessageBox::warning(this, QStringLiteral("尚未另存为"), QStringLiteral("选择路径期间板图、网表或保存状态已变化，或正在载入，请重新另存为。"));
         return;
     }
     QString error;

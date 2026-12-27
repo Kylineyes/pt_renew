@@ -784,6 +784,63 @@ private slots:
         QVERIFY(session.undo() && !session.dirty() && session.canRedo());
     }
 
+    void publishOnlyCheckedComponentHistory() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto bytes = componentPreflightBoardBytes(false);
+        bytes.replace("200 0 40 40 2", "230 10 40 20 2");
+        const auto original = dir.filePath("original.pcb");
+        QFile file(original);
+        QVERIFY(file.open(QFile::NewOnly | QFile::WriteOnly));
+        QCOMPARE(file.write(bytes),bytes.size());
+        file.close();
+        const auto input = pt::LegacyPcbReader::readFile(original);
+        const auto net = pt::LegacyNetlistReader::parse(componentPreflightNetBytes).netlist;
+        QVERIFY(input.succeeded() && net);
+        const auto line = input.document->components.at(1).sourceLine;
+        pt::BoardEditSession s;
+        s.reset(input.document);
+        const auto path = dir.filePath("shift.pcb");
+        const auto save = [&](const QString& dest,quint64 rev, const std::shared_ptr<const pt::Netlist>& n) {
+            return pt::ComponentMovePreflight::saveCheckedCopy(dest,s,rev,n);
+        };
+        QVERIFY(s.moveComponent(line,s.revision(),{10,100}));
+        QVERIFY(!save(path,s.revision(),net).succeeded());
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(s.undo());
+        const auto rev = s.revision();
+        auto plan = pt::ComponentMovePreflight::check(s,net,line,{10,100},1);
+        QVERIFY2(plan.ready(),qPrintable(plan.error()));
+        QVERIFY(plan.apply(s,net));
+        QVERIFY(!save(path,rev,net).succeeded());
+        QVERIFY(!save(original,s.revision(),net).succeeded());
+        QVERIFY(!save(path,s.revision(),{}).succeeded());
+        auto other = pt::LegacyNetlistReader::parse("(\nX\nU1-1\nU2-1\n)\n").netlist;
+        QVERIFY(!save(path,s.revision(),other).succeeded());
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(s.componentNetworkMatches(net.get()));
+        QVERIFY(!s.componentNetworkMatches(other.get()));
+        QVERIFY(!s.componentNetworkMatches(nullptr));
+        const auto result = save(path,s.revision(),net);
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        QVERIFY(!save(path,s.revision(),net).succeeded());
+        QVERIFY(s.dirty());
+        QVERIFY(file.open(QFile::ReadOnly));
+        QCOMPARE(file.readAll(),bytes);
+        const auto reopened = pt::LegacyPcbReader::readFile(path);
+        QVERIFY(reopened.succeeded());
+        QCOMPARE(reopened.document->components.last().origin,QPointF(210,100));
+        QCOMPARE(reopened.document->pads.last().center,QPointF(200,130));
+        QCOMPARE(reopened.document->pads.last().width,20);
+        QCOMPARE(reopened.document->pads.last().height,40);
+        QCOMPARE(reopened.document->components.last().commentLabel.direction,1);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document()->components.last().origin,QPointF(200,0));
+        QVERIFY(s.redo());
+        s.reset(reopened.document);
+        QVERIFY(pt::ComponentMovePreflight::check(s,net,line,{-10,-100},3).ready());
+    }
+
     void componentPreflightSequenceKeepsPoseAndSavePoint() {
         auto bytes = componentPreflightBoardBytes(true);
         bytes.replace("200 0 40 40 2 0 1 1", "230 10 40 20 2 0 1 1");

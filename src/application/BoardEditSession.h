@@ -26,7 +26,9 @@ public:
     bool canUndo() const { return m_position > 0; }
     bool canRedo() const { return m_position < m_history.size(); }
     bool editable(PrimitiveId id, quint64 revision) const;
-    // 仅用于无 NETDEF 原板的内部事务验证，不提供元件保存入口。
+    bool hasComponentEdits() const { return m_componentMoves != 0; }
+    bool componentNetworkMatches(const Netlist* active, bool forRedo = false) const;
+    // 未经预检直接发起的元件事务不授予磁盘写出权限。
     bool moveComponent(qsizetype componentLine, quint64 revision, QPointF delta, QString* error = nullptr);
     bool rotateComponent(qsizetype componentLine, quint64 revision, QPointF delta, int quarterTurns,
                          QString* error = nullptr);

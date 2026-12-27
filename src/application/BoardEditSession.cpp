@@ -80,6 +80,14 @@ bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
         && m_current->tracks[id.index].source.component < 0;
 }
 
+bool BoardEditSession::componentNetworkMatches(const Netlist* active, bool forRedo) const {
+    if (forRedo ? !canRedo() : !hasComponentEdits()) return true;
+    const auto& entry = m_history.at(forRedo ? m_position : m_position-1);
+    const auto* step = std::get_if<ComponentMove>(&entry);
+    if (!step) return forRedo;
+    return active && !active->embedded && !step->networkDigest.isEmpty() && step->networkDigest == active->sha256;
+}
+
 bool BoardEditSession::moveComponent(qsizetype componentLine, quint64 revision, QPointF delta, QString* error) {
     return transformComponent(componentLine, revision, delta, 0, error);
 }
