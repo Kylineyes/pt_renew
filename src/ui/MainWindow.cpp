@@ -3,6 +3,7 @@
 #include "application/CommandCatalog.h"
 #include "application/Version.h"
 #include "io/LegacyPcbWriter.h"
+#include "io/NewFile.h"
 #include "ui/BoardRenderer.h"
 #include <QListWidget>
 #include <QIcon>
@@ -671,6 +672,42 @@ void MainWindow::executeCommand(const QString& id) {
     const auto component = m_canvas->focusedComponent();
     const auto network = m_netlistBrowser->activeFor(before.document.get());
     emit commandInvoked(id);
+    if (id == QStringLiteral("info.board")) {
+        if (startedDuringLoad || m_loading || !before.document || !isCurrent(before) || m_confirmingDiscard
+            || m_libraryBrowser->isActiveWindow() || QApplication::activeModalWidget()) return;
+        QDialog dialog(this);
+        dialog.setObjectName(QStringLiteral("dimensionsDialog"));
+        dialog.setWindowTitle(QStringLiteral("板图尺寸 · 工作副本快照"));
+        dialog.resize(570,420);
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* report = new QPlainTextEdit(&dialog);
+        report->setObjectName(QStringLiteral("dimensionsText"));
+        report->setReadOnly(true);
+        const auto text = before.document->dimensionsText();
+        report->setPlainText(text);
+        layout->addWidget(report);
+        auto* info = new QLabel(&dialog);
+        info->setTextFormat(Qt::PlainText);
+        info->setWordWrap(true);
+        layout->addWidget(info);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close,&dialog);
+        buttons->button(QDialogButtonBox::Close)->setText(QStringLiteral("关闭"));
+        auto* save = buttons->addButton(QStringLiteral("另存尺寸报告…"),QDialogButtonBox::ActionRole);
+        save->setObjectName(QStringLiteral("saveDimensions"));
+        layout->addWidget(buttons);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        connect(save,&QPushButton::clicked,&dialog,[&] {
+            if (!isCurrent(before) || m_loading) { dialog.reject(); return; }
+            auto path = QFileDialog::getSaveFileName(&dialog,QStringLiteral("新建尺寸报告"),{},QStringLiteral("文本 (*.txt)"));
+            if (path.isEmpty()) return;
+            if (!isCurrent(before) || m_loading) { dialog.reject(); return; }
+            if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".txt");
+            const auto error = writeNewFile(path,QStringLiteral("txt"),text.toUtf8());
+            info->setText(error.isEmpty() ? QStringLiteral("已另存尺寸报告：") + path : error);
+        });
+        if (isCurrent(before)) dialog.exec();
+        return;
+    }
     if (id == QStringLiteral("move.preview")) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || m_libraryBrowser->isActiveWindow()
             || QApplication::activeModalWidget() || !component || !before.document || !isCurrent(before)
@@ -1091,6 +1128,8 @@ void MainWindow::updateEditingActions() {
     m_actions.value(QStringLiteral("delete.track"))->setEnabled(editable);
     if (generation != m_editActionsGeneration) return;
     const bool boardContext = !m_libraryBrowser->isActiveWindow();
+    m_actions.value(QStringLiteral("info.board"))->setEnabled(boardContext && !m_loading && m_editSession.document() != nullptr);
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("file.new"))->setEnabled(trackPlacementUserEntryAvailable() && boardContext && !m_loading);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("edit.undo"))->setEnabled(boardContext && (placing || m_editSession.canUndo()));

@@ -71,7 +71,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("measure.snap", "测量时捕捉几何端点(&E)", {"Ctrl+Shift+M"}, true, true),
             command("measure.clear", "清除测量(&R)", {}, true),
             command("measure.info", "测量结果面板(&D)", {}, true),
-            command("info.board", "板图尺寸(&B)"), command("info.components", "元件列表(&C)", {}, true),
+            command("info.board", "板图尺寸(&B)…", {}, true), command("info.components", "元件列表(&C)", {}, true),
             command("app.about", "关于当前阶段(&A)", {}, true)}},
         {QStringLiteral("J"), QStringLiteral("跳转(&J)"), {
             command("jump.component", "检索并定位元件(&C)", {"Ctrl+F"}, true),

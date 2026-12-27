@@ -140,6 +140,22 @@ private slots:
         QVERIFY(!window.findChild<QAction*>(QStringLiteral("file.save"))->isEnabled());
     }
 
+    void boardDimensionsDistinguishOutlineAndExtent() {
+        pt::BoardDocument b;
+        QVERIFY(b.dimensionsText().contains(QStringLiteral("没有可量取")));
+        QVERIFY(!b.dimensionsText().contains("1000.00 mil"));
+        b.tracks.append({{-50,-100},{950,-100},8,11});
+        b.tracks.append({{950,-100},{950,400},8,11});
+        b.tracks.append({{-300,-200},{1200,800},15,6});
+        const auto text = b.dimensionsText();
+        QVERIFY(text.contains(QStringLiteral("最小 X：-50.00 mil / -1.2700 mm")));
+        QVERIFY(text.contains(QStringLiteral("X 尺寸：1000.00 mil / 25.4000 mm")));
+        QVERIFY(text.contains(QStringLiteral("Y 尺寸：500.00 mil / 12.7000 mm")));
+        QVERIFY(text.contains(QStringLiteral("X 尺寸：1515.00 mil")));
+        pt::MainWindow window;
+        QVERIFY(!window.findChild<QAction*>(QStringLiteral("info.board"))->isEnabled());
+    }
+
     void unimplementedEditingCannotExecute() {
         pt::MainWindow window;
         for (const auto& menu : pt::commandCatalog()) {
