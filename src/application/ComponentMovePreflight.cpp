@@ -44,14 +44,18 @@ QString checkFields(const BoardDocument& original) {
     if (board.pads.size() + board.tracks.size() > 4000 || board.components.size() > board.pads.size())
         return QStringLiteral("预检要求每个元件有焊盘，且整板焊盘和走线合计不超过 4000 个。");
     if (!board.vias.isEmpty() || !board.arcs.isEmpty() || !board.fills.isEmpty() || !board.texts.isEmpty())
-        return QStringLiteral("仅预检隐藏双标签、只含矩形焊盘的元件和顶层自由走线。");
+        return QStringLiteral("仅预检隐藏双标签、只含受支持焊盘的元件和顶层自由走线。");
     for (const auto& t : board.tracks)
         if (t.source.component >= 0 || t.extra || t.layer != 1 || t.start == t.end)
             return QStringLiteral("只接受非零长度、六字段的顶层自由走线。");
-    for (const auto& p : board.pads)
-        if (p.source.component < 0 || p.layer != 1 || p.shape != 2 || p.drill || p.planeFlags != 1
+    for (const auto& p : board.pads) {
+        const bool surface=p.layer==1 && p.shape==2 && p.drill==0;
+        const bool through=p.layer==13 && p.drill>0 && qMin(p.width,p.height)-p.drill>=10
+            && (p.shape==2 || (p.shape==1 && p.width==p.height));
+        if (p.source.component<0 || (!surface && !through) || p.planeFlags!=1
             || p.name.trimmed().isEmpty() || p.name.contains(QChar::ReplacementCharacter))
-            return QStringLiteral("仅预检有明确引脚名、平面标志为 1 的元件顶层实心矩形焊盘。");
+            return QStringLiteral("仅预检具名、标志 1 的顶层矩形贴片或第 13 层圆形、矩形通孔焊盘，通孔每侧至少留 5 mil 孔环。");
+    }
     auto style = [&](qsizetype begin, qsizetype end) {
         const auto fields = raw.mid(begin, end - begin).simplified().split(' ');
         return fields.size() == 6 && fields[2] == "10" && fields[3].size() == 1

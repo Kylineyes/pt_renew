@@ -1142,7 +1142,7 @@ void MainWindow::updateEditingActions() {
         && m_editSession.document() && m_canvas->document() == m_editSession.document().get());
     if (generation != m_editActionsGeneration) return;
     const bool movePart = !m_loading && !placing && m_canvas->focusedComponent() && !m_libraryBrowser->isActiveWindow()
-        && m_editSession.document() && !m_editSession.document()->embeddedNetlist && m_canvas->layerVisible(1)
+        && m_editSession.document() && !m_editSession.document()->embeddedNetlist && componentPadsVisible()
         && m_canvas->document() == m_editSession.document().get() && m_netlistBrowser->activeFor(m_canvas->document());
     for (const auto& id : {"move.component", "edit.component"}) {
         m_actions.value(QString::fromLatin1(id))->setEnabled(movePart);
