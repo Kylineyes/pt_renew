@@ -1,7 +1,7 @@
 #include "io/StudioPadsBoard.h"
 #include "io/StudioPadsRoute.h"
 #include "application/StudioBoard.h"
-#include "io/DosText.h"
+#include "io/StudioPadsReader.h"
 #include "io/LegacyPcbReader.h"
 #include <QFile>
 #include <QFileInfo>
@@ -11,38 +11,7 @@
 namespace pt {
 namespace {
 constexpr int maxSource=4*1024*1024, maxTable=16*1024;
-struct Lines {
-    QList<QByteArray> rows;
-    QString kind;
-    int index=0;
-    [[noreturn]] void fail(const QString& cause) const {
-        throw QStringLiteral("%1 第 %2 行：%3").arg(kind).arg(qMax(1,index)).arg(cause);
-    }
-    Lines(const QByteArray& data,const QString& name,int limit) : kind(name) {
-        const auto end=dosTextEnd(data);
-        if (data.size()>limit || data.count('\n')>100000 || end<0) fail(QStringLiteral("文件超限或 DOS EOF 无效。"));
-        rows=data.left(end).split('\n');
-    }
-    QByteArray next(bool literal=false) {
-        while (index<rows.size()) {
-            auto line=rows.at(index++);
-            if (line.endsWith('\r')) line.chop(1);
-            if (line.size()>512) fail(QStringLiteral("单行超过 512 字节。"));
-            for (char c : std::as_const(line)) if ((c<32 && c!='\t') || c>126) fail(QStringLiteral("仅支持 ASCII。"));
-            if (literal) return line;
-            line=line.simplified();
-            if (line.isEmpty() || line=="*REMARK*" || line.startsWith("*REMARK* ")) continue;
-            return line;
-        }
-        return {};
-    }
-    int number(const QByteArray& value,int lo,int hi) const {
-        bool ok=false;
-        const int n=value.toInt(&ok);
-        if (!ok || n<lo || n>hi) fail(QStringLiteral("整数 %1 不在 %2 至 %3 之间。").arg(QString::fromLatin1(value)).arg(lo).arg(hi));
-        return n;
-    }
-};
+using pads::Lines;
 QMap<int,int> layerTable(const QByteArray& bytes) {
     const QList<QByteArray> names={"TOPLAYER","MIDLAYER1","MIDLAYER2","MIDLAYER3","MIDLAYER4","BOTTOMLAYER",
         "TOPOVERLAY","BOTTOMOVERLAY","GROUNDLAYER","POWERLAYER","BOARDLAYER","KEEPOUTLAYER","MULTILAYER"};
@@ -65,7 +34,8 @@ QByteArray segment(QPoint a,QPoint b,int width,int layer) {
     return "FT\r\n"+QByteArray::number(a.x())+' '+QByteArray::number(a.y())+' '+QByteArray::number(b.x())+' '
         +QByteArray::number(b.y())+' '+QByteArray::number(width)+' '+QByteArray::number(layer);
 }
-QByteArray routes(Lines& source,const QMap<int,int>& map,QSet<int>& used,QPoint origin,int limit,int& count) {
+QByteArray routes(Lines& source,const QMap<int,int>& map,QSet<int>& used,QPoint origin,int limit,int& count,
+                  const pads::Instances& parts) {
     QByteArray body,signal;
     QHash<QByteArray,QByteArray> claims;
     QSet<QByteArray> networks;
@@ -100,7 +70,14 @@ QByteArray routes(Lines& source,const QMap<int,int>& map,QSet<int>& used,QPoint 
         if (!signalLayer(layer)) source.fail(QStringLiteral("路由层必须明确映射到信号层。"));
         used.insert(start.layer);
         const int width=start.width ? start.width : defaultWidth;
+        const auto checkPin=[&](const QByteArray& pin,QPoint pos) {
+            if (!parts.count) return;
+            const auto it=parts.pins.constFind(pin);
+            if (it==parts.pins.cend() || it->center!=pos || (it->layer!=13 && it->layer!=layer))
+                source.fail(QStringLiteral("路由端点 %1 与元件脚号、层或中心坐标不一致。").arg(QString::fromLatin1(pin)));
+        };
         auto from=origin+start.position;
+        checkPin(words[0],from);
         for (;;) {
             PadsRoutePoint point;
             if (!padsRoutePoint(source.next().split(' '),false,false,point)) source.fail(QStringLiteral("路由点无效或缺少 T31 终点。"));
@@ -109,7 +86,7 @@ QByteArray routes(Lines& source,const QMap<int,int>& map,QSet<int>& used,QPoint 
             if (to==from || ++count>limit) source.fail(QStringLiteral("路由出现零长线或总图元数超限。"));
             body+=segment(from,to,width,layer)+" 0\r\n";
             from=to;
-            if (point.last) break;
+            if (point.last) { checkPin(words[1],to); break; }
         }
         havePair=true;
     }
@@ -141,17 +118,27 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
         Lines source(asc,QStringLiteral("ASC"),maxSource);
         static const QRegularExpression header(QStringLiteral(R"(^!PADS-(?:POWERPCB|PCB)-V[0-9]+(?:\.[0-9]+)*-MILS!(?: .*)?$)"));
         if (!header.match(QString::fromLatin1(source.next())).hasMatch()) source.fail(QStringLiteral("需要明确的 PADS MILS 文件头。"));
-        const auto xy=[&](const QByteArray& x,const QByteArray& y) {
-            return QPoint(source.number(x,-1000000,1000000),source.number(y,-1000000,1000000));
-        };
+        const auto xy=[&](const QByteArray& x,const QByteArray& y) { return source.xy(x,y); };
         auto section=source.next();
         QPoint origin;
+        int labelHeight=0,labelStroke=0;
         if (originalStyle && (section=="*PCB*" || section.startsWith("*PCB* "))) {
-            const auto fields=source.next().split(' ');
-            if (fields.size()!=3 || fields[0]!="ORIGIN") source.fail(QStringLiteral("PCB 参数段只接受一行 ORIGIN X Y。"));
-            origin=xy(fields[1],fields[2]);
-            section=source.next();
+            bool hasOrigin=false;
+            for (;;) {
+                section=source.next();
+                if (section.startsWith('*')) break;
+                const auto fields=section.split(' ');
+                if (fields.size()==3 && fields[0]=="ORIGIN" && !hasOrigin) {
+                    origin=xy(fields[1],fields[2]);
+                    hasOrigin=true;
+                } else if (fields.size()==3 && fields[0]=="REFNAMESIZE" && !labelHeight) {
+                    labelHeight=source.number(fields[1],4,1000)/4*3;
+                    labelStroke=source.number(fields[2],1,labelHeight);
+                } else source.fail(QStringLiteral("PCB 参数段仅支持不重复的 ORIGIN 和 REFNAMESIZE。"));
+            }
+            if (!hasOrigin && !labelHeight) source.fail(QStringLiteral("PCB 参数段为空。"));
         }
+        pads::Instances parts;
         QByteArray bytes;
         QSet<int> used;
         int segments=0,loops=0,circles=0,routed=0,texts=0;
@@ -182,11 +169,19 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
         if (!textOnly && section!="*LINES*" && !section.startsWith("*LINES* ")) source.fail(QStringLiteral("需要 *LINES* 几何段。"));
         const int limit=20000-texts;
         while (!textOnly) {
-            const auto line=source.next();
+            auto line=source.next();
+            if (originalStyle && line=="*PARTDECAL*") {
+                if (!segments && !circles) source.fail(QStringLiteral("元件前需要有效线图。"));
+                parts=pads::readParts(source,map,used,origin,labelHeight,labelStroke,limit-segments-circles,line);
+                bytes.prepend(parts.records);
+                if (line!="*END*" && line!="*ROUTE*" && !line.startsWith("*ROUTE* "))
+                    source.fail(QStringLiteral("元件段后需要 *ROUTE* 或 *END*。"));
+            }
             if (line=="*END*") break;
             if (originalStyle && (line=="*ROUTE*" || line.startsWith("*ROUTE* "))) {
                 if (!segments && !circles) source.fail(QStringLiteral("路由前需要有效的线图对象。"));
-                bytes.prepend(routes(source,map,used,origin,limit-segments-circles,routed));
+                const int remaining=limit-segments-circles-int(parts.pins.size())-parts.tracks-2*parts.count;
+                bytes.prepend(routes(source,map,used,origin,remaining,routed,parts));
                 segments+=routed;
                 break;
             }
@@ -250,9 +245,15 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
         bytes.prepend("PCB FILE 4\r\n");
         bytes+="ENDPCB\r\n";
         const auto check=LegacyPcbReader::parse(bytes);
-        if (!check.succeeded() || check.document->tracks.size()!=segments || check.document->arcs.size()!=circles
-            || check.document->texts.size()!=texts)
-            source.fail(QStringLiteral("输出重读失败。"));
+        if (!check.succeeded()) source.fail(QStringLiteral("输出重读失败：%1").arg(check.error));
+        const auto verifyCount=[&](const QString& kind,qsizetype actual,qsizetype expected) {
+            if (actual!=expected) source.fail(QStringLiteral("重读%1数量不符：实际 %2，预期 %3。").arg(kind).arg(actual).arg(expected));
+        };
+        verifyCount(QStringLiteral("线段"),check.document->tracks.size(),segments+parts.tracks);
+        verifyCount(QStringLiteral("圆弧"),check.document->arcs.size(),circles);
+        verifyCount(QStringLiteral("文字"),check.document->texts.size(),texts+parts.count);
+        verifyCount(QStringLiteral("元件"),check.document->components.size(),parts.count);
+        verifyCount(QStringLiteral("焊盘"),check.document->pads.size(),parts.pins.size());
         QStringList layers;
         for (auto it=map.cbegin(); it!=map.cend(); ++it) if (used.contains(it.key())) layers.append(QStringLiteral("%1→%2").arg(it.key()).arg(it.value()));
         auto summary=QStringLiteral("PCB FILE 4：%1 条线段，板框 %2 个。源层→目标层：%3。仅几何，未导入网络。")
@@ -260,6 +261,9 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
         if (originalStyle) summary+=QStringLiteral(" 原点 (%1,%2)，整圆 %3 个，保留 FT 附加词，补写 ENDPCB。")
             .arg(origin.x()).arg(origin.y()).arg(circles);
         if (texts) summary+=QStringLiteral(" 丝印文字 %1 条，已分隔数值并保留完整正文。").arg(texts);
+        if (parts.count) summary+=QStringLiteral(" 元件 %1 个，焊盘 %2 个，封装轮廓 %3 段。")
+            .arg(parts.count).arg(parts.pins.size()).arg(parts.tracks);
+        if (parts.unmirroredOutline) summary+=QStringLiteral(" 注意：按原式，零度 M 元件的焊盘镜像而丝印线不镜像，请复核。");
         if (routed) summary+=QStringLiteral(" 其中路由 %1 段，未生成 NETDEF。").arg(routed);
         return {bytes,summary,{}};
     } catch (const QString& reason) { return {{},{},reason}; }
