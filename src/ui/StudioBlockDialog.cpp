@@ -14,9 +14,9 @@
 #include <QSpinBox>
 
 namespace pt {
-void StudioDialog::repeatPlacement() {
+void StudioDialog::repeatPlacement(int suggestedCount) {
     const auto object = m_session.lastPlacement();
-    if (!object) return;
+    if (!object) { m_status->setText(QStringLiteral("请先放置一个可重复的对象。")); return; }
     const auto revision = m_session.revision();
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("repeatPlacement"));
@@ -32,13 +32,15 @@ void StudioDialog::repeatPlacement() {
         form->addRow(label,field);
         return field;
     };
-    auto* count = input("repeatCount",QStringLiteral("新增数量"),m_repeatCount,1,1000);
+    auto* count = input("repeatCount",QStringLiteral("新增数量"),suggestedCount ? suggestedCount : m_repeatCount,1,1000);
     auto* x = input("repeatX",QStringLiteral("X 增量 (mil)"),m_repeatOffset.x(),-10000,10000);
     auto* y = input("repeatY",QStringLiteral("Y 增量 (mil)"),m_repeatOffset.y(),-10000,10000);
     auto* message = new QLabel(&dialog);
     form->addRow(message);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,&dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确认新增"));
+    buttons->button(QDialogButtonBox::Ok)->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     form->addRow(buttons);
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);

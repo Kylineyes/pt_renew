@@ -608,6 +608,18 @@ private slots:
         QCOMPARE(set(menu("CA0")+menu("CV81")+menu("CS126")+menu("CL3")),
             QStringList({"arcWidth:0","viaOuter:81","textHeight:126","copper:3"}));
         QCOMPARE(set(menu("NSA",false)+menu("NHA",false)+menu("ND",false)),QStringList({"allWires","hideWires","drc"}));
+        QCOMPARE(set(menu("RC3")+menu("RX-10000")+menu("RY+10000")+menu("RE",false)),
+            QStringList({"repeatCount:3","repeatX:-10000","repeatY:10000","repeat"}));
+        QCOMPARE(set(menu("RY0")+menu("RE1000")),QStringList({"repeatY:0","repeat:1000"}));
+        QVERIFY(table.expand("<F7>").exclusive);
+        QVERIFY(set(menu("RE2")+menu("CT20")).isEmpty());
+        QVERIFY(set(menu("RC0")).isEmpty());
+        QVERIFY(set(menu("RE1001")).isEmpty());
+        QVERIFY(set(menu("RC2")+menu("RX-10001")).isEmpty());
+        QVERIFY(set(menu("RY-")).isEmpty());
+        QVERIFY(set(menu("RX-+1")).isEmpty());
+        QVERIFY(set(menu("CT-1")).isEmpty());
+        QVERIFY(set(menu("RX10",false)).isEmpty());
         QVERIFY(set(menu("CT23")+menu("GS0")).isEmpty());
         QVERIFY(set(menu("CT10000")).isEmpty());
         QVERIFY(set(menu("CT201")).isEmpty());

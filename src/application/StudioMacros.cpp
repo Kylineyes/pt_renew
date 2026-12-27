@@ -18,19 +18,27 @@ QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used
     static const QMap<QString,ValueCommand> parameters{
         {"CT",{"trackWidth",1,200}}, {"CA",{"arcWidth",0,200}}, {"CS",{"textHeight",1,1000}},
         {"CV",{"viaOuter",2,400}}, {"GS",{"snap",1,1000}}, {"CG",{"snap",1,1000}}, {"CL",{"copper",1,6}},
-        {"GV",{"visible",0,1000}}
+        {"GV",{"visible",0,1000}}, {"RC",{"repeatCount",1,1000}}, {"RE",{"repeat",1,1000}},
+        {"RX",{"repeatX",-10000,10000}}, {"RY",{"repeatY",-10000,10000}}
     };
     const auto command=(keys[index+2]+keys[index+3]).toUpper();
     const auto it=parameters.constFind(command);
     if (it==parameters.cend()) return {};
     qsizetype cursor=index+4;
+    const bool signedOffset=it->minimum<0;
+    const bool negative=signedOffset && keys.at(cursor)=="-";
+    if (negative || (signedOffset && keys.at(cursor)=="+")) ++cursor;
+    const int maxDigits=signedOffset ? 5 : 4;
     QString digits;
     while (cursor<keys.size() && keys.at(cursor).size()==1 && keys.at(cursor).at(0).isDigit()) {
-        if (digits.size()>=4) { reason=QStringLiteral("参数超过四位整数。"); return {}; }
+        if (digits.size()>=maxDigits) { reason=QStringLiteral("参数超过 %1 位整数。").arg(maxDigits); return {}; }
         digits+=keys.at(cursor++);
     }
-    if (digits.isEmpty()) return {};
-    const int value=digits.toInt();
+    if (digits.isEmpty()) {
+        if (signedOffset || command=="RC") reason=QStringLiteral("重复放置参数缺少整数。");
+        return {};
+    }
+    const int value=negative ? -digits.toInt() : digits.toInt();
     if (cursor==keys.size() || keys.at(cursor)!="<ENTER>" || value<it->minimum || value>it->maximum) {
         reason=QStringLiteral("%1 需要 %2–%3 的整数并以 Enter 结束。").arg(command).arg(it->minimum).arg(it->maximum);
         return {};
@@ -203,7 +211,8 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
         }
         const bool object = action.startsWith("item:") || action == "listHighlight" || action == "removeHighlight"
             || action == "closeRequest" || action == "defaults";
-        result.exclusive=terminal.contains(action) || action=="library" || object || action.startsWith("placeText:");
+        result.exclusive=terminal.contains(action) || action=="library" || object || action.startsWith("placeText:")
+            || action.startsWith("repeat:");
         if (action.isEmpty() || (result.exclusive && i+count != result.keys.size())
             || (object && i != 0)) {
             result.reason = action.isEmpty() ? QStringLiteral("第 %1 键未适配").arg(i+1)

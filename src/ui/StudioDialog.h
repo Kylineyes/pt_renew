@@ -59,7 +59,7 @@ private:
     void placeLibraryPart(QPoint point, int replaceNumber = 0);
     int m_repeatCount = 1;
     QPoint m_repeatOffset{100,0};
-    void repeatPlacement();
+    void repeatPlacement(int suggestedCount = 0);
     void insertBlockFile(QPoint anchor);
     void editBlock(QRectF area);
     void editItem(qsizetype row, quint64 revision);
