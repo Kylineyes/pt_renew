@@ -54,7 +54,8 @@ QString checkFields(const BoardDocument& original) {
             return QStringLiteral("仅预检有明确引脚名、平面标志为 1 的元件顶层实心矩形焊盘。");
     auto style = [&](qsizetype begin, qsizetype end) {
         const auto fields = raw.mid(begin, end - begin).simplified().split(' ');
-        return fields.size() == 6 && fields[2] == "10" && fields[3] == "0" && fields[4] == "1" && fields[5] == "7";
+        return fields.size() == 6 && fields[2] == "10" && fields[3].size() == 1
+            && fields[3].front() >= '0' && fields[3].front() <= '3' && fields[4] == "1" && fields[5] == "7";
     };
     QSet<QString> designators;
     for (qsizetype i = 0; i < board.components.size(); ++i) {
@@ -67,6 +68,7 @@ QString checkFields(const BoardDocument& original) {
         designators.insert(c.designator);
         // 隐藏标签没有显示图元；从严格布局核对两个原始样式，不把放置值解释为角度。
         if (layout.members.isEmpty() || c.placement != 2 || c.commentLabel.visible || c.designatorLabel.visible
+            || c.commentLabel.direction != c.designatorLabel.direction
             || !style(layout.commentStyleOffset, layout.designatorStyleOffset)
             || !style(layout.designatorStyleOffset, layout.placementOffset))
             return QStringLiteral("第 %1 行元件的成员、放置属性或标签样式不在预检范围。").arg(c.sourceLine);
@@ -102,6 +104,49 @@ QString checkIsolation(const BoardDocument& board, std::optional<qsizetype> inde
     }
     return {};
 }
+}
+
+QString ComponentMovePreflight::editingRestriction(const BoardEditSession& session, const std::shared_ptr<const Netlist>& network) {
+    const auto& original = session.original();
+    const auto& current = session.document();
+    if (!original || !current || original->workingRevision || original->embeddedNetlist || !original->sourceContext.isEmpty()
+        || !current->workingRevision || current->workingRevision != session.revision() || original->components.isEmpty())
+        return QStringLiteral("仅允许编辑来自无 NETDEF 的 PCB 工作副本中的元件。");
+    if (original->sourceBytes.size() > 2*1024*1024 || original->pads.size()+original->tracks.size() > 512)
+        return QStringLiteral("直接编辑限 2 MiB、焊盘和走线合计不超过 512。");
+    if (!network || network->sourceBytes.size() > 1024*1024 || !frozenNodes(*network))
+        return QStringLiteral("需要与输入一致、仅含节点声明的外部 NET（最多 1 MiB）。");
+    if (session.m_componentMoves != session.m_position)
+        return QStringLiteral("请先另存并重开走线修改，不能与元件编辑混用。");
+    for (size_t i = 0; i < session.m_position; ++i) {
+        const auto* step = std::get_if<BoardEditSession::ComponentMove>(&session.m_history.at(i));
+        if (!step || step->networkDigest.isEmpty() || step->networkDigest != network->sha256)
+            return QStringLiteral("历史中有未预检的变换或外部 NET 已改变。");
+    }
+    if (const auto reason = checkFields(*original); !reason.isEmpty()) return reason;
+    const auto checked = LegacyPcbWriter::prepareComponentEdits(session,session.revision());
+    if (!checked.succeeded()) return checked.error;
+    const auto mapping = mapNetlist(*network,current.get());
+    if (mapping.resolved != current->pads.size() || mapping.missing || mapping.duplicates || mapping.conflicting || mapping.ambiguous)
+        return QStringLiteral("外部 NET 必须唯一覆盖全部引脚，无缺失、重复或跨网冲突。");
+    if (const auto reason = checkIsolation(*original); !reason.isEmpty()) return QStringLiteral("原板：") + reason;
+    return checkIsolation(*current);
+}
+
+BoardWriteResult ComponentMovePreflight::saveCheckedCopy(const QString& path, const BoardEditSession& session,
+                                                          quint64 revision, const std::shared_ptr<const Netlist>& network) {
+    const auto fail = [](const QString& message) { return BoardWriteResult{{},{},{},message}; };
+    if (!session.hasComponentEdits() || session.revision() != revision) return fail(QStringLiteral("无有效的元件编辑修订。"));
+    if (const auto reason = editingRestriction(session,network); !reason.isEmpty()) return fail(reason);
+    auto output = LegacyPcbWriter::prepareComponentEdits(session,revision);
+    if (!output.succeeded()) return output;
+    const auto read = LegacyPcbReader::parse(output.bytes);
+    if (!read.succeeded()) return fail(read.error);
+    if (const auto reason = checkFields(*read.document); !reason.isEmpty()) return fail(reason);
+    if (const auto reason = checkIsolation(*read.document); !reason.isEmpty()) return fail(reason);
+    const auto impact = compareLayoutCopper(*session.original(),*read.document,*network);
+    if (const auto reason = copperRestriction(impact,session.original()->pads.size()); !reason.isEmpty()) return fail(reason);
+    return LegacyPcbWriter::publishComponentCopy(path,*session.original(),std::move(output));
 }
 
 ComponentMovePreflight ComponentMovePreflight::check(const std::shared_ptr<const BoardDocument>& original,

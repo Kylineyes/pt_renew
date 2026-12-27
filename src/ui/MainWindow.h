@@ -70,6 +70,7 @@ private:
     void createMenus();
     bool confirmDiscard();
     bool selectedTrackEditable() const;
+    void editFocusedComponent();
     void findNetTarget(bool jump);
     void trackBlockFile(bool write);
     bool blockSelectionAvailable() const;

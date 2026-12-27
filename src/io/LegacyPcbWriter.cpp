@@ -443,6 +443,10 @@ BoardWriteResult LegacyPcbWriter::prepareWithCreated(const BoardDocument& origin
     return verifyOutput(output, current, expectedTracks, expectedCounts, plan.baseLayout, plan.baseBytes);
 }
 
+BoardWriteResult LegacyPcbWriter::publishComponentCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified) {
+    return publish(path,original,std::move(verified));
+}
+
 BoardWriteResult LegacyPcbWriter::saveAs(const QString& path, const BoardDocument& original, const BoardDocument& current,
                                           const TrackEdits& edits) {
     return publish(path, original, prepare(original, current, edits));

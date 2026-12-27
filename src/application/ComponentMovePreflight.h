@@ -5,9 +5,13 @@
 
 namespace pt {
 
-// 仅验证受限的内部平移或旋转事务，不授予文件写出权限。
+struct BoardWriteResult;
+
 class ComponentMovePreflight final {
 public:
+    static QString editingRestriction(const BoardEditSession& session, const std::shared_ptr<const Netlist>& network);
+    static BoardWriteResult saveCheckedCopy(const QString& path, const BoardEditSession& session, quint64 revision,
+                                            const std::shared_ptr<const Netlist>& network);
     static ComponentMovePreflight check(const std::shared_ptr<const BoardDocument>& original,
                                         const std::shared_ptr<const BoardDocument>& current,
                                         const std::shared_ptr<const Netlist>& network,
