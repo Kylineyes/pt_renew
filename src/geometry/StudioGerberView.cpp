@@ -156,43 +156,105 @@ bool PlotOperation::operator==(const PlotOperation& o) const {
         && endX==o.endX && endY==o.endY && i==o.i && j==o.j;
 }
 
-GerberPlot GerberPlot::rebuild(const QList<PlotOperation>& edits, QByteArray* output) const {
+GerberPlot GerberPlot::rebuild(const QList<PlotOperation>& edits, QByteArray* output, PlotFormat format) const {
     output->clear();
     GerberPlot rejected;
     if (!error.isEmpty() || edits.isEmpty() || edits.size()>30000 || definitions.isEmpty()) {
         rejected.error=QStringLiteral("需要有效光圈和 1–30000 个光绘图元。");
         return rejected;
     }
-    QByteArray data="G04 PT Renew review copy*\r\n%FSLAX46Y46*%\r\n";
-    data+=metric ? "%MOMM*%\r\n" : "%MOIN*%\r\n";
-    data+=definitions+"%LPD*%\r\n";
-    const auto point=[](qint64 x,qint64 y) { return 'X'+QByteArray::number(x)+'Y'+QByteArray::number(y); };
+    if (format.integers<1 || format.integers>4 || format.decimals<1 || format.decimals>6) {
+        rejected.error=QStringLiteral("整数位须为 1–4，小数位须为 1–6。");
+        return rejected;
+    }
+    const bool mm=metric!=format.changeUnit;
+    const auto convert=[&](qint64& value) {
+        if (value<=-10000000000LL || value>=10000000000LL) return false;
+        if (!format.changeUnit) return true;
+        const int denominator=metric ? 127 : 5;
+        if (value%denominator) return false;
+        value=value/denominator*(metric ? 5 : 127);
+        return value>-10000000000LL && value<10000000000LL;
+    };
+    QByteArray apertures=definitions;
+    if (format.changeUnit) {
+        apertures.clear();
+        for (auto it=tools.cbegin(); it!=tools.cend(); ++it) {
+            qint64 x=qRound64(it->width*1e6/(metric ? 1 : 25.4));
+            qint64 y=qRound64(it->height*1e6/(metric ? 1 : 25.4));
+            if (!convert(x) || !convert(y)) {
+                rejected.error=QStringLiteral("光圈 D%1 无法用目标单位精确表示。").arg(it.key());
+                return rejected;
+            }
+            const auto size=[](qint64 n) { return QByteArray::number(n/1000000)+'.'+QByteArray::number(n%1000000).rightJustified(6,'0'); };
+            apertures+="%ADD"+QByteArray::number(it.key())+it->shape.toLatin1()+','+size(x);
+            if (it->shape!='C') apertures+='X'+size(y);
+            apertures+="*%\r\n";
+        }
+    }
+    const auto digits=QByteArray::number(format.integers)+QByteArray::number(format.decimals);
+    QByteArray data="G04 PT Renew review copy*\r\n%FS";
+    data+=format.zeros==PlotZeros::Trailing ? 'T' : 'L';
+    data+=format.incremental ? 'I' : 'A';
+    data+='X'+digits+'Y'+digits+"*%\r\n";
+    data+=mm ? "%MOMM*%\r\n" : "%MOIN*%\r\n";
+    data+=apertures+"%LPD*%\r\n";
+    const int width=format.integers+format.decimals;
+    qint64 step=1;
+    for (int i=format.decimals; i<6; ++i) step*=10;
+    const auto number=[&](qint64 n) {
+        auto word=QByteArray::number(qAbs(n)/step);
+        if (n%step || word.size()>width) rejected.error=QStringLiteral("坐标或增量不能由所选位数精确表示。请增加位数或改用绝对坐标。");
+        if (format.zeros!=PlotZeros::Leading) word=word.rightJustified(width,'0');
+        if (format.zeros==PlotZeros::Trailing) while (word.size()>1 && word.endsWith('0')) word.chop(1);
+        return n<0 ? '-'+word : word;
+    };
+    qint64 previousX=0,previousY=0;
+    bool positioned=false;
+    const auto point=[&](qint64 x,qint64 y) {
+        const auto result='X'+number(format.incremental ? x-previousX : x)+'Y'+number(format.incremental ? y-previousY : y);
+        previousX=x; previousY=y; positioned=true;
+        return result;
+    };
     int code=0;
     bool polarity=true;
-    for (const auto& op : edits) {
+    QList<PlotOperation> expected;
+    for (auto op : edits) {
+        for (auto* coordinate : {&op.x,&op.y,&op.endX,&op.endY,&op.i,&op.j}) {
+            if (!convert(*coordinate)) {
+                rejected.error=QStringLiteral("坐标越界或无法精确换算为目标单位。");
+                return rejected;
+            }
+        }
+        expected.append(op);
         if (polarity!=op.dark) {
             polarity=op.dark;
             data+=polarity ? "%LPD*%\r\n" : "%LPC*%\r\n";
         }
         if (code!=op.aperture) {
             code=op.aperture;
+            if (format.useG54) data+="G54";
             data+='D'+QByteArray::number(code)+"*\r\n";
         }
         if (op.kind==PlotKind::Flash) {
             data+=point(op.x,op.y)+"D03*\r\n";
         } else {
-            data+="G01*\r\n"+point(op.x,op.y)+"D02*\r\n";
+            data+="G01*\r\n";
+            if (!format.omitStationary || !positioned || op.x!=previousX || op.y!=previousY)
+                data+=point(op.x,op.y)+"D02*\r\n";
             if (op.kind==PlotKind::Arc) data+="G75*\r\nG03*\r\n";
             data+=point(op.endX,op.endY);
-            if (op.kind==PlotKind::Arc) data+='I'+QByteArray::number(op.i)+'J'+QByteArray::number(op.j);
+            if (op.kind==PlotKind::Arc) data+='I'+number(op.i)+'J'+number(op.j);
             data+="D01*\r\n";
             if (op.kind==PlotKind::Arc) data+="G01*\r\n";
         }
+        if (!rejected.error.isEmpty()) return rejected;
     }
     data+="M02*\r\n";
+    if (!format.crlf) data.replace("\r\n","\n");
     auto result=parse(data);
     if (!result.error.isEmpty()) return result;
-    if (result.operations!=edits || result.definitions!=definitions || result.metric!=metric) {
+    if (result.operations!=expected || result.definitions!=apertures || result.metric!=mm) {
         rejected.error=QStringLiteral("光绘重读与编辑图元不一致。该次变更未应用。");
         return rejected;
     }

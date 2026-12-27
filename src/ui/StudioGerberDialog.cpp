@@ -8,6 +8,8 @@
 #include <QGridLayout>
 #include <QMessageBox>
 #include <QSignalBlocker>
+#include <QPlainTextEdit>
+#include <QSpinBox>
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -89,7 +91,7 @@ class PlotEditor final : public QDialog {
     PlotCanvas* canvas=new PlotCanvas(this);
     QListWidget* rows=new QListWidget(this);
     QLabel* status=new QLabel(this);
-    QPushButton *undo, *redo, *save, *modify, *remove;
+    QPushButton *undo, *redo, *save, *formatted, *modify, *remove;
     QList<QList<PlotOperation>> past, future;
     QByteArray bytes, saved;
     const QList<PlotOperation>& operations() const { return canvas->plot.operations; }
@@ -110,6 +112,7 @@ class PlotEditor final : public QDialog {
         modify->setEnabled(n!=0);
         remove->setEnabled(n!=0);
         save->setEnabled(!bytes.isEmpty());
+        formatted->setEnabled(!bytes.isEmpty());
         status->setText(QStringLiteral("副本 %1 个图元 · %2 · 青色虚线表示选中图元。")
             .arg(n).arg(bytes==saved ? QStringLiteral("无未保存修改") : QStringLiteral("尚未另存")));
     }
@@ -199,6 +202,88 @@ class PlotEditor final : public QDialog {
         });
         detail.exec();
     }
+    void saveWithFormat() {
+        QDialog options(this);
+        options.setObjectName(QStringLiteral("plotFormatDialog"));
+        options.setWindowTitle(QStringLiteral("按格式另存光绘 · 不舍入坐标或光圈"));
+        options.resize(650,550);
+        auto* form=new QGridLayout(&options);
+        auto* integers=new QSpinBox(&options);
+        auto* decimals=new QSpinBox(&options);
+        integers->setObjectName(QStringLiteral("plotIntegers"));
+        decimals->setObjectName(QStringLiteral("plotDecimals"));
+        integers->setRange(1,4); integers->setValue(4);
+        decimals->setRange(1,6); decimals->setValue(6);
+        form->addWidget(new QLabel(QStringLiteral("整数位")),0,0);
+        form->addWidget(integers,0,1);
+        form->addWidget(new QLabel(QStringLiteral("小数位")),0,2);
+        form->addWidget(decimals,0,3);
+        auto* zeros=new QComboBox(&options);
+        zeros->setObjectName(QStringLiteral("plotZeros"));
+        zeros->addItems({QStringLiteral("前导抑零"),QStringLiteral("后导抑零"),QStringLiteral("全位宽，不省略零")});
+        auto* unit=new QComboBox(&options);
+        unit->setObjectName(QStringLiteral("plotUnit"));
+        unit->addItems({QStringLiteral("毫米"),QStringLiteral("英寸")});
+        unit->setCurrentIndex(source.metric ? 0 : 1);
+        form->addWidget(zeros,1,0,1,2);
+        form->addWidget(unit,1,2,1,2);
+        const auto check=[&](const char* name,const QString& text,int row,int column) {
+            auto* box=new QCheckBox(text,&options);
+            box->setObjectName(QString::fromLatin1(name));
+            form->addWidget(box,row,column,1,2);
+            return box;
+        };
+        auto* increment=check("plotIncrement",QStringLiteral("增量坐标"),2,0);
+        auto* g54=check("plotG54",QStringLiteral("选光圈时加 G54"),2,2);
+        auto* skip=check("plotOmit",QStringLiteral("省去原地空移"),3,0);
+        auto* crlf=check("plotCrlf",QStringLiteral("CRLF（不选则为 LF）"),3,2);
+        crlf->setChecked(true);
+        auto* preview=new QPlainTextEdit(&options);
+        preview->setObjectName(QStringLiteral("plotFormatPreview"));
+        preview->setReadOnly(true);
+        form->addWidget(preview,4,0,1,4);
+        auto* message=new QLabel(&options);
+        message->setObjectName(QStringLiteral("plotFormatStatus"));
+        message->setTextFormat(Qt::PlainText);
+        message->setWordWrap(true);
+        form->addWidget(message,5,0,1,4);
+        auto* verify=new QPushButton(QStringLiteral("重读并预览"),&options);
+        verify->setObjectName(QStringLiteral("plotFormatVerify"));
+        auto* publish=new QPushButton(QStringLiteral("另存新文件…"),&options);
+        publish->setObjectName(QStringLiteral("plotFormatSave"));
+        form->addWidget(verify,6,0,1,2);
+        form->addWidget(publish,6,2,1,2);
+        QByteArray formattedBytes;
+        const auto invalidate=[&] {
+            formattedBytes.clear(); preview->clear(); publish->setEnabled(false);
+            message->setText(QStringLiteral("先预览并检查精度。光圈保留最多六位小数，不改变图元顺序。"));
+        };
+        for (auto* spin : {integers,decimals}) connect(spin,&QSpinBox::valueChanged,&options,invalidate);
+        for (auto* combo : {zeros,unit}) connect(combo,&QComboBox::currentIndexChanged,&options,invalidate);
+        for (auto* box : {increment,g54,skip,crlf}) connect(box,&QCheckBox::toggled,&options,invalidate);
+        connect(verify,&QPushButton::clicked,&options,[&] {
+            invalidate();
+            PlotFormat format{integers->value(),decimals->value(),static_cast<PlotZeros>(zeros->currentIndex()),
+                increment->isChecked(),g54->isChecked(),skip->isChecked(),(unit->currentIndex()==0)!=source.metric,crlf->isChecked()};
+            const auto result=source.rebuild(operations(),&formattedBytes,format);
+            if (!result.error.isEmpty()) { message->setText(result.error); return; }
+            preview->setPlainText(QString::fromLatin1(formattedBytes.left(8192)));
+            message->setText(QStringLiteral("%1 个图元重读一致，%2 字节。仅预览前 8192 字节。").arg(result.operations.size()).arg(formattedBytes.size()));
+            publish->setEnabled(true);
+        });
+        connect(publish,&QPushButton::clicked,&options,[&] {
+            auto path=QFileDialog::getSaveFileName(&options,QStringLiteral("另存格式副本"),{},QStringLiteral("Gerber (*.gbr)"));
+            if (path.isEmpty()) return;
+            if (QFileInfo(path).suffix().isEmpty()) path+=QStringLiteral(".gbr");
+            const auto error=writeNewFile(path,QStringLiteral("gbr"),formattedBytes);
+            if (!error.isEmpty()) { message->setText(error); return; }
+            saved=bytes;
+            status->setText(QStringLiteral("已按指定格式另存：%1").arg(path));
+            options.accept();
+        });
+        invalidate();
+        options.exec();
+    }
     void reject() override {
         if (bytes!=saved && QMessageBox::question(this,QStringLiteral("光绘副本"),QStringLiteral("放弃未另存的编辑并返回原图？"),
             QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) return;
@@ -210,7 +295,7 @@ public:
         setWindowTitle(QStringLiteral("光绘编辑副本 · 仅供复核"));
         resize(1030,610);
         auto* form=new QVBoxLayout(this);
-        form->addWidget(new QLabel(QStringLiteral("坐标单位：%1。按绘制顺序编辑；另存为绝对 4.6，保留光圈和极性，不保留原注释和空移指令。")
+        form->addWidget(new QLabel(QStringLiteral("坐标单位：%1。按绘制顺序编辑；默认另存为绝对 4.6，保留光圈和极性，不保留原注释和空移指令。")
             .arg(source.metric ? QStringLiteral("毫米") : QStringLiteral("英寸"))));
         auto* bar=new QHBoxLayout;
         form->addLayout(bar);
@@ -249,6 +334,7 @@ public:
             saved=bytes;
             status->setText(QStringLiteral("已另存：%1").arg(path));
         });
+        formatted=button("plotFormat",QStringLiteral("按格式另存…"),[this] { saveWithFormat(); });
         button("plotBack",QStringLiteral("返回原图"),[this] { reject(); });
         auto* body=new QHBoxLayout;
         canvas->setMinimumSize(410,340);

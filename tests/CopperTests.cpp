@@ -514,6 +514,43 @@ private slots:
         QVERIFY(!block(Action::Read,0,&inch).error.isEmpty());
         QCOMPARE(plot.operations.first().x,2000000);
     }
+    void gerberSaveFormat() {
+        const QByteArray data="%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,1.27*%\n%ADD12R,1.27X2.54*%\n%LPD*%\nD10*\n"
+            "X25400000Y50800000D03*\nX31750000Y50800000D01*\nG75*\nG03*\nX25400000Y57150000I-6350000J0D01*\nM02*\n";
+        const auto source=pt::GerberPlot::parse(data);
+        QVERIFY2(source.error.isEmpty(),qPrintable(source.error));
+        QByteArray output;
+        for (auto zeros : {pt::PlotZeros::Leading,pt::PlotZeros::Trailing,pt::PlotZeros::Fixed}) {
+            for (bool incremental : {true,false}) {
+                const pt::PlotFormat spec{2,4,zeros,incremental,true,true,true,false};
+                const auto plot=source.rebuild(source.operations,&output,spec);
+                QVERIFY2(plot.error.isEmpty(),qPrintable(plot.error));
+                QCOMPARE(plot.metric,false); QCOMPARE(plot.incremental,incremental);
+                QCOMPARE(plot.operations[2].i,-250000);
+                QCOMPARE(plot.tools.value(12).height,2.54);
+                QVERIFY(!output.contains('\r') && output.contains("G54D10*") && !output.contains("D02*"));
+                if (zeros==pt::PlotZeros::Fixed) QVERIFY(output.contains("X010000Y020000D03*"));
+                if (incremental && zeros==pt::PlotZeros::Trailing) QVERIFY(output.contains("X-0025Y0025I-0025J0D01*"));
+                pt::PlotFormat back;
+                back.changeUnit=true;
+                QByteArray restored;
+                const auto roundtrip=plot.rebuild(plot.operations,&restored,back);
+                QVERIFY2(roundtrip.error.isEmpty(),qPrintable(roundtrip.error));
+                QVERIFY(roundtrip.operations==source.operations);
+                QCOMPARE(roundtrip.tools.value(10).width,1.27);
+            }
+        }
+        pt::PlotFormat spec;
+        spec.changeUnit=true;
+        const auto inexact=pt::GerberPlot::parse(QByteArray(data).replace("C,1.27","C,1.26"));
+        QVERIFY(!inexact.rebuild(inexact.operations,&output,spec).error.isEmpty() && output.isEmpty());
+        auto marks=source.operations; marks.first().x+=1; marks.first().endX+=1;
+        QVERIFY(!source.rebuild(marks,&output,spec).error.isEmpty() && output.isEmpty());
+        spec.changeUnit=false; spec.integers=1;
+        QVERIFY(!source.rebuild(source.operations,&output,spec).error.isEmpty() && output.isEmpty());
+        spec.integers=4; spec.decimals=1;
+        QVERIFY(!source.rebuild(source.operations,&output,spec).error.isEmpty() && output.isEmpty());
+    }
     void readGerberArtwork() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({300,600},{1200,600},24,1));
