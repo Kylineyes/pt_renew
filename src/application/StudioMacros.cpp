@@ -105,6 +105,7 @@ QString LegacyKey::action(bool manual) const {
         {"<ESC>|<ESC>|N|A","placement"}, {"<ESC>|<ESC>|N|D","drc"},
         {"<ESC>|<ESC>|N|R|B","autoRoute"}, {"<ESC>|<ESC>|N|R|M","route"},
         {"<ESC>|<ESC>|N|R|S","spacing"}, {"<ESC>|<ESC>|N|R|R","autoRoute"},
+        {"<ESC>|<ESC>|S|R","viewSettings"}, {"<ESC>|<ESC>|S|C","viewSettings"},
         {"<ESC>|<ESC>|S|L","viewSettings"}, {"<ESC>|<ESC>|S|T","layers"}, {"<ESC>|<ESC>|S|P","pads"},
         {"<ESC>|<ESC>|R|E","repeat"}, {"<ESC>|<ESC>|B|D","block"}, {"<ESC>|<ESC>|B|R","insertBlock"}
     };

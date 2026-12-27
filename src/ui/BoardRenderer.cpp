@@ -50,11 +50,13 @@ void BoardRenderIndex::draw(QPainter& painter, const QSet<int>& visible) const {
     if (m_document) drawImpl(painter,*m_document,visible);
 }
 
-void drawBoard(QPainter& painter, const BoardDocument& board, const QSet<int>& visible, const QHash<int,QColor>& colors) {
-    BoardRenderIndex().drawImpl(painter,board,visible,colors);
+void drawBoard(QPainter& painter, const BoardDocument& board, const QSet<int>& visible,
+               const QHash<int,QColor>& colors, const QSet<PrimitiveKind>& draft) {
+    BoardRenderIndex().drawImpl(painter,board,visible,colors,draft);
 }
 
-void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, const QSet<int>& visible, const QHash<int,QColor>& colors) const {
+void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, const QSet<int>& visible,
+                                const QHash<int,QColor>& colors, const QSet<PrimitiveKind>& draft) const {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     // 只对当前视口内的图元提交绘图；图元从不创建 QWidget 子控件。
@@ -79,17 +81,23 @@ void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, c
     for (int layer : boardLayerDrawOrder) {
         if (!visible.contains(layer)) continue;
         const QColor color = colors.value(layer,layerColor(layer));
-        painter.setPen(Qt::NoPen); painter.setBrush(color);
+        const auto shapeStyle=[&](PrimitiveKind kind) {
+            if (draft.contains(kind)) { painter.setPen(QPen(color,0)); painter.setBrush(Qt::NoBrush); }
+            else { painter.setPen(Qt::NoPen); painter.setBrush(color); }
+        };
+        shapeStyle(PrimitiveKind::Fill);
         for (const auto& fill : board.fills) {
             if (fill.layer == layer && inView(fill.rectangle)) painter.drawRect(fill.rectangle);
         }
+        const bool thinTracks=draft.contains(PrimitiveKind::Track);
         int penWidth=-1;
         visit(board.tracks,m_tracks,layer,[&](const Track& track) {
             if (track.layer != layer) return;
             const qreal margin = track.width / 2.0;
             if (!inView(QRectF(track.start, track.end).normalized().adjusted(-margin,-margin,margin,margin))) return;
-            if (track.width!=penWidth) {
-                penWidth=track.width;
+            const int width=thinTracks ? 0 : track.width;
+            if (width!=penWidth) {
+                penWidth=width;
                 painter.setPen(QPen(color,penWidth,Qt::SolidLine,Qt::RoundCap));
             }
             painter.drawLine(track.start, track.end);
@@ -99,10 +107,10 @@ void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, c
             if (arc.layer != layer) continue;
             const QRectF box(arc.center.x() - arc.radius, arc.center.y() - arc.radius, 2.0 * arc.radius, 2.0 * arc.radius);
             if (!inView(box.adjusted(-arc.width,-arc.width,arc.width,arc.width))) continue;
-            painter.setPen(QPen(color, arc.width, Qt::SolidLine, Qt::RoundCap));
+            painter.setPen(QPen(color, draft.contains(PrimitiveKind::Arc) ? 0 : arc.width, Qt::SolidLine, Qt::RoundCap));
             painter.drawPath(arcCenterline(arc));
         }
-        painter.setPen(Qt::NoPen); painter.setBrush(color);
+        shapeStyle(PrimitiveKind::Pad);
         QPainterPath outline;
         visit(board.pads,m_pads,layer,[&](const Pad& pad) {
             if (pad.layer != layer) return;
@@ -113,6 +121,7 @@ void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, c
             painter.drawPath(outline);
         });
         if (layer == 13) {
+            shapeStyle(PrimitiveKind::Via);
             for (const auto& via : board.vias) {
                 const qreal r = via.diameter/2.0;
                 if (inView(QRectF(via.center-QPointF(r,r),via.center+QPointF(r,r)))) painter.drawEllipse(via.center,r,r);
@@ -122,7 +131,10 @@ void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, c
             if (text.layer != layer || text.value.isEmpty() || !inView(text.previewEnvelope())) continue;
             painter.save();
             painter.setWorldTransform(boardTextTransform(text),true);
-            if (missingFont) {
+            if (draft.contains(PrimitiveKind::Text)) {
+                painter.setPen(QPen(color,0)); painter.setBrush(Qt::NoBrush);
+                painter.drawRect(boardTextLocalBounds(text.value));
+            } else if (missingFont) {
                 // 缺字体时后端绘制的替代方块可能不跟随旋转，用虚框标出文字区域。
                 if (!text.value.trimmed().isEmpty()) {
                     painter.setPen(QPen(color,0,Qt::DashLine)); painter.setBrush(Qt::NoBrush);
