@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/BoardEditSession.h"
+#include "application/StudioMacros.h"
 #include "application/TrackCreationPolicy.h"
 #include "application/TrackPlacementController.h"
 #include "io/LegacyFreeTrackCodec.h"
@@ -13,6 +14,8 @@ class QDockWidget;
 class QLabel;
 class QMenu;
 class QPlainTextEdit;
+class QShortcut;
+class QTimer;
 
 namespace pt {
 
@@ -71,6 +74,17 @@ private:
     bool confirmDiscard();
     bool selectedTrackEditable() const;
     bool componentPadsVisible() const;
+    void configureBoardKeys();
+    void stopBoardKeys();
+    bool boardKeysActive() const;
+    KeyExpansion boardKeyPlan(const LegacyKeyTable& table, const LegacyKey& entry) const;
+    LegacyKeyTable m_boardKeys;
+    QList<QShortcut*> m_boardShortcuts;
+    LegacyKeyQueue m_boardQueue;
+    QTimer* m_boardTimer=nullptr;
+    bool m_boardKeysEnabled=true;
+    quint64 m_keyRevision=0, m_keyLoad=0;
+    std::optional<PrimitiveId> m_keySelection;
     bool m_askDeleteTrack=false;
     void editingOptions();
     void editTrackWidth(PrimitiveId id);

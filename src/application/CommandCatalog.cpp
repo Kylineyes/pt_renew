@@ -108,7 +108,7 @@ const QList<MenuSpec>& commandCatalog() {
         {QStringLiteral("R"), QStringLiteral("重复(&R)"), {
             command("edit.repeat", "重复上一操作(&R)")}},
         {QStringLiteral("S"), QStringLiteral("设置(&S)"), {
-            command("setup.keys", "快捷键与宏(&K)"), command("setup.layers", "图层显隐面板(&L)", {}, true),
+            command("setup.keys", "主画布快捷键与宏(&K)…", {}, true), command("setup.layers", "图层显隐面板(&L)", {}, true),
             command("setup.options", "编辑选项与重绘质量(&O)…", {}, true)}},
         {QStringLiteral("U"), QStringLiteral("恢复(&U)"), {
             command("edit.undelete", "恢复删除(&U)")}},

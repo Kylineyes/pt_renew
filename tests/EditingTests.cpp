@@ -2783,6 +2783,50 @@ private slots:
         QCOMPARE(session.document()->tracks.first().start,QPointF(100,100));
     }
 
+    void boardKeyBindingsRespectMenus() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath(QStringLiteral("keys.pcb"));
+        QVERIFY(writeInput(path,boardBytes()));
+        pt::MainWindow window; window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        auto edit=[&](const QString& trigger,const QString& body) {
+            QTimer::singleShot(0,&window,[&] {
+                auto* dlg=window.findChild<QDialog*>("keyEditor"); QVERIFY(dlg);
+                auto guard=qScopeGuard([dlg]{ if (dlg->isVisible()) dlg->reject(); });
+                dlg->findChild<QLineEdit*>("legacyName")->setText(trigger);
+                dlg->findChild<QLineEdit*>("legacyTrigger")->setText(trigger);
+                dlg->findChild<QPlainTextEdit*>("legacyInput")->setPlainText(body);
+                dlg->findChild<QPushButton*>("commitLegacy")->click();
+            });
+            window.findChild<QPushButton*>("boardKeyNew")->click();
+        };
+        QTimer::singleShot(0,&window,[&] {
+            auto* dlg=window.findChild<QDialog*>("boardKeyDialog"); QVERIFY(dlg);
+            auto guard=qScopeGuard([dlg]{ if (dlg->isVisible()) dlg->reject(); });
+            edit("<F7>","<PGUP>\n<PGUP>");
+            edit("<F8>","<PGUP>\n+");
+            edit("<F6>","<PGDN>");
+            auto* list=dlg->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(),3);
+            QVERIFY(list->item(0)->text().contains("可绑定"));
+            QVERIFY(list->item(1)->text().contains("仅保留"));
+            QVERIFY(list->item(2)->text().contains("占用"));
+            dlg->accept();
+        });
+        action(window,"setup.keys")->trigger();
+        window.activateWindow(); canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        const auto revision=window.editSession().revision();
+        const auto zoom=canvas->zoom();
+        QTest::keyClick(canvas,Qt::Key_F7);
+        QTRY_COMPARE(canvas->zoom(),zoom*1.25*1.25);
+        QTest::keyClick(canvas,Qt::Key_F8);
+        QTest::keyClick(canvas,Qt::Key_F6);
+        QTRY_COMPARE(canvas->zoom(),zoom*1.25*1.25*1.25);
+        QCOMPARE(window.editSession().revision(),revision);
+    }
+
     void mainOptionsAndDeleteConfirmation() {
         QTemporaryDir dir; const auto path=dir.filePath(QStringLiteral("options.pcb"));
         QVERIFY(writeInput(path,"PCB FILE 4\r\nFT\r\n0 0 100 0 30 1\r\nFT\r\n0 200 100 200 12 1\r\nENDPCB\r\n"));

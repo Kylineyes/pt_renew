@@ -301,6 +301,14 @@ MainWindow::~MainWindow() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (watched==m_canvas && m_boardQueue.remainingKeys()) {
+        if (event->type()==QEvent::FocusOut || event->type()==QEvent::MouseButtonPress || event->type()==QEvent::Hide
+            || event->type()==QEvent::WindowDeactivate || event->type()==QEvent::Wheel) stopBoardKeys();
+        else if (event->type()==QEvent::KeyPress) {
+            const int code=static_cast<QKeyEvent*>(event)->key();
+            if (code!=Qt::Key_Control && code!=Qt::Key_Shift && code!=Qt::Key_Alt) stopBoardKeys();
+        }
+    }
     if (watched == this && event->type() == QEvent::StatusTip) {
         // 收起菜单发来的空提示只能清除自己的文字，不能清掉嵌套事件循环中交付的读取结果。
         const auto tip = static_cast<QStatusTipEvent*>(event)->tip();
@@ -903,6 +911,10 @@ void MainWindow::executeCommand(const QString& id) {
         m_canvas->selectNextOverlap();
     } else if (id == QStringLiteral("info.selection")) {
         m_selectionDock->show(); m_selectionDock->raise();
+    } else if (id==QStringLiteral("setup.keys")) {
+        if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
+            && !m_libraryBrowser->isActiveWindow() && !QApplication::activeModalWidget()) configureBoardKeys();
+        return;
     } else if (id==QStringLiteral("setup.options")) {
         if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
             && !m_libraryBrowser->isActiveWindow() && !QApplication::activeModalWidget()) editingOptions();

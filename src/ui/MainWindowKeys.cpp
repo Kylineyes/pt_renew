@@ -1,0 +1,204 @@
+#include "ui/MainWindow.h"
+#include "ui/BoardCanvas.h"
+#include "ui/LibraryBrowser.h"
+#include "ui/StudioKeyEditor.h"
+#include "io/NewFile.h"
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QLabel>
+#include <QListWidget>
+#include <QPushButton>
+#include <QShortcut>
+#include <QStatusBar>
+#include <QTimer>
+#include <QVBoxLayout>
+
+namespace pt {
+KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKey& entry) const {
+    auto plan=table.expand(entry.trigger);
+    if (plan.commands.isEmpty()) return plan;
+    const auto chord=QKeySequence::fromString(entry.shortcut(),QKeySequence::PortableText);
+    for (const auto* action : m_actions) {
+        if (action->shortcuts().contains(chord)) {
+            plan.reason=QStringLiteral("已由主窗口命令占用：")+action->text();
+            plan.commands.clear();
+            return plan;
+        }
+    }
+    // 只将含义相同的命令交给现有主窗入口；没有对应项时连同前缀一起拒绝。
+    static const QMap<QString,QString> actions{
+        {"in","view.zoom_in"},{"out","view.zoom_out"},{"fit","view.reset"},{"redraw","view.redraw"},
+        {"origin","jump.origin"},{"clearHighlight","highlight.reset"},{"drc","netlist.drc"},
+        {"split","move.break"},{"item:editTrack","edit.track"},{"item:widthTrack","edit.width"},
+        {"item:editText","edit.string"},{"item:editArc","edit.arc"},{"item:editFill","edit.fill"},
+        {"item:editPad","edit.pad"},{"item:editVia","edit.via"},{"item:editPart","edit.component"}
+    };
+    QStringList mapped;
+    for (const auto& command : std::as_const(plan.commands)) {
+        const auto name=actions.value(command);
+        if (name.isEmpty() || !m_actions.contains(name)) {
+            plan.reason=QStringLiteral("主画布不支持该序列");
+            plan.commands.clear();
+            return plan;
+        }
+        mapped.append(name);
+    }
+    plan.commands=mapped;
+    return plan;
+}
+
+bool MainWindow::boardKeysActive() const {
+    return m_boardKeysEnabled && !m_loading && !m_confirmingDiscard && m_canvas->hasFocus()
+        && !QApplication::activeModalWidget() && !QApplication::activePopupWidget() && !m_libraryBrowser->isActiveWindow()
+        && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
+        && m_canvas->document() && m_canvas->document()==m_editSession.document().get();
+}
+
+void MainWindow::stopBoardKeys() {
+    if (m_boardTimer) m_boardTimer->stop();
+    m_boardQueue.clear();
+}
+
+void MainWindow::configureBoardKeys() {
+    stopBoardKeys();
+    auto candidate=m_boardKeys;
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("boardKeyDialog"));
+    dialog.setWindowTitle(QStringLiteral("主画布快捷键与宏 · 原式 KEY"));
+    dialog.resize(720,440);
+    auto* layout=new QVBoxLayout(&dialog);
+    auto* enabled=new QCheckBox(QStringLiteral("仅在主画布有焦点且不在取点、测量或框选时启用"),&dialog);
+    enabled->setObjectName(QStringLiteral("boardKeysEnabled"));
+    enabled->setChecked(m_boardKeysEnabled);
+    layout->addWidget(enabled);
+    layout->addWidget(new QLabel(QStringLiteral("不覆盖内置快捷键。仅调用已开放的视图、检查或编辑窗口，不代替确认。\n主窗口与独立画板分别维护宏表。取消丢弃本次变动，关闭程序前请另存。"),&dialog));
+    auto* list=new QListWidget(&dialog);
+    list->setObjectName(QStringLiteral("boardKeyList"));
+    layout->addWidget(list);
+    auto* message=new QLabel(&dialog);
+    message->setObjectName(QStringLiteral("boardKeyNotice"));
+    message->setTextFormat(Qt::PlainText);
+    message->setWordWrap(true);
+    layout->addWidget(message);
+    auto* row=new QHBoxLayout;
+    layout->addLayout(row);
+    const auto button=[&](const char* id,const QString& label) {
+        auto* b=new QPushButton(label,&dialog);
+        b->setObjectName(QString::fromLatin1(id));
+        b->setAutoDefault(false);
+        row->addWidget(b);
+        return b;
+    };
+    auto* open=button("boardKeyOpen",QStringLiteral("载入…"));
+    auto* merge=button("boardKeyMerge",QStringLiteral("选择合并…"));
+    auto* save=button("boardKeySave",QStringLiteral("另存 KEY…"));
+    auto* create=button("boardKeyNew",QStringLiteral("新建／录制…"));
+    auto* edit=button("boardKeyEdit",QStringLiteral("编辑…"));
+    auto* remove=button("boardKeyRemove",QStringLiteral("移除"));
+    const auto refresh=[&](int index) {
+        list->clear();
+        int ready=0;
+        for (const auto& entry : candidate.entries()) {
+            const auto plan=boardKeyPlan(candidate,entry);
+            QString state=QStringLiteral("仅保留 · ")+plan.reason;
+            if (!plan.commands.isEmpty()) {
+                ++ready;
+                QStringList names;
+                for (const auto& id : plan.commands.mid(0,4)) names.append(m_actions.value(id)->text());
+                state=QStringLiteral("可绑定 · %1 步 · %2").arg(plan.commands.size()).arg(names.join(QStringLiteral("、")));
+            }
+            list->addItem(QStringLiteral("%1 · %2 · %3").arg(entry.trigger,entry.name,state));
+        }
+        list->setCurrentRow(qMin(index,list->count()-1));
+        for (auto* b : {edit,remove,save}) b->setEnabled(list->count()>0);
+        create->setEnabled(list->count()<48);
+        message->setText(QStringLiteral("共 %1 条，可绑定 %2 条。实际执行还须满足各菜单命令的板图与选择条件。").arg(list->count()).arg(ready));
+    };
+    const auto filter=QStringLiteral("原式宏表 (*.key *.KEY)");
+    for (auto* b : {open,merge}) connect(b,&QPushButton::clicked,&dialog,[&,b] {
+        QFile input(QFileDialog::getOpenFileName(&dialog,b->text(),{},filter));
+        if (input.fileName().isEmpty()) return;
+        if (!input.open(QIODevice::ReadOnly)) { message->setText(input.errorString()); return; }
+        const auto bytes=input.read(128*1024+1);
+        if (input.error()!=QFile::NoError) { message->setText(input.errorString()); return; }
+        LegacyKeyTable incoming;
+        const auto error=incoming.read(bytes,false);
+        if (!error.isEmpty()) { message->setText(error); return; }
+        if (b==open) { candidate=incoming; refresh(0); return; }
+        const auto index=selectLegacyKey(&dialog,incoming,&candidate);
+        if (index>=0) refresh(int(index));
+    });
+    for (auto* b : {create,edit}) connect(b,&QPushButton::clicked,&dialog,[&,b] {
+        const auto index=b==create ? -1 : list->currentRow();
+        if (b==edit && index<0) return;
+        if (editLegacyKey(&dialog,candidate,index)) refresh(index<0 ? int(candidate.entries().size())-1 : index);
+    });
+    connect(remove,&QPushButton::clicked,&dialog,[&] {
+        const auto index=list->currentRow();
+        candidate.erase(index);
+        refresh(index);
+    });
+    connect(save,&QPushButton::clicked,&dialog,[&] {
+        auto path=QFileDialog::getSaveFileName(&dialog,save->text(),{},filter);
+        if (path.isEmpty()) return;
+        if (QFileInfo(path).suffix().isEmpty()) path+=QStringLiteral(".key");
+        const auto error=writeNewFile(path,QStringLiteral("key"),candidate.encode());
+        message->setText(error.isEmpty() ? QStringLiteral("宏表已另存。") : error);
+    });
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("应用"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    refresh(0);
+    if (dialog.exec()!=QDialog::Accepted || m_loading || m_confirmingDiscard) return;
+    stopBoardKeys();
+    for (auto* key : std::as_const(m_boardShortcuts)) { key->setEnabled(false); key->deleteLater(); }
+    m_boardShortcuts.clear();
+    m_boardKeys=candidate;
+    m_boardKeysEnabled=enabled->isChecked();
+    if (!m_boardKeysEnabled) return;
+    if (!m_boardTimer) {
+        m_boardTimer=new QTimer(this);
+        m_boardTimer->setInterval(1);
+        connect(m_boardTimer,&QTimer::timeout,this,[this] {
+            if (!boardKeysActive() || m_keyRevision!=m_editSession.revision() || m_keyLoad!=m_loadGeneration
+                || m_keySelection!=m_canvas->selection()) { stopBoardKeys(); return; }
+            auto* action=m_actions.value(m_boardQueue.takeNext());
+            if (!m_boardQueue.remainingKeys()) m_boardTimer->stop();
+            if (!action || !action->isEnabled()) { stopBoardKeys(); return; }
+            action->trigger();
+        });
+    }
+    for (const auto& entry : m_boardKeys.entries()) {
+        const auto plan=boardKeyPlan(m_boardKeys,entry);
+        if (plan.commands.isEmpty()) continue;
+        auto* key=new QShortcut(QKeySequence::fromString(entry.shortcut(),QKeySequence::PortableText),m_canvas);
+        key->setContext(Qt::WidgetShortcut);
+        key->setAutoRepeat(false);
+        m_boardShortcuts.append(key);
+        connect(key,&QShortcut::activated,this,[this,plan] {
+            if (!boardKeysActive()) return;
+            if (m_keyRevision!=m_editSession.revision() || m_keyLoad!=m_loadGeneration || m_keySelection!=m_canvas->selection()) stopBoardKeys();
+            for (const auto& id : plan.commands) if (!m_actions.value(id)->isEnabled()) {
+                statusBar()->showMessage(QStringLiteral("所需命令当前不可用，未执行本次宏。"),6000);
+                return;
+            }
+            const auto error=m_boardQueue.enqueue(plan);
+            if (!error.isEmpty()) { statusBar()->showMessage(error,6000); return; }
+            m_keyRevision=m_editSession.revision();
+            m_keyLoad=m_loadGeneration;
+            m_keySelection=m_canvas->selection();
+            if (!m_boardTimer->isActive()) m_boardTimer->start();
+        });
+    }
+    m_canvas->setFocus(Qt::ShortcutFocusReason);
+}
+}
