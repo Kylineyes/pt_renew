@@ -686,6 +686,12 @@ void MainWindow::executeCommand(const QString& id) {
             && network == m_netlistBrowser->activeFor(before.document.get())) dialog.exec();
         return;
     }
+    if (id == QStringLiteral("block.read") || id == QStringLiteral("block.write")) {
+        if (startedDuringLoad || !isCurrent(before) || selection != m_canvas->selection() || block != m_canvas->selectedTracks()
+            || m_confirmingDiscard || QApplication::activeModalWidget() || !m_actions.value(id)->isEnabled()) return;
+        trackBlockFile(id == QStringLiteral("block.write"));
+        return;
+    }
     if (id == QStringLiteral("block.define") || id == QStringLiteral("block.move")
         || id == QStringLiteral("block.copy") || id == QStringLiteral("block.join") || id == QStringLiteral("block.delete")) {
         if (!isCurrent(before) || selection != m_canvas->selection() || block != m_canvas->selectedTracks()
@@ -1046,6 +1052,11 @@ void MainWindow::updateEditingActions() {
     m_actions.value(QStringLiteral("block.define"))->setEnabled(canDefine);
     if (generation != m_editActionsGeneration) return;
     const bool selectedBlock = canDefine && !m_canvas->selectedTracks().isEmpty();
+    m_actions.value(QStringLiteral("block.read"))->setEnabled(!placing && rejection.isEmpty() && !m_canvas->measurementMode()
+        && !m_canvas->definingBlock() && (m_canvas->layerVisible(1) || m_canvas->layerVisible(6)));
+    if (generation != m_editActionsGeneration) return;
+    m_actions.value(QStringLiteral("block.write"))->setEnabled(selectedBlock);
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("block.move"))->setEnabled(selectedBlock);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("block.join"))->setEnabled(selectedBlock && m_canvas->selectedTracks().size() == 2);

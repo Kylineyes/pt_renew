@@ -31,8 +31,8 @@ const QList<MenuSpec>& commandCatalog() {
             command("block.copy", "复制框选走线(&C)", {"Ctrl+Shift+C"}, trackPlacementUserEntryAvailable()),
             command("block.join", "合并两段共线走线(&J)", {"Ctrl+Shift+J"}, trackPlacementUserEntryAvailable()),
             command("block.delete", "删除框选走线(&X)", {"Ctrl+Delete"}, trackPlacementUserEntryAvailable()),
-            command("block.read", "读取块(&R)"),
-            command("block.write", "写出块(&W)")}},
+            command("block.read", "读取规范走线块(&R)…", {}, trackPlacementUserEntryAvailable()),
+            command("block.write", "另存框选走线块(&W)…", {}, trackPlacementUserEntryAvailable())}},
         {QStringLiteral("C"), QStringLiteral("当前(&C)"), {
             command("current.layer", "当前图层(&L)"), command("current.track_width", "走线宽度(&T)"),
             command("current.pad", "焊盘参数(&P)"), command("current.via", "过孔参数(&V)")}},
