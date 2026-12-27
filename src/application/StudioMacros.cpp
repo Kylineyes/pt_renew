@@ -23,6 +23,7 @@ QString LegacyKey::action() const {
         {"<ESC>|<ESC>|P|V","via"}, {"<ESC>|<ESC>|P|E","plane"},
         {"<ESC>|<ESC>|B","block"}, {"<ESC>|<ESC>","cancel"}, {"<ESC>","cancel"},
         {"<ESC>|<ESC>|I|C","inspect"}, {"<ESC>|<ESC>|I|P","planes"},
+        {"<ESC>|<ESC>|M|B|<ENTER>","split"},
         {"<ESC>|<ESC>|M|R|<ENTER>","reroute"}, {"<ESC>|<ESC>|M|C|<ENTER>","movePart"},
         {"<ESC>|<ESC>|M|T|<ENTER>","select"}, {"<ESC>|<ESC>|M|S|<ENTER>","select"},
         {"<ESC>|<ESC>|C|P","pads"}, {"<ESC>|<ESC>|H|M","netlist"},
@@ -68,7 +69,7 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger) const {
     else if (result.depthLimit) result.reason = QStringLiteral("超过 10 层调用，未执行");
     else if (entry.shortcut().isEmpty()) result.reason = QStringLiteral("保留触发键，不绑定");
     if (!result.reason.isEmpty()) return result;
-    static const QSet<QString> terminal{"jump","grid","width","inspect","planes","reroute","pads","netlist","restore"};
+    static const QSet<QString> terminal{"split","jump","grid","width","inspect","planes","reroute","pads","netlist","restore"};
     for (qsizetype i = 0; i < result.keys.size();) {
         QString action;
         auto count = qMin<qsizetype>(6,result.keys.size()-i);
