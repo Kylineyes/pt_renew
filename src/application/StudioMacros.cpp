@@ -100,7 +100,7 @@ QString LegacyKey::action(bool manual) const {
         {"<ESC>|<ESC>|P|P","pad"}, {"<ESC>|<ESC>|P|T","track"}, {"<ESC>|<ESC>|P|A","arc"},
         {"<ESC>|<ESC>|Z|A","fit"}, {"<ESC>|<ESC>|Z|E","in"}, {"<ESC>|<ESC>|Z|C","out"}, {"<ESC>|<ESC>|Z|R","redraw"},
         {"<ESC>|<ESC>|J|L","jump"}, {"<ESC>|<ESC>|J|N","jump"}, {"<ESC>|<ESC>|J|P","jump"},
-        {"<ESC>|<ESC>|J|O","origin"}, {"<ESC>|<ESC>|I|B","inspect"}, {"<ESC>|<ESC>|I|N","showNet"},
+        {"<ESC>|<ESC>|J|S","jump"}, {"<ESC>|<ESC>|J|O","origin"}, {"<ESC>|<ESC>|I|B","inspect"}, {"<ESC>|<ESC>|I|N","showNet"},
         {"<ESC>|<ESC>|H|R","clearHighlight"}, {"<ESC>|<ESC>|H|N","showNet"},
         {"<ESC>|<ESC>|N|N","showNet"}, {"<ESC>|<ESC>|N|P","planes"}, {"<ESC>|<ESC>|N|L","lengths"},
         {"<ESC>|<ESC>|N|S|A","allWires"}, {"<ESC>|<ESC>|N|H|A","hideWires"},
@@ -171,6 +171,36 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
                 if (!action.isEmpty()) break;
             }
         }
+        if (action=="jump" && i+count<result.keys.size()) {
+            const auto kind=result.keys.at(i+count-1).toUpper();
+            QStringList args;
+            QString token;
+            bool valid=result.keys.last()=="<ENTER>";
+            for (auto j=i+count; j<result.keys.size() && valid; ++j) {
+                const auto& input=result.keys.at(j);
+                if (input=="<ENTER>") {
+                    if (token.trimmed().isEmpty()) valid=false;
+                    args.append(token);
+                    token.clear();
+                } else if (input.size()==1 && token.size()<128) token+=input;
+                else valid=false;
+            }
+            if (kind=="L") {
+                static const QRegularExpression integer(QStringLiteral("^[+-]?[0-9]{1,5}$"));
+                valid=valid && args.size()==2;
+                for (auto& arg : args) {
+                    if (!integer.match(arg).hasMatch() || qAbs(arg.toInt())>50000) { valid=false; break; }
+                    arg=QString::number(arg.toInt());
+                }
+            } else valid=valid && args.size()==1;
+            if (!valid) {
+                result.reason=QStringLiteral("跳转需要完整名称或两个有符号坐标，每项以 Enter 结束，不接受后续命令。");
+                result.commands.clear();
+                return result;
+            }
+            action=QStringLiteral("jump:")+kind+':'+args.join(':');
+            count=result.keys.size()-i;
+        }
         if (action=="text" && i+count<result.keys.size() && result.keys.at(i+count)!="<ESC>") {
             QString value;
             auto cursor=i+count;
@@ -216,7 +246,7 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
         const bool object = action.startsWith("item:") || action == "listHighlight" || action == "removeHighlight"
             || action == "closeRequest" || action == "defaults" || action=="restore" || action.startsWith("restore:");
         result.exclusive=terminal.contains(action) || action=="library" || object || action.startsWith("placeText:")
-            || action.startsWith("repeat:");
+            || action.startsWith("repeat:") || action.startsWith("jump:");
         if (action.isEmpty() || (result.exclusive && i+count != result.keys.size())
             || (object && i != 0)) {
             result.reason = action.isEmpty() ? QStringLiteral("第 %1 键未适配").arg(i+1)
