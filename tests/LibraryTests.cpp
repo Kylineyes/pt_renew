@@ -90,6 +90,43 @@ private slots:
         QVERIFY(!pt::alignPlacement(s,100,50).preview);
     }
 
+    void avoidPlacedCopperAndOutline() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({2300,1500}));
+        QVERIFY(s.addTrack({500,500},{200,500},12,1));
+        QVERIFY(s.addZone({700,100},{1200,400},12));
+        s.setDragPins(true);
+        const auto before=s.document().encode();
+        pt::Netlist nets;
+        nets.nets.append({"A",{{"R1-2"},{"R2-1"}}});
+        QVERIFY(!pt::alignPlacement(s,100,50).preview);
+        QVERIFY(!pt::optimizePlacement(s,nets,50).preview);
+        const auto plan=pt::optimizePlacement(s,nets,50,100);
+        QVERIFY2(plan.preview,qPrintable(plan.error));
+        QCOMPARE(plan.protectedParts,QStringList({"R1"}));
+        QCOMPARE(plan.targets.first(),QPoint(500,500));
+        QCOMPARE(plan.targets.last(),QPoint(800,700));
+        QVERIFY(!s.repositionParts(s.revision(),{{1000,900},{2300,1500}},50));
+        QVERIFY(!s.repositionParts(s.revision(),{{500,500},{800,300}},50));
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.repositionParts(s.revision(),plan.targets,50));
+        QCOMPARE(s.document().tracks.first().start,QPoint(500,500));
+        QCOMPARE(s.document().tracks.first().end,QPoint(200,500));
+        QCOMPARE(s.document().encode(),plan.preview->sourceBytes);
+        QVERIFY(s.undo()); QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.setOutline({{0,0},{3000,0},{3000,2000},{1500,2000},{1500,600},{900,600},{900,2000},{0,2000}}));
+        const auto concave=pt::optimizePlacement(s,nets,50,100);
+        QVERIFY2(concave.preview,qPrintable(concave.error));
+        QVERIFY(concave.targets.last()!=QPoint(800,700));
+        QVERIFY(!s.repositionParts(s.revision(),plan.targets,50));
+        QVERIFY(s.repositionParts(s.revision(),concave.targets,50));
+        QVERIFY(s.document().edgeClearance(s.document().itemBounds(2))>0);
+        QVERIFY(s.undo());
+        QVERIFY(s.addHole({2300,1500},50,20,true));
+        QVERIFY(!pt::optimizePlacement(s,nets,50,100).preview);
+    }
+
     void searchPlacementGrid() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
