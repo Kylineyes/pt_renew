@@ -107,6 +107,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_netlistBrowser=new NetlistBrowser(this);
     addDockWidget(Qt::LeftDockWidgetArea,m_netlistBrowser);
     tabifyDockWidget(m_componentBrowser,m_netlistBrowser);layerDock->raise();
+    connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,this,&MainWindow::updateEditingActions);
     connect(m_netlistBrowser,&NetlistBrowser::padsHighlighted,m_canvas,&BoardCanvas::setNetPads);
     connect(m_netlistBrowser,&NetlistBrowser::padActivated,this,[this](qsizetype index) {
         if (m_canvas->focusPad(index)) m_canvas->setFocus(Qt::ShortcutFocusReason);
@@ -672,6 +673,12 @@ void MainWindow::executeCommand(const QString& id) {
     const auto component = m_canvas->focusedComponent();
     const auto network = m_netlistBrowser->activeFor(before.document.get());
     emit commandInvoked(id);
+    if (id == QStringLiteral("jump.net") || id == QStringLiteral("highlight.net")) {
+        if (startedDuringLoad || !isCurrent(before) || !network || m_confirmingDiscard || QApplication::activeModalWidget()
+            || network != m_netlistBrowser->activeFor(before.document.get()) || !m_actions.value(id)->isEnabled()) return;
+        findNetTarget(id == QStringLiteral("jump.net"));
+        return;
+    }
     if (id == QStringLiteral("info.board")) {
         if (startedDuringLoad || m_loading || !before.document || !isCurrent(before) || m_confirmingDiscard
             || m_libraryBrowser->isActiveWindow() || QApplication::activeModalWidget()) return;
@@ -1128,6 +1135,12 @@ void MainWindow::updateEditingActions() {
     m_actions.value(QStringLiteral("delete.track"))->setEnabled(editable);
     if (generation != m_editActionsGeneration) return;
     const bool boardContext = !m_libraryBrowser->isActiveWindow();
+    const bool netTargets = boardContext && !m_loading && !placing && !m_canvas->definingBlock()
+        && m_netlistBrowser->activeFor(m_editSession.document().get()) && m_netlistBrowser->mapping().resolved > 0;
+    for (const auto& id : {"jump.net","highlight.net"}) {
+        m_actions.value(QString::fromLatin1(id))->setEnabled(netTargets);
+        if (generation != m_editActionsGeneration) return;
+    }
     m_actions.value(QStringLiteral("info.board"))->setEnabled(boardContext && !m_loading && m_editSession.document() != nullptr);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("file.new"))->setEnabled(trackPlacementUserEntryAvailable() && boardContext && !m_loading);

@@ -7,6 +7,8 @@
 #include "ui/NetlistBrowser.h"
 #include "ui/BoardCanvas.h"
 #include <QAction>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QComboBox>
 #include <QProcess>
 #include <QStandardPaths>
@@ -24,6 +26,7 @@
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
+#include <QTimer>
 #include <QTemporaryDir>
 #include <QThreadPool>
 #include <QRunnable>
@@ -272,6 +275,53 @@ private slots:
         board->pads.append({{100,0},60,60,1,20,1,13,QStringLiteral("1-1"),{0,1}});
         input=pt::LegacyNetlistReader::parse("(\nA\nU-1-1\n)\n");QVERIFY(input.succeeded());
         QCOMPARE(pt::mapNetlist(*input.netlist,board.get()).ambiguous,1);
+    }
+
+    void namedNetTargets() {
+        QTemporaryDir dir;
+        QFile board(dir.filePath("target.pcb"));
+        QVERIFY(board.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        board.write(pcb()); board.close();
+        QFile file(dir.filePath("names.net"));
+        QVERIFY(file.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        file.write("(\nA\nU1-1\n)\n(\nB\nU1-2\n)\n"); file.close();
+        pt::MainWindow window;
+        auto* jump = window.findChild<QAction*>("jump.net");
+        auto* highlight = window.findChild<QAction*>("highlight.net");
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        QVERIFY(jump && highlight && !jump->isEnabled() && !highlight->isEnabled());
+        QVERIFY(window.inspectFile(board.fileName()));
+        QVERIFY(browser->loadFile(file.fileName()));
+        QVERIFY(jump->isEnabled() && highlight->isEnabled());
+        auto choose = [&](QString term, QAction* action, bool clear) {
+            bool seen = false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(1000,dlg,&QDialog::reject);
+                auto* edit = dlg->findChild<QLineEdit*>("netTargetSearch");
+                auto* list = dlg->findChild<QListWidget*>("netTargetList");
+                QVERIFY(edit && list);
+                edit->setText(term);
+                QCOMPARE(list->count(),1);
+                seen = true;
+                if (clear) browser->clearExternal(); else dlg->accept();
+            });
+            action->trigger();
+            QVERIFY(seen);
+        };
+        choose("B",highlight,false);
+        QCOMPARE(canvas->netPads(),QList<qsizetype>({1}));
+        QVERIFY(!canvas->selection());
+        choose("U1-1",jump,false);
+        QVERIFY(canvas->selection());
+        QCOMPARE(canvas->selection()->index,0);
+        choose("U1-2",jump,true);
+        QVERIFY(!jump->isEnabled());
+        QVERIFY(canvas->netPads().isEmpty());
+        QCOMPARE(canvas->selection()->index,0);
+        QVERIFY(!window.editSession().dirty());
     }
 
     void duplicateNetNamesAreNotMerged() {

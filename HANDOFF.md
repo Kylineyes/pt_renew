@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.52.1 [主窗尺寸报告](docs/usage.md#打开板图并观察)、[主窗 B 菜单块交换](docs/topics/editing.md#主窗口的规范走线块)、[KEY 调度和录制](docs/topics/interaction.md#原式键盘宏表)、[PCB 图元块](docs/topics/editing.md#独立项目的-pcb-文件块)、[逐网 DRC](docs/topics/connectivity.md#逐网设计检查)、[NET 与 EDIF 双向转换](docs/usage.md#网表格式转换)、[KEY 宏表](docs/topics/interaction.md#原式键盘宏表)、[PAD 模板](docs/topics/library.md#原式焊盘模板表)，见[独立项目与输出](docs/usage.md#独立画板项目)、[布线及内平面](docs/topics/connectivity.md)。余旧格式、配套工具、原版及生产对照。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧板精确写出仍待领取。
+[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.52.2 [主窗网络定位及尺寸](docs/topics/interaction.md#command-coverage)、[主窗 B 菜单块交换](docs/topics/editing.md#主窗口的规范走线块)、[KEY 调度和录制](docs/topics/interaction.md#原式键盘宏表)、[PCB 图元块](docs/topics/editing.md#独立项目的-pcb-文件块)、[逐网 DRC](docs/topics/connectivity.md#逐网设计检查)、[NET 与 EDIF 双向转换](docs/usage.md#网表格式转换)、[KEY 宏表](docs/topics/interaction.md#原式键盘宏表)、[PAD 模板](docs/topics/library.md#原式焊盘模板表)，见[独立项目与输出](docs/usage.md#独立画板项目)、[布线及内平面](docs/topics/connectivity.md)。余旧格式、配套工具、原版及生产对照。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧板精确写出仍待领取。
 
 <a id="plan"></a>
 
