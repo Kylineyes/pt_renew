@@ -152,6 +152,19 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
                 if (!action.isEmpty()) break;
             }
         }
+        if (action=="text" && i+count<result.keys.size() && result.keys.at(i+count)!="<ESC>") {
+            QString value;
+            auto cursor=i+count;
+            while (cursor<result.keys.size() && result.keys[cursor].size()==1 && value.size()<=32)
+                value+=result.keys[cursor++];
+            if (value.trimmed().isEmpty() || value.size()>32 || cursor!=result.keys.size()-1 || result.keys.last()!="<ENTER>") {
+                result.reason=QStringLiteral("放置文字须以 1–32 个可打印字符和末尾 Enter 结束，不能追加指令。");
+                result.commands.clear();
+                return result;
+            }
+            result.commands.append(QStringLiteral("placeText:")+value);
+            return result;
+        }
         const bool object = action.startsWith("item:") || action == "listHighlight" || action == "removeHighlight"
             || action == "closeRequest" || action == "defaults";
         if (action.isEmpty() || ((terminal.contains(action) || action == "library" || object) && i+count != result.keys.size())

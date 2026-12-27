@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.90 [原式 KEY 参数调度](docs/usage.md#原式-key-菜单和参数调度) `90a`。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
+[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.91 [KEY 文字放置](docs/usage.md#key-文字放置) `91c`。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
 
 <a id="plan"></a>
 

@@ -62,7 +62,17 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         state->revision=m_session.revision();
         pump->start();
     };
-    connect(pump,&QTimer::timeout,this,[this,canvas,pump,state,active] {
+    const auto placeText=[this,canvas](const QString& value) {
+        if (value.size()>32 || value.trimmed().isEmpty()) return;
+        const auto revision=m_session.revision();
+        const int layer=m_layer->currentData().toInt();
+        const auto overlay=overlayFor(layer);
+        const int w=m_session.document().width, h=m_session.document().height;
+        const QPoint anchor(layer==6 ? w*3/4 : w/4,h/2);
+        showProperties(-1,revision,StudioText{anchor,value,m_textHeight,0,m_textStroke,overlay ? overlay : layer,layer==6},QStringLiteral("firstX"));
+        if (QApplication::activeModalWidget()==this) canvas->setFocus();
+    };
+    connect(pump,&QTimer::timeout,this,[this,canvas,pump,state,active,placeText] {
         if (!active() || state->revision != m_session.revision() || state->pending.isEmpty()) {
             pump->stop();
             return;
@@ -72,7 +82,8 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         static const QMap<QString,int> tools{{"track",0},{"pad",1},{"via",2},{"movePart",4},{"fill",6},{"select",7},{"arc",9},
                                              {"text",10},{"part",11},{"route",14},{"block",16},{"insertBlock",17},{"plane",19}};
         const int parameter=action.section(':',1).toInt();
-        if (action.startsWith("trackWidth:")) m_trackWidth->setValue(parameter);
+        if (action.startsWith("placeText:")) placeText(action.mid(10));
+        else if (action.startsWith("trackWidth:")) m_trackWidth->setValue(parameter);
         else if (action.startsWith("snap:")) selectSnapGrid(parameter);
         else if (action.startsWith("visible:")) setMacroGrid(parameter);
         else if (action.startsWith("copper:")) m_layer->setCurrentIndex(m_layer->findData(parameter));
@@ -232,8 +243,26 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         auto* sandbox = new QLineEdit(&dialog);
         sandbox->setReadOnly(true);
         sandbox->setObjectName(QStringLiteral("legacyTextPreview"));
-        sandbox->setPlaceholderText(QStringLiteral("文本试放只在此处显示，不输入板图或桌面"));
-        form->addRow(QStringLiteral("文本试放"),sandbox);
+        sandbox->setPlaceholderText(QStringLiteral("只读预览。需要放置请另点右侧按钮并确认属性。"));
+        auto* literalRow=new QHBoxLayout;
+        literalRow->addWidget(sandbox);
+        auto* useLiteral=button(literalRow,"legacyPlaceLiteral",QStringLiteral("用此文字放置…"));
+        useLiteral->setAutoDefault(false);
+        useLiteral->setEnabled(false);
+        form->addRow(QStringLiteral("文本试放"),literalRow);
+        const auto literalAvailable=[&] {
+            useLiteral->setEnabled(enabled->isChecked() && !sandbox->text().trimmed().isEmpty() && sandbox->text().size()<=32);
+        };
+        connect(sandbox,&QLineEdit::textChanged,&dialog,literalAvailable);
+        connect(enabled,&QCheckBox::toggled,&dialog,literalAvailable);
+        connect(useLiteral,&QPushButton::clicked,&dialog,[&] {
+            const int index=legacyList->currentRow();
+            if (!enabled->isChecked() || index<0 || index>=legacy.entries().size()) return;
+            const auto value=legacy.expand(legacy.entries()[index].trigger,true).literal;
+            if (value!=sandbox->text() || value.trimmed().isEmpty() || value.size()>32) return;
+            manualCommands={QStringLiteral("placeText:")+value};
+            dialog.accept();
+        });
         connect(run,&QPushButton::clicked,&dialog,[&] {
             const auto index = legacyList->currentRow();
             if (index < 0 || index >= legacy.entries().size()) return;
@@ -404,6 +433,8 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
             placementDefaults();
         } else if (manualCommands == QStringList{"item:moveText"}) {
             dispatchSelected(QStringLiteral("moveText"));
+        } else if (manualCommands.size()==1 && manualCommands.first().startsWith("placeText:")) {
+            placeText(manualCommands.first().mid(10));
         } else startQueue(manualCommands);
     });
 }
