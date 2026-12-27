@@ -99,6 +99,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         else if (action=="chooseLayer") m_layer->setFocus();
         else if (action=="origin") jumpToMacroOrigin();
         else if (action=="openDefaults") placementDefaults();
+        else if (action.startsWith("setup:")) setupFromMacro(action.mid(6));
         else if (action=="viewSettings") findChild<QPushButton*>("studioViewSettings")->click();
         else if (action=="showNet") findChild<QPushButton*>("studioNet")->setChecked(true);
         else if (action=="clearHighlight") m_network->clearHighlight();

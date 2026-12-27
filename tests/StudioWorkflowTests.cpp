@@ -647,6 +647,22 @@ private slots:
         QVERIFY(set(menu("U2",false)).isEmpty());
         QVERIFY(set(menu("CT12")+menu("U2")).isEmpty());
         QVERIFY(set(menu("U1")+QStringList{"Y"}).isEmpty());
+        QCOMPARE(set(menu("socl",false)+menu("SOFON")+menu("SOVOFF")+menu("SRTD",false)+menu("SSD120")),
+            QStringList({"setup:SOCL;SOFON;SOVOFF;SRTD;SSD120"}));
+        const auto setup=table.expand("<F7>");
+        QVERIFY(setup.exclusive);
+        QCOMPARE(setup.commandKeys.first(),setup.keys.size());
+        QCOMPARE(set(menu("SCDH")+menu("SCCS")+menu("SCLC")),QStringList({"setup:SCDH;SCCS;SCLC"}));
+        for (const auto ch : QString("AFPSTV")) {
+            QCOMPARE(set(menu("SR"+QString(ch)+"F")),QStringList({"setup:SR"+QString(ch)+"F"}));
+        }
+        QVERIFY(set(menu("SSCX")).isEmpty());
+        QVERIFY(set(menu("SSD1001")).isEmpty());
+        QVERIFY(set(menu("SSD120",false)).isEmpty());
+        QVERIFY(set(menu("SCDH")+menu("SSD80")).isEmpty());
+        QVERIFY(set(menu("SOQOFF")+menu("SOQON")).isEmpty());
+        QVERIFY(set(menu("SOAON")+menu("CT25")).isEmpty());
+        QVERIFY(set(menu("SOFON")+QStringList{"Y"}).isEmpty());
         QCOMPARE(set(menu("SOF",false)),QStringList({"viewSettings"}));
         QCOMPARE(set(menu("SOC",false)),QStringList({"viewSettings"}));
         QVERIFY(set(menu("SOF",false)+menu("CT8")).isEmpty());

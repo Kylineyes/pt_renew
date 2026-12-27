@@ -8,6 +8,35 @@
 
 namespace pt {
 namespace {
+QString setupCommand(const QStringList& keys,QString& reason) {
+    if (keys.size()<6 || keys[0]!="<ESC>" || keys[1]!="<ESC>" || keys[2].toUpper()!="S") return {};
+    const auto group=keys[3].toUpper();
+    if (group!="O" && group!="R" && group!="C" && group!="S") return {};
+    static const QRegularExpression setting(QStringLiteral("^(?:SOC[ASL]|SO[AVFQ](?:ON|OFF)|SR[AFPSTV][DF]|SC[CD][SH]|SCL[CO]|SS[DC][0-9]{1,4})$"));
+    QSet<QString> seen;
+    QStringList options;
+    for (qsizetype i=0;i<keys.size();) {
+        if (i+2>=keys.size() || keys.at(i)!="<ESC>" || keys.at(i+1)!="<ESC>") break;
+        i+=2;
+        QString command;
+        while (i<keys.size() && keys.at(i).size()==1 && command.size()<7) command+=keys.at(i++).toUpper();
+        const bool entered=i<keys.size() && keys.at(i)=="<ENTER>";
+        if (entered) ++i;
+        if (!setting.match(command).hasMatch() || (command.startsWith("SS") && (!entered || command.mid(3).toInt()>1000))) break;
+        const auto field=command.left(3);
+        if (seen.contains(field) || (field=="SSD" && seen.contains("SCD")) || (field=="SSC" && seen.contains("SCC"))
+            || (field=="SCD" && seen.contains("SSD")) || (field=="SCC" && seen.contains("SSC"))) {
+            reason=QStringLiteral("同一设置字段不能重复指定。");
+            return {};
+        }
+        seen.insert(field);
+        options.append(command);
+        if (i==keys.size()) return QStringLiteral("setup:")+options.join(';');
+    }
+    if (!options.isEmpty() || group=="S") reason=QStringLiteral("设置参数有误，不能混入其它命令或确认键。");
+    return {};
+}
+
 struct ValueCommand {
     const char* name;
     int minimum,maximum;
@@ -157,6 +186,14 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
             result.literal = result.keys.join(QString());
             return result;
         }
+    }
+    const auto setup=setupCommand(result.keys,result.reason);
+    if (!result.reason.isEmpty()) return result;
+    if (!setup.isEmpty()) {
+        result.exclusive=true;
+        result.commands.append(setup);
+        result.commandKeys.append(result.keys.size());
+        return result;
     }
     static const QSet<QString> terminal{"split","jump","grid","width","inspect","planes","reroute","pads","netlist","restore",
         "chooseLayer","openDefaults","viewSettings","lengths","placement","drc","autoRoute","spacing","layers","repeat"};
