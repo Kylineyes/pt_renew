@@ -87,6 +87,24 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger) const {
     return result;
 }
 
+QString LegacyKeyTable::update(qsizetype index, const LegacyKey& macro) {
+    if (index < -1 || index >= m_entries.size() || macro.tokens.isEmpty() || macro.tokens.size() > 100)
+        return QStringLiteral("请选择有效条目，按键为 1–100 步。");
+    const auto ascii = [](const QString& value) {
+        if (value.isEmpty()) return false;
+        for (auto c : value) if (c.unicode() < 32 || c.unicode() > 126) return false;
+        return true;
+    };
+    if (macro.name.size() > 40 || !ascii(macro.name) || !ascii(macro.trigger) || macro.trigger.size() > 24)
+        return QStringLiteral("名称或触发键不是支持的 ASCII 文本。");
+    for (const auto& token : macro.tokens) if (!ascii(token) || token.size() > 24 || token == "<DEF>" || token == "<ENDDEF>")
+        return QStringLiteral("按键行为空、过长、非 ASCII 或与分隔符冲突。");
+    auto candidate = *this;
+    if (index < 0) candidate.m_entries.append(macro);
+    else candidate.m_entries[index] = macro;
+    return read(candidate.encode(),false);
+}
+
 QString LegacyKeyTable::read(const QByteArray& bytes, bool merge) {
     if (bytes.size() > 128*1024 || dosTextEnd(bytes) < 0) return QStringLiteral("KEY 文件超出限制或文件尾无效。");
     auto lines = bytes.left(dosTextEnd(bytes)).split('\n');
