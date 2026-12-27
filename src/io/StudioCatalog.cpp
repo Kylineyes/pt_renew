@@ -2,6 +2,7 @@
 #include "io/LegacyLibraryReader.h"
 #include <QSet>
 #include <QtEndian>
+#include <algorithm>
 
 namespace pt {
 namespace {
@@ -108,6 +109,85 @@ std::shared_ptr<const BoardDocument> catalogPreview(const CatalogItem& item) {
     const auto parsed=LegacyLibraryReader::parse(encoded.bytes);
     if (!parsed.succeeded() || parsed.library->entries.size()!=1) return {};
     return parsed.library->entries.first().preview;
+}
+
+namespace {
+QList<int> artworkOffsets(const BoardDocument& board) {
+    QList<int> offsets;
+    const auto collect=[&](const auto& list) {
+        for (const auto& member : list) if (member.layer==7 || member.layer==8)
+            offsets.append(int(member.source.byteOffset-LegacyLibraryReader::firstDataRecord*LegacyLibraryReader::recordSize));
+    };
+    collect(board.tracks); collect(board.arcs); collect(board.fills);
+    std::sort(offsets.begin(),offsets.end());
+    return offsets;
+}
+}
+
+QList<CatalogArtwork> catalogArtwork(const CatalogItem& item) {
+    const auto board=catalogPreview(item);
+    if (!board) return {};
+    QList<CatalogArtwork> entries;
+    for (const int at : artworkOffsets(*board)) {
+        const auto* data=item.body.constData()+at;
+        const auto point=[&](int i) { return QPoint(qFromLittleEndian<qint16>(data+i),qFromLittleEndian<qint16>(data+i+2)); };
+        CatalogArtwork art;
+        art.layer=data[0];
+        art.start=point(2);
+        if (data[1]==1) {
+            art.kind=PrimitiveKind::Arc;
+            art.radius=qFromLittleEndian<quint16>(data+6);
+            art.quadrants=quint8(data[8]); art.width=quint8(data[9]);
+        } else {
+            art.end=point(6);
+            if (data[1]==2) art.kind=PrimitiveKind::Fill;
+            else art.width=qFromLittleEndian<quint16>(data+10);
+        }
+        entries.append(art);
+    }
+    return entries;
+}
+
+QString changeCatalogArtwork(CatalogItem& item,qsizetype index,const std::optional<CatalogArtwork>& replacement) {
+    const auto board=catalogPreview(item);
+    if (!board) return QStringLiteral("无法完整解码封装。");
+    const auto offsets=artworkOffsets(*board);
+    if (index< -1 || index>=offsets.size() || (index<0 && !replacement)) return QStringLiteral("丝印序号无效。");
+    const int offset=index<0 ? int(item.body.size()) : offsets.at(index);
+    auto next=item;
+    if (!replacement) {
+        if (item.count<=1) return QStringLiteral("不能移除封装最后一个图元。");
+        next.body.remove(offset,16);
+        --next.count;
+    } else {
+        const auto& art=*replacement;
+        const auto valid=[](QPoint p) { return p.x()>=-32768 && p.x()<=32767 && p.y()>=-32768 && p.y()<=32767; };
+        if ((art.layer!=7 && art.layer!=8) || !valid(art.start) || (art.kind!=PrimitiveKind::Arc && !valid(art.end)))
+            return QStringLiteral("仅支持顶底丝印，局部坐标限 −32768 至 32767 mil。");
+        QByteArray data(16,'\0');
+        data[0]=char(art.layer);
+        word(data,2,art.start.x()); word(data,4,art.start.y());
+        if (art.kind==PrimitiveKind::Arc) {
+            if (art.radius<1 || art.radius>65535 || art.quadrants<1 || art.quadrants>15 || art.width<1 || art.width>255 || art.width>=2*art.radius)
+                return QStringLiteral("圆弧半径、象限或线宽无效，线宽须小于直径。");
+            data[1]=1; word(data,6,art.radius); data[8]=char(art.quadrants); data[9]=char(art.width);
+        } else {
+            word(data,6,art.end.x()); word(data,8,art.end.y());
+            if (art.kind==PrimitiveKind::Track) {
+                if (art.start==art.end || art.width<1 || art.width>65535) return QStringLiteral("丝印线须有长度和有效宽度。");
+                data[1]=5; word(data,10,art.width);
+            } else if (art.kind==PrimitiveKind::Fill) {
+                if (art.start.x()==art.end.x() || art.start.y()==art.end.y()) return QStringLiteral("矩形宽高不能为零。");
+                data[1]=2;
+            } else return QStringLiteral("不支持该丝印类型。");
+        }
+        if (index<0) { next.body+=data; ++next.count; }
+        else next.body.replace(offset,16,data);
+    }
+    if (next.body==item.body) return QStringLiteral("丝印没有变化。");
+    if (!catalogPreview(next)) return QStringLiteral("候选超限或无法重读。");
+    item=std::move(next);
+    return {};
 }
 
 QString changeCatalogPin(CatalogItem& item,qsizetype index,const std::optional<Pad>& replacement) {

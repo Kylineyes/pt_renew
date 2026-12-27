@@ -20,6 +20,113 @@
 
 namespace pt {
 namespace {
+bool editCatalogArtwork(QWidget* parent,CatalogItem& item) {
+    const auto original=catalogPreview(item);
+    if (!original) return false;
+    const auto entries=catalogArtwork(item);
+    QDialog dialog(parent);
+    dialog.setObjectName(QStringLiteral("artEditor"));
+    dialog.setWindowTitle(QStringLiteral("封装丝印 · ")+item.name);
+    auto* form=new QFormLayout(&dialog);
+    auto* choice=new QComboBox(&dialog);
+    choice->setObjectName(QStringLiteral("artChoice"));
+    auto* type=new QComboBox(&dialog);
+    type->setObjectName(QStringLiteral("artType"));
+    type->addItem(QStringLiteral("直线"),int(PrimitiveKind::Track));
+    type->addItem(QStringLiteral("矩形填充"),int(PrimitiveKind::Fill));
+    type->addItem(QStringLiteral("圆弧"),int(PrimitiveKind::Arc));
+    for (const auto& art : entries) choice->addItem(QStringLiteral("%1 · 层 %2 · %3 · (%4, %5)")
+        .arg(choice->count()+1).arg(art.layer).arg(type->itemText(type->findData(int(art.kind)))).arg(art.start.x()).arg(art.start.y()));
+    choice->addItem(QStringLiteral("新增丝印图元"));
+    form->addRow(QStringLiteral("选择图元"),choice);
+    form->addRow(QStringLiteral("类型"),type);
+    auto* layer=new QComboBox(&dialog);
+    layer->setObjectName(QStringLiteral("artLayer"));
+    layer->addItems({QStringLiteral("顶层丝印"),QStringLiteral("底层丝印")});
+    form->addRow(QStringLiteral("图层"),layer);
+    const auto pair=[&](const QString& title,const char* idX,const char* idY) {
+        auto* row=new QWidget(&dialog);
+        auto* layout=new QHBoxLayout(row);
+        layout->setContentsMargins(0,0,0,0);
+        auto* x=new QSpinBox(row); auto* y=new QSpinBox(row);
+        x->setObjectName(QString::fromLatin1(idX)); y->setObjectName(QString::fromLatin1(idY));
+        for (auto* field : {x,y}) { field->setRange(-32768,32767); layout->addWidget(field); }
+        form->addRow(title,row);
+        return qMakePair(x,y);
+    };
+    const auto a=pair(QStringLiteral("起点／圆心 X、Y"),"artX","artY");
+    const auto b=pair(QStringLiteral("终点 X、Y"),"artEndX","artEndY");
+    const auto spin=[&](const char* id,const QString& title,int max) {
+        auto* input=new QSpinBox(&dialog);
+        input->setObjectName(QString::fromLatin1(id)); input->setRange(1,max);
+        form->addRow(title,input);
+        return input;
+    };
+    auto* width=spin("artWidth",QStringLiteral("线宽 (mil)"),65535);
+    auto* radius=spin("artRadius",QStringLiteral("半径 (mil)"),65535);
+    auto* mask=spin("artMask",QStringLiteral("象限掩码 (1–15)"),15);
+    auto* drop=new QCheckBox(QStringLiteral("移除选中丝印"),&dialog);
+    drop->setObjectName(QStringLiteral("artRemove"));
+    form->addRow(drop);
+    auto* canvas=new BoardCanvas(&dialog);
+    canvas->setMinimumSize(520,250);
+    form->addRow(canvas);
+    auto* message=new QLabel(&dialog);
+    message->setObjectName(QStringLiteral("artStatus"));
+    message->setWordWrap(true);
+    message->setMinimumHeight(message->fontMetrics().lineSpacing()*2);
+    form->addRow(message);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);
+    ok->setObjectName(QStringLiteral("artConfirm"));
+    ok->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    bool loading=false;
+    CatalogItem next;
+    const auto index=[&] { return choice->currentIndex()==entries.size() ? -1 : choice->currentIndex(); };
+    const auto update=[&] {
+        if (loading) return;
+        const bool remove=drop->isChecked();
+        const auto kind=PrimitiveKind(type->currentData().toInt());
+        for (auto* field : QList<QWidget*>{type,layer,a.first,a.second}) field->setEnabled(!remove);
+        b.first->parentWidget()->setEnabled(!remove && kind!=PrimitiveKind::Arc);
+        width->setEnabled(!remove && kind!=PrimitiveKind::Fill);
+        for (auto* field : {radius,mask}) field->setEnabled(!remove && kind==PrimitiveKind::Arc);
+        std::optional<CatalogArtwork> art;
+        if (!remove) art=CatalogArtwork{kind,layer->currentIndex()+7,{a.first->value(),a.second->value()},
+            {b.first->value(),b.second->value()},width->value(),radius->value(),mask->value()};
+        next=item;
+        const auto reason=changeCatalogArtwork(next,index(),art);
+        canvas->setDocument(reason.isEmpty() ? catalogPreview(next) : original);
+        ok->setText(remove ? QStringLiteral("确认移除") : index()<0 ? QStringLiteral("确认新增") : QStringLiteral("确认修改"));
+        ok->setEnabled(reason.isEmpty());
+        message->setText(reason.isEmpty() ? QStringLiteral("预览为修改后的封装。局部坐标单位 mil，象限右上 1、左上 2、左下 4、右下 8。请核对引脚间距。")
+                                         : reason+QStringLiteral(" 当前显示原封装。"));
+    };
+    const auto load=[&] {
+        loading=true;
+        const auto art=index()<0 ? CatalogArtwork{} : entries.at(index());
+        drop->setChecked(false); drop->setEnabled(index()>=0 && item.count>1);
+        type->setCurrentIndex(type->findData(int(art.kind))); layer->setCurrentIndex(art.layer-7);
+        a.first->setValue(art.start.x()); a.second->setValue(art.start.y());
+        b.first->setValue(art.end.x()); b.second->setValue(art.end.y());
+        width->setValue(art.width); radius->setValue(art.radius); mask->setValue(art.quadrants);
+        loading=false; update();
+    };
+    QObject::connect(choice,&QComboBox::currentIndexChanged,&dialog,load);
+    for (auto* field : {type,layer}) QObject::connect(field,&QComboBox::currentIndexChanged,&dialog,update);
+    for (auto* field : {a.first,a.second,b.first,b.second,width,radius,mask}) QObject::connect(field,&QSpinBox::valueChanged,&dialog,update);
+    QObject::connect(drop,&QCheckBox::toggled,&dialog,update);
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    load();
+    if (dialog.exec()!=QDialog::Accepted || !ok->isEnabled()) return false;
+    item=std::move(next);
+    return true;
+}
+
 bool editCatalogPin(QWidget* parent,CatalogItem& item) {
     const auto original=catalogPreview(item);
     if (!original) return false;
@@ -168,6 +275,8 @@ void StudioDialog::manageCatalog(QWidget* parent,bool adding) {
     name->setObjectName(QStringLiteral("catalogName"));
     bottom->addWidget(name);
     auto* pins=button(bottom,"catalogPins",QStringLiteral("编辑引脚…"));
+    auto* artwork=button(bottom,"catalogArtwork",QStringLiteral("编辑丝印…"));
+    artwork->setEnabled(false);
     pins->setEnabled(false);
     auto* rename=button(bottom,"catalogRename",QStringLiteral("修改名称"));
     auto* remove=button(bottom,"catalogRemove",QStringLiteral("从副本移除"));
@@ -186,6 +295,7 @@ void StudioDialog::manageCatalog(QWidget* parent,bool adding) {
         name->setText(valid ? items.at(row).name : QString());
         canvas->setDocument(valid ? snapshot->entries.at(row).preview : nullptr);
         pins->setEnabled(valid);
+        artwork->setEnabled(valid);
         rename->setEnabled(valid); remove->setEnabled(valid && items.size()>1);
     });
     const auto redraw=[&](int index) {
@@ -237,6 +347,12 @@ void StudioDialog::manageCatalog(QWidget* parent,bool adding) {
             wizard.accept();
         });
         if (wizard.exec()==QDialog::Accepted) change(std::move(candidate),int(items.size()));
+    });
+    connect(artwork,&QPushButton::clicked,&dialog,[&] {
+        const auto row=list->currentRow();
+        if (row<0 || row>=items.size()) return;
+        auto next=items;
+        if (editCatalogArtwork(&dialog,next[row])) change(std::move(next),row);
     });
     connect(pins,&QPushButton::clicked,&dialog,[&] {
         const auto row=list->currentRow();
