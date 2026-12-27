@@ -91,6 +91,10 @@ private:
     void menuColors();
     void editingOptions();
     void editTrackWidth(PrimitiveId id);
+    Pad m_defaultPad{{},80,80,1,30,0,13,QStringLiteral("P")};
+    Pad m_defaultVia{{},50,50,1,20,0,13,{}};
+    void landDialog(bool via,bool defaults);
+    void removeLand(PrimitiveId id);
     void editFreePad(PrimitiveId id,bool moveOnly);
     void editSilk(PrimitiveId id,bool moveOnly=false,bool placing=false);
     void removeSilk(PrimitiveId id);

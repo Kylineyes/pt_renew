@@ -29,6 +29,9 @@ public:
     bool hasComponentEdits() const { return m_componentMoves != 0; }
     bool hasRecordEdits() const { return m_recordEdits!=0; }
     bool canEditRecords(quint64 revision) const;
+    static QString validateLand(const Pad& pad,bool via);
+    bool addLand(quint64 revision,const Pad& pad,bool via,QString* error=nullptr);
+    bool removeLand(quint64 revision,PrimitiveId id,QString* error=nullptr);
     using Artwork=std::variant<Arc,Fill,BoardText>;
     bool addArtwork(quint64 revision,const Artwork& art,QString* error=nullptr);
     bool removeArtwork(quint64 revision,PrimitiveId id,QString* error=nullptr);

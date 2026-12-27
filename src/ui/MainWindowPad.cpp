@@ -2,6 +2,9 @@
 #include "ui/BoardCanvas.h"
 #include "ui/LibraryBrowser.h"
 #include <QApplication>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -11,6 +14,114 @@
 #include <QStatusBar>
 
 namespace pt {
+void MainWindow::landDialog(bool via,bool defaults) {
+    const auto state=fileState();
+    const auto current=[&] {
+        return isCurrent(state) && !m_loading && !m_confirmingDiscard && !m_libraryBrowser->isActiveWindow()
+            && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
+            && (defaults || (m_editSession.canEditRecords(state.revision) && m_canvas->document()==state.document.get()));
+    };
+    if (!current() || QApplication::activeModalWidget()) return;
+    auto& saved=via ? m_defaultVia : m_defaultPad;
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("boardLandDialog"));
+    dialog.setWindowTitle((defaults ? QStringLiteral("设置默认参数 · ") : QStringLiteral("放置隔离自由图元 · "))
+        +(via ? QStringLiteral("过孔") : QStringLiteral("焊盘")));
+    auto* form=new QFormLayout(&dialog);
+    auto* name=new QLineEdit(saved.name,&dialog);
+    name->setObjectName(QStringLiteral("landName"));
+    form->addRow(QStringLiteral("名称"),name);
+    form->setRowVisible(name,!via);
+    auto* shape=new QComboBox(&dialog);
+    shape->setObjectName(QStringLiteral("landShape"));
+    shape->addItems({QStringLiteral("圆形／长圆"),QStringLiteral("矩形"),QStringLiteral("八角"),QStringLiteral("圆角矩形")});
+    shape->setCurrentIndex(saved.shape-1);
+    form->addRow(QStringLiteral("外形"),shape);
+    form->setRowVisible(shape,!via);
+    auto* side=new QComboBox(&dialog);
+    side->setObjectName(QStringLiteral("landLayer"));
+    for (int layer : {13,1,6}) if (!via || layer==13) side->addItem(layerName(layer),layer);
+    side->setCurrentIndex(side->findData(saved.layer));
+    form->addRow(QStringLiteral("层"),side);
+    const auto spin=[&](const char* id,const QString& label,int value,int low,int high) {
+        auto* box=new QSpinBox(&dialog);
+        box->setObjectName(QString::fromLatin1(id)); box->setRange(low,high); box->setValue(value);
+        form->addRow(label,box);
+        return box;
+    };
+    auto* x=spin("landX",QStringLiteral("中心 X (mil)"),0,-1000000,1000000);
+    auto* y=spin("landY",QStringLiteral("中心 Y (mil)"),0,-1000000,1000000);
+    form->setRowVisible(x,!defaults); form->setRowVisible(y,!defaults);
+    auto* w=spin("landWidth",via ? QStringLiteral("外径 (mil)") : QStringLiteral("宽 (mil)"),saved.width,2,400);
+    auto* h=spin("landHeight",QStringLiteral("高 (mil)"),saved.height,2,400);
+    form->setRowVisible(h,!via);
+    auto* drill=spin("landDrill",QStringLiteral("孔径 (mil)"),saved.drill,0,399);
+    drill->setEnabled(saved.layer==13);
+    connect(side,&QComboBox::currentIndexChanged,&dialog,[&] {
+        const bool through=side->currentData().toInt()==13;
+        drill->setEnabled(through); drill->setValue(through ? (saved.drill ? saved.drill : 30) : 0);
+    });
+    form->addRow(new QLabel(defaults ? QStringLiteral("只影响本窗口后续放置，不更改现有对象。")
+        : QStringLiteral("绝对坐标，外框隔离至少 10 mil。未指定网络或内平面。\n不用于连接已有铜。只能另存新文件。"),&dialog));
+    auto* notice=new QLabel(&dialog);
+    notice->setObjectName(QStringLiteral("landNotice")); notice->setTextFormat(Qt::PlainText);
+    notice->setWordWrap(true); notice->setMinimumSize(390,notice->fontMetrics().lineSpacing()*2);
+    form->addRow(notice);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);
+    ok->setObjectName(QStringLiteral("landConfirm"));
+    ok->setText(defaults ? QStringLiteral("应用参数") : QStringLiteral("检查并新增"));
+    ok->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    for (auto* field : {x,y,w,h,drill}) connect(field,&QSpinBox::valueChanged,notice,&QLabel::clear);
+    connect(name,&QLineEdit::textChanged,notice,&QLabel::clear);
+    connect(side,&QComboBox::currentIndexChanged,notice,&QLabel::clear);
+    connect(shape,&QComboBox::currentIndexChanged,notice,&QLabel::clear);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    bool committed=false;
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
+        if (!current() || QApplication::activeModalWidget()!=&dialog) { dialog.reject(); return; }
+        Pad p{{qreal(x->value()),qreal(y->value())},w->value(),via ? w->value() : h->value(),shape->currentIndex()+1,
+              drill->value(),0,side->currentData().toInt(),name->text()};
+        if (const auto reason=BoardEditSession::validateLand(p,via); !reason.isEmpty()) { notice->setText(reason); return; }
+        if (defaults) saved=p;
+        else {
+            if (!m_canvas->layerVisible(p.layer)) { notice->setText(QStringLiteral("目标图层已隐藏。")); return; }
+            QString error;
+            if (!m_editSession.addLand(state.revision,p,via,&error)) { notice->setText(error); return; }
+            committed=true;
+        }
+        dialog.accept();
+    });
+    dialog.exec();
+    if (committed && m_editSession.original()==state.original && m_editSession.revision()==state.revision+1) publishWorkingDocument();
+}
+
+void MainWindow::removeLand(PrimitiveId id) {
+    const auto state=fileState();
+    if (!state.document || !m_editSession.canEditRecords(state.revision) || id!=m_canvas->selection()) return;
+    const bool via=id.kind==PrimitiveKind::Via;
+    const auto center=via ? state.document->vias.at(id.index).center : state.document->pads.at(id.index).center;
+    const auto layer=primitiveLayer(*state.document,id);
+    QMessageBox prompt(QMessageBox::Question,QStringLiteral("删除隔离盘孔"),
+        QStringLiteral("确认从副本移除中心 (%1, %2) mil 的%3？\n不允许删除已连接或归属元件的对象。")
+            .arg(center.x()).arg(center.y()).arg(via ? QStringLiteral("过孔") : QStringLiteral("焊盘")),
+        QMessageBox::Yes|QMessageBox::Cancel,this);
+    prompt.setObjectName(QStringLiteral("deleteLandPrompt"));
+    prompt.button(QMessageBox::Yes)->setText(QStringLiteral("检查并删除"));
+    prompt.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+    prompt.setDefaultButton(QMessageBox::Cancel);
+    connect(m_canvas,&BoardCanvas::selectionChanged,&prompt,&QDialog::reject);
+    if (prompt.exec()!=QMessageBox::Yes || !isCurrent(state) || m_loading || m_confirmingDiscard || m_canvas->selection()!=id
+        || !m_canvas->layerVisible(layer) || m_libraryBrowser->isActiveWindow() || m_canvas->measurementMode()
+        || trackPlacement().state()!=TrackPlacementState::Idle) return;
+    QString error;
+    if (m_editSession.removeLand(state.revision,id,&error)) publishWorkingDocument();
+    else statusBar()->showMessage(error,10000);
+}
+
 void MainWindow::editFreePad(PrimitiveId id,bool moveOnly) {
     const auto state=fileState();
     const bool via=id.kind==PrimitiveKind::Via;

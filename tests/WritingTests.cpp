@@ -56,6 +56,38 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void landRecordSplice() {
+        const QByteArray head="PCB FILE 4\r\nFT\n0 -100 500 -100 12 1 1\n", tail="ENDPCB\r\n\x1a";
+        pt::BoardEditSession s; s.reset(pt::LegacyPcbReader::parse(head+tail).document);
+        pt::Pad pad{{0,0},80,80,1,30,0,13,"ENDPCB"};
+        const auto rev=s.revision();
+        QVERIFY(s.addLand(rev,pad,false));
+        QVERIFY(!s.addLand(rev,pad,true));
+        QVERIFY(!s.addLand(s.revision(),pad,true));
+        pad.center={90,0};
+        QVERIFY(s.addLand(s.revision(),pad,true));
+        pad.center={500,-45}; pad.layer=6; pad.drill=0;
+        QVERIFY(!s.addLand(s.revision(),pad,false));
+        pad.center={500,-44};
+        QVERIFY(s.addLand(s.revision(),pad,false));
+        pad.name="X\nY";
+        QVERIFY(!s.addLand(s.revision(),pad,false));
+        QVERIFY(s.removeLand(s.revision(),{pt::PrimitiveKind::Pad,0}));
+        QVERIFY(s.removeLand(s.revision(),{pt::PrimitiveKind::Via,0}));
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("out.pcb"),s,s.revision()).bytes,
+            head+"FP\r\n500 -44 80 80 1 0 0 6\r\nENDPCB\r\n"+tail);
+        QVERIFY(s.undo()); QVERIFY(s.undo());
+        QCOMPARE(s.document()->vias.size(),1);
+        QCOMPARE(s.document()->pads.size(),2);
+        for (auto row : {"FV\n100 -100 80 30\n","FP\n100 -100 80 80 1 30 0 13\nA\n","FP\n100 100 80 80 1 30 1 13\nA\n"}) {
+            s.reset(pt::LegacyPcbReader::parse(head+row+tail).document);
+            QVERIFY(s.document());
+            QVERIFY(!s.removeLand(s.revision(),{s.document()->vias.isEmpty()?pt::PrimitiveKind::Pad:pt::PrimitiveKind::Via,0}));
+            QVERIFY(!s.dirty());
+        }
+    }
+
     void artworkRecordSplice() {
         const QByteArray head="PCB FILE 4\r\n", label="FS\n+0000 0 100 0 6 7\nENDPCB\n",
             body="FT\r\n-100  0 100 0 0012 1 01\r\n",tail="ENDPCB\r\n\x1a";

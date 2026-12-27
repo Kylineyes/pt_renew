@@ -1,4 +1,5 @@
 #include "application/BoardEditSession.h"
+#include "application/BoardBorder.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
 #include <QCryptographicHash>
@@ -28,6 +29,92 @@ bool BoardEditSession::canEditRecords(quint64 revision) const {
     return m_current && m_original && m_revision==revision && m_current->workingRevision==revision && m_identitiesValid
         && !m_original->workingRevision && m_original->sourceContext.isEmpty() && !m_original->embeddedNetlist
         && !m_original->sourceBytes.isEmpty() && m_original->sourceBytes.size()<=recordLimit && m_recordEdits==m_position;
+}
+
+namespace {
+QRectF landBox(QPointF center,int width,int height) {
+    return QRectF(center-QPointF(width/2.0,height/2.0),QSizeF(width,height));
+}
+QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={}) {
+    if (board.primitiveCount()>2048) return QStringLiteral("隔离检查限 2048 个图元。");
+    const auto keep=area.adjusted(-10,-10,10,10);
+    bool framed=false;
+    for (const auto& t : board.tracks) {
+        if (t.layer==7 || t.layer==8) continue;
+        if (t.layer==11 && !t.extra.value_or(0)) { framed=true; continue; }
+        if (!signalLayer(t.layer) || (t.extra && *t.extra!=0 && *t.extra!=1)) return QStringLiteral("存在未支持的走线层或附加值。");
+        const auto r=t.width/2.0;
+        if (keep.intersects(QRectF(t.start,t.end).normalized().adjusted(-r,-r,r,r))) return QStringLiteral("与走线外框间距不足 10 mil。");
+    }
+    for (const auto& t : board.texts) if (t.layer!=7 && t.layer!=8) return QStringLiteral("不支持含非丝印文字的板图。");
+    for (const auto& a : board.arcs) {
+        if (a.layer==7 || a.layer==8) continue;
+        if (!signalLayer(a.layer) && a.layer!=13) return QStringLiteral("存在未支持的圆弧层。");
+        const double r=a.radius+a.width/2.0;
+        if (keep.intersects(QRectF(a.center-QPointF(r,r),QSizeF(r*2,r*2)))) return QStringLiteral("与圆弧外框间距不足 10 mil。");
+    }
+    for (const auto& f : board.fills) {
+        if (f.layer==7 || f.layer==8) continue;
+        if (!signalLayer(f.layer) && f.layer!=12) return QStringLiteral("存在未支持的填充层。");
+        if (keep.intersects(f.rectangle)) return QStringLiteral("与填充或禁布区间距不足 10 mil。");
+    }
+    for (qsizetype i=0;i<board.pads.size();++i) {
+        if (skip==PrimitiveId{PrimitiveKind::Pad,i}) continue;
+        const auto& p=board.pads.at(i);
+        if ((!signalLayer(p.layer) && p.layer!=13) || p.planeFlags>1) return QStringLiteral("存在未支持的焊盘层或平面标志。");
+        if (keep.intersects(landBox(p.center,p.width,p.height))) return QStringLiteral("与焊盘外框间距不足 10 mil。");
+    }
+    for (qsizetype i=0;i<board.vias.size();++i) {
+        if (skip==PrimitiveId{PrimitiveKind::Via,i}) continue;
+        const auto& v=board.vias.at(i);
+        if (keep.intersects(landBox(v.center,v.diameter,v.diameter))) return QStringLiteral("与过孔外框间距不足 10 mil。");
+    }
+    if (framed) {
+        BoardBorder border;
+        if (!border.collect(board) || border.shape.edgeClearance(area.translated(-border.origin))<10)
+            return QStringLiteral("板框不完整、目标越界或距板边不足 10 mil。");
+    }
+    return {};
+}
+}
+
+QString BoardEditSession::validateLand(const Pad& p,bool via) {
+    if (!validPoint(p.center) || p.width<2 || p.width>400 || p.height<2 || p.height>400 || p.shape<1 || p.shape>4
+        || p.planeFlags!=0 || (via && (p.width!=p.height || p.shape!=1 || p.layer!=13)))
+        return QStringLiteral("请检查盘孔位置、形状与尺寸（2–400 mil）。");
+    if (p.layer==13 ? p.drill<1 || p.drill>qMin(p.width,p.height)-10 : ((p.layer!=1 && p.layer!=6) || p.drill!=0))
+        return QStringLiteral("通孔单侧孔环至少 5 mil；顶底贴片必须无孔。");
+    if (!via) {
+        if (p.name.isEmpty() || p.name.size()>32) return QStringLiteral("焊盘名限 1–32 字符。");
+        for (const auto c : p.name) if (c.unicode()<33 || c.unicode()>126) return QStringLiteral("焊盘名限非空格可打印 ASCII。");
+    }
+    return {};
+}
+
+bool BoardEditSession::addLand(quint64 revision,const Pad& p,bool via,QString* error) {
+    const auto fail=[&](const QString& why) { if (error) *error=why; return false; };
+    if (!canEditRecords(revision) || m_current->primitiveCount()>=2048) return fail(QStringLiteral("修订不符或增添后超过 2048 图元。"));
+    if (const auto reason=validateLand(p,via); !reason.isEmpty()) return fail(reason);
+    if (const auto reason=isolatedArea(*m_current,landBox(p.center,p.width,p.height)); !reason.isEmpty()) return fail(reason);
+    const int x=int(p.center.x()),y=int(p.center.y());
+    if (via) return spliceRecord(revision,"FV",0,"FV\r\n"+fields({x,y,p.width,p.drill}),error);
+    return spliceRecord(revision,"FP",0,"FP\r\n"+fields({x,y,p.width,p.height,p.shape,p.drill,0,p.layer})+p.name.toLatin1()+"\r\n",error);
+}
+
+bool BoardEditSession::removeLand(quint64 revision,PrimitiveId id,QString* error) {
+    const auto fail=[&](const QString& why) { if (error) *error=why; return false; };
+    if (!canEditRecords(revision) || id.index<0) return fail(QStringLiteral("选择或修订已失效。"));
+    const bool via=id.kind==PrimitiveKind::Via;
+    Pad p;
+    if (via && id.index<m_current->vias.size()) {
+        const auto& v=m_current->vias.at(id.index);
+        p=Pad{v.center,v.diameter,v.diameter,1,v.drill,0,13,{},v.source};
+    } else if (id.kind==PrimitiveKind::Pad && id.index<m_current->pads.size()) p=m_current->pads.at(id.index);
+    else return fail(QStringLiteral("请选择自由焊盘或过孔。"));
+    if (p.source.component>=0 || p.source.line<1 || p.planeFlags!=0) return fail(QStringLiteral("不能移除元件成员或带平面标志的焊盘。"));
+    if (const auto reason=validateLand(p,via); !reason.isEmpty()) return fail(reason);
+    if (const auto reason=isolatedArea(*m_current,landBox(p.center,p.width,p.height),id); !reason.isEmpty()) return fail(reason);
+    return spliceRecord(revision,via ? "FV" : "FP",p.source.line,{},error);
 }
 
 bool BoardEditSession::addArtwork(quint64 revision,const Artwork& art,QString* error) {

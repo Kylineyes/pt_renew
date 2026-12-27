@@ -35,13 +35,13 @@ const QList<MenuSpec>& commandCatalog() {
             command("block.write", "另存框选走线块(&W)…", {}, trackPlacementUserEntryAvailable())}},
         {QStringLiteral("C"), QStringLiteral("当前(&C)"), {
             command("current.layer", "当前图层(&L)"), command("current.track_width", "走线宽度(&T)"),
-            command("current.pad", "焊盘参数(&P)"), command("current.via", "过孔参数(&V)")}},
+            command("current.pad", "焊盘默认参数(&P)…", {}, true), command("current.via", "过孔默认参数(&V)…", {}, true)}},
         {QStringLiteral("D"), QStringLiteral("删除(&D)"), {
             command("delete.arc", "删除自由丝印圆弧(&A)…", {}, true),
             command("delete.fill", "删除自由丝印填充(&F)…", {}, true),
             command("delete.string", "删除自由丝印文字(&S)…", {}, true), command("delete.component", "删除元件(&C)"),
-            command("delete.pad", "删除焊盘(&P)"), command("delete.track", "删除所选自由走线(&T)", {"Delete"}, true),
-            command("delete.via", "删除过孔(&V)")}},
+            command("delete.pad", "删除隔离自由焊盘(&P)…", {}, true), command("delete.track", "删除所选自由走线(&T)", {"Delete"}, true),
+            command("delete.via", "删除隔离自由过孔(&V)…", {}, true)}},
         {QStringLiteral("E"), QStringLiteral("编辑(&E)"), {
             command("edit.undo", "撤销(&U)", {"Ctrl+Z"}, true),
             command("edit.redo", "重做(&R)", {"Ctrl+Y"}, true),
@@ -103,11 +103,11 @@ const QList<MenuSpec>& commandCatalog() {
             command("netlist.autoplace", "自动布局(&A)"), command("netlist.route", "布线(&R)")}},
         {QStringLiteral("P"), QStringLiteral("放置(&P)"), {
             command("place.arc", "放置自由丝印圆弧(&A)…", {}, true), command("place.component", "放置元件(&C)"),
-            command("place.fill", "放置自由丝印填充(&F)…", {}, true), command("place.pad", "放置焊盘(&P)", {"F1"}),
+            command("place.fill", "放置自由丝印填充(&F)…", {}, true), command("place.pad", "放置隔离自由焊盘(&P)…", {"F1"},true),
             command("place.string", "放置自由丝印文字(&S)…", {}, true),
             command("place.track", trackPlacementUserEntryAvailable() ? "放置自由走线（单段或折线，12 mil）(&T)" : "放置自由走线(&T)",
                     {"F3"}, trackPlacementUserEntryAvailable()),
-            command("place.via", "放置过孔(&V)")}},
+            command("place.via", "放置隔离自由过孔(&V)…", {}, true)}},
         {QStringLiteral("R"), QStringLiteral("重复(&R)"), {
             command("edit.repeat", "重复放置单段走线(&R)…", {}, trackPlacementUserEntryAvailable())}},
         {QStringLiteral("S"), QStringLiteral("设置(&S)"), {
