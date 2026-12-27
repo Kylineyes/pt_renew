@@ -56,6 +56,43 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void artworkRecordSplice() {
+        const QByteArray head="PCB FILE 4\r\n", label="FS\n+0000 0 100 0 6 7\nENDPCB\n",
+            body="FT\r\n-100  0 100 0 0012 1 01\r\n",tail="ENDPCB\r\n\x1a";
+        const auto source=pt::LegacyPcbReader::parse(head+label+body+tail);
+        QVERIFY(source.succeeded());
+        pt::BoardEditSession s; s.reset(source.document);
+        const auto rev=s.revision();
+        QVERIFY(!s.addArtwork(rev,pt::Arc{{10,10},50,15,10,1}));
+        QVERIFY(!s.addArtwork(rev,pt::Arc{{10,10},50,15,100,7}));
+        QVERIFY(!s.addArtwork(rev,pt::BoardText{{},80,0,6,7,false,"A\nFF"}));
+        QVERIFY(!s.addArtwork(rev,pt::Fill{QRectF(1e6,0,10,10),7}));
+        QVERIFY(s.removeArtwork(rev,{pt::PrimitiveKind::Text,0}));
+        QVERIFY(!s.addArtwork(rev,pt::Arc{{10,10},50,15,8,7}));
+        QVERIFY(s.addArtwork(s.revision(),pt::Arc{{10,10},50,15,8,7}));
+        QVERIFY(s.addArtwork(s.revision(),pt::BoardText{{-200,60},80,1,6,8,true,"FA"}));
+        QVERIFY(s.addArtwork(s.revision(),pt::Fill{QRectF(30,50,100,200),8}));
+        QVERIFY(!s.deleteTrack({pt::PrimitiveKind::Track,0},s.revision()));
+        QVERIFY(!pt::LegacyPcbWriter::prepare(*s.original(),*s.document()).succeeded());
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path=dir.filePath("out.pcb");
+        QVERIFY(!pt::LegacyPcbWriter::saveRecordCopy(path,s,rev).succeeded());
+        const auto result=pt::LegacyPcbWriter::saveRecordCopy(path,s,s.revision());
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        QCOMPARE(result.bytes,head+body+"FA\r\n10 10 50 15 8 7\r\nFS\r\n-200 60 80 17 6 8\r\nFA\r\nFF\r\n30 50 130 250 8\r\n"+tail);
+        QVERIFY(!pt::LegacyPcbWriter::saveRecordCopy(path,s,s.revision()).succeeded());
+        s.markSaved();
+        for (int i=0;i<4;++i) QVERIFY(s.undo());
+        QVERIFY(!s.hasRecordEdits());
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*s.original(),*s.document()).bytes,head+label+body+tail);
+        for (int i=0;i<4;++i) QVERIFY(s.redo());
+        QVERIFY(!s.dirty());
+        QVERIFY(s.removeArtwork(s.revision(),{pt::PrimitiveKind::Arc,0}));
+        QVERIFY(s.undo()); QVERIFY(!s.dirty());
+        s.reset(pt::LegacyPcbReader::parse(fixture()).document);
+        QVERIFY(!s.canEditRecords(s.revision()));
+    }
+
     void restoreDeletedTrackIdentities() {
         const QByteArray head="PCB FILE 4\r\n", tail="ENDPCB\r\n", a="FT\r\n0 0 500 0 12 1 1\r\n",
             b="FT\r\n0 100 500 100 12 6 1\r\n";
