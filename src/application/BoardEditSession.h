@@ -63,6 +63,9 @@ public:
     bool deleteTrack(PrimitiveId id, quint64 revision);
     // 核心编辑不承诺可写出；正式入口另按原输入、编码和全板记录数限制新增。
     bool addTrack(QPointF start, QPointF end, int width, int layer, quint64 revision, QString* error = nullptr);
+    qsizetype deletedTrackCount() const { return m_deletedTracks; }
+    QList<Track> recentDeletedTracks(qsizetype count) const;
+    bool restoreTracks(quint64 revision,qsizetype count,QString* error=nullptr);
     std::optional<Track> lastPlacedTrack() const;
     bool repeatTrack(quint64 revision,int count,QPoint delta,QString* error=nullptr);
     bool addPolyline(const QList<QPointF>& points, int layer, quint64 revision, QString* error = nullptr);
@@ -75,7 +78,7 @@ private:
         // 分段的后段几何可由前后值还原；仅保留追加身份，重做不能重新分配。
         quint64 splitSequence = 0;
     };
-    enum class BlockAction { Move, Copy, Delete, Join };
+    enum class BlockAction { Move, Copy, Delete, Join, Restore };
     struct BlockEdit {
         struct Target { qsizetype index; Track before; };
         BlockAction action;
@@ -152,6 +155,7 @@ private:
     size_t m_componentMoves = 0;
     std::shared_ptr<const BoardDocument> m_original, m_current;
     std::vector<HistoryEntry> m_history;
+    qsizetype m_deletedTracks=0;
     std::vector<size_t> m_placementIndices;
     size_t m_position = 0;
     std::optional<size_t> m_savedPosition = 0;

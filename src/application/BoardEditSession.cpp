@@ -53,6 +53,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_simpleSource.reset();
     // 深历史的容量不跨板保留；clear 只销毁操作，不释放存储。
     std::vector<HistoryEntry>().swap(m_history);
+    m_deletedTracks=0;
     std::vector<size_t>().swap(m_placementIndices);
     m_position = 0; m_savedPosition = 0; ++m_revision;
     m_componentMoves = 0;
@@ -474,6 +475,54 @@ bool BoardEditSession::addTrack(QPointF start, QPointF end, int width, int layer
     return true;
 }
 
+QList<Track> BoardEditSession::recentDeletedTracks(qsizetype count) const {
+    QList<Track> result;
+    if (count<1 || count>5000 || count>m_deletedTracks) return result;
+    // 反向扫描当前历史前缀，先前恢复过的记录须从各自对应的删除批次中跳过。
+    qsizetype skip=0;
+    for (auto i=m_position; i>0 && result.size()<count; --i) {
+        const auto& entry=m_history[i-1];
+        if (const auto* single=std::get_if<Operation>(&entry)) {
+            if (!single->before || single->after) continue;
+            if (skip) --skip;
+            else result.append(*single->before);
+        } else if (const auto* block=std::get_if<BlockEdit>(&entry)) {
+            if (block->action==BlockAction::Restore) skip+=qsizetype(block->targets.size());
+            if (block->action!=BlockAction::Delete) continue;
+            const auto size=qsizetype(block->targets.size());
+            if (skip>=size) { skip-=size; continue; }
+            for (auto n=size-skip; n>0 && result.size()<count; --n) result.append(block->targets[size_t(n-1)].before);
+            skip=0;
+        }
+    }
+    return result;
+}
+
+bool BoardEditSession::restoreTracks(quint64 revision,qsizetype count,QString* error) {
+    const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
+    if (!m_current || revision!=m_revision || !m_identitiesValid || m_componentMoves || count<1 || count>5000
+        || count>m_deletedTracks) return fail(QStringLiteral("修订或可恢复走线数量不符。"));
+    if (m_original->sourceBytes.size()>2*1024*1024) return fail(QStringLiteral("恢复删除限原输入 2 MiB 以内。"));
+    auto recent=recentDeletedTracks(count);
+    if (recent.size()!=count) return fail(QStringLiteral("无法定位对应删除记录。"));
+    const auto less=[](const Track& a,const Track& b) {
+        if (a.identity.kind!=b.identity.kind) return a.identity.kind==TrackIdentity::Kind::Loaded;
+        return a.identity.value<b.identity.value;
+    };
+    std::sort(recent.begin(),recent.end(),less);
+    const auto& lines=m_current->tracks;
+    BlockEdit restore{BlockAction::Restore,lines.size()+count,{}};
+    qsizetype index=0;
+    for (qsizetype i=0; i<count; ++i) {
+        const auto& line=recent.at(i);
+        while (index<lines.size() && less(lines.at(index),line)) ++index;
+        if (!line.identity.valid() || line.source.component>=0 || (i && !less(recent.at(i-1),line))
+            || (index<lines.size() && !less(line,lines.at(index)))) return fail(QStringLiteral("原走线身份冲突，未恢复。"));
+        restore.targets.push_back({index+i,line});
+    }
+    return record(std::move(restore),error);
+}
+
 std::optional<Track> BoardEditSession::lastPlacedTrack() const {
     const auto end=std::lower_bound(m_placementIndices.cbegin(),m_placementIndices.cend(),m_position);
     if (end==m_placementIndices.cbegin()) return {};
@@ -563,7 +612,8 @@ bool BoardEditSession::BlockEdit::replay(const QList<Track>& current, QList<Trac
         }
         return true;
     }
-    if (action == BlockAction::Delete) {
+    if (action == BlockAction::Delete || action==BlockAction::Restore) {
+        if (action==BlockAction::Restore) forward=!forward;
         if (current.size() != (forward ? originalCount : originalCount - count)) return false;
         // 删除和恢复都按删除前的下标归并；逐条 removeAt/insert 会反复移动整个后缀。
         QList<Track> result;
@@ -789,6 +839,26 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
                 return false;
             }
         }
+        qsizetype deleted=0;
+        if (const auto* block=std::get_if<BlockEdit>(&entry)) {
+            if (block->action==BlockAction::Delete) deleted=qsizetype(block->targets.size());
+            if (block->action==BlockAction::Restore) {
+                deleted=-qsizetype(block->targets.size());
+                if (action==HistoryAction::Commit) {
+                    auto edits=trackEdits();
+                    if (m_simpleSource.value_or(false)) edits.m_snapshot=next;
+                    const bool created=next->tracks.last().identity.kind==TrackIdentity::Kind::Created;
+                    if (created) {
+                        const auto reason=TrackCreationPolicy::saveRejection(*m_original,*next);
+                        if (!reason.isEmpty()) { if (error) *error=reason; return false; }
+                    }
+                    const auto check=created ? LegacyPcbWriter::prepareWithCreated(*m_original,*next,TrackCreationPolicy::encoding(),edits)
+                                             : LegacyPcbWriter::prepare(*m_original,*next,edits);
+                    if (!check.succeeded()) { if (error) *error=check.error; return false; }
+                }
+            }
+        } else if (const auto* single=std::get_if<Operation>(&entry); single && single->before && !single->after) deleted=1;
+        m_deletedTracks+=forward ? deleted : -deleted;
         if (component) {
             m_componentTurns = std::move(turns);
             if (forward) ++m_componentMoves;

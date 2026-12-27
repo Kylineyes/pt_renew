@@ -35,7 +35,7 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
     static const QMap<QString,QString> actions{
         {"in","view.zoom_in"},{"out","view.zoom_out"},{"fit","view.reset"},{"redraw","view.redraw"},
         {"origin","jump.origin"},{"clearHighlight","highlight.reset"},{"drc","netlist.drc"},
-        {"repeat","edit.repeat"},{"split","move.break"},{"item:editTrack","edit.track"},{"item:widthTrack","edit.width"},
+        {"restore","edit.undelete"},{"repeat","edit.repeat"},{"split","move.break"},{"item:editTrack","edit.track"},{"item:widthTrack","edit.width"},
         {"item:editText","edit.string"},{"item:editArc","edit.arc"},{"item:editFill","edit.fill"},
         {"item:editPad","edit.pad"},{"item:editVia","edit.via"},{"item:editPart","edit.component"}
     };
