@@ -106,7 +106,7 @@ const QList<MenuSpec>& commandCatalog() {
                     {"F3"}, trackPlacementUserEntryAvailable()),
             command("place.via", "放置过孔(&V)")}},
         {QStringLiteral("R"), QStringLiteral("重复(&R)"), {
-            command("edit.repeat", "重复上一操作(&R)")}},
+            command("edit.repeat", "重复放置单段走线(&R)…", {}, trackPlacementUserEntryAvailable())}},
         {QStringLiteral("S"), QStringLiteral("设置(&S)"), {
             command("setup.keys", "主画布快捷键与宏(&K)…", {}, true), command("setup.layers", "图层显隐面板(&L)", {}, true),
             command("setup.options", "编辑选项与重绘质量(&O)…", {}, true)}},

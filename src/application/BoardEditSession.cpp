@@ -53,6 +53,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_simpleSource.reset();
     // 深历史的容量不跨板保留；clear 只销毁操作，不释放存储。
     std::vector<HistoryEntry>().swap(m_history);
+    std::vector<size_t>().swap(m_placementIndices);
     m_position = 0; m_savedPosition = 0; ++m_revision;
     m_componentMoves = 0;
     m_silkEdits=0;
@@ -473,6 +474,37 @@ bool BoardEditSession::addTrack(QPointF start, QPointF end, int width, int layer
     return true;
 }
 
+std::optional<Track> BoardEditSession::lastPlacedTrack() const {
+    const auto end=std::lower_bound(m_placementIndices.cbegin(),m_placementIndices.cend(),m_position);
+    if (end==m_placementIndices.cbegin()) return {};
+    const auto& entry=m_history.at(*(end-1));
+    if (const auto* single=std::get_if<Operation>(&entry)) return single->after;
+    return std::get<BlockAddition>(entry).tracks.last();
+}
+
+bool BoardEditSession::repeatTrack(quint64 revision,int count,QPoint delta,QString* error) {
+    const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
+    const auto prior=lastPlacedTrack();
+    if (!prior || !m_current || revision!=m_revision || !m_identitiesValid || prior->width!=TrackCreationPolicy::widthMil
+        || !TrackCreationPolicy::acceptsLayer(prior->layer) || prior->extra) return fail(QStringLiteral("没有有效的单段走线放置模板。"));
+    if (count<1 || count>1000 || delta.isNull() || delta.x() < -10000 || delta.x()>10000 || delta.y() < -10000 || delta.y()>10000)
+        return fail(QStringLiteral("新增数量限 1–1000，偏移每轴限 ±10000 mil，不能同时为零。"));
+    if (const auto reason=TrackCreationPolicy::saveRejection(*m_original,*m_current); !reason.isEmpty()) return fail(reason);
+    if (const auto reason=TrackCreationPolicy::capacityRejection(*m_current,count); !reason.isEmpty()) return fail(reason);
+    if (!m_nextTrackSequence || quint64(count-1)>std::numeric_limits<quint64>::max()-m_nextTrackSequence)
+        return fail(QStringLiteral("走线身份余量不足。"));
+    BlockAddition addition{m_current->tracks.size(),{},true};
+    for (int i=0; i<count; ++i) {
+        auto line=translated(*prior,delta*(i+1));
+        if (!validEndpoints(line)) return fail(QStringLiteral("第 %1 份超出坐标范围，整批未新增。").arg(i+1));
+        line.identity=TrackIdentity::created(m_nextTrackSequence+quint64(i));
+        addition.tracks.append(line);
+    }
+    if (!record(std::move(addition),error)) return false;
+    m_nextTrackSequence+=quint64(count);
+    return true;
+}
+
 bool BoardEditSession::addPolyline(const QList<QPointF>& points, int layer, quint64 revision, QString* error) {
     if (error) error->clear();
     const auto fail = [error](const QString& reason) { if (error) *error = reason; return false; };
@@ -505,6 +537,10 @@ bool BoardEditSession::record(HistoryEntry operation, QString* error) {
     if (!apply(operation, HistoryAction::Commit, error)) return false;
     if (m_savedPosition && *m_savedPosition > m_position) m_savedPosition.reset();
     m_history.resize(m_position);
+    while (!m_placementIndices.empty() && m_placementIndices.back()>=m_position) m_placementIndices.pop_back();
+    const auto* single=std::get_if<Operation>(&operation);
+    const auto* batch=std::get_if<BlockAddition>(&operation);
+    if ((single && !single->before && single->after) || (batch && batch->repeated)) m_placementIndices.push_back(m_position);
     m_history.push_back(std::move(operation)); ++m_position;
     return true;
 }

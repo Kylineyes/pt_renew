@@ -63,6 +63,8 @@ public:
     bool deleteTrack(PrimitiveId id, quint64 revision);
     // 核心编辑不承诺可写出；正式入口另按原输入、编码和全板记录数限制新增。
     bool addTrack(QPointF start, QPointF end, int width, int layer, quint64 revision, QString* error = nullptr);
+    std::optional<Track> lastPlacedTrack() const;
+    bool repeatTrack(quint64 revision,int count,QPoint delta,QString* error=nullptr);
     bool addPolyline(const QList<QPointF>& points, int layer, quint64 revision, QString* error = nullptr);
     bool undo();
     bool redo();
@@ -107,6 +109,7 @@ private:
     struct BlockAddition {
         qsizetype originalCount;
         QList<Track> tracks;
+        bool repeated=false;
         bool replay(const QList<Track>& current, QList<Track>& next, bool forward) const;
     };
     struct SilkEdit {
@@ -149,6 +152,7 @@ private:
     size_t m_componentMoves = 0;
     std::shared_ptr<const BoardDocument> m_original, m_current;
     std::vector<HistoryEntry> m_history;
+    std::vector<size_t> m_placementIndices;
     size_t m_position = 0;
     std::optional<size_t> m_savedPosition = 0;
     quint64 m_revision = 0;
