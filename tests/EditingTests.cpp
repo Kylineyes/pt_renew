@@ -784,6 +784,54 @@ private slots:
         QVERIFY(session.undo() && !session.dirty() && session.canRedo());
     }
 
+    void checkedThroughHoleComponentCopy() {
+        auto bytes=componentPreflightBoardBytes(false);
+        bytes.replace("200 0 40 40 2 0 1 1\n1", "230 10 080 050 2 030 1 13\n1\nCP\n360 0 060 060 1 028 1 13\n2");
+        QTemporaryDir dir;
+        QFile file(dir.filePath("original.pcb"));
+        QVERIFY(file.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes),bytes.size()); file.close();
+        const auto input=pt::LegacyPcbReader::readFile(file.fileName());
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nU1-1\nU2-1\n)\n(\nB\nU2-2\n)\n").netlist;
+        QVERIFY(input.succeeded() && net);
+        using Check=pt::ComponentMovePreflight;
+        pt::BoardEditSession session;
+        session.reset(input.document);
+        const auto line=input.document->components[1].sourceLine;
+        QVERIFY(Check::editingRestriction(session,net).isEmpty());
+        QVERIFY(!Check::check(session,net,line,{-230,-10},0).ready());
+        QVERIFY(!session.dirty());
+        const auto plan=Check::check(session,net,line,{10,100},1);
+        QVERIFY2(plan.ready(),qPrintable(plan.error()));
+        QVERIFY(plan.apply(session,net));
+        const auto dest=dir.filePath("new.pcb");
+        const auto result=Check::saveCheckedCopy(dest,session,session.revision(),net);
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        auto expected=bytes;
+        expected.replace("200 0 10 0 1 7","210 100 10 1 1 7");
+        expected.replace("200 0 2 2 2","210 100 2 2 2");
+        expected.replace("230 10 080 050","200 130 50 80");
+        expected.replace("360 0 060 060","210 260 060 060");
+        QCOMPARE(result.bytes,expected);
+        QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),bytes);
+        QVERIFY(session.undo()); QCOMPARE(session.document()->pads[2].center,QPointF(360,0));
+        QVERIFY(session.redo()); QCOMPARE(session.document()->pads[1].drill,30);
+        const auto reopened=pt::LegacyPcbReader::readFile(dest);
+        QVERIFY(reopened.succeeded()); session.reset(reopened.document);
+        const auto inverse=Check::check(session,net,line,{-10,-100},3);
+        QVERIFY2(inverse.ready(),qPrintable(inverse.error()));
+        QVERIFY(inverse.apply(session,net));
+        QCOMPARE(session.document()->pads[2].center,QPointF(360,0));
+        QCOMPARE(session.document()->pads[1].width,80);
+        const auto originalPad=QByteArray("060 060 1 028 1 13");
+        for (const auto bad : {"060 060 1 051 1 13","060 060 1 000 1 13","060 060 1 028 2 13",
+                               "060 050 1 028 1 13","060 060 3 028 1 13","060 060 2 028 1 1"}) {
+            const auto read=pt::LegacyPcbReader::parse(QByteArray(bytes).replace(originalPad,bad));
+            QVERIFY(read.succeeded()); session.reset(read.document);
+            QVERIFY(!Check::editingRestriction(session,net).isEmpty());
+            QVERIFY(!Check::check(session,net,line,{10,100},1).ready());
+        }
+    }
     void publishOnlyCheckedComponentHistory() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

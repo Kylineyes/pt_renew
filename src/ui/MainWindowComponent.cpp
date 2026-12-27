@@ -13,6 +13,15 @@
 #include <QStatusBar>
 
 namespace pt {
+bool MainWindow::componentPadsVisible() const {
+    const auto& board=m_editSession.document();
+    const auto index=m_canvas->focusedComponent();
+    if (!board || !index || !m_canvas->layerVisible(1)) return false;
+    if (m_canvas->layerVisible(13)) return true;
+    for (const auto& pad : board->pads)
+        if (pad.source.component==*index && pad.layer==13) return false;
+    return true;
+}
 void MainWindow::editFocusedComponent() {
     const auto before = fileState();
     const auto index = m_canvas->focusedComponent();
@@ -20,7 +29,7 @@ void MainWindow::editFocusedComponent() {
     const auto net = m_netlistBrowser->activeFor(before.document.get());
     const auto current = [&] {
         return isCurrent(before) && !m_loading && !m_confirmingDiscard && m_canvas->focusedComponent() == index
-            && m_canvas->document() == before.document.get() && m_canvas->layerVisible(1) && !m_libraryBrowser->isActiveWindow()
+            && m_canvas->document() == before.document.get() && componentPadsVisible() && !m_libraryBrowser->isActiveWindow()
             && m_netlistBrowser->activeFor(before.document.get()) == net && trackPlacement().state() == TrackPlacementState::Idle;
     };
     if (!current() || QApplication::activeModalWidget()) return;
@@ -38,6 +47,9 @@ void MainWindow::editFocusedComponent() {
     description->setText(QStringLiteral("%1 · %2 · 原点 (%3, %4) mil · 来源行 %5")
         .arg(part.designator,part.footprint).arg(part.origin.x()).arg(part.origin.y()).arg(part.sourceLine));
     form->addRow(description);
+    int holes=0;
+    for (const auto& pad : before.document->pads) if (pad.source.component==*index && pad.drill>0) ++holes;
+    if (holes) form->addRow(new QLabel(QStringLiteral("含 %1 个多层通孔焊盘，按理想镀通建模；移动孔心，不改变孔径。").arg(holes),&dialog));
     auto* x = new QSpinBox(&dialog);
     auto* y = new QSpinBox(&dialog);
     x->setObjectName(QStringLiteral("componentEditX"));
