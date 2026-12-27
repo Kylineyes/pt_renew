@@ -33,6 +33,7 @@ void StudioDialog::exportProject() {
     type->addItem(QStringLiteral("Gerber · 单层正片"),QStringLiteral("gbr"));
     type->addItem(QStringLiteral("分层打印 PDF"),QStringLiteral("pdf"));
     type->addItem(QStringLiteral("DXF · 全板分层草图"),QStringLiteral("dxf"));
+    type->addItem(QStringLiteral("TOL 刀具表 · 整数 mil"),QStringLiteral("tol"));
     form->addRow(QStringLiteral("格式"),type);
     auto* layer = new QComboBox(&dialog);
     layer->setObjectName(QStringLiteral("exportLayer"));
@@ -58,6 +59,21 @@ void StudioDialog::exportProject() {
     apertureLayout->addWidget(tableName,1);
     form->addRow(apertureOptions);
     std::optional<Apertures> apt;
+    auto* drillOptions = new QWidget(&dialog);
+    auto* drills = new QHBoxLayout(drillOptions);
+    drills->setContentsMargins(0,0,0,0);
+    auto* chooseTol = new QPushButton(QStringLiteral("按 TOL 匹配（整数 mil）…"),drillOptions);
+    auto* autoTools = new QPushButton(QStringLiteral("自动分刀"),drillOptions);
+    auto* toolLabel = new QLabel(QStringLiteral("按孔径升序分刀"),drillOptions);
+    toolLabel->setTextFormat(Qt::PlainText);
+    toolLabel->setWordWrap(true);
+    chooseTol->setObjectName(QStringLiteral("chooseDrillTools"));
+    autoTools->setObjectName(QStringLiteral("autoDrillTools"));
+    drills->addWidget(chooseTol);
+    drills->addWidget(autoTools);
+    drills->addWidget(toolLabel,1);
+    form->addRow(drillOptions);
+    std::optional<DrillTools> tools;
     auto* summary = new QLabel(&dialog);
     summary->setWordWrap(true);
     summary->setTextFormat(Qt::PlainText);
@@ -92,7 +108,10 @@ void StudioDialog::exportProject() {
         apertureOptions->setVisible(gerber);
         automatic->setEnabled(apt.has_value());
         layer->setEnabled(gerber || pdf);
-        unit->setEnabled(!pdf);
+        const bool tol = type->currentData() == QStringLiteral("tol");
+        drillOptions->setVisible(tol || type->currentIndex() < 2);
+        autoTools->setEnabled(tools.has_value());
+        unit->setEnabled(!pdf && !tol);
         settings->setVisible(pdf);
         page->setVisible(pdf);
         text->setVisible(!pdf);
@@ -104,13 +123,31 @@ void StudioDialog::exportProject() {
         } else {
             output = type->currentData() == QStringLiteral("dxf") ? dxfOutput(*board,unit->currentIndex()==0)
                      : gerber ? gerberOutput(*board,layer->currentData().toInt(),unit->currentIndex()==0,apt ? &*apt : nullptr)
-                              : drillOutput(*board,unit->currentIndex()==0,type->currentIndex()==1);
+                              : drillOutput(*board,unit->currentIndex()==0,type->currentIndex()==1,tools ? &*tools : nullptr,tol);
             text->setPlainText(QString::fromUtf8(output.bytes.left(65536)));
             if (output.bytes.size()>65536) text->appendPlainText(QStringLiteral("…仅预览前 64 KiB"));
         }
         summary->setText(output.error.isEmpty() ? output.summary : output.error);
         save->setEnabled(output.error.isEmpty() && !output.bytes.isEmpty());
     };
+    connect(autoTools,&QPushButton::clicked,&dialog,[&] {
+        tools.reset();
+        toolLabel->setText(QStringLiteral("按孔径升序分刀"));
+        preview();
+    });
+    connect(chooseTol,&QPushButton::clicked,&dialog,[&] {
+        QFile file(QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读载入刀表 · 必须按整数 mil 表示"),{},QStringLiteral("刀具表 (*.tol *.TOL)")));
+        if (file.fileName().isEmpty()) return;
+        tools.emplace();
+        QString error;
+        if (!file.open(QIODevice::ReadOnly)) error = file.errorString();
+        else {
+            const auto bytes = file.read(65537);
+            error = file.error() == QFile::NoError ? tools->readMil(bytes) : file.errorString();
+        }
+        toolLabel->setText(error.isEmpty() ? QFileInfo(file).fileName() : error);
+        preview();
+    });
     connect(automatic,&QPushButton::clicked,&dialog,[&] {
         apt.reset();
         tableName->setText(QStringLiteral("自动编号"));

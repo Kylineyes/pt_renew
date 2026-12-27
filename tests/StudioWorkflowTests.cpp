@@ -151,6 +151,30 @@ private slots:
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
     }
 
+    void matchDrillTools() {
+        pt::StudioSession s;
+        QVERIFY(s.addHole({700,500},80,30,false));
+        QVERIFY(s.addHole({400,500},50,12,true));
+        pt::DrillTools table;
+        QVERIFY(table.readMil("T55 30\r\n\r\nT12\t12\r\nT15 35\r\n\x1a").isEmpty());
+        QVERIFY(!table.readMil("T55 30\nT56 30").isEmpty());
+        QVERIFY(!table.readMil("T55 30\nT55 35").isEmpty());
+        QVERIFY(!table.readMil("T59 12.0").isEmpty());
+        QVERIFY(!table.readMil("T00 30").isEmpty());
+        QVERIFY(!table.readMil("T15 12\x1a\nT55 30").isEmpty());
+        const auto board = s.snapshot();
+        const auto nc = pt::drillOutput(*board,true,false,&table);
+        QVERIFY(nc.bytes.contains("T55C0.7620"));
+        QVERIFY(nc.bytes.contains("T12C0.3048"));
+        QVERIFY(!nc.bytes.contains("T15"));
+        QVERIFY(pt::drillOutput(*board,false,true,&table).bytes.contains("T55,0.030,30,1"));
+        const auto tol = pt::drillOutput(*board,false,false,&table,true).bytes;
+        QCOMPARE(tol,QByteArray("T12 12\r\nT55 30\r\n"));
+        QVERIFY(table.readMil(tol).isEmpty());
+        QVERIFY(table.readMil("T55 31\nT12 12").isEmpty());
+        QVERIFY(pt::drillOutput(*board,true,false,&table).bytes.isEmpty());
+    }
+
     void explicitApertureMatching() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({300,500},{900,500},20,1));
