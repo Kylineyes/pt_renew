@@ -19,6 +19,8 @@ public:
     bool gridVisible() const { return m_gridVisible; }
     qreal zoom() const { return m_zoom; }
     void setGridVisible(bool visible);
+    const QSet<PrimitiveKind>& draftKinds() const { return m_draft; }
+    void setDraftKinds(const QSet<PrimitiveKind>& kinds);
     void zoomIn();
     void zoomOut();
     void centerView();
@@ -130,6 +132,7 @@ private:
     QSet<int> m_visibleLayers;
     QRectF m_boardBounds;
     BoardHitTester m_hitTester;
+    QSet<PrimitiveKind> m_draft;
     BoardRenderIndex m_renderIndex;
     bool m_definingBlock = false;
     std::optional<QRectF> m_blockDrag;

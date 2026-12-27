@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDialog>
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QLabel>
@@ -2780,6 +2781,47 @@ private slots:
         session.reset(original);
         QVERIFY(!session.moveTrack(track,revision,{1,0}));
         QCOMPARE(session.document()->tracks.first().start,QPointF(100,100));
+    }
+
+    void mainOptionsAndDeleteConfirmation() {
+        QTemporaryDir dir; const auto path=dir.filePath(QStringLiteral("options.pcb"));
+        QVERIFY(writeInput(path,"PCB FILE 4\r\nFT\r\n0 0 100 0 30 1\r\nFT\r\n0 200 100 200 12 1\r\nENDPCB\r\n"));
+        pt::MainWindow window; window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto revision=window.editSession().revision();
+        for (const bool commit : {false,true}) {
+            QTimer::singleShot(0,&window,[&] {
+                auto* dlg=window.findChild<QDialog*>("boardOptions"); QVERIFY(dlg);
+                auto guard=qScopeGuard([dlg]{ if (dlg->isVisible()) dlg->reject(); });
+                auto* draft=dlg->findChild<QCheckBox*>("draftTrack");
+                auto* ask=dlg->findChild<QCheckBox*>("askDeleteTrack");
+                QVERIFY(draft && ask && !draft->isChecked() && !ask->isChecked());
+                draft->setChecked(true); ask->setChecked(true);
+                if (commit) dlg->accept(); else dlg->reject();
+            });
+            action(window,"setup.options")->trigger();
+            QCOMPARE(canvas->draftKinds().contains(pt::PrimitiveKind::Track),commit);
+            QCOMPARE(window.editSession().revision(),revision);
+        }
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0}));
+        QTimer::singleShot(0,&window,[&] {
+            auto* box=window.findChild<QMessageBox*>("trackDeleteConfirm"); QVERIFY(box);
+            auto guard=qScopeGuard([box]{ if (box->isVisible()) box->reject(); });
+            QCOMPARE(box->defaultButton(),box->button(QMessageBox::Cancel));
+            QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,1}));
+        });
+        QVERIFY(!window.deleteSelectedTrack());
+        QCOMPARE(window.editSession().revision(),revision);
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0}));
+        QTimer::singleShot(0,&window,[&] {
+            auto* box=window.findChild<QMessageBox*>("trackDeleteConfirm"); QVERIFY(box);
+            box->button(QMessageBox::Yes)->click();
+        });
+        QVERIFY(window.deleteSelectedTrack());
+        QCOMPARE(window.editSession().document()->tracks.first().width,12);
+        action(window,"edit.undo")->trigger();
+        QVERIFY(!window.editSession().dirty());
     }
 
     void onlyVisibleSelectedFreeTracksAreEditable() {
