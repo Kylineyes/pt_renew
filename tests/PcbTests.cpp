@@ -30,6 +30,38 @@ private:
         return image;
     }
 private slots:
+    void individualDraftModes() {
+        using K=pt::PrimitiveKind;
+        const QList<QPair<K,QByteArray>> cases{
+            {K::Track,"FT\n-60 0 60 0 30 1\n"}, {K::Fill,"FF\n-60 -40 60 40 1\n"},
+            {K::Arc,"FA\n0 0 55 15 20 1\n"}, {K::Pad,"FP\n0 0 80 80 2 30 1 13\nP\n"},
+            {K::Via,"FV\n0 0 80 30\n"}, {K::Text,"FS\n-40 -20 40 0 6 7\nAB\n"}
+        };
+        for (const auto& example : cases) {
+            const auto result=pt::LegacyPcbReader::parse(wrap(example.second));
+            QVERIFY2(result.succeeded(),qPrintable(result.error));
+            const auto& board=*result.document;
+            const auto draw=[&](QSet<K> draft) {
+                QImage image(240,240,QImage::Format_ARGB32_Premultiplied);
+                image.fill(QColor(26,30,35));
+                QPainter painter(&image);
+                painter.translate(120,120); painter.scale(1,-1);
+                pt::drawBoard(painter,board,{1,7,13},{},draft);
+                painter.end();
+                return image;
+            };
+            const auto full=render(board,{1,7,13});
+            auto others=QSet<K>{K::Track,K::Fill,K::Arc,K::Pad,K::Via,K::Text};
+            others.remove(example.first);
+            QCOMPARE(draw(others),full);
+            const auto draft=draw({example.first});
+            QVERIFY2(draft!=full,example.second.constData());
+            QImage background(draft.size(),draft.format()); background.fill(QColor(26,30,35));
+            QVERIFY(draft!=background);
+            QCOMPARE(draw({}),full);
+        }
+    }
+
     void parsesAllFreePrimitiveTypes() {
         const auto result = pt::LegacyPcbReader::parse(wrap(
             "FT\n-10 20 30 40 12 1\nFP\n100 200 60 80 1 20 1 13\nP1\n"

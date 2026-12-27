@@ -97,6 +97,23 @@ public:
         show->setObjectName(QStringLiteral("showGridLines"));
         show->setChecked(m_showGrid);
         form->addRow(show);
+        auto* quality=new QHBoxLayout;
+        QMap<PrimitiveKind,QCheckBox*> drafts;
+        const auto addQuality=[&](PrimitiveKind kind, const QString& title, const char* name) {
+            auto* box=new QCheckBox(title,&dialog);
+            box->setObjectName(QString::fromLatin1(name));
+            box->setChecked(m_draft.contains(kind));
+            drafts.insert(kind,box);
+            quality->addWidget(box);
+        };
+        addQuality(PrimitiveKind::Arc,QStringLiteral("弧"),"draftArc");
+        addQuality(PrimitiveKind::Fill,QStringLiteral("填充"),"draftFill");
+        addQuality(PrimitiveKind::Pad,QStringLiteral("焊盘"),"draftPad");
+        addQuality(PrimitiveKind::Text,QStringLiteral("文字"),"draftText");
+        addQuality(PrimitiveKind::Track,QStringLiteral("走线"),"draftTrack");
+        addQuality(PrimitiveKind::Via,QStringLiteral("过孔"),"draftVia");
+        form->addRow(QStringLiteral("草图重绘"),quality);
+        form->addRow(new QLabel(QStringLiteral("勾选后只画中心线或外框，不改变板图、命中范围或输出。"),&dialog));
         const auto labelControl = [&](const QString& title, const QString& id, int value) {
             auto* size = new QSpinBox(&dialog);
             size->setObjectName(id);
@@ -153,6 +170,8 @@ public:
         form->addRow(buttons);
         if (dialog.exec()!=QDialog::Accepted) return;
         m_colors = colors;
+        m_draft.clear();
+        for (auto it=drafts.cbegin(); it!=drafts.cend(); ++it) if (it.value()->isChecked()) m_draft.insert(it.key());
         m_designatorHeight = designator->value();
         m_commentHeight = comment->value();
         m_labelColor = labelColor->currentIndex();
@@ -439,17 +458,25 @@ protected:
             if (!visibleArtwork(z.layer,m_layer)) continue;
             auto color = layerColor(z.layer);
             color.setAlpha(175);
-            painter.fillRect(QRectF(map(z.low), map(z.high)).normalized(), color);
+            const auto box=QRectF(map(z.low),map(z.high)).normalized();
+            if (m_draft.contains(PrimitiveKind::Fill)) {
+                painter.setPen(QPen(color,0));
+                painter.drawRect(box);
+            } else painter.fillRect(box,color);
         }
         for (const auto& track : m_document.tracks) {
             if (!visibleArtwork(track.layer,m_layer)) continue;
-            painter.setPen(QPen(layerColor(track.layer), qMax<qreal>(2, track.width * scale)));
+            painter.setPen(QPen(layerColor(track.layer),m_draft.contains(PrimitiveKind::Track) ? 0 : qMax<qreal>(2,track.width*scale)));
             painter.drawLine(map(track.start), map(track.end));
         }
         auto ring = [&](QPoint p, int diameter, int drill, QColor color) {
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(color);
+            if (m_draft.contains(PrimitiveKind::Pad)) {
+                painter.setPen(QPen(color,0)); painter.setBrush(Qt::NoBrush);
+            } else {
+                painter.setPen(Qt::NoPen); painter.setBrush(color);
+            }
             painter.drawEllipse(map(p), diameter * scale / 2, diameter * scale / 2);
+            painter.setPen(Qt::NoPen);
             painter.setBrush(QColor(17, 21, 28));
             painter.drawEllipse(map(p), drill * scale / 2, drill * scale / 2);
             painter.setBrush(Qt::NoBrush);
@@ -460,7 +487,9 @@ protected:
         for (const auto& h : m_document.holes) {
             if (!h.visibleOn(m_layer)) continue;
             const QColor color = layerColor(h.layer);
-            painter.fillPath(boardTransform.map(padOutline(h.pad())), color);
+            const auto outline=boardTransform.map(padOutline(h.pad()));
+            if (m_draft.contains(h.via ? PrimitiveKind::Via : PrimitiveKind::Pad)) painter.strokePath(outline,QPen(color,0));
+            else painter.fillPath(outline,color);
             if (h.drill) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(QColor(17, 21, 28));
@@ -477,7 +506,7 @@ protected:
                 const auto geometry = part.placed();
                 painter.save();
                 painter.setWorldTransform(boardTransform);
-                drawBoard(painter, geometry, {m_layer, overlayFor(m_layer), 13},m_colors);
+                drawBoard(painter, geometry, {m_layer, overlayFor(m_layer), 13},m_colors,m_draft);
                 painter.restore();
                 continue;
             }
@@ -492,11 +521,16 @@ protected:
         for (const auto& a : m_document.arcs) {
             if (a.layer != 13 && !visibleArtwork(a.layer,m_layer)) continue;
             const auto color = layerColor(a.layer);
-            painter.setPen(QPen(color, qMax(2.0, a.width * scale), Qt::SolidLine, Qt::RoundCap));
+            painter.setPen(QPen(color, m_draft.contains(PrimitiveKind::Arc) ? 0 : qMax(2.0, a.width * scale), Qt::SolidLine, Qt::RoundCap));
             painter.drawPath(boardTransform.map(arcCenterline(a.arc())));
         }
         for (const auto& text : m_document.texts) {
             if (!text.visibleOn(m_layer)) continue;
+            if (m_draft.contains(PrimitiveKind::Text)) {
+                painter.setPen(QPen(layerColor(text.layer),0));
+                painter.drawRect(boardTransform.mapRect(text.bounds()));
+                continue;
+            }
             QPainterPath glyphs;
             glyphs.addText(QPointF(), boardTextFont(), text.value);
             const auto ink = glyphs.boundingRect();
@@ -620,6 +654,7 @@ protected:
         QString caption = QStringLiteral("吸附 %1 mil · %2 · Y 向上").arg(m_grid).arg(drawGrid
             ? QStringLiteral("显示 %1 mil").arg(spacing)
             : m_showGrid ? QStringLiteral("网格过密隐藏") : QStringLiteral("网格已关"));
+        if (!m_draft.isEmpty()) caption+=QStringLiteral(" · 草图 %1 类").arg(m_draft.size());
         if (!m_path.isEmpty()) caption += QStringLiteral(" · 预览 %1 段（Enter 提交）").arg(m_path.size()-1);
         if (m_view.relative()) {
             const auto origin = m_view.project(m_view.origin());
@@ -752,6 +787,7 @@ private:
     QTimer m_scroll;
     QPoint m_pointer;
     bool m_autoPan = false;
+    QSet<PrimitiveKind> m_draft;
     int m_designatorHeight = 60, m_commentHeight = 0, m_labelColor = 0;
     bool m_questionDelete = false;
     int m_cursorStyle = 0;
