@@ -327,6 +327,16 @@ private slots:
         QVERIFY2(net.error.isEmpty(),qPrintable(net.error));
         QCOMPARE(net.bytes,QByteArray("[\r\nR1\r\nRES\r\nR10K\r\n\r\n\r\n\r\n]\r\n[\r\nR2\r\nRES\r\nR10K\r\n\r\n\r\n\r\n]\r\n(\r\nA\r\nR2-1\r\nR1-1\r\nR2-2\r\n)\r\n"));
         QVERIFY(!pt::importNet(src,{},pt::NetSource::Pads).error.isEmpty());
+        const QByteArray graphics="!PADS-POWERPCB-V3.5-MILS!\n*PCB*\nREFNAMESIZE 60 10\n*TEXT*\n50 60 0 7 10 1 N\n*PARTTYPE*\n"
+            "*LINES*\nL LINES 0 0 1 0\nOPEN 2 10 0\n10 20\n10 90\n*PARTDECAL*\nRES 0 0 0 0 0 0 1 1 0\nT0 0 0 0\nPAD 1 1\n-2 60 R 0\n";
+        const auto full=convert(graphics+src);
+        QCOMPARE(full.bytes,net.bytes);
+        QVERIFY(full.summary.contains("跳过 4 个板图段"));
+        QVERIFY(!pt::importNet(graphics+src,{},pt::NetSource::Pads).error.isEmpty());
+        QVERIFY(!convert(graphics+"*ROUTE*\n"+src).error.isEmpty());
+        QVERIFY(!convert(graphics+"*PCB*\n"+src).error.isEmpty());
+        QVERIFY(!convert(graphics+"*UNKNOWN*\n"+src).error.isEmpty());
+        QVERIFY(!convert(QByteArray(graphics).replace("1 1 0\nT0","1 1 1\nT0")+src).error.isEmpty());
         const auto extended=QByteArray(src).replace("0 0 T1 12\n50 0\n50 100 T31","0 0 1 12 0 T1\n50 0 1 12 0\n50 100 1 12 0 T31");
         QCOMPARE(convert(extended).bytes,net.bytes);
         const QList<QByteArray> invalid={QByteArray(src).replace("50 100 T31\n",""),QByteArray(src).replace("A 12","A 0"),
