@@ -33,6 +33,8 @@ public:
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr);
     bool moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
     bool copyTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
+    QByteArray trackBlock(const QList<qsizetype>& indices, quint64 revision, QString* error = nullptr) const;
+    bool insertTrackBlock(const QByteArray& bytes, QPointF delta, quint64 revision, QString* error = nullptr);
     bool deleteTracks(const QList<qsizetype>& indices, quint64 revision, QString* error = nullptr);
     bool setTrackEndpoint(PrimitiveId id, quint64 revision, TrackEndpoint endpoint, QPointF point, QString* error = nullptr);
     bool setTrackLayer(PrimitiveId id, quint64 revision, int layer, QString* error = nullptr);
@@ -86,7 +88,12 @@ private:
                             const std::shared_ptr<const Netlist>& checkedNetwork = {});
     friend class ComponentMovePreflight;
     friend class LegacyPcbWriter;
-    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove>;
+    struct BlockAddition {
+        qsizetype originalCount;
+        QList<Track> tracks;
+        bool replay(const QList<Track>& current, QList<Track>& next, bool forward) const;
+    };
+    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     enum class HistoryAction { Commit, Undo, Redo };

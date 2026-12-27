@@ -1,6 +1,7 @@
 #include "application/BoardEditSession.h"
 #include "application/TrackCreationPolicy.h"
 #include "io/LegacyPcbWriter.h"
+#include "io/LegacyPcbReader.h"
 #include <QSet>
 #include <algorithm>
 #include <cmath>
@@ -427,6 +428,70 @@ bool BoardEditSession::BlockEdit::replay(const QList<Track>& current, QList<Trac
     return true;
 }
 
+QByteArray BoardEditSession::trackBlock(const QList<qsizetype>& indices, quint64 revision, QString* error) const {
+    if (error) error->clear();
+    const auto fail = [&](const QString& reason) { if (error) *error = reason; return QByteArray{}; };
+    if (!m_original || !m_current || revision != m_revision || indices.isEmpty()) return fail(QStringLiteral("框选为空或修订已改变。"));
+    if (const auto reason = TrackCreationPolicy::saveRejection(*m_original,*m_current); !reason.isEmpty()) return fail(reason);
+    QByteArray bytes("PCB FILE 4\r\n");
+    qsizetype previous = -1;
+    for (const auto index : indices) {
+        if (index <= previous || !editable({PrimitiveKind::Track,index},revision)) return fail(QStringLiteral("走线块索引无效或重复。"));
+        const auto& t = m_current->tracks.at(index);
+        if (t.width != TrackCreationPolicy::widthMil || !TrackCreationPolicy::acceptsLayer(t.layer)
+            || (t.identity.kind == TrackIdentity::Kind::Loaded ? t.extra != 1 : t.extra.has_value()))
+            return fail(QStringLiteral("走线不符合规范块的输出条件。"));
+        const auto item = LegacyFreeTrackCodec::encode(t.start,t.end,t.width,t.layer,TrackCreationPolicy::encoding());
+        if (!item.succeeded()) return fail(item.error);
+        bytes += item.bytes;
+        previous = index;
+    }
+    bytes += "ENDPCB\r\n";
+    const auto check = LegacyPcbReader::parse(bytes);
+    if (!check.succeeded() || check.document->tracks.size() != indices.size() || !TrackCreationPolicy::sourceRejection(*check.document).isEmpty())
+        return fail(QStringLiteral("块文件未通过重读检查。"));
+    return bytes;
+}
+
+bool BoardEditSession::insertTrackBlock(const QByteArray& bytes, QPointF delta, quint64 revision, QString* error) {
+    if (error) error->clear();
+    const auto fail = [&](const QString& reason) { if (error) *error = reason; return false; };
+    if (!m_current || !m_original || !m_identitiesValid || revision != m_revision || !validDelta(delta))
+        return fail(QStringLiteral("受限板图、修订或整数偏移无效。"));
+    if (const auto reason = TrackCreationPolicy::saveRejection(*m_original,*m_current); !reason.isEmpty()) return fail(reason);
+    const auto block = LegacyPcbReader::parse(bytes);
+    if (!block.succeeded()) return fail(block.error);
+    if (const auto reason = TrackCreationPolicy::sourceRejection(*block.document); !reason.isEmpty()) return fail(reason);
+    const auto count = block.document->tracks.size();
+    if (!count || !m_nextTrackSequence || quint64(count-1) > std::numeric_limits<quint64>::max()-m_nextTrackSequence)
+        return fail(QStringLiteral("走线块为空或会话序号不足。"));
+    if (const auto reason = TrackCreationPolicy::capacityRejection(*m_current,count); !reason.isEmpty()) return fail(reason);
+    BlockAddition addition{m_current->tracks.size(),{}};
+    addition.tracks.reserve(count);
+    for (const auto& t : block.document->tracks) {
+        Track created{t.start+delta,t.end+delta,t.width,t.layer,{}, {},TrackIdentity::created(m_nextTrackSequence+quint64(addition.tracks.size()))};
+        if (!validEndpoints(created) || created.start == created.end) return fail(QStringLiteral("块中存在偏移后越界或零长走线。"));
+        addition.tracks.append(created);
+    }
+    if (!record(std::move(addition),error)) return false;
+    m_nextTrackSequence += quint64(count);
+    return true;
+}
+
+bool BoardEditSession::BlockAddition::replay(const QList<Track>& current, QList<Track>& next, bool forward) const {
+    if (tracks.isEmpty() || current.size() != (forward ? originalCount : originalCount+tracks.size())) return false;
+    if (originalCount) {
+        const auto prior = current.at(originalCount-1).identity;
+        if (prior.kind == TrackIdentity::Kind::Created && prior.value >= tracks.first().identity.value) return false;
+    }
+    if (forward) next.append(tracks);
+    else {
+        for (qsizetype i = 0; i < tracks.size(); ++i) if (!sameTrack(current.at(originalCount+i),tracks.at(i))) return false;
+        next.resize(originalCount);
+    }
+    return true;
+}
+
 bool BoardEditSession::PolylineAddition::replay(const QList<Track>& current, QList<Track>& next, bool forward) const {
     const auto count = points.size() - 1;
     if (current.size() != (forward ? originalCount : originalCount + count)) return false;
@@ -482,6 +547,8 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
             }
         } else if (const auto* block = std::get_if<BlockEdit>(&entry)) {
             if (!block->replay(m_current->tracks, next->tracks, forward)) return false;
+        } else if (const auto* addition = std::get_if<BlockAddition>(&entry)) {
+            if (!addition->replay(m_current->tracks,next->tracks,forward)) return false;
         } else if (!std::get<PolylineAddition>(entry).replay(m_current->tracks, next->tracks, forward)) {
             return false;
         }

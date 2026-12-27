@@ -233,6 +233,36 @@ private slots:
         QCOMPARE(w.editSession().document()->tracks.size(), 3);
     }
 
+    void readWriteSimpleTrackBlocks() {
+        const auto bytes = header + nativeTrack + bottomTrack + endTag;
+        pt::BoardEditSession s;
+        s.reset(pt::TrackCreationPolicy::newBoard().read.document);
+        QString error;
+        const auto initial = s.revision();
+        QVERIFY(!s.insertTrackBlock(header+endTag,{},initial));
+        QVERIFY(!s.insertTrackBlock(bytes,{1000000,0},initial));
+        QVERIFY(!s.insertTrackBlock(QByteArray(bytes).replace("12 1 1", "12 1 0"),{},initial));
+        QVERIFY(!s.insertTrackBlock(QByteArray(bytes).replace("12 6 1", "20 6 1"),{},initial));
+        QCOMPARE(s.revision(),initial);
+        QVERIFY(s.insertTrackBlock(bytes,{10,-20},initial,&error));
+        const auto identity = s.document()->tracks.last().identity;
+        const auto expected = header + "FT\r\n1010 980 1010 1005 12 1 1\r\nFT\r\n1210 980 1260 980 12 6 1\r\n" + endTag;
+        QCOMPARE(s.trackBlock({0,1},s.revision()),expected);
+        QCOMPARE(pt::LegacyPcbWriter::prepareWithCreated(*s.original(),*s.document(),pt::TrackCreationPolicy::encoding(),s.trackEdits()).bytes,expected);
+        QVERIFY(s.trackBlock({1,1},s.revision()).isEmpty());
+        QVERIFY(s.trackBlock({0,1},initial).isEmpty());
+        QVERIFY(s.dirty());
+        QVERIFY(s.undo());
+        QVERIFY(!s.dirty());
+        QVERIFY(!s.insertTrackBlock(bytes,{},initial));
+        QVERIFY(s.redo());
+        QCOMPARE(s.document()->tracks.last().identity,identity);
+        QVERIFY(s.undo());
+        QVERIFY(s.insertTrackBlock(bytes,{},s.revision()));
+        QVERIFY(s.document()->tracks.first().identity.value > identity.value);
+        QVERIFY(!s.canRedo());
+    }
+
     void joinRequiresTwoTracksAndCurrentConfirmation() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         const auto input = dir.filePath("pair.pcb");
