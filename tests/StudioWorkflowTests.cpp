@@ -854,6 +854,27 @@ private slots:
         QVERIFY(macros.entries().first().action().isEmpty());
     }
 
+    void editPadDefinitions() {
+        pt::LegacyPadTable pads;
+        for (int i=0; i<128; ++i) QVERIFY(pads.add({QStringLiteral("P%1").arg(i),1,1,80,80,30}).isEmpty());
+        const auto original=pads.encode();
+        for (int row : {-1,128}) QVERIFY(!pads.replace(row,{"NEW",1,1,90,90,30}).isEmpty());
+        QVERIFY(!pads.replace(0,{"p1",1,1,90,90,30}).isEmpty());
+        QVERIFY(!pads.replace(0,{"P0",1,1,90,90,90}).isEmpty());
+        QVERIFY(!pads.replace(0,{"P0",6,1,90,80,0}).isEmpty());
+        QCOMPARE(pads.encode(),original);
+        QVERIFY(pads.replace(0,{"EDGE",2,2,100,140,0}).isEmpty());
+        QVERIFY(pads.replace(5,{"ALIGN",5,1,50000,50000,0}).isEmpty());
+        QVERIFY(pads.replace(127,{"LAST",3,1,60,70,20}).isEmpty());
+        pt::LegacyPadTable again;
+        QVERIFY(again.read(pads.encode(),false).isEmpty());
+        QCOMPARE(again.entries().size(),128);
+        QCOMPARE(again.entries().first().name,QStringLiteral("EDGE"));
+        QCOMPARE(again.entries().at(5).shape,5);
+        QCOMPARE(again.entries().at(6).name,QStringLiteral("P6"));
+        QCOMPARE(again.entries().last().name,QStringLiteral("LAST"));
+    }
+
     void legacyPadTable() {
         const QByteArray sample = "PADMACROFILE\r\nTESTA\r\n     1     1    84    84    32\r\nEDGE\r\n     2     2   130  1000     0\r\nALIGN\r\n     5     1   510   510     0\r\n";
         pt::LegacyPadTable table;

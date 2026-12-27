@@ -1,6 +1,9 @@
 #include "ui/StudioDialog.h"
 #include "io/NewFile.h"
 #include <QComboBox>
+#include <QDialogButtonBox>
+#include <QMessageBox>
+#include <QSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QLabel>
@@ -10,6 +13,76 @@
 #include <QPushButton>
 
 namespace pt {
+namespace {
+const QStringList kinds{QString(),QStringLiteral("圆形"),QStringLiteral("矩形"),QStringLiteral("八角"),
+    QStringLiteral("圆角矩形"),QStringLiteral("十字定位"),QStringLiteral("莫尔定位")};
+
+bool editPadType(QWidget* parent, LegacyPadTable& table, int row) {
+    if (row< -1 || row>=table.entries().size()) return false;
+    const auto pad=row<0 ? LegacyPadType{{},1,1,80,80,30} : table.entries().at(row);
+    QDialog dialog(parent);
+    dialog.setObjectName(QStringLiteral("padTypeEditor"));
+    dialog.setWindowTitle(row<0 ? QStringLiteral("新建 PAD 定义") : QStringLiteral("编辑 PAD 定义"));
+    auto* form=new QFormLayout(&dialog);
+    auto* title=new QLineEdit(pad.name,&dialog);
+    title->setObjectName(QStringLiteral("padTypeName"));
+    title->setPlaceholderText(QStringLiteral("1–16 个非空格 ASCII 字符"));
+    form->addRow(QStringLiteral("名称"),title);
+    auto* shape=new QComboBox(&dialog);
+    shape->setObjectName(QStringLiteral("padTypeShape"));
+    shape->addItems(kinds.mid(1));
+    shape->setCurrentIndex(pad.shape-1);
+    form->addRow(QStringLiteral("形状"),shape);
+    auto* type=new QComboBox(&dialog);
+    type->setObjectName(QStringLiteral("padTypeLayer"));
+    type->addItems({QStringLiteral("通孔／定位"),QStringLiteral("贴片／边缘")});
+    type->setCurrentIndex(pad.type-1);
+    form->addRow(QStringLiteral("层类型"),type);
+    const auto dimension=[&](const char* id,const QString& label,int min,int value) {
+        auto* spin=new QSpinBox(&dialog);
+        spin->setObjectName(QString::fromLatin1(id));
+        spin->setRange(min,50000);
+        spin->setValue(value);
+        form->addRow(label,spin);
+        return spin;
+    };
+    auto* x=dimension("padTypeX",QStringLiteral("X 尺寸 (mil)"),2,pad.x);
+    auto* y=dimension("padTypeY",QStringLiteral("Y 尺寸 (mil)"),2,pad.y);
+    auto* drill=dimension("padTypeDrill",QStringLiteral("孔径 (mil)"),0,pad.drill);
+    auto* message=new QLabel(&dialog);
+    message->setTextFormat(Qt::PlainText);
+    message->setObjectName(QStringLiteral("padTypeError"));
+    message->setWordWrap(true);
+    form->addRow(new QLabel(QStringLiteral("通孔孔径须小于短边，贴片无孔。\n定位标记为等边无孔，仅可维护表记录。"),&dialog));
+    form->addRow(message);
+    const auto sync=[&] {
+        const bool marker=shape->currentIndex()>=4;
+        type->setEnabled(!marker);
+        y->setEnabled(!marker);
+        if (marker) { type->setCurrentIndex(0); y->setValue(x->value()); }
+        drill->setEnabled(!marker && type->currentIndex()==0);
+        if (!drill->isEnabled()) drill->setValue(0);
+        message->clear();
+    };
+    QObject::connect(shape,&QComboBox::currentIndexChanged,&dialog,sync);
+    QObject::connect(type,&QComboBox::currentIndexChanged,&dialog,sync);
+    QObject::connect(x,&QSpinBox::valueChanged,&dialog,sync);
+    sync();
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setObjectName(QStringLiteral("padTypeApply"));
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确认定义"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    form->addRow(buttons);
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
+        LegacyPadType next{title->text(),shape->currentIndex()+1,type->currentIndex()+1,x->value(),y->value(),drill->value()};
+        const auto error=row<0 ? table.add(next) : table.replace(row,next);
+        if (error.isEmpty()) dialog.accept();
+        else message->setText(error);
+    });
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    return dialog.exec()==QDialog::Accepted;
+}
+}
 bool StudioDialog::managePads(std::optional<StudioHole> selected) {
     QDialog dialog(this);
     dialog.setWindowTitle(QStringLiteral("焊盘模板 · 当前窗口"));
@@ -106,6 +179,11 @@ bool StudioDialog::managePads(std::optional<StudioHole> selected) {
         auto* erase = button("legacyPadErase",QStringLiteral("移除"));
         auto* write = button("legacyPadSave",QStringLiteral("另存 PAD"));
         layout->addRow(actions);
+        actions=new QHBoxLayout;
+        auto* create=button("legacyPadNew",QStringLiteral("新建定义…"));
+        auto* edit=button("legacyPadEdit",QStringLiteral("编辑选中…"));
+        auto* clear=button("legacyPadClear",QStringLiteral("清空临时表…"));
+        layout->addRow(actions);
         auto* source = new QLabel(&sheet);
         source->setTextFormat(Qt::PlainText);
         source->setWordWrap(true);
@@ -129,11 +207,12 @@ bool StudioDialog::managePads(std::optional<StudioHole> selected) {
         take->setObjectName(QStringLiteral("legacyPadTake"));
         layout->addRow(take);
         LegacyPadTable table;
-        const QStringList kinds{QString(),QStringLiteral("圆形"),QStringLiteral("矩形"),QStringLiteral("八角"),
-            QStringLiteral("圆角矩形"),QStringLiteral("十字定位"),QStringLiteral("莫尔定位")};
         const auto update = [&] {
             const auto index = list->currentRow();
             const bool valid = index >= 0 && index < table.entries().size();
+            edit->setEnabled(valid);
+            create->setEnabled(table.entries().size()<128);
+            clear->setEnabled(!table.entries().isEmpty());
             erase->setEnabled(valid);
             write->setEnabled(!table.entries().isEmpty());
             take->setEnabled(false);
@@ -160,6 +239,26 @@ bool StudioDialog::managePads(std::optional<StudioHole> selected) {
             if (!reason.isEmpty()) { info->setText(reason); return; }
             redraw();
             list->setCurrentRow(list->count()-1);
+        });
+        for (auto* b : {create,edit}) connect(b,&QPushButton::clicked,&sheet,[&,b] {
+            const auto index=b==create ? -1 : list->currentRow();
+            if (b==edit && index<0) return;
+            if (!editPadType(&sheet,table,index)) return;
+            redraw();
+            list->setCurrentRow(index<0 ? list->count()-1 : index);
+        });
+        connect(clear,&QPushButton::clicked,&sheet,[&] {
+            QMessageBox prompt(QMessageBox::Question,QStringLiteral("清空临时表"),
+                QStringLiteral("移除临时表中的 %1 项定义？磁盘文件和当前模板集不变。").arg(list->count()),
+                QMessageBox::Yes|QMessageBox::Cancel,&sheet);
+            prompt.setDefaultButton(QMessageBox::Cancel);
+            prompt.button(QMessageBox::Yes)->setText(QStringLiteral("清空临时表"));
+            prompt.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+            if (prompt.exec()!=QMessageBox::Yes) return;
+            table={};
+            source->clear();
+            sheet.setWindowTitle(QStringLiteral("PADMACROFILE · 临时副本"));
+            redraw();
         });
         connect(erase,&QPushButton::clicked,&sheet,[&] { table.remove(list->currentRow()); redraw(); });
         const auto mask = QStringLiteral("原式焊盘模板 (*.pad *.PAD)");
