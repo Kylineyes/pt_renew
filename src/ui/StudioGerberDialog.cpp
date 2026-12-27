@@ -20,6 +20,7 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QWheelEvent>
+#include <cmath>
 
 namespace pt {
 namespace {
@@ -29,6 +30,7 @@ public:
     GerberPlot plot;
     int highlight = 0;
     int selected = -1;
+    double gridMm=0;
     void fit() { zoom = 1; offset = {}; update(); }
     void scaleBy(double factor, QPointF point) {
         const auto next = qBound(0.125,zoom*factor,64.0);
@@ -49,6 +51,19 @@ protected:
         painter.scale(scale,-scale);
         painter.translate(-plot.bounds.center());
         const auto visible = painter.transform().inverted().mapRect(QRectF(rect()));
+        if (gridMm>0 && gridMm*scale>=8) {
+            const auto x0=std::ceil(visible.left()/gridMm);
+            const auto y0=std::ceil(visible.top()/gridMm);
+            painter.setPen(QPen(QColor(54,71,86),0));
+            for (int n=0; n<=width()/8+1; ++n) {
+                const auto x=(x0+n)*gridMm;
+                painter.drawLine(QLineF(x,visible.top(),x,visible.bottom()));
+            }
+            for (int n=0; n<=height()/8+1; ++n) {
+                const auto y=(y0+n)*gridMm;
+                painter.drawLine(QLineF(visible.left(),y,visible.right(),y));
+            }
+        }
         for (const auto& mark : plot.marks) {
             if (!visible.intersects(mark.area.boundingRect())) continue;
             const auto color = !highlight ? QColor(225,173,77) : mark.aperture == highlight ? QColor(95,255,172) : QColor(97,103,111);
@@ -91,7 +106,8 @@ class PlotEditor final : public QDialog {
     PlotCanvas* canvas=new PlotCanvas(this);
     QListWidget* rows=new QListWidget(this);
     QLabel* status=new QLabel(this);
-    QPushButton *undo, *redo, *save, *formatted, *modify, *remove;
+    QDoubleSpinBox* snapStep=new QDoubleSpinBox(this);
+    QPushButton *undo, *redo, *save, *formatted, *modify, *remove, *origin;
     QList<QList<PlotOperation>> past, future;
     QByteArray bytes, saved;
     const QList<PlotOperation>& operations() const { return canvas->plot.operations; }
@@ -110,6 +126,7 @@ class PlotEditor final : public QDialog {
         undo->setEnabled(!past.isEmpty());
         redo->setEnabled(!future.isEmpty());
         modify->setEnabled(n!=0);
+        origin->setEnabled(n!=0);
         remove->setEnabled(n!=0);
         save->setEnabled(!bytes.isEmpty());
         formatted->setEnabled(!bytes.isEmpty());
@@ -194,8 +211,24 @@ class PlotEditor final : public QDialog {
         form->addWidget(ok,6,1);
         auto* cancel=new QPushButton(QStringLiteral("取消"),&detail);
         form->addWidget(cancel,6,2);
+        const auto step=qRound64(snapStep->value()*1e6);
+        auto* align=new QPushButton(QStringLiteral("坐标吸附到 %1 网格").arg(snapStep->text()),&detail);
+        align->setObjectName(QStringLiteral("plotSnapNow"));
+        align->setVisible(step>0);
+        form->addWidget(align,6,0);
+        connect(align,&QPushButton::clicked,&detail,[&] {
+            for (auto* fieldBox : {x,y,endX,endY}) {
+                if (!fieldBox) continue;
+                const auto v=GerberPlot::snap(qRound64(fieldBox->value()*1e6),step);
+                if (qAbs(v)>=10000000000LL) { error->setText(QStringLiteral("吸附结果超出范围，未修改坐标。")); return; }
+            }
+            for (auto* fieldBox : {x,y,endX,endY}) if (fieldBox)
+                fieldBox->setValue(double(GerberPlot::snap(qRound64(fieldBox->value()*1e6),step))/1e6);
+            error->setText(QStringLiteral("已吸附，请核对坐标再应用。"));
+        });
         const auto updateBatch=[&] {
             const bool single=!batch->isChecked();
+            align->setEnabled(single);
             for (auto* fieldBox : {x,y,endX,endY}) if (fieldBox) fieldBox->setEnabled(single);
             clear->setEnabled(single);
             ok->setEnabled(single || tool->currentData().toInt()!=op.aperture);
@@ -359,7 +392,37 @@ public:
         });
         formatted=button("plotFormat",QStringLiteral("按格式另存…"),[this] { saveWithFormat(); });
         button("plotBack",QStringLiteral("返回原图"),[this] { reject(); });
+        auto* grid=new QHBoxLayout;
+        auto* visible=new QDoubleSpinBox(this);
+        visible->setObjectName(QStringLiteral("plotGrid"));
+        snapStep->setObjectName(QStringLiteral("plotSnapStep"));
+        for (auto* spin : {visible,snapStep}) {
+            spin->setDecimals(6);
+            spin->setRange(0,9999);
+            spin->setSpecialValueText(QStringLiteral("关闭"));
+            spin->setSingleStep(source.metric ? 0.1 : 0.01);
+            spin->setSuffix(source.metric ? QStringLiteral(" mm") : QStringLiteral(" in"));
+        }
+        grid->addWidget(new QLabel(QStringLiteral("显示网格（过密隐藏）")));
+        grid->addWidget(visible);
+        grid->addWidget(new QLabel(QStringLiteral("坐标吸附步长")));
+        grid->addWidget(snapStep);
+        origin=new QPushButton(QStringLiteral("中心线左下移至原点"),this);
+        origin->setAutoDefault(false);
+        origin->setObjectName(QStringLiteral("plotOrigin"));
+        grid->addWidget(origin);
+        form->addLayout(grid);
+        connect(visible,&QDoubleSpinBox::valueChanged,this,[this](double step) {
+            canvas->gridMm=step*(source.metric ? 1.0 : 25.4);
+            canvas->update();
+        });
+        connect(origin,&QPushButton::clicked,this,[this] {
+            const auto next=canvas->plot.atOrigin();
+            if (next==operations()) { status->setText(QStringLiteral("中心线左下界已在原点。")); return; }
+            if (apply(next,qMax(0,rows->currentRow()))) status->setText(QStringLiteral("已整体移至中心线原点，光圈边缘可延伸至负坐标。可撤销。"));
+        });
         auto* body=new QHBoxLayout;
+        canvas->setObjectName(QStringLiteral("plotEditCanvas"));
         canvas->setMinimumSize(410,340);
         rows->setMinimumWidth(380);
         rows->setObjectName(QStringLiteral("plotObjects"));

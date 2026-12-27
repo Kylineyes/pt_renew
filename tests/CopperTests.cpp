@@ -575,6 +575,29 @@ private slots:
         QCOMPARE(result.tools.value(10).lines,1);
         QVERIFY(result.operations.sliced(4)==plot.operations.sliced(4));
     }
+    void gerberGridAndOrigin() {
+        using Plot=pt::GerberPlot;
+        QCOMPARE(Plot::snap(-25,10),-30);
+        QCOMPARE(Plot::snap(25,10),30);
+        QCOMPARE(Plot::snap(-24,10),-20);
+        QCOMPARE(Plot::snap(8,3),9);
+        QCOMPARE(Plot::snap(-1001,0),-1001);
+        const auto p=Plot::parse("%FSLAX24Y24*%\n%MOIN*%\n%ADD10C,0.5*%\n%LPD*%\nD10*\nX20000Y30000D03*\n"
+            "X40000Y-20000D02*\nX30000Y-30000D01*\nG75*\nG03*\nX-10000Y10000I-40000J0D01*\nM02*\n");
+        QVERIFY2(p.error.isEmpty(),qPrintable(p.error));
+        auto next=p.atOrigin();
+        QCOMPARE(next[0].x,3000000); QCOMPARE(next[0].y,6000000);
+        QCOMPARE(next[1].endY,0); QCOMPARE(next[2].endX,0); QCOMPARE(next[2].i,-4000000);
+        QByteArray bytes;
+        const auto moved=p.rebuild(next,&bytes);
+        QVERIFY2(moved.error.isEmpty(),qPrintable(moved.error));
+        QVERIFY(moved.atOrigin()==next);
+        QCOMPARE(moved.lightOn,p.lightOn);
+        QCOMPARE(moved.lightOff,p.lightOff);
+        const auto wide=Plot::parse("%FSLAX41Y41*%\n%MOMM*%\n%ADD10C,1*%\n%LPD*%\nD10*\nX-60000Y0D03*\nX60000Y0D03*\nM02*\n");
+        QVERIFY(wide.error.isEmpty());
+        QVERIFY(!wide.rebuild(wide.atOrigin(),&bytes).error.isEmpty() && bytes.isEmpty());
+    }
     void readGerberArtwork() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({300,600},{1200,600},24,1));

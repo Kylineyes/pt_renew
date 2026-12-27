@@ -37,6 +37,8 @@ struct GerberPlot {
     QList<PlotMark> marks;
     QList<PlotOperation> operations;
     QList<int> matchingOperations(int index) const;
+    QList<PlotOperation> atOrigin() const;
+    static qint64 snap(qint64 value, qint64 step);
     QByteArray definitions;
     GerberPlot rebuild(const QList<PlotOperation>& operations, QByteArray* output, PlotFormat format={}) const;
     QRectF bounds;
