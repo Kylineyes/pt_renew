@@ -40,4 +40,12 @@ struct GerberPlot {
     QString error;
     static GerberPlot parse(const QByteArray& bytes);
 };
+enum class PlotBlockAction { Move, Copy, InsideDelete, OutsideDelete, Write, Read };
+struct PlotBlock {
+    QList<PlotOperation> operations;
+    int affected=0, crossing=0, clears=0;
+    QString error;
+};
+PlotBlock preparePlotBlock(const GerberPlot& source, const GerberPlot& working, PlotBlockAction action,
+                           QRectF regionMm, qint64 dx, qint64 dy, const GerberPlot* imported=nullptr);
 }

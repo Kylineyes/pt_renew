@@ -481,6 +481,39 @@ private slots:
         bad=edits; bad[2].x++; reject(bad);
         bad=edits; bad[2].aperture=999; reject(bad);
     }
+    void gerberBlockActions() {
+        using Action=pt::PlotBlockAction;
+        const QByteArray data="%FSLAX24Y24*%\n%MOMM*%\n%ADD12C,1*%\n%LPD*%\nD12*\n"
+            "X20000Y20000D03*\nX50000Y20000D02*\nX90000Y20000D01*\n%LPC*%\nX140000Y20000D03*\nM02*\n";
+        const auto plot=pt::GerberPlot::parse(data);
+        QVERIFY(plot.error.isEmpty());
+        const QRectF box(1.5,1.5,5,1);
+        const auto block=[&](Action action, qint64 dx=0, const pt::GerberPlot* imported=nullptr) {
+            return pt::preparePlotBlock(plot,plot,action,box,dx,0,imported);
+        };
+        const auto moved=block(Action::Move,-4000000);
+        QCOMPARE(moved.affected,1); QCOMPARE(moved.crossing,1); QCOMPARE(moved.operations[0].x,-2000000);
+        QVERIFY(moved.operations[1]==plot.operations[1]);
+        const auto duplicate=block(Action::Copy,1000000);
+        QCOMPARE(duplicate.operations.size(),4); QCOMPARE(duplicate.operations.last().x,3000000);
+        const auto trim=block(Action::OutsideDelete);
+        QCOMPARE(trim.clears,1); QCOMPARE(trim.operations.size(),2); QVERIFY(trim.operations[1]==plot.operations[1]);
+        const auto hole=block(Action::InsideDelete);
+        QCOMPARE(hole.operations.size(),2); QVERIFY(hole.operations[0]==plot.operations[1]);
+        QByteArray bytes;
+        const auto selected=plot.rebuild(block(Action::Write).operations,&bytes);
+        QCOMPARE(selected.operations.size(),1);
+        const auto merged=block(Action::Read,1000000,&selected);
+        QVERIFY(merged.operations==duplicate.operations);
+        QVERIFY(!block(Action::Copy).error.isEmpty());
+        QVERIFY(!block(Action::Move,9999000000LL).error.isEmpty());
+        QVERIFY(!block(Action::Read).error.isEmpty());
+        const auto conflict=pt::GerberPlot::parse(QByteArray(data).replace("C,1","C,2"));
+        const auto inch=pt::GerberPlot::parse(QByteArray(data).replace("MOMM","MOIN"));
+        QVERIFY(!block(Action::Read,0,&conflict).error.isEmpty());
+        QVERIFY(!block(Action::Read,0,&inch).error.isEmpty());
+        QCOMPARE(plot.operations.first().x,2000000);
+    }
     void readGerberArtwork() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({300,600},{1200,600},24,1));

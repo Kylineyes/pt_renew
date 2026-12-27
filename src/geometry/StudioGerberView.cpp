@@ -199,4 +199,54 @@ GerberPlot GerberPlot::rebuild(const QList<PlotOperation>& edits, QByteArray* ou
     *output=std::move(data);
     return result;
 }
+
+PlotBlock preparePlotBlock(const GerberPlot& source, const GerberPlot& working, PlotBlockAction action,
+                           QRectF regionMm, qint64 dx, qint64 dy, const GerberPlot* imported) {
+    using Action=PlotBlockAction;
+    const auto reject=[](const QString& reason) { PlotBlock r; r.error=reason; return r; };
+    const bool read=action==Action::Read, append=action==Action::Copy || read;
+    if (!source.error.isEmpty() || !working.error.isEmpty() || working.operations.size()!=working.marks.size())
+        return reject(QStringLiteral("当前光绘副本不可用。"));
+    if (read) {
+        if (!imported || imported->operations.isEmpty() || !imported->error.isEmpty()) return reject(QStringLiteral("请先读入有效光绘块。"));
+        if (imported->metric!=source.metric) return reject(QStringLiteral("光绘块必须使用相同的源单位。"));
+    } else if (!regionMm.isValid()) return reject(QStringLiteral("右界须大于左界，上界须大于下界。"));
+    if ((action==Action::Move || action==Action::Copy) && !dx && !dy)
+        return reject(QStringLiteral("移动或复制需要非零偏移。"));
+    if (dx<=-20000000000LL || dx>=20000000000LL || dy<=-20000000000LL || dy>=20000000000LL)
+        return reject(QStringLiteral("偏移超限。"));
+    PlotBlock result;
+    if (append) result.operations=working.operations;
+    const auto& input=read ? *imported : working;
+    const auto region=regionMm.adjusted(-1e-9,-1e-9,1e-9,1e-9);
+    for (qsizetype n=0; n<input.operations.size(); ++n) {
+        auto op=input.operations[n];
+        if (read) {
+            const auto a=source.tools.constFind(op.aperture), b=input.tools.constFind(op.aperture);
+            if (a==source.tools.cend() || b==input.tools.cend() || a->shape!=b->shape || a->width!=b->width || a->height!=b->height)
+                return reject(QStringLiteral("D%1 光圈缺失或尺寸、形状冲突。未插入。").arg(op.aperture));
+        } else {
+            const auto bounds=input.marks[n].area.boundingRect();
+            const bool inside=region.contains(bounds), outside=!region.intersects(bounds);
+            if (!inside && !outside) ++result.crossing;
+            if (!(action==Action::OutsideDelete ? outside : inside)) {
+                if (!append && action!=Action::Write) result.operations.append(op);
+                continue;
+            }
+        }
+        ++result.affected;
+        if (!op.dark) ++result.clears;
+        if (action==Action::InsideDelete || action==Action::OutsideDelete) continue;
+        if (action!=Action::Write) {
+            const auto fits=[](qint64 n,qint64 delta) { return n>-10000000000LL-delta && n<10000000000LL-delta; };
+            if (!fits(op.x,dx) || !fits(op.endX,dx) || !fits(op.y,dy) || !fits(op.endY,dy))
+                return reject(QStringLiteral("偏移后存在超出光绘坐标范围的图元。"));
+            op.x+=dx; op.endX+=dx; op.y+=dy; op.endY+=dy;
+        }
+        result.operations.append(op);
+    }
+    if (!result.affected) return reject(QStringLiteral("没有符合范围的完整图元。"));
+    if (result.operations.size()>3000) return reject(QStringLiteral("结果超过 3000 个图元。"));
+    return result;
+}
 }
