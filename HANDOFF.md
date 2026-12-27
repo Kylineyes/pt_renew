@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.115 [图层配色](docs/usage.md#主画布图层配色) `115a`。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
+[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.116 [联合排件重布](docs/usage.md#已接线元件联合排件与重布) `116b`。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
 
 <a id="plan"></a>
 

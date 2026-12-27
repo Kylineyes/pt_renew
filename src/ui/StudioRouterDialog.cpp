@@ -284,7 +284,7 @@ void StudioDialog::improvePlacement() {
     auto* mode = new QComboBox(&dialog);
     mode->setObjectName(QStringLiteral("placementMode"));
     mode->addItems({QStringLiteral("按网表交换位置"),QStringLiteral("全部未锁定元件对齐网格"),QStringLiteral("按网表搜索网格空位"),
-                    QStringLiteral("按网表搜索空位并试转四个方向")});
+                    QStringLiteral("按网表搜索空位并试转四个方向"),QStringLiteral("全板拆线、试转排件并重新布线")});
     mode->setCurrentIndex(net ? 0 : 1);
     form->addRow(QStringLiteral("方式"),mode);
     auto* grid = new QSpinBox(&dialog);
@@ -298,6 +298,10 @@ void StudioDialog::improvePlacement() {
     gap->setRange(1,1000);
     gap->setValue(50);
     form->addRow(QStringLiteral("外框最小间距 (mil)"),gap);
+    auto* warning=new QLabel(QStringLiteral("将拆除全板信号线和换层孔，按原有层和统一线宽重新布线。\n请锁定方向敏感元件。不要用于调长、屏蔽、并联、散热或内平面设计。"),&dialog);
+    warning->setObjectName(QStringLiteral("jointWarning"));
+    form->addRow(warning);
+    form->setRowVisible(warning,false);
     auto* view = new BoardCanvas(&dialog);
     view->setMinimumSize(580,300);
     view->setDocument(board);
@@ -306,7 +310,13 @@ void StudioDialog::improvePlacement() {
     notice->setTextFormat(Qt::PlainText);
     notice->setObjectName(QStringLiteral("placementScore"));
     notice->setWordWrap(true);
+    notice->setMinimumHeight(notice->fontMetrics().lineSpacing()*3);
     form->addRow(notice);
+    auto* consent=new QCheckBox(QStringLiteral("已核对新位置、方向及重布结果，同意替换全板原线路"),&dialog);
+    consent->setObjectName(QStringLiteral("jointConsent"));
+    form->addRow(consent);
+    form->setRowVisible(consent,false);
+    consent->setEnabled(false);
     auto* row = new QHBoxLayout;
     auto* preview = new QPushButton(QStringLiteral("计算候选"),&dialog);
     auto* apply = new QPushButton(QStringLiteral("整批移动"),&dialog);
@@ -318,19 +328,35 @@ void StudioDialog::improvePlacement() {
     form->addRow(row);
     const auto current = [&] { return m_netBoard == board && board->workingRevision == m_session.revision()
         && net == m_network->activeFor(board.get()); };
-    QFutureWatcher<PlacementPlan> watcher;
+    struct Candidates { PlacementPlan placement; RouteOptimization joint; };
+    const auto spacing=m_spacing;
+    QFutureWatcher<Candidates> watcher;
     PlacementPlan result;
+    RouteOptimization joint;
     int requestedGap = 0, requestedGrid = 0, requestedMode = -1;
     const auto invalidate = [&] {
         apply->setEnabled(false);
         result = {};
         view->setDocument(board);
         grid->setEnabled(mode->currentIndex()!=0);
-        if (mode->currentIndex()==3) notice->setText(QStringLiteral("按 0°、90°、180°、270° 试转并搜索空位，不翻面。请先锁定对方向有要求的元件。"));
+        joint={};
+        const bool replace=mode->currentIndex()==4;
+        consent->setChecked(false);
+        consent->setEnabled(false);
+        form->setRowVisible(warning,replace);
+        form->setRowVisible(consent,replace);
+        apply->setText(replace ? QStringLiteral("确认全板排件并替换线路") : QStringLiteral("整批移动"));
+        apply->setAutoDefault(false);
+        cancel->setDefault(true);
+        if (replace) notice->setText(QStringLiteral("网格 25–500 mil。仅接受全板检查通过、走线缩短且过孔不增加的候选。"));
+        else if (mode->currentIndex()==3) notice->setText(QStringLiteral("按 0°、90°、180°、270° 试转并搜索空位，不翻面。请先锁定对方向有要求的元件。"));
         else if (mode->currentIndex()==2) notice->setText(QStringLiteral("按外框固定可能已接线的元件，避让所有自由图元。最多八轮，只接受缩短估算长度的移动，不旋转或拖线。"));
         else notice->setText(mode->currentIndex() ? QStringLiteral("按板图原点对齐各元件锚点；半格向坐标增大方向取整。请计算候选。")
                                             : QStringLiteral("按引脚外框宽高之和估算，非实际布线长度。请计算候选。"));
     };
+    connect(consent,&QCheckBox::toggled,&dialog,[&](bool checked) {
+        apply->setEnabled(checked && consent->isEnabled() && mode->currentIndex()==4 && joint.preview());
+    });
     connect(gap,&QSpinBox::valueChanged,&dialog,invalidate);
     connect(grid,&QSpinBox::valueChanged,&dialog,invalidate);
     connect(mode,&QComboBox::currentIndexChanged,&dialog,invalidate);
@@ -340,25 +366,41 @@ void StudioDialog::improvePlacement() {
         requestedGap = gap->value();
         requestedGrid = gridValue();
         requestedMode=mode->currentIndex();
+        if (requestedMode==4) invalidate();
         if (requestedMode!=1 && !net) { notice->setText(QStringLiteral("按网表优化需要先载入网表。")); return; }
+        if (requestedMode==4 && !m_stackProfile.isEmpty()) {
+            notice->setText(QStringLiteral("已有内平面定义，不能按普通信号线整板重布。"));
+            return;
+        }
         preview->setEnabled(false);
         apply->setEnabled(false);
         gap->setEnabled(false);
         mode->setEnabled(false);
         grid->setEnabled(false);
         notice->setText(QStringLiteral("正在比较候选位置…"));
-        watcher.setFuture(QtConcurrent::run([session=m_session,net,requestedGap,requestedGrid,requestedMode] {
-            return requestedMode==1 ? alignPlacement(session,requestedGrid,requestedGap)
-                                    : optimizePlacement(session,*net,requestedGap,requestedGrid,requestedMode==3);
+        watcher.setFuture(QtConcurrent::run([session=m_session,net,requestedGap,requestedGrid,requestedMode,spacing] {
+            Candidates plans;
+            if (requestedMode==4) plans.joint=RouteOptimization::relayout(session,*net,requestedGap,requestedGrid,spacing);
+            else plans.placement=requestedMode==1 ? alignPlacement(session,requestedGrid,requestedGap)
+                                                : optimizePlacement(session,*net,requestedGap,requestedGrid,requestedMode==3);
+            return plans;
         }));
     });
-    connect(&watcher,&QFutureWatcher<PlacementPlan>::finished,&dialog,[&] {
+    connect(&watcher,&QFutureWatcher<Candidates>::finished,&dialog,[&] {
         if (!current() || requestedGap != gap->value() || requestedGrid != gridValue() || requestedMode!=mode->currentIndex()) { dialog.reject(); return; }
         gap->setEnabled(true);
         mode->setEnabled(true);
         grid->setEnabled(requestedGrid != 0);
         preview->setEnabled(true);
-        result = watcher.result();
+        if (requestedMode==4) {
+            if (!m_stackProfile.isEmpty() || spacing.gaps!=m_spacing.gaps) { dialog.reject(); return; }
+            joint=watcher.result().joint;
+            view->setDocument(joint.preview() ? joint.preview() : board);
+            notice->setText(joint.preview() ? joint.report().join('\n') : joint.error());
+            consent->setEnabled(bool(joint.preview()));
+            return;
+        }
+        result = watcher.result().placement;
         view->setDocument(result.preview ? result.preview : board);
         if (!result.preview) { notice->setText(result.error); return; }
         QStringList changed;
@@ -384,9 +426,18 @@ void StudioDialog::improvePlacement() {
     });
     connect(apply,&QPushButton::clicked,&dialog,&QDialog::accept);
     connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
-    if (dialog.exec() != QDialog::Accepted || !result.preview || !current() || requestedGap != gap->value()
+    if (dialog.exec() != QDialog::Accepted || !current() || requestedGap != gap->value()
         || requestedGrid != gridValue() || requestedMode!=mode->currentIndex()) return;
     QString error;
+    if (requestedMode==4) {
+        if (!net || !joint.preview() || !consent->isChecked() || !consent->isEnabled()
+            || !m_stackProfile.isEmpty() || spacing.gaps!=m_spacing.gaps) return;
+        if (!joint.apply(m_session,*net,&error)) { m_status->setText(error); return; }
+        m_start.reset();
+        refresh();
+        return;
+    }
+    if (!result.preview) return;
     auto candidate=m_session;
     if (!candidate.repositionParts(board->workingRevision,result.targets,requestedGap,&error,result.turns)) { m_status->setText(error); return; }
     if (candidate.document().encode()!=result.preview->sourceBytes) {
