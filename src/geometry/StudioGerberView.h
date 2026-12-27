@@ -25,13 +25,19 @@ struct PlotOperation {
     qint64 x, y, endX, endY, i=0, j=0;
     bool operator==(const PlotOperation& other) const;
 };
+enum class PlotZeros { Leading, Trailing, Fixed };
+struct PlotFormat {
+    int integers=4, decimals=6;
+    PlotZeros zeros=PlotZeros::Leading;
+    bool incremental=false, useG54=false, omitStationary=false, changeUnit=false, crlf=true;
+};
 struct GerberPlot {
     static constexpr int maxBytes = 4*1024*1024;
     QMap<int,PlotTool> tools;
     QList<PlotMark> marks;
     QList<PlotOperation> operations;
     QByteArray definitions;
-    GerberPlot rebuild(const QList<PlotOperation>& operations, QByteArray* output) const;
+    GerberPlot rebuild(const QList<PlotOperation>& operations, QByteArray* output, PlotFormat format={}) const;
     QRectF bounds;
     bool metric = true;
     bool incremental = false, trailing = false;
