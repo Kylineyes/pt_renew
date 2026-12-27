@@ -66,7 +66,7 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,
                             const CopperAnalysisLimits& limits={});
 struct CopperOwnership {
     QString error;
-    QMap<qsizetype,qsizetype> padGroups, viaGroups;
+    QMap<qsizetype,qsizetype> padGroups, viaGroups, trackGroups;
     QMap<std::pair<PrimitiveKind,qsizetype>,qsizetype> owners;
     qsizetype owner(PrimitiveId id) const { return owners.value({id.kind,id.index},-1); }
 };

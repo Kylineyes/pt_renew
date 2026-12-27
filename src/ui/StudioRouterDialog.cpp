@@ -350,6 +350,31 @@ void StudioDialog::autoRoute(bool reroute) {
     auto* fewerVias = new QCheckBox(QStringLiteral("优先减少新增过孔（逐条飞线，可增加线长和搜索时间）"), &dialog);
     fewerVias->setObjectName(QStringLiteral("routeFewerVias"));
     form->addRow(fewerVias);
+    auto* multipass=new QCheckBox(QStringLiteral("分轮寻路（按顺序处理剩余连接，迷宫和任意节点优先少孔）"),&dialog);
+    multipass->setObjectName(QStringLiteral("routeMultipass"));
+    form->addRow(multipass);
+    auto* stages=new QWidget(&dialog);
+    auto* passes=new QGridLayout(stages);
+    passes->setContentsMargins(0,0,0,0);
+    auto* pre=new QCheckBox(QStringLiteral("预布处理：利用明确同网的已有线端点"),stages);
+    pre->setChecked(true);
+    pre->setObjectName(QStringLiteral("routePre"));
+    passes->addWidget(pre,0,0,1,3);
+    const auto ordered=routingPasses();
+    QList<QCheckBox*> choices;
+    for (int i=0; i<ordered.size(); ++i) {
+        auto* choice=new QCheckBox(routePassName(ordered[i]),stages);
+        choice->setObjectName(QStringLiteral("routePass%1").arg(i));
+        choice->setChecked(true);
+        choices.append(choice);
+        passes->addWidget(choice,1+i/3,i%3);
+    }
+    auto* progress=new QListWidget(stages);
+    progress->setObjectName(QStringLiteral("routePassReport"));
+    progress->setMaximumHeight(88);
+    passes->addWidget(progress,4,0,1,3);
+    form->addRow(stages);
+    stages->hide();
     auto* notice = new QLabel(QStringLiteral("采用当前线宽、过孔参数、飞线偏好和间距规则。已布铜及禁布区作为障碍。\n限 30 万网格状态和搜索预算。不会拆除既有线，不代表生产检查。"),&dialog);
     if (reroute) notice->setText(QStringLiteral("仅在副本中拆除目标网的明确走线和换层孔，按当前尺寸重新寻路。\n可能改变层、线宽、孔位和长度。预览成功后须确认替换，取消不改原板。"));
     notice->setWordWrap(true); notice->setTextFormat(Qt::PlainText); notice->setObjectName(QStringLiteral("routeNotice"));
@@ -378,9 +403,20 @@ void StudioDialog::autoRoute(bool reroute) {
         apply->setEnabled(false);
         result = {};
         preview->setDocument(board);
+        progress->clear();
         notice->setText(QStringLiteral("参数已变化，请重新计算。"));
     };
-    const auto current = [&] { return m_netBoard == board && m_network->activeFor(board.get()) == net && m_wires == wires; };
+    const auto current = [&] { return m_netBoard == board && m_network->activeFor(board.get()) == net && m_wires == wires
+        && board && board->workingRevision==m_session.revision(); };
+    connect(multipass,&QCheckBox::toggled,&dialog,[&](bool checked) {
+        clear();
+        stages->setVisible(checked);
+        fewerVias->setEnabled(!checked);
+        preview->setMinimumHeight(checked ? 210 : 320);
+        dialog.adjustSize();
+    });
+    for (auto* choice : choices) connect(choice,&QCheckBox::toggled,&dialog,clear);
+    connect(pre,&QCheckBox::toggled,&dialog,clear);
     for (auto* combo : {scope,mode}) connect(combo,&QComboBox::currentIndexChanged,&dialog,clear);
     for (auto* choice : directions) connect(choice,&QComboBox::currentIndexChanged,&dialog,clear);
     connect(fewerVias,&QCheckBox::toggled,&dialog,clear);
@@ -400,6 +436,13 @@ void StudioDialog::autoRoute(bool reroute) {
             }
             if (options.layers.isEmpty()) { notice->setText(QStringLiteral("至少启用一个信号层。")); return; }
         }
+        if (multipass->isChecked()) {
+            options.processPreRoutes=pre->isChecked();
+            for (int i=0; i<ordered.size(); ++i) if (choices[i]->isChecked()) options.passes.append(ordered[i]);
+            if (options.passes.isEmpty()) { notice->setText(QStringLiteral("至少选择一个寻路轮次。")); return; }
+        }
+        stages->setEnabled(false);
+        multipass->setEnabled(false);
         custom->setEnabled(false);
         fewerVias->setEnabled(false);
         options.width = m_trackWidth->value();
@@ -425,7 +468,11 @@ void StudioDialog::autoRoute(bool reroute) {
         if (!current()) { dialog.reject(); return; }
         result=watcher.result();
         custom->setEnabled(true);
-        fewerVias->setEnabled(true);
+        stages->setEnabled(true);
+        multipass->setEnabled(true);
+        fewerVias->setEnabled(!multipass->isChecked());
+        progress->addItems(result.passReport);
+        progress->scrollToBottom();
         calculate->setEnabled(true); grid->setEnabled(true); mode->setEnabled(true); scope->setEnabled(true);
         if (!result.preview) { notice->setText(result.error); return; }
         preview->setDocument(result.preview);

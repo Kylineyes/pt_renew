@@ -348,6 +348,7 @@ CopperAnalysis analyzeCopperImpl(const BoardDocument& board, const Netlist& netl
                 ownership->owners.insert(key,net);
                 if (id.kind == PrimitiveKind::Pad) ownership->padGroups.insert(id.index,root);
                 if (id.kind == PrimitiveKind::Via) ownership->viaGroups.insert(id.index,root);
+                if (id.kind == PrimitiveKind::Track) ownership->trackGroups.insert(id.index,root);
             }
             return {};
         };
@@ -448,7 +449,7 @@ CopperOwnership copperOwnership(const BoardDocument& board, const Netlist& netli
     if (report) *report = analysis;
     if (!analysis.coverageComplete || analysis.limitReached)
         result.error = QStringLiteral("铜分析不完整：") + analysis.coverageIssues.value(0).reason;
-    if (!result.error.isEmpty()) { result.owners.clear(); result.padGroups.clear(); result.viaGroups.clear(); }
+    if (!result.error.isEmpty()) { result.owners.clear(); result.padGroups.clear(); result.viaGroups.clear(); result.trackGroups.clear(); }
     return result;
 }
 
