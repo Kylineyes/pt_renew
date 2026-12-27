@@ -7,12 +7,30 @@
 
 namespace pt {
 namespace {
-// 只接受纯节点声明。显示名、文件路径或摘要相同都不能替代节点与冻结输入的逐项核对。
-bool frozenNodes(const Netlist& network) {
-    if (network.embedded || !network.components.isEmpty()) return false;
+// 外部声明既要匹配冻结字节，也要与本次受检的板上实例一致。
+bool frozenNetwork(const Netlist& network,const BoardDocument& board) {
+    if (network.embedded) return false;
     const auto read = LegacyNetlistReader::parse(network.sourceBytes, network.filePath);
-    if (!read.succeeded() || !read.netlist->components.isEmpty() || read.netlist->sha256 != network.sha256
+    if (!read.succeeded() || read.netlist->components.size()!=network.components.size() || read.netlist->sha256 != network.sha256
         || read.netlist->nets.size() != network.nets.size()) return false;
+    if (!network.components.isEmpty()) {
+        if (network.components.size()!=board.components.size()) return false;
+        QHash<QString,qsizetype> remaining;
+        for (qsizetype i=0; i<board.components.size(); ++i) remaining.insert(board.components[i].designator,i);
+        for (qsizetype i=0; i<network.components.size(); ++i) {
+            const auto& part=network.components[i];
+            const auto& frozen=read.netlist->components[i];
+            if (part.designator!=frozen.designator || part.footprint!=frozen.footprint || part.comment!=frozen.comment
+                || part.additionalFields!=frozen.additionalFields || part.sourceLine!=frozen.sourceLine) return false;
+            for (const auto& extra : part.additionalFields) if (!extra.isEmpty()) return false;
+            const auto it=remaining.find(part.designator);
+            if (it==remaining.end()) return false;
+            const auto& instance=board.components[it.value()];
+            if (instance.footprint!=part.footprint || instance.comment!=part.comment) return false;
+            remaining.erase(it);
+        }
+        if (!remaining.isEmpty()) return false;
+    }
     for (qsizetype i = 0; i < network.nets.size(); ++i) {
         const auto& net = network.nets[i];
         const auto& source = read.netlist->nets[i];
@@ -118,8 +136,8 @@ QString ComponentMovePreflight::editingRestriction(const BoardEditSession& sessi
         return QStringLiteral("仅允许编辑来自无 NETDEF 的 PCB 工作副本中的元件。");
     if (original->sourceBytes.size() > 2*1024*1024 || original->pads.size()+original->tracks.size() > 512)
         return QStringLiteral("直接编辑限 2 MiB、焊盘和走线合计不超过 512。");
-    if (!network || network->sourceBytes.size() > 1024*1024 || !frozenNodes(*network))
-        return QStringLiteral("需要与输入一致、仅含节点声明的外部 NET（最多 1 MiB）。");
+    if (!network || network->sourceBytes.size() > 1024*1024 || !frozenNetwork(*network,*current))
+        return QStringLiteral("需要冻结外部 NET（最多 1 MiB）。若含元件声明，必须完整匹配位号、封装和备注，不得有非空附加字段。");
     if (session.m_componentMoves != session.m_position)
         return QStringLiteral("请先另存并重开走线修改，不能与元件编辑混用。");
     for (size_t i = 0; i < session.m_position; ++i) {
@@ -194,7 +212,7 @@ ComponentMovePreflight::Preview::verifyLayout(const CopperAnalysisLimits& limits
         return report;
     };
     if (!m_position || !m_checkedTurns) return fail(QStringLiteral("没有已接受的试摆步骤。"));
-    if (!m_network || m_network->sha256 != m_networkDigest || !frozenNodes(*m_network))
+    if (!m_network || !m_current || m_network->sha256 != m_networkDigest || !frozenNetwork(*m_network,*m_current))
         return fail(QStringLiteral("外部 NET 与试摆时的声明或摘要不一致。"));
     if (!m_opening->workingRevision || m_current->workingRevision != m_opening->workingRevision)
         return fail(QStringLiteral("工作修订已改变。"));
@@ -315,7 +333,7 @@ ComponentMovePreflight ComponentMovePreflight::Preview::evaluate(QPoint delta, i
     if (!impact.error.isEmpty()) return fail(impact.error);
     if (!original || original->workingRevision || !current->workingRevision)
         return fail(QStringLiteral("缺少冻结原板或当前工作修订。"));
-    if (!frozenNodes(*network)) return fail(QStringLiteral("仅预检与冻结字节一致、只含节点声明的外部 NET。"));
+    if (!frozenNetwork(*network,*current)) return fail(QStringLiteral("外部 NET 与冻结字节不符，或元件声明未完整匹配板图。"));
     if (const auto reason = copperRestriction(impact, current->pads.size()); !reason.isEmpty()) return fail(reason);
     {
         const auto base = m_checkedTurns ? LegacyPcbWriter::prepareComponentState(*original, *current, *m_checkedTurns)

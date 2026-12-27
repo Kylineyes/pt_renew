@@ -832,6 +832,43 @@ private slots:
             QVERIFY(!Check::check(session,net,line,{10,100},1).ready());
         }
     }
+    void checkedComponentWithNetDeclarations() {
+        const auto input=pt::LegacyPcbReader::parse(componentPreflightBoardBytes(false));
+        const QByteArray a="[\nU1\nDIP\nV\n\n\n\n]\n", b="[\nU2\nDIP\nV\n]\n";
+        const auto net=pt::LegacyNetlistReader::parse(b+a+componentPreflightNetBytes).netlist;
+        QVERIFY(input.succeeded() && net);
+        const auto line=input.document->components.last().sourceLine;
+        using Check=pt::ComponentMovePreflight;
+        pt::BoardEditSession s;
+        s.reset(input.document);
+        const auto plan=Check::check(s,net,line,{30,90},1);
+        QVERIFY2(plan.ready(),qPrintable(plan.error()));
+        const QList<QByteArray> invalid={a,a+a,b+b,QByteArray(b).replace("U2","U3")+a,
+            QByteArray(b).replace("DIP","dip")+a,QByteArray(b).replace("V","X")+a,
+            QByteArray(a).replace("V\n\n","V\nmetadata\n")+b};
+        for (const auto& declarations : invalid) {
+            const auto other=pt::LegacyNetlistReader::parse(declarations+componentPreflightNetBytes).netlist;
+            QVERIFY(other);
+            QVERIFY(!Check::editingRestriction(s,other).isEmpty());
+            QVERIFY(!Check::check(s,other,line,{30,90},1).ready());
+            QVERIFY(!plan.apply(s,other));
+            QVERIFY(!s.dirty());
+        }
+        auto forged=std::make_shared<pt::Netlist>(*net);
+        forged->components.first().sourceLine++;
+        QVERIFY(!Check::check(s,forged,line,{30,90},1).ready());
+        QVERIFY(plan.apply(s,net));
+        QTemporaryDir dir;
+        const auto path=dir.filePath("declared.pcb");
+        QVERIFY(!Check::saveCheckedCopy(path,s,s.revision(),forged).succeeded());
+        QVERIFY(!QFile::exists(path));
+        const auto reloaded=pt::LegacyNetlistReader::parse(net->sourceBytes).netlist;
+        const auto result=Check::saveCheckedCopy(path,s,s.revision(),reloaded);
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        QVERIFY(!result.bytes.contains("NETDEF"));
+        QVERIFY(s.undo()); QVERIFY(s.redo());
+        QCOMPARE(s.document()->components.last().origin,QPointF(230,90));
+    }
     void publishOnlyCheckedComponentHistory() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
