@@ -168,15 +168,37 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         auto* deleteKey = button(author,"legacyKeyDelete",QStringLiteral("删除选中定义"));
         form->addRow(author);
         form->addRow(new QLabel(QStringLiteral("只启用已识别的画布操作，放置序列只选工具，不自动取点。\n未适配的定义仅保留，不能自动删除、退出、运行脚本或回放任意按键。"),&dialog));
+        auto* diagnostics = new QLabel(&dialog);
+        diagnostics->setObjectName(QStringLiteral("keyStatistics"));
+        diagnostics->setTextFormat(Qt::PlainText);
+        diagnostics->setWordWrap(true);
+        form->addRow(diagnostics);
+        auto* sequence = new QLineEdit(&dialog);
+        sequence->setReadOnly(true);
+        sequence->setObjectName(QStringLiteral("keyExpansion"));
+        form->addRow(QStringLiteral("展开队列"),sequence);
+        connect(legacyList,&QListWidget::currentRowChanged,&dialog,[&](int index) {
+            sequence->clear();
+            if (index < 0 || index >= legacy.entries().size()) return;
+            const auto plan = legacy.expand(legacy.entries().at(index).trigger);
+            sequence->setText(plan.keys.join(' '));
+            sequence->setCursorPosition(0);
+        });
         const auto showLegacy = [&] {
             legacyList->clear();
+            int ready = 0, reserved = 0, clipped = 0;
             for (const auto& entry : legacy.entries()) {
                 const auto plan = legacy.expand(entry.trigger);
+                if (!plan.commands.isEmpty()) ++ready;
+                if (entry.shortcut().isEmpty()) ++reserved;
+                if (plan.depthLimit || plan.queueFull) ++clipped;
                 const auto stateText = plan.commands.isEmpty() ? QStringLiteral("仅保留 · ") + plan.reason
                     : QStringLiteral("画布可用 · %1 键 / %2 指令").arg(plan.keys.size()).arg(plan.commands.size());
                 auto* item = new QListWidgetItem(QStringLiteral("%1 · %2 · %3").arg(entry.trigger,entry.name,stateText),legacyList);
                 item->setToolTip(QStringLiteral("原文：%1\n展开：%2").arg(entry.tokens.join(' '),plan.keys.mid(0,100).join(' ')).toHtmlEscaped());
             }
+            diagnostics->setText(QStringLiteral("定义 %1 项 · 可调度 %2 · 仅保留 %3（保留键 %4，超限 %5）")
+                .arg(legacyList->count()).arg(ready).arg(legacyList->count()-ready).arg(reserved).arg(clipped));
             saveKey->setEnabled(legacyList->count() > 0);
             clearKey->setEnabled(legacyList->count() > 0);
             legacyList->setCurrentRow(0);
