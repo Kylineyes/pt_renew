@@ -5,7 +5,7 @@
 
 namespace pt {
 StudioOutput edifToNet(const QByteArray& bytes, const QByteArray* translations=nullptr);
-enum class NetSource { Edif, Schema };
+enum class NetSource { Edif, Schema, Pads };
 StudioOutput dialectToNet(const QByteArray& bytes, NetSource source, const QHash<QString,QString>& translations);
 StudioOutput importNet(const QByteArray& bytes, const QString& translationPath, NetSource source);
 StudioOutput netToEdif(const Netlist& netlist);

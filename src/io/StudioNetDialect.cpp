@@ -96,6 +96,74 @@ struct Reader {
             network(name,pins);
         }
     }
+    void pads() {
+        enum class Section { Start, Types, Instances, Routes, End };
+        Section section=Section::Start;
+        QHash<QByteArray,QByteArray> types;
+        QByteArray signal;
+        QList<QByteArray> pins;
+        QSet<QByteArray> seen;
+        const auto flush=[&] {
+            if (signal.isEmpty()) return;
+            network(signal,pins);
+            pins.clear(); seen.clear(); signal.clear();
+        };
+        const auto endpoint=[&](const QByteArray& token) {
+            const auto dot=token.indexOf('.');
+            if (dot<1 || token.count('.')!=1 || !parts.contains(token.left(dot)))
+                fail(QStringLiteral("PADS 端点须为已声明的位号.引脚。"));
+            const auto pin=token.mid(dot+1);
+            identifier(pin,40);
+            return token.left(dot)+'-'+pin;
+        };
+        while (pos<lines.size()) {
+            const auto line=take().simplified();
+            if (line.isEmpty()) continue;
+            if (section==Section::End) fail(QStringLiteral("*END* 后仍有数据。"));
+            if (line=="*REMARK*" || line.startsWith("*REMARK* ")) continue;
+            if (pos==1 && line.startsWith("!PADS-") && line.endsWith('!')) continue;
+            const auto words=line.split(' ');
+            const auto& tag=words.first();
+            if (tag=="*PARTTYPE*" && section==Section::Start) { section=Section::Types; continue; }
+            if (tag=="*PART*" && section==Section::Types && !types.isEmpty()) { section=Section::Instances; continue; }
+            if (tag=="*ROUTE*" && section==Section::Instances && !parts.isEmpty()) { section=Section::Routes; continue; }
+            if (tag=="*SIGNAL*" && section==Section::Routes && words.size()==2) {
+                flush();
+                signal=words[1]; identifier(signal,40);
+                continue;
+            }
+            if (line=="*END*" && section==Section::Routes && !signal.isEmpty()) {
+                flush(); section=Section::End; continue;
+            }
+            if (tag.startsWith('*')) fail(QStringLiteral("未知段、段顺序错误或信号名无效。"));
+            if (section==Section::Types) {
+                if (words.size()!=6 || words[3]!="0" || words[4]!="0" || words[5]!="0" || words[1].contains(':'))
+                    fail(QStringLiteral("仅支持单封装、无附加门与交换记录的类型行。"));
+                identifier(tag,32); identifier(words[1],10); identifier(words[2],32);
+                if (types.contains(tag) || types.size()>=4096) fail(QStringLiteral("类型重名或超限。"));
+                types.insert(tag,words[1]);
+            } else if (section==Section::Instances) {
+                if (words.size()!=11 || tag.contains('.') || tag.contains('-') || !types.contains(words[1])
+                    || (words[6]!="N" && words[6]!="M")) fail(QStringLiteral("未知类型、位号或元件行格式。"));
+                for (int i=2; i<11; ++i) {
+                    if (i==6) continue;
+                    bool ok=false;
+                    const auto value=words[i].toInt(&ok);
+                    if (!ok || (i>=7 && value!=0)) fail(QStringLiteral("元件参数有误或含未支持的附加记录。"));
+                }
+                component(tag,types.value(words[1]),words[1]);
+            } else if (section==Section::Routes && !signal.isEmpty()) {
+                if (words.size()!=2) fail(QStringLiteral("只接受端点对，不接受附带物理布线的记录。"));
+                const auto a=endpoint(tag), b=endpoint(words[1]);
+                if (a==b) fail(QStringLiteral("两个端点相同。"));
+                for (const auto& pin : {a,b}) if (!seen.contains(pin)) {
+                    if (seen.size()+assigned.size()>=20000) fail(QStringLiteral("网表节点超限。"));
+                    seen.insert(pin); pins.append(pin);
+                }
+            } else fail(QStringLiteral("未识别的 PADS 网表记录。"));
+        }
+        if (section!=Section::End) fail(QStringLiteral("缺少 *END* 或 PADS 必需段。"));
+    }
     StudioOutput finish(const QString& format) {
         const auto check=LegacyNetlistReader::parse(output);
         if (!check.succeeded()) fail(check.error);
@@ -113,6 +181,10 @@ StudioOutput dialectToNet(const QByteArray& bytes,NetSource source,const QHash<Q
     try {
         Reader reader(translations);
         reader.load(bytes);
+        if (source==NetSource::Pads) {
+            reader.pads();
+            return reader.finish(QStringLiteral("PADS"));
+        }
         if (source!=NetSource::Schema) return {{},{},QStringLiteral("未指定支持的旧网表类型。")};
         reader.schema();
         return reader.finish(QStringLiteral("SCHEMA"));
