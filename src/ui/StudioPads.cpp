@@ -17,6 +17,53 @@ namespace {
 const QStringList kinds{QString(),QStringLiteral("圆形"),QStringLiteral("矩形"),QStringLiteral("八角"),
     QStringLiteral("圆角矩形"),QStringLiteral("十字定位"),QStringLiteral("莫尔定位")};
 
+QString describePad(const LegacyPadType& p) {
+    return QStringLiteral("%1 · %2 · 类别 %3 · %4 × %5 · 孔径 %6 mil")
+        .arg(p.name,kinds.at(p.shape)).arg(p.type).arg(p.x).arg(p.y).arg(p.drill);
+}
+
+bool selectPadType(QWidget* parent, LegacyPadTable& table, const LegacyPadTable& incoming) {
+    QDialog dialog(parent);
+    dialog.setObjectName(QStringLiteral("padTypePicker"));
+    dialog.setWindowTitle(QStringLiteral("按名称合并一个 PAD 定义"));
+    auto* form=new QFormLayout(&dialog);
+    auto* names=new QComboBox(&dialog);
+    names->setObjectName(QStringLiteral("incomingPadName"));
+    names->setEditable(true);
+    names->setInsertPolicy(QComboBox::NoInsert);
+    names->setCompleter(nullptr);
+    for (const auto& pad : incoming.entries()) names->addItem(pad.name);
+    form->addRow(QStringLiteral("源表名称"),names);
+    auto* info=new QLabel(&dialog);
+    info->setObjectName(QStringLiteral("incomingPadInfo"));
+    info->setTextFormat(Qt::PlainText);
+    info->setMinimumWidth(420);
+    info->setWordWrap(true);
+    form->addRow(info);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);
+    ok->setObjectName(QStringLiteral("mergeOnePad"));
+    ok->setText(QStringLiteral("追加此定义"));
+    ok->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    LegacyPadTable candidate;
+    const auto preview=[&] {
+        candidate=table;
+        const auto reason=candidate.mergeNamed(incoming,names->currentText());
+        ok->setEnabled(reason.isEmpty());
+        info->setText(reason.isEmpty() ? describePad(candidate.entries().last()) : reason);
+    };
+    QObject::connect(names,&QComboBox::currentTextChanged,&dialog,preview);
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    preview();
+    if (dialog.exec()!=QDialog::Accepted || !ok->isEnabled()) return false;
+    table=std::move(candidate);
+    return true;
+}
+
 bool editPadType(QWidget* parent, LegacyPadTable& table, int row) {
     if (row< -1 || row>=table.entries().size()) return false;
     const auto pad=row<0 ? LegacyPadType{{},1,1,80,80,30} : table.entries().at(row);
@@ -174,7 +221,8 @@ bool StudioDialog::managePads(std::optional<StudioHole> selected) {
             return b;
         };
         auto* read = button("legacyPadOpen",QStringLiteral("载入"));
-        auto* combine = button("legacyPadMerge",QStringLiteral("合并"));
+        auto* combine = button("legacyPadMerge",QStringLiteral("合并整表"));
+        auto* pick = button("legacyPadPick",QStringLiteral("按名称合并…"));
         auto* add = button("legacyPadAdd",QStringLiteral("加入当前模板"));
         auto* erase = button("legacyPadErase",QStringLiteral("移除"));
         auto* write = button("legacyPadSave",QStringLiteral("另存 PAD"));
@@ -226,8 +274,7 @@ bool StudioDialog::managePads(std::optional<StudioHole> selected) {
         };
         const auto redraw = [&] {
             list->clear();
-            for (const auto& p : table.entries()) list->addItem(QStringLiteral("%1 · %2 · 类别 %3 · %4 × %5 · 孔径 %6 mil")
-                .arg(p.name,kinds.at(p.shape)).arg(p.type).arg(p.x).arg(p.y).arg(p.drill));
+            for (const auto& p : table.entries()) list->addItem(describePad(p));
             list->setCurrentRow(0);
             update();
         };
@@ -262,15 +309,18 @@ bool StudioDialog::managePads(std::optional<StudioHole> selected) {
         });
         connect(erase,&QPushButton::clicked,&sheet,[&] { table.remove(list->currentRow()); redraw(); });
         const auto mask = QStringLiteral("原式焊盘模板 (*.pad *.PAD)");
-        for (auto* b : {read,combine}) connect(b,&QPushButton::clicked,&sheet,[&,b] {
+        for (auto* b : {read,combine,pick}) connect(b,&QPushButton::clicked,&sheet,[&,b] {
             QFile file(QFileDialog::getOpenFileName(&sheet,b->text(),{},mask));
             if (file.fileName().isEmpty()) return;
             if (!file.open(QIODevice::ReadOnly)) { info->setText(file.errorString()); return; }
             const auto bytes = file.read(128*1024+1);
             if (file.error() != QFile::NoError) { info->setText(file.errorString()); return; }
-            const auto error = table.read(bytes,b == combine);
+            LegacyPadTable incoming;
+            const auto error = b==pick ? incoming.read(bytes,false) : table.read(bytes,b==combine);
             if (!error.isEmpty()) { info->setText(error); return; }
+            if (b==pick && !selectPadType(&sheet,table,incoming)) return;
             redraw();
+            if (b==pick) list->setCurrentRow(list->count()-1);
             sheet.setWindowTitle(QStringLiteral("PAD 临时表 · %1 %2 · %3 项")
                 .arg(b->text(),QFileInfo(file).fileName()).arg(list->count()));
             source->setText(QStringLiteral("上次文件操作：") + sheet.windowTitle());

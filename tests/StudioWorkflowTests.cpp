@@ -854,6 +854,22 @@ private slots:
         QVERIFY(macros.entries().first().action().isEmpty());
     }
 
+    void mergeOnePadDefinition() {
+        pt::LegacyPadTable pads, incoming;
+        QVERIFY(pads.add({"old",1,1,80,80,30}).isEmpty());
+        QVERIFY(incoming.read("PADMACROFILE\nOLD\n2 2 100 60 0\nEDGE\n3 2 130 90 0\nMARK\n5 1 600 600 0\n",false).isEmpty());
+        const auto before=pads.encode(), source=incoming.encode();
+        for (const auto name : {"old","ED","edge ","", "unknown"}) QVERIFY(!pads.mergeNamed(incoming,name).isEmpty());
+        QCOMPARE(pads.encode(),before);
+        QVERIFY(pads.mergeNamed(incoming,"edge").isEmpty());
+        QCOMPARE(pads.encode(),before+"EDGE\r\n     3     2   130    90     0\r\n");
+        QVERIFY(!pads.mergeNamed(incoming,"EDGE").isEmpty());
+        QVERIFY(pads.mergeNamed(incoming,"MARK").isEmpty());
+        QCOMPARE(pads.entries().size(),3);
+        QCOMPARE(pads.entries().last().shape,5);
+        QCOMPARE(incoming.encode(),source);
+    }
+
     void editPadDefinitions() {
         pt::LegacyPadTable pads;
         for (int i=0; i<128; ++i) QVERIFY(pads.add({QStringLiteral("P%1").arg(i),1,1,80,80,30}).isEmpty());
