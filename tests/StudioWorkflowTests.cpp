@@ -8,6 +8,7 @@
 #include "io/StudioOutput.h"
 #include "io/StudioApertures.h"
 #include "io/StudioEdif.h"
+#include "io/StudioV3.h"
 
 #include <QLineF>
 #include <QFile>
@@ -17,6 +18,31 @@
 class StudioTests final : public QObject {
     Q_OBJECT
 private slots:
+    void oldPcbConversion() {
+        const QByteArray source="4\n20 250 276 350 1 141 0\n30 -20 110 15 70 1 0\n"
+            "20 90 7 150 0 13 0\n11 150 80 300 13 7 0\n1\nNOTE\n5 25 -45 7\n2 0 0 0 0\n"
+            "1\nU2\nDIP8\nAMP\n100 800 200 900 1 1 155 265\n\x1a";
+        const auto result=pt::convertPcb3(source,{true,true,false});
+        QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+        QCOMPARE(result.bytes,QByteArray("PCB FILE 4\r\nCOMP\r\nU2\r\nDIP8\r\nAMP\r\n 100 920 60 0 10 7\r\n"
+            " 100 1000 60 0 10 7\r\n155 265 2 1 2\r\nCP\r\n250 350 120 50 4 30 1 13\r\n1\r\nENDCOMP\r\n"
+            "FS\r\n25 -45 60 2 10 7\r\nNOTE\r\nFT\r\n-20 15 110 70 12 1\r\nFV\r\n90 150 40 26\r\n"
+            "FA\r\n150 300 80 13 10 7\r\nENDPCB\r\n"));
+        QCOMPARE(pt::convertPcb3("0\r\n0\r\n0\r\n").bytes,QByteArray("PCB FILE 4\r\nENDPCB\r\n"));
+        QVERIFY(pt::convertPcb3(source).bytes.contains("250 350 50 50 1 30 1 13"));
+        const auto noNewline=source.left(source.size()-4);
+        QVERIFY(pt::convertPcb3(noNewline).bytes.contains("155 2 1 1 2\r\n"));
+        const QList<QByteArray> errors={source.left(source.lastIndexOf("265")),source+"X",result.bytes,
+            QByteArray(source).replace("141 0","13 0"),QByteArray(source).replace("141 0","141 9"),
+            QByteArray(source).replace("276","24"),QByteArray(source).replace("1 1 155","1 2 155"),
+            QByteArray(source).replace("NOTE","BAD\rDATA"),QByteArray(source).replace("2 0 0 0 0","2 0 1 0 0"),
+            "1\n9 10 20 30 40 1 0\n0\n0\n","1\n20 0 10 0 1 141 0\n0\n0\n",
+            "1\n15 0 0 1 2 1 0\n0\n0\n","1\n30 0 32768 1 2 1 0\n0\n0\n","-1\n0\n0\n"};
+        for (const auto& bad : errors) {
+            const auto rejected=pt::convertPcb3(bad);
+            QVERIFY2(!rejected.error.isEmpty() && rejected.bytes.isEmpty(),bad.constData());
+        }
+    }
     void newBoardTrackUndoRedoAndSavedBranch() {
         pt::StudioSession session;
         const QByteArray empty =

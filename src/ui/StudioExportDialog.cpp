@@ -3,6 +3,7 @@
 #include "io/StudioOutput.h"
 #include "io/StudioApertures.h"
 #include "io/StudioEdif.h"
+#include "io/StudioV3.h"
 #include "ui/NetlistBrowser.h"
 #include <QFile>
 #include "ui/BoardRenderer.h"
@@ -16,6 +17,59 @@
 #include <QPushButton>
 
 namespace pt {
+namespace {
+void convertLegacy(QWidget* parent) {
+    QDialog dialog(parent);
+    dialog.setObjectName(QStringLiteral("v3Dialog"));
+    dialog.setWindowTitle(QStringLiteral("转换 Protel PCB 3.xx 板图"));
+    dialog.resize(570,320);
+    auto* form=new QFormLayout(&dialog);
+    form->addRow(new QLabel(QStringLiteral("只读载入旧格式子集，转换为 PCB FILE 4。不会切换当前项目。"),&dialog));
+    auto* dip=new QCheckBox(QStringLiteral("DIP 使用长形焊盘（R），不选则为等边（C）"),&dialog);
+    auto* comments=new QCheckBox(QStringLiteral("显示元件备注"),&dialog);
+    auto* ids=new QCheckBox(QStringLiteral("显示元件位号"),&dialog);
+    dip->setObjectName(QStringLiteral("v3Dip"));
+    comments->setObjectName(QStringLiteral("v3Comments"));
+    ids->setObjectName(QStringLiteral("v3Ids"));
+    comments->setChecked(true);
+    ids->setChecked(true);
+    form->addRow(dip);
+    form->addRow(comments);
+    form->addRow(ids);
+    auto* load=new QPushButton(QStringLiteral("选择 3.xx 板图并检查…"),&dialog);
+    auto* save=new QPushButton(QStringLiteral("另存新文件…"),&dialog);
+    auto* status=new QLabel(&dialog);
+    status->setTextFormat(Qt::PlainText);
+    status->setWordWrap(true);
+    load->setObjectName(QStringLiteral("v3Load"));
+    save->setObjectName(QStringLiteral("v3Save"));
+    status->setObjectName(QStringLiteral("v3Status"));
+    form->addRow(load,save);
+    form->addRow(status);
+    save->setEnabled(false);
+    StudioOutput result;
+    for (auto* check : {dip,comments,ids}) QObject::connect(check,&QCheckBox::toggled,&dialog,[&] {
+        result={};
+        save->setEnabled(false);
+        status->setText(QStringLiteral("选项已改变，请重新选择文件并检查。"));
+    });
+    QObject::connect(load,&QPushButton::clicked,&dialog,[&] {
+        const auto path=QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开旧板图"),{},QStringLiteral("PCB 3.xx (*.pcb)"));
+        if (path.isEmpty()) return;
+        result=readV3(path,{dip->isChecked(),comments->isChecked(),ids->isChecked()});
+        save->setEnabled(result.error.isEmpty());
+        status->setText(QFileInfo(path).fileName()+QStringLiteral("\n")+(result.error.isEmpty() ? result.summary : result.error));
+    });
+    QObject::connect(save,&QPushButton::clicked,&dialog,[&] {
+        auto path=QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存转换结果"),{},QStringLiteral("PCB FILE 4 (*.pcb)"));
+        if (path.isEmpty()) return;
+        if (QFileInfo(path).suffix().isEmpty()) path+=QStringLiteral(".pcb");
+        const auto error=writeNewFile(path,QStringLiteral("pcb"),result.bytes);
+        status->setText(error.isEmpty() ? result.summary+QStringLiteral(" 已另存：%1").arg(path) : error);
+    });
+    dialog.exec();
+}
+}
 void StudioDialog::exportProject() {
     const auto board = m_session.snapshot();
     if (!board) return;
@@ -32,6 +86,10 @@ void StudioDialog::exportProject() {
     auto* convert = new QPushButton(QStringLiteral("EDIF 转 NET…"),&dialog);
     convert->setObjectName(QStringLiteral("importEdif"));
     utilities->addWidget(convert);
+    auto* v3=new QPushButton(QStringLiteral("转换 3.xx 板图…"),&dialog);
+    v3->setObjectName(QStringLiteral("convertV3"));
+    connect(v3,&QPushButton::clicked,&dialog,[&] { convertLegacy(&dialog); });
+    utilities->addWidget(v3);
     form->addRow(utilities);
     auto* conversion = new QLabel(&dialog);
     conversion->setTextFormat(Qt::PlainText);
