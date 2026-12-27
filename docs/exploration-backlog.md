@@ -290,7 +290,7 @@
 
 ### EX-026 打印、Gerber、钻孔与配套工具的生产语义
 
-- 状态：待领取；负责人：无；分支：无；会话／证据：无。
+- 状态：研究中；负责人：主会话（2NET 与 PADS2PCB 原转换对照）；分支：research/ex026-translator-reference；会话／证据：63348188-d2ec-41d8-8833-3738ae41b3c5，`.local-analysis/priority-one/parity/dialects/`。仅隔离副本、合成输入与虚拟内存文件，不使用设备。
 - 类型：输出语义。依赖：[EX-011](#ex-011)、[EX-012](#ex-012)、[文字几何与铜覆盖契约](reference/board/copper-coverage.md#text-consumers)、[EX-022](#ex-022)。
 - 原文细节：[配套工具](history/legacy/initial-assessment.md#explore-ex-026)；[生产边界](history/legacy/initial-assessment.md#explore-ex-026-2)；[绘图输入](reference/board/reverse-architecture.md#plot-inputs)；[钻孔独立比对](reference/board/reverse-architecture.md#drill-compare)。
 - 已知：[2NET 与 PADS 方言](reference/board/reverse-architecture.md#net-dialects)已有分段和字段静态依据，仍缺旧样本及附加行、门交换、路由和特殊盘对照。[旧板与库转换](reference/board/reverse-architecture.md#v3-converters)已有 PCB3CON 隔离仿真 19 例和 PLIB3CON 静态记录映射，仍缺第三方旧样本、特殊字段和合法设备环境下的旧库转换结果。TRAXPLOT、GVIEW 菜单、DFT 表名、APT 光圈与 TOL 样表已静态核对。显式十进制子集可与[孔位摘要](reference/board/pcb-check.md#hole-summary)比较，已核合成与实板派生对照；仍缺原程序实际刀具匹配、单位、输出与独立验收。
