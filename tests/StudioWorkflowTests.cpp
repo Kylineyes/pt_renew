@@ -7,6 +7,7 @@
 #include "io/LegacyNetlistReader.h"
 #include "io/StudioOutput.h"
 #include "io/StudioApertures.h"
+#include "io/StudioEdif.h"
 
 #include <QLineF>
 #include <QFile>
@@ -149,6 +150,29 @@ private slots:
         values.drill = values.outer;
         QVERIFY(values.encode().isEmpty());
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
+    }
+
+    void edifExplicitNodes() {
+        const auto data = pt::LegacyNetlistReader::parse("[\nR1\nAXIAL\n4K7\n]\n[\nU-2\nDIP\nIC\n]\n(\nSIG/0\nR1-2\nU-2-A-1\n)\n");
+        QVERIFY(data.succeeded());
+        auto net = *data.netlist;
+        const auto out = pt::netToEdif(net);
+        QVERIFY2(!out.bytes.isEmpty(),qPrintable(out.error));
+        QVERIFY(out.bytes.contains("(rename I2 \"U-2\")"));
+        QVERIFY(out.bytes.contains("(port (rename P1 \"A-1\"))"));
+        QVERIFY(out.bytes.contains("(rename N1 \"SIG/0\")"));
+        QVERIFY(out.bytes.contains("(portRef P1 (instanceRef I2))"));
+        net.components.append({"U","DIP",""});
+        QVERIFY(pt::netToEdif(net).bytes.isEmpty());
+        net = *data.netlist;
+        net.nets.first().nodes.append({"R1-2"});
+        QVERIFY(pt::netToEdif(net).bytes.isEmpty());
+        net = *data.netlist;
+        net.components.first().comment = "x\"bad";
+        QVERIFY(pt::netToEdif(net).bytes.isEmpty());
+        net = *data.netlist;
+        net.components.removeFirst();
+        QVERIFY(pt::netToEdif(net).bytes.isEmpty());
     }
 
     void matchDrillTools() {
