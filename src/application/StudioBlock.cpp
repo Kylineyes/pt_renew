@@ -1,4 +1,5 @@
 #include "application/StudioBoard.h"
+#include "io/LegacyPcbReader.h"
 #include <QSet>
 #include <QtMath>
 #include <algorithm>
@@ -100,6 +101,20 @@ QByteArray StudioDocument::blockBytes(QRectF area, int layer) const {
     return "PT RENEW BLOCK 1\r\n" + bytes;
 }
 
+QByteArray StudioDocument::pcbBlockBytes(QRectF area, int layer) const {
+    const auto block = blockBytes(area,layer);
+    if (block.isEmpty()) return {};
+    const auto bytes = block.mid(QByteArrayLiteral("PT RENEW BLOCK 1\r\n").size());
+    const auto read = LegacyPcbReader::parseWithLayout(bytes);
+    if (!read.succeeded() || read.layout.topLevelRecords.size() < 6) return {};
+    // 独立矩形块的前四段是临时板框，不属于被选中的图元。
+    const auto payload = bytes.mid(read.layout.topLevelRecords.at(4).beginOffset);
+    const auto raw = "PCB FILE 4\r\n" + payload;
+    const auto check = LegacyPcbReader::parseWithLayout(raw);
+    if (!check.succeeded() || check.layout.topLevelRecords.size() != read.layout.topLevelRecords.size()-4) return {};
+    return raw;
+}
+
 std::optional<StudioObject> StudioSession::lastPlacement() const {
     return m_position ? m_history.at(m_position - 1).placement : std::nullopt;
 }
@@ -157,6 +172,68 @@ bool StudioSession::insertBlock(const QByteArray& bytes, QPoint anchor, QString*
         if (error) *error = QStringLiteral("仅接受非空的独立矩形块文件。");
         return false;
     }
+    return appendBlock(*block,anchor,error);
+}
+
+bool StudioSession::insertPcbBlock(const QByteArray& bytes, QPoint anchor, QString* error) {
+    const auto fail = [&](const QString& message) { if (error) *error = message; return false; };
+    if (bytes.size() > 8*1024*1024 || !QRectF(0,0,m_document.width,m_document.height).contains(anchor))
+        return fail(QStringLiteral("PCB 块超过 8 MiB 或插入坐标无效。"));
+    const auto source = LegacyPcbReader::parseWithLayout(bytes);
+    if (!source.succeeded()) return fail(source.error);
+    const auto& board = *source.document;
+    if (board.embeddedNetlist || board.components.size() > 512 || source.layout.topLevelRecords.size() > 10001)
+        return fail(QStringLiteral("块包含内嵌网络或记录过多，未插入。"));
+    StudioDocument block;
+    for (const auto& line : board.tracks) {
+        if (line.source.component >= 0) continue;
+        if (!artworkLayer(line.layer) || line.extra.value_or(0) != 0)
+            return fail(QStringLiteral("块含板框、特殊层走线或非零附加字段，不能无损转为独立图元。"));
+        block.tracks.append({line.start.toPoint(),line.end.toPoint(),0,line.width,line.layer});
+    }
+    qsizetype pad = 0, via = 0;
+    QByteArray components;
+    for (const auto& record : source.layout.topLevelRecords) {
+        if (record.tag == "FP") {
+            while (pad < board.pads.size() && board.pads.at(pad).source.component >= 0) ++pad;
+            if (pad >= board.pads.size()) return fail(QStringLiteral("焊盘记录归属不符。"));
+            const auto& p = board.pads.at(pad++);
+            if (p.planeFlags) return fail(QStringLiteral("块含未解释焊盘平面标志。"));
+            block.holes.append({p.center.toPoint(),p.width,p.drill,false,0,p.height,p.shape,p.layer,p.name});
+        } else if (record.tag == "FV") {
+            while (via < board.vias.size() && board.vias.at(via).source.component >= 0) ++via;
+            if (via >= board.vias.size()) return fail(QStringLiteral("过孔记录归属不符。"));
+            const auto& v = board.vias.at(via++);
+            block.holes.append({v.center.toPoint(),v.diameter,v.drill,true,0});
+        } else if (record.tag == "COMP") {
+            auto chunk = bytes.mid(record.beginOffset,record.endOffset-record.beginOffset);
+            chunk.replace("\r\n","\n");
+            chunk.replace("\n","\r\n");
+            components += chunk;
+        }
+    }
+    if (!components.isEmpty()) {
+        StudioDocument frame;
+        frame.width = frame.height = 50000;
+        auto framed = frame.encode();
+        framed.insert(framed.lastIndexOf("ENDPCB\r\n"),components);
+        const auto decoded = StudioDocument::decode(framed,error);
+        if (!decoded || decoded->parts.size() != board.components.size())
+            return fail(QStringLiteral("块中有独立画板不能完整重建的元件或标签字段。"));
+        block.parts = decoded->parts;
+    }
+    for (const auto& z : board.fills) if (z.source.component < 0)
+        block.zones.append({z.rectangle.topLeft().toPoint(),z.rectangle.bottomRight().toPoint(),z.layer,0});
+    for (const auto& a : board.arcs) if (a.source.component < 0)
+        block.arcs.append({a.center.toPoint(),a.radius,a.quadrants,a.width,a.layer,0});
+    for (const auto& t : board.texts) if (t.source.component < 0)
+        block.texts.append({t.position.toPoint(),t.value,t.height,t.direction,t.stroke,t.layer,t.mirrored,0});
+    if (!block.itemCount() || block.itemCount()+1 != source.layout.topLevelRecords.size())
+        return fail(QStringLiteral("PCB 块为空或含未处理的顶层记录。"));
+    return appendBlock(block,anchor,error);
+}
+
+bool StudioSession::appendBlock(const StudioDocument& block, QPoint anchor, QString* error) {
     auto candidate = m_document;
     quint64 id = m_nextId;
     int number = m_nextPart;
@@ -175,8 +252,8 @@ bool StudioSession::insertBlock(const QByteArray& bytes, QPoint anchor, QString*
             dest.append(item);
         }
     };
-    add(block->tracks,candidate.tracks); add(block->holes,candidate.holes); add(block->parts,candidate.parts);
-    add(block->zones,candidate.zones); add(block->arcs,candidate.arcs); add(block->texts,candidate.texts);
+    add(block.tracks,candidate.tracks); add(block.holes,candidate.holes); add(block.parts,candidate.parts);
+    add(block.zones,candidate.zones); add(block.arcs,candidate.arcs); add(block.texts,candidate.texts);
     if (!commit(std::move(candidate),error,false)) return false;
     m_nextPart = number;
     m_nextId = id;

@@ -2,6 +2,12 @@
 
 [文档导航](../README.md) · [当前进度](../../PROGRESS.md) · [完整资料索引](../reference-index.md)
 
+## 独立项目的 PCB 文件块
+
+原版 `BLOCK_READ` 记忆的是 PCB 文件名，选择后以参数 1 调板图读取入口，见[DFT 与读取入口](../research/config/pt-dft-load-static.md)；`CONFIRM_OVERWRITE_BLOCK` 明确警告写块会覆盖 PCB。因此 `Block → Read / Write` 不能简单理解为需要另一种 `.BLK` 私有容器。0.50 独立项目沿用 `PCB FILE 4`，按完整顶层记录选取对象，去掉仅供 `.ptblock` 使用的私有头和四段临时板框，保存前用严格布局读取器检查记录数。读取时先在副本平移并重建，按整板预览确认后才插入。原件只读；包含板框、NETDEF、非零 FT 附加词、非零焊盘平面标志或无法完整重建的 COMP 时不作有损插入。
+
+`50a` 合成框内线、孔、元件另存，检查无附加板框，偏移 (1300,600) mil 后为 R2，取消、一次撤销、重做和重开均核对。另测手工 LF 块含负坐标、显式零附加词和 DOS EOF，平移后的底层 16 mil 线从 (2000,1000) 至 (2200,1000)。零附加词在独立副本转为六词，依据[原读写路径](../research/legacy/ft-extra-static-semantics.md)，不是对历史 PCB 的原位规范化授权。以上不替代原机执行 Block Write 及重读对照。
+
 ## 先看结论
 
 | 范围 | 当前状态 |

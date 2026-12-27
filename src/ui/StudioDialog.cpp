@@ -1187,7 +1187,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             QStringLiteral("水平、垂直或 45°；换层自动加孔。Backspace 退点，Enter 提交。"),
             QStringLiteral("选择圆角半径，依次点击起点和终点。红色折线表示半径不可用。"),
             QStringLiteral("选择两个对角，操作完整在框内或框外的图元。"),
-            QStringLiteral("点击插入块的左下角，然后选择 .ptblock 文件。"),
+            QStringLiteral("点击插入原点，选择 .ptblock 或 PCB FILE 4 图元块。"),
             QStringLiteral("单击放置当前焊盘模板。先点“焊盘模板”收录或载入。"),
             QStringLiteral("单击两对角指定网格铺铜范围，再选择网络、间距和线宽。仅限当前信号层。")};
         help->setText(hints.value(tool->currentIndex()) + QStringLiteral("  Esc 取消取点。独立项目不继承主窗口的板图或网表。"));
@@ -1261,18 +1261,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
             else m_status->setText(error);
             return;
         }
-        if (tool->currentIndex() == 17) {
-            const auto revision = m_session.revision();
-            const auto path = QFileDialog::getOpenFileName(this, QStringLiteral("插入块"), {}, QStringLiteral("PT Renew 块 (*.ptblock)"));
-            if (path.isEmpty() || revision != m_session.revision()) return;
-            QFile file(path);
-            if (!file.open(QIODevice::ReadOnly)) { m_status->setText(file.errorString()); return; }
-            const auto bytes = file.read(8*1024*1024+1);
-            if (file.error() != QFile::NoError) { m_status->setText(file.errorString()); return; }
-            if (m_session.insertBlock(bytes, point, &error)) refresh();
-            else m_status->setText(error);
-            return;
-        }
+        if (tool->currentIndex() == 17) { insertBlockFile(point); return; }
         if (tool->currentIndex() == 16) {
             if (!m_start) { m_start = point; refresh(); return; }
             const QRectF area(*m_start,point);

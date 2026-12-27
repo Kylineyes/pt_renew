@@ -1,6 +1,8 @@
 #include "ui/StudioDialog.h"
 #include "io/NewFile.h"
 #include "io/StudioCatalog.h"
+#include "ui/BoardCanvas.h"
+#include <QFile>
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QFileDialog>
@@ -50,6 +52,48 @@ void StudioDialog::repeatPlacement() {
         dialog.accept();
     });
     if (dialog.exec()==QDialog::Accepted) { m_start.reset(); refresh(); }
+}
+
+void StudioDialog::insertBlockFile(QPoint anchor) {
+    const auto revision = m_session.revision();
+    const auto path = QFileDialog::getOpenFileName(this,QStringLiteral("插入块"),{},
+        QStringLiteral("块文件 (*.ptblock *.pcb *.PCB);;独立块 (*.ptblock);;PCB FILE 4 (*.pcb *.PCB)"));
+    if (path.isEmpty() || revision != m_session.revision()) return;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) { m_status->setText(file.errorString()); return; }
+    const auto bytes = file.read(8*1024*1024+1);
+    if (file.error() != QFile::NoError) { m_status->setText(file.errorString()); return; }
+    QString error;
+    if (QFileInfo(path).suffix().compare("pcb",Qt::CaseInsensitive) != 0) {
+        if (m_session.insertBlock(bytes,anchor,&error)) refresh();
+        else m_status->setText(error);
+        return;
+    }
+    auto copy = m_session;
+    if (!copy.insertPcbBlock(bytes,anchor,&error)) { m_status->setText(error); return; }
+    const auto preview = copy.snapshot();
+    if (!preview) { m_status->setText(QStringLiteral("PCB 块候选重读失败。")); return; }
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("pcbBlockPreview"));
+    dialog.setWindowTitle(QStringLiteral("PCB FILE 4 块插入 · 预览整板"));
+    auto* form = new QFormLayout(&dialog);
+    auto* view = new BoardCanvas(&dialog);
+    view->setMinimumSize(620,360);
+    view->setDocument(preview);
+    form->addRow(view);
+    auto* notice = new QLabel(QStringLiteral("新增 %1 项 · 源坐标加 (%2, %3) mil。按独立项目规范转换，重新分配位号。\n显式零 FT 附加词转为缺省；不写回源板，不复制网络，不保证原版字节往返。")
+        .arg(copy.document().itemCount()-m_session.document().itemCount()).arg(anchor.x()).arg(anchor.y()),&dialog);
+    form->addRow(notice);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("整块插入"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted || revision != m_session.revision()) return;
+    if (m_session.insertPcbBlock(bytes,anchor,&error)) refresh();
+    else m_status->setText(error);
 }
 
 void StudioDialog::editBlock(QRectF area) {
@@ -115,6 +159,19 @@ void StudioDialog::editBlock(QRectF area) {
             else error->setText(reason);
         });
         if (options.exec()==QDialog::Accepted) dialog.accept();
+    });
+    auto* pcb = new QPushButton(QStringLiteral("另存框内 PCB 块…"),&dialog);
+    pcb->setObjectName(QStringLiteral("exportPcbBlock"));
+    form->addRow(pcb);
+    connect(pcb,&QPushButton::clicked,&dialog,[&] {
+        const auto bytes = m_session.document().pcbBlockBytes(area,layers->currentData().toInt());
+        if (bytes.isEmpty()) { summary->setText(QStringLiteral("没有可完整导出的 PCB 块。")); return; }
+        auto path = QFileDialog::getSaveFileName(&dialog,QStringLiteral("新建 PCB FILE 4 图元块（无板框）"),{},QStringLiteral("PCB 块 (*.pcb)"));
+        if (path.isEmpty() || revision != m_session.revision()) return;
+        if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".pcb");
+        const auto error = writeNewFile(path,QStringLiteral("pcb"),bytes);
+        if (error.isEmpty()) dialog.accept();
+        else summary->setText(error);
     });
     auto* exportBlock = new QPushButton(QStringLiteral("另存框内块…"),&dialog);
     exportBlock->setObjectName(QStringLiteral("exportBlock"));
