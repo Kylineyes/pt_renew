@@ -19,6 +19,8 @@ struct KeyExpansion {
 class LegacyKeyTable {
 public:
     KeyExpansion expand(const QString& trigger) const;
+    QString update(qsizetype index, const LegacyKey& macro);
+    void erase(qsizetype index) { if (index >= 0 && index < m_entries.size()) m_entries.removeAt(index); }
     QString read(const QByteArray& bytes, bool merge);
     QByteArray encode() const;
     const QList<LegacyKey>& entries() const { return m_entries; }

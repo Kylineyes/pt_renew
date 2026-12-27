@@ -1,4 +1,5 @@
 #include "ui/StudioDialog.h"
+#include "ui/StudioKeyEditor.h"
 #include "application/StudioMacros.h"
 #include "io/NewFile.h"
 #include <QApplication>
@@ -158,6 +159,11 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         auto* saveKey = button(keys,"legacyKeySave",QStringLiteral("另存 KEY"));
         auto* clearKey = button(keys,"legacyKeyClear",QStringLiteral("卸载 KEY"));
         form->addRow(keys);
+        auto* author = new QHBoxLayout;
+        auto* newKey = button(author,"legacyKeyNew",QStringLiteral("新建／录制"));
+        auto* editKey = button(author,"legacyKeyEdit",QStringLiteral("编辑／改键"));
+        auto* deleteKey = button(author,"legacyKeyDelete",QStringLiteral("删除选中定义"));
+        form->addRow(author);
         form->addRow(new QLabel(QStringLiteral("只启用已识别的画布操作，放置序列只选工具，不自动取点。\n未适配的定义仅保留，不能自动删除、退出、运行脚本或回放任意按键。"),&dialog));
         const auto showLegacy = [&] {
             legacyList->clear();
@@ -170,7 +176,23 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
             }
             saveKey->setEnabled(legacyList->count() > 0);
             clearKey->setEnabled(legacyList->count() > 0);
+            legacyList->setCurrentRow(0);
+            editKey->setEnabled(legacyList->count() > 0);
+            deleteKey->setEnabled(legacyList->count() > 0);
+            newKey->setEnabled(legacyList->count() < 48);
         };
+        for (auto* b : {newKey,editKey}) connect(b,&QPushButton::clicked,&dialog,[&,b] {
+            const int index = b == newKey ? -1 : legacyList->currentRow();
+            if (b == editKey && index < 0) return;
+            if (!editLegacyKey(&dialog,legacy,index)) return;
+            showLegacy();
+            legacyList->setCurrentRow(index < 0 ? legacyList->count()-1 : index);
+            message->setText(QStringLiteral("已更新原式定义。点击应用或另存 KEY。"));
+        });
+        connect(deleteKey,&QPushButton::clicked,&dialog,[&] {
+            legacy.erase(legacyList->currentRow());
+            showLegacy();
+        });
         const auto keyFilter = QStringLiteral("原式宏表 (*.key *.KEY)");
         for (auto* b : {readKey,mergeKey}) connect(b,&QPushButton::clicked,&dialog,[&,b] {
             QFile file(QFileDialog::getOpenFileName(&dialog,b->text(),{},keyFilter));

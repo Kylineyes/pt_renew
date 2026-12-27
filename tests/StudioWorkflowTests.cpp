@@ -282,6 +282,25 @@ private slots:
         QCOMPARE(n.encode(),saved);
     }
 
+    void editOriginalKeys() {
+        pt::LegacyKeyTable table;
+        QVERIFY(table.update(-1,{"one","<F1>",{"+"}}).isEmpty());
+        QVERIFY(table.update(-1,{"two","<F3>",{"<F1>","<PGUP>"}}).isEmpty());
+        QCOMPARE(table.expand("<F3>").commands.size(),2);
+        const auto before = table.encode();
+        QVERIFY(!table.update(1,{"edit","<F1>",{"+"}}).isEmpty());
+        QVERIFY(!table.update(1,{"edit","<F4>",{"<ENDDEF>"}}).isEmpty());
+        QVERIFY(!table.update(1,{"edit\n<DEF>","<F4>",{"+"}}).isEmpty());
+        QVERIFY(!table.update(-1,{"new","<F8>",{}}).isEmpty());
+        QCOMPARE(table.encode(),before);
+        QVERIFY(table.update(1,{"NEW","<F7>",{"<F1>","<F1>"}}).isEmpty());
+        QCOMPARE(table.expand("<F7>").commands,QStringList({"layer","layer"}));
+        table.erase(0);
+        QVERIFY(table.expand("<F7>").commands.isEmpty());
+        table.erase(0);
+        QVERIFY(table.encode().isEmpty());
+    }
+
     void legacyQueueLimitsAndChaining() {
         const auto def = [](QByteArray name,QByteArray trigger,QByteArray body) {
             return "<DEF>\n" + name + '\n' + trigger + '\n' + body + "<ENDDEF>\n";
