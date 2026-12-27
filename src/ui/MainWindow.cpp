@@ -727,7 +727,7 @@ void MainWindow::executeCommand(const QString& id) {
         if (isCurrent(before)) dialog.exec();
         return;
     }
-    if (id==QStringLiteral("edit.string")) {
+    if (id==QStringLiteral("edit.string") || id==QStringLiteral("edit.arc")) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !selection || !isCurrent(before)
             || m_canvas->selection()!=selection || QApplication::activeModalWidget() || !m_actions.value(id)->isEnabled()) return;
         editSilk(*selection);
@@ -1151,7 +1151,9 @@ void MainWindow::updateEditingActions() {
     const bool silk=!m_loading && !placing && selected && !m_libraryBrowser->isActiveWindow()
         && !m_canvas->measurementMode() && m_canvas->document()==m_editSession.document().get()
         && m_editSession.silkEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(),*selected));
-    m_actions.value(QStringLiteral("edit.string"))->setEnabled(silk);
+    m_actions.value(QStringLiteral("edit.string"))->setEnabled(silk && selected->kind==PrimitiveKind::Text);
+    if (generation!=m_editActionsGeneration) return;
+    m_actions.value(QStringLiteral("edit.arc"))->setEnabled(silk && selected->kind==PrimitiveKind::Arc);
     if (generation!=m_editActionsGeneration) return;
     const bool movePart = !m_loading && !placing && !m_editSession.hasSilkEdits() && m_canvas->focusedComponent() && !m_libraryBrowser->isActiveWindow()
         && m_editSession.document() && !m_editSession.document()->embeddedNetlist && componentPadsVisible()

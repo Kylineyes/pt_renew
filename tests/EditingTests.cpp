@@ -954,6 +954,44 @@ private slots:
         QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track,0},session.revision()));
         QVERIFY(!session.canRedo() && !session.silkEditable(a,session.revision()));
     }
+    void silkArcAndTextMixedOrder() {
+        const QByteArray input="PCB FILE 4\r\nFA\n100  0300 100 15 8 7\r\nFS\n0 0 50 0 2 7\nFA\n"
+            "FA\r\n100 300 100 15 8 7\nFA\n200 200 300 1 10 1\nENDPCB\r\n\x1a";
+        const auto parsed=pt::LegacyPcbReader::parse(input);
+        QVERIFY2(parsed.succeeded(),qPrintable(parsed.error));
+        pt::BoardEditSession session;
+        session.reset(parsed.document);
+        const auto first=pt::PrimitiveId{pt::PrimitiveKind::Arc,0},second=pt::PrimitiveId{pt::PrimitiveKind::Arc,1};
+        auto arc=session.document()->arcs[0];
+        auto text=session.document()->texts[0];
+        QVERIFY(!session.silkEditable({pt::PrimitiveKind::Arc,2},session.revision()));
+        QVERIFY(!session.changeSilkText(first,session.revision(),text));
+        arc.center.setX(-210);
+        QVERIFY(!session.changeSilkArc(second,session.revision(),arc));
+        QVERIFY(session.changeSilkArc(first,session.revision(),arc));
+        text.value="FA TEST";
+        QVERIFY(session.changeSilkText({pt::PrimitiveKind::Text,0},session.revision(),text));
+        arc=session.document()->arcs[1];
+        arc.quadrants=5; arc.radius=240; arc.width=22;
+        QVERIFY(session.changeSilkArc(second,session.revision(),arc));
+        QVERIFY(session.undo());
+        const auto rev=session.revision();
+        auto bad=arc; bad.quadrants=0;
+        QVERIFY(!session.changeSilkArc(second,rev,bad));
+        bad=arc; bad.width=480;
+        QVERIFY(!session.changeSilkArc(second,rev,bad));
+        bad=arc; bad.layer=8;
+        QVERIFY(!session.changeSilkArc(second,rev,bad));
+        QVERIFY(session.redo());
+        QTemporaryDir dir;
+        const auto result=pt::LegacyPcbWriter::saveSilkCopy(dir.filePath("arcs.pcb"),session,session.revision());
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        auto expected=input;
+        expected.replace("100  0300","-210  0300");
+        expected.replace("7\nFA\nFA\r", "7\nFA TEST\nFA\r");
+        expected.replace("100 300 100 15 8", "100 300 240 5 22");
+        QCOMPARE(result.bytes,expected);
+    }
     void publishOnlyCheckedComponentHistory() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

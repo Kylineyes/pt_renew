@@ -449,15 +449,28 @@ BoardWriteResult LegacyPcbWriter::prepareSilk(const BoardDocument& original,cons
     if (raw.isEmpty() || raw.size()>2*1024*1024 || original.workingRevision || !original.sourceContext.isEmpty()
         || !current.sourceContext.isEmpty() || raw!=current.sourceBytes || original.sha256!=current.sha256
         || current.byteSize!=raw.size() || original.byteSize!=raw.size() || current.filePath!=original.filePath
-        || current.recordCounts!=original.recordCounts || original.texts.size()!=current.texts.size()
+        || current.recordCounts!=original.recordCounts || original.texts.size()!=current.texts.size() || original.arcs.size()!=current.arcs.size()
         || !sameNetlist(original.embeddedNetlist,current.embeddedNetlist,true))
         return fail(QStringLiteral("丝印编辑的来源、记录计数或网表改变。"));
     const auto baseline=LegacyPcbReader::parseWithLayout(raw,original.filePath);
     if (!matchesOriginal(original,baseline) || baseline.document->sha256!=original.sha256)
         return fail(QStringLiteral("丝印编辑的原始字节核验失败。"));
-    QByteArray result;
-    qsizetype copied=0;
-    auto it=baseline.layout.topLevelRecords.cbegin();
+    struct Patch {
+        QByteArray tag;
+        std::array<int,5> values;
+        QByteArray before, after;
+    };
+    QMap<qsizetype,Patch> changes;
+    for (qsizetype n=0; n<current.arcs.size(); ++n) {
+        const auto& a=original.arcs[n];
+        const auto& b=current.arcs[n];
+        if (same(a,b,true)) continue;
+        if (a.source.component>=0 || !sameSource(a.source,b.source,true) || a.layer!=b.layer || (a.layer!=7 && a.layer!=8)
+            || !coordinate(b.center.x()) || !coordinate(b.center.y()) || b.radius<1 || b.radius>1000000
+            || b.width<1 || b.width>1000000 || b.width>=2*b.radius || b.quadrants<1 || b.quadrants>15)
+            return fail(QStringLiteral("不支持的自由丝印圆弧修改。"));
+        changes.insert(a.source.line,Patch{"FA",{int(b.center.x()),int(b.center.y()),b.radius,b.quadrants,b.width},{},{}});
+    }
     for (qsizetype n=0; n<current.texts.size(); ++n) {
         const auto& a=original.texts[n];
         const auto& b=current.texts[n];
@@ -469,30 +482,37 @@ BoardWriteResult LegacyPcbWriter::prepareSilk(const BoardDocument& original,cons
             return fail(QStringLiteral("不支持的丝印修改。"));
         for (const auto& text : {a.value,b.value}) for (auto ch : text)
             if (ch.unicode()<32 || ch.unicode()>126) return fail(QStringLiteral("原文或目标含未验证编码。"));
-        while (it!=baseline.layout.topLevelRecords.cend() && it->line<a.source.line) ++it;
-        if (it==baseline.layout.topLevelRecords.cend() || it->line!=a.source.line || it->tag!="FS" || it->beginOffset<copied)
-            return fail(QStringLiteral("找不到精确的自由文字区间。"));
+        changes.insert(a.source.line,Patch{"FS",{int(b.position.x()),int(b.position.y()),b.height,
+            b.direction+(b.mirrored ? 16 : 0),b.stroke},a.value.toLatin1(),b.value.toLatin1()});
+    }
+    QByteArray result;
+    qsizetype copied=0;
+    auto it=baseline.layout.topLevelRecords.cbegin();
+    for (auto change=changes.cbegin(); change!=changes.cend(); ++change) {
+        while (it!=baseline.layout.topLevelRecords.cend() && it->line<change.key()) ++it;
+        if (it==baseline.layout.topLevelRecords.cend() || it->line!=change.key() || it->tag!=change->tag || it->beginOffset<copied)
+            return fail(QStringLiteral("找不到精确的自由丝印区间。"));
         qsizetype cursor=raw.indexOf('\n',it->beginOffset)+1;
         const auto fieldEnd=raw.indexOf('\n',cursor);
-        if (cursor<=it->beginOffset || fieldEnd<cursor || fieldEnd+1>=it->endOffset)
-            return fail(QStringLiteral("自由文字记录不完整。"));
-        const int values[]={int(b.position.x()),int(b.position.y()),b.height,b.direction+(b.mirrored ? 16 : 0),b.stroke};
-        for (int value : values) {
+        if (cursor<=it->beginOffset || fieldEnd<cursor || fieldEnd>=it->endOffset)
+            return fail(QStringLiteral("自由丝印记录不完整。"));
+        for (int value : change->values) {
             const auto field=nextField(raw,cursor,fieldEnd);
             bool ok=false;
             const int old=field.toInt(&ok);
-            if (!ok) return fail(QStringLiteral("自由文字参数缺失。"));
+            if (!ok) return fail(QStringLiteral("自由丝印参数缺失。"));
             if (value==old) continue;
             result.append(raw.constData()+copied,cursor-field.size()-copied);
             result+=QByteArray::number(value);
             copied=cursor;
         }
-        if (a.value!=b.value) {
+        if (change->before!=change->after) {
             const auto body=fieldEnd+1;
-            if (raw.mid(body,a.value.size())!=a.value.toLatin1()) return fail(QStringLiteral("原文字节不一致。"));
+            if (body+change->before.size()>=it->endOffset || raw.mid(body,change->before.size())!=change->before)
+                return fail(QStringLiteral("原文字节不一致。"));
             result.append(raw.constData()+copied,body-copied);
-            result+=b.value.toLatin1();
-            copied=body+a.value.size();
+            result+=change->after;
+            copied=body+change->before.size();
         }
     }
     result.append(raw.constData()+copied,raw.size()-copied);

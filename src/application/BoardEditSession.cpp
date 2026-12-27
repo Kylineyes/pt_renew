@@ -78,8 +78,13 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
 bool BoardEditSession::silkEditable(PrimitiveId id,quint64 revision) const {
     if (!m_current || revision!=m_revision || m_silkEdits!=m_position || !m_identitiesValid
         || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
-        || m_original->sourceBytes.size()>2*1024*1024 || id.kind!=PrimitiveKind::Text
-        || id.index<0 || id.index>=m_current->texts.size()) return false;
+        || m_original->sourceBytes.size()>2*1024*1024 || id.index<0) return false;
+    if (id.kind==PrimitiveKind::Arc && id.index<m_current->arcs.size()) {
+        const auto& arc=m_current->arcs[id.index];
+        return arc.source.component<0 && arc.source.line>0 && (arc.layer==7 || arc.layer==8)
+            && arc.width>0 && arc.radius>0 && arc.width<2*arc.radius;
+    }
+    if (id.kind!=PrimitiveKind::Text || id.index>=m_current->texts.size()) return false;
     const auto& t=m_current->texts[id.index];
     if (t.source.component>=0 || t.source.line<=0 || (t.layer!=7 && t.layer!=8)
         || t.height>1000 || t.stroke>t.height || t.value.isEmpty() || t.value.size()>32) return false;
@@ -88,15 +93,30 @@ bool BoardEditSession::silkEditable(PrimitiveId id,quint64 revision) const {
 }
 
 namespace {
+bool sameSilk(const Arc& a,const Arc& b) {
+    return a.center.x()==b.center.x() && a.center.y()==b.center.y() && a.radius==b.radius && a.width==b.width
+        && a.layer==b.layer && a.quadrants==b.quadrants && a.source.line==b.source.line
+        && a.source.component==b.source.component && a.source.byteOffset==b.source.byteOffset;
+}
 bool sameSilk(const BoardText& a,const BoardText& b) {
     return a.value==b.value && a.height==b.height && a.stroke==b.stroke && a.direction==b.direction
         && a.mirrored==b.mirrored && a.layer==b.layer && a.position.x()==b.position.x() && a.position.y()==b.position.y()
         && a.source.line==b.source.line && a.source.component==b.source.component && a.source.byteOffset==b.source.byteOffset;
 }
 }
+bool BoardEditSession::changeSilkArc(PrimitiveId id,quint64 revision,const Arc& arc,QString* error) {
+    const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
+    if (id.kind!=PrimitiveKind::Arc || !silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印圆弧。"));
+    const auto& old=m_current->arcs[id.index];
+    if (!coordinate(arc.center.x()) || !coordinate(arc.center.y()) || arc.radius<1 || arc.radius>1000000
+        || arc.width<1 || arc.width>1000000 || arc.width>=2*arc.radius || arc.quadrants<1 || arc.quadrants>15)
+        return fail(QStringLiteral("请选择有效象限，线宽须为正且小于直径，圆心和尺寸须在有效范围内。"));
+    if (sameSilk(old,arc)) return fail(QStringLiteral("圆弧没有变化。"));
+    return record(ArcEdit{id.index,old,arc},error);
+}
 bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const BoardText& t,QString* error) {
     const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
-    if (!silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印文字，不能与其他编辑混用。"));
+    if (id.kind!=PrimitiveKind::Text || !silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印文字，不能与其他编辑混用。"));
     const auto& old=m_current->texts[id.index];
     if (old.source.line!=t.source.line || old.source.component!=t.source.component || old.source.byteOffset!=t.source.byteOffset
         || old.layer!=t.layer || old.mirrored!=t.mirrored || !coordinate(t.position.x()) || !coordinate(t.position.y())
@@ -556,11 +576,17 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     if (!m_current) return false;
     const bool forward = action != HistoryAction::Undo;
     const auto* component = std::get_if<ComponentMove>(&entry);
-    if (const auto* silk=std::get_if<SilkEdit>(&entry)) {
-        if (m_silkEdits!=m_position || silk->index<0 || silk->index>=m_current->texts.size()
-            || !sameSilk(m_current->texts[silk->index],forward ? silk->before : silk->after)) return false;
+    const auto* silk=std::get_if<SilkEdit>(&entry);
+    const auto* arc=std::get_if<ArcEdit>(&entry);
+    if (silk || arc) {
+        if (m_silkEdits!=m_position) return false;
         auto next=std::make_shared<BoardDocument>(*m_current);
-        next->texts[silk->index]=forward ? silk->after : silk->before;
+        const auto replay=[&](auto& items,const auto& step) {
+            if (step.index<0 || step.index>=items.size() || !sameSilk(items.at(step.index),forward ? step.before : step.after)) return false;
+            items[step.index]=forward ? step.after : step.before;
+            return true;
+        };
+        if (silk ? !replay(next->texts,*silk) : !replay(next->arcs,*arc)) return false;
         const auto checked=LegacyPcbWriter::prepareSilk(*m_original,*next);
         if (!checked.succeeded()) { if (error) *error=checked.error; return false; }
         if (forward) ++m_silkEdits; else --m_silkEdits;
