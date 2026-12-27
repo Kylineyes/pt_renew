@@ -1,6 +1,8 @@
 #include "ui/StudioKeyEditor.h"
 #include "application/StudioMacros.h"
+#include <QComboBox>
 #include <QDialog>
+#include <QListWidget>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QKeyEvent>
@@ -75,6 +77,85 @@ private:
     QStringList keys;
     QLabel* info;
 };
+}
+
+qsizetype selectLegacyKey(QWidget* parent, const LegacyKeyTable& source, LegacyKeyTable* destination) {
+    QDialog dialog(parent);
+    dialog.setObjectName(QStringLiteral("keySelection"));
+    dialog.setWindowTitle(destination ? QStringLiteral("选取 KEY 定义和依赖") : QStringLiteral("查找 KEY 定义"));
+    dialog.resize(530,320);
+    auto* form=new QFormLayout(&dialog);
+    auto* method=new QComboBox(&dialog);
+    method->setObjectName(QStringLiteral("keyLookupMethod"));
+    method->addItems({QStringLiteral("按名称"),QStringLiteral("按触发键")});
+    form->addRow(QStringLiteral("查找方式"),method);
+    auto* query=new QComboBox(&dialog);
+    query->setObjectName(QStringLiteral("keyLookupValue"));
+    query->setEditable(true);
+    query->setInsertPolicy(QComboBox::NoInsert);
+    query->setCompleter(nullptr);
+    form->addRow(QStringLiteral("选择或输入完整值"),query);
+    auto* info=new QLabel(&dialog);
+    info->setTextFormat(Qt::PlainText);
+    info->setObjectName(QStringLiteral("keyLookupStatus"));
+    info->setWordWrap(true);
+    form->addRow(info);
+    auto* rows=new QListWidget(&dialog);
+    rows->setObjectName(QStringLiteral("keyLookupRows"));
+    form->addRow(destination ? QStringLiteral("将新增") : QStringLiteral("原始按键"),rows);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);
+    ok->setObjectName(QStringLiteral("keyLookupAccept"));
+    ok->setText(destination ? QStringLiteral("合并所列定义") : QStringLiteral("定位"));
+    ok->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    LegacyKeyTable candidate;
+    qsizetype selected=-1;
+    const auto field=[&](const LegacyKey& key) { return method->currentIndex() ? key.trigger : key.name; };
+    const auto preview=[&] {
+        selected=-1;
+        rows->clear();
+        ok->setEnabled(false);
+        info->setText(QStringLiteral("未找到完整匹配的定义，不区分大小写。"));
+        for (qsizetype i=0; i<source.entries().size(); ++i) {
+            const auto& entry=source.entries().at(i);
+            if (field(entry).compare(query->currentText(),Qt::CaseInsensitive)!=0) continue;
+            const auto title=entry.trigger+QStringLiteral(" · ")+entry.name;
+            if (destination) {
+                candidate=*destination;
+                const auto error=candidate.mergeDefinition(source,i);
+                if (!error.isEmpty()) { info->setText(title+QStringLiteral("：")+error); return; }
+                for (auto j=destination->entries().size(); j<candidate.entries().size(); ++j) {
+                    const auto& addition=candidate.entries().at(j);
+                    rows->addItem(addition.trigger+QStringLiteral(" · ")+addition.name);
+                    if (addition.trigger==entry.trigger) selected=j;
+                }
+                info->setText(title+QStringLiteral("：包含缺少的依赖，复用完全相同的定义。合并后仍需应用。"));
+            } else {
+                rows->addItems(entry.tokens);
+                info->setText(title);
+                selected=i;
+            }
+            ok->setEnabled(selected>=0);
+            return;
+        }
+    };
+    const auto reload=[&] {
+        const QSignalBlocker blocker(query);
+        query->clear();
+        for (const auto& entry : source.entries()) query->addItem(field(entry));
+        preview();
+    };
+    QObject::connect(method,&QComboBox::currentIndexChanged,&dialog,reload);
+    QObject::connect(query,&QComboBox::currentTextChanged,&dialog,preview);
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    reload();
+    if (dialog.exec()!=QDialog::Accepted || selected<0) return -1;
+    if (destination) *destination=std::move(candidate);
+    return selected;
 }
 
 bool editLegacyKey(QWidget* parent, LegacyKeyTable& table, qsizetype index) {

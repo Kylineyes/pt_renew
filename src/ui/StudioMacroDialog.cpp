@@ -217,7 +217,9 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         form->addRow(QStringLiteral("原式 KEY"),legacyList);
         auto* keys = new QHBoxLayout;
         auto* readKey = button(keys,"legacyKeyOpen",QStringLiteral("载入 KEY"));
-        auto* mergeKey = button(keys,"legacyKeyMerge",QStringLiteral("合并 KEY"));
+        auto* mergeKey = button(keys,"legacyKeyMerge",QStringLiteral("合并整表"));
+        auto* pickKey = button(keys,"legacyKeyPick",QStringLiteral("选择合并…"));
+        auto* findKey = button(keys,"legacyKeyFind",QStringLiteral("查找…"));
         auto* saveKey = button(keys,"legacyKeySave",QStringLiteral("另存 KEY"));
         auto* clearKey = button(keys,"legacyKeyClear",QStringLiteral("卸载 KEY"));
         form->addRow(keys);
@@ -310,6 +312,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
             }
             diagnostics->setText(QStringLiteral("定义 %1 项 · 可调度 %2 · 仅保留 %3（保留键 %4，超限 %5）")
                 .arg(legacyList->count()).arg(ready).arg(legacyList->count()-ready).arg(reserved).arg(clipped));
+            findKey->setEnabled(legacyList->count() > 0);
             saveKey->setEnabled(legacyList->count() > 0);
             clearKey->setEnabled(legacyList->count() > 0);
             legacyList->setCurrentRow(0);
@@ -330,12 +333,27 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
             showLegacy();
         });
         const auto keyFilter = QStringLiteral("原式宏表 (*.key *.KEY)");
-        for (auto* b : {readKey,mergeKey}) connect(b,&QPushButton::clicked,&dialog,[&,b] {
+        connect(findKey,&QPushButton::clicked,&dialog,[&] {
+            const auto row=selectLegacyKey(&dialog,legacy);
+            if (row>=0) legacyList->setCurrentRow(int(row));
+        });
+        for (auto* b : {readKey,mergeKey,pickKey}) connect(b,&QPushButton::clicked,&dialog,[&,b] {
             QFile file(QFileDialog::getOpenFileName(&dialog,b->text(),{},keyFilter));
             if (file.fileName().isEmpty()) return;
             if (!file.open(QIODevice::ReadOnly)) { message->setText(file.errorString()); return; }
             const auto bytes = file.read(128*1024+1);
             if (file.error() != QFile::NoError) { message->setText(file.errorString()); return; }
+            if (b==pickKey) {
+                LegacyKeyTable incoming;
+                const auto error=incoming.read(bytes,false);
+                if (!error.isEmpty()) { message->setText(error); return; }
+                const auto row=selectLegacyKey(&dialog,incoming,&legacy);
+                if (row<0) return;
+                showLegacy();
+                legacyList->setCurrentRow(int(row));
+                message->setText(QStringLiteral("所选定义和依赖已合并，应用后生效。"));
+                return;
+            }
             const auto error = legacy.read(bytes,b == mergeKey);
             message->setText(error.isEmpty() ? QStringLiteral("KEY 表已读入，应用后生效。") : error);
             if (error.isEmpty()) showLegacy();

@@ -659,6 +659,40 @@ private slots:
         QVERIFY(table.expand("<F10>").commands.isEmpty());
     }
 
+    void selectiveKeyMerge() {
+        pt::LegacyKeyTable source,local;
+        const pt::LegacyKey shared{"shared","<F4>",{"+"}};
+        QVERIFY(source.update(-1,{"root","<F8>",{"<f7>","<F4>"}}).isEmpty());
+        QVERIFY(source.update(-1,{"ignored","<F1>",{"<PGDN>"}}).isEmpty());
+        QVERIFY(source.update(-1,{"child","<F7>",{"<F4>","<F4>"}}).isEmpty());
+        QVERIFY(source.update(-1,shared).isEmpty());
+        QVERIFY(local.update(-1,shared).isEmpty());
+        QVERIFY(local.update(-1,{"other","<F1>",{"<HOME>"}}).isEmpty());
+        const auto original=source.encode();
+        QVERIFY(local.mergeDefinition(source,0).isEmpty());
+        QCOMPARE(local.entries().size(),4);
+        QCOMPARE(local.entries()[2].trigger,QStringLiteral("<F8>"));
+        QCOMPARE(local.expand("<F8>").commands,QStringList({"layer","layer","layer"}));
+        QCOMPARE(local.expand("<F1>").commands,QStringList({"fit"}));
+        QCOMPARE(source.encode(),original);
+        const auto merged=local.encode();
+        for (int index : {-1,0,1,4}) QVERIFY(!local.mergeDefinition(source,index).isEmpty());
+        QCOMPARE(local.encode(),merged);
+        pt::LegacyKeyTable conflict;
+        for (const auto& key : QList<pt::LegacyKey>{{"child","<F2>",{"+"}}, {"existing","<F4>",{"<END>"}},
+                 {"captured","<F3>",{"<F7>"}}, {"capture","+",{"<END>"}}}) {
+            conflict={};
+            QVERIFY(conflict.update(-1,key).isEmpty());
+            const auto bytes=conflict.encode();
+            QVERIFY(!conflict.mergeDefinition(source,0).isEmpty());
+            QCOMPARE(conflict.encode(),bytes);
+        }
+        QVERIFY(source.update(3,{"cycle","<F4>",{"<F8>"}}).isEmpty());
+        pt::LegacyKeyTable empty;
+        QVERIFY(!empty.mergeDefinition(source,0).isEmpty());
+        QVERIFY(empty.entries().isEmpty());
+    }
+
     void editOriginalKeys() {
         pt::LegacyKeyTable table;
         QVERIFY(table.update(-1,{"one","<F1>",{"+"}}).isEmpty());
