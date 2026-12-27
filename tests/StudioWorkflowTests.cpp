@@ -617,6 +617,21 @@ private slots:
         QVERIFY(set(menu("FQ",false)).isEmpty());
         QCOMPARE(set(menu("ZE",false)+menu("ZC",false)+menu("ZA",false)),QStringList({"in","out","fit"}));
     }
+    void keyTextAsData() {
+        pt::LegacyKeyTable table;
+        const QStringList body={"<ESC>","<ESC>","P","S","a","+"," ","<","F","1",">","|",":","<ENTER>"};
+        QVERIFY(table.update(-1,{"text","<F7>",body}).isEmpty());
+        QCOMPARE(table.expand("<F7>").commands,QStringList({"placeText:a+ <F1>|:"}));
+        QVERIFY(table.update(-1,{"nested","<F8>",{"<ESC>","<ESC>","C","S","8","0","<ENTER>","<F7>"}}).isEmpty());
+        QCOMPARE(table.expand("<F8>").commands,QStringList({"textHeight:80","placeText:a+ <F1>|:"}));
+        for (const auto& invalid : QList<QStringList>{body.mid(0,6),body+QStringList{"+"},
+                QStringList{"<ESC>","<ESC>","P","S"," ","<ENTER>"},
+                QStringList{"<ESC>","<ESC>","P","S","<F3>","<ENTER>"},
+                body.mid(0,4)+QStringList(33,QStringLiteral("x"))+QStringList{"<ENTER>"}}) {
+            QVERIFY(table.update(0,{"text","<F7>",invalid}).isEmpty());
+            QVERIFY(table.expand("<F8>").commands.isEmpty());
+        }
+    }
     void manualLegacyKeyContexts() {
         pt::LegacyKeyTable table;
         QVERIFY(table.update(-1,{"move","<ALT-F4>",{"<ESC>","<ESC>","M","S","<ENTER>"}}).isEmpty());
