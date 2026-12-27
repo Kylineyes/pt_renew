@@ -86,6 +86,8 @@ private:
     quint64 m_keyRevision=0, m_keyLoad=0;
     std::optional<PrimitiveId> m_keySelection;
     bool m_askDeleteTrack=false;
+    QStringList m_menuColors;
+    void menuColors();
     void editingOptions();
     void editTrackWidth(PrimitiveId id);
     void editFreePad(PrimitiveId id,bool moveOnly);
