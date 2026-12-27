@@ -261,6 +261,16 @@ private slots:
         QCOMPARE(result.bytes,QByteArray("PCB FILE 4\r\nFT\r\n390 300 365 550 12 6 0\r\nCOMP\r\nR1\r\nRES\r\n\r\n445 350 45 1 10 7\r\n"
             "400 350 45 1 10 7\r\n400 350 1 1 2\r\nCT\r\n340 330 340 570 8 7 1\r\nCP\r\n390 300 80 80 2 30 1 13\r\n1\r\n"
             "CP\r\n365 550 60 60 1 0 1 6\r\n2\r\nENDCOMP\r\nFT\r\n0 0 0 10 10 7 1\r\nENDPCB\r\n"));
+        const auto alt=QByteArray(input).replace("*PARTTYPE*", "BX 0 0 0 0 0 0 2 2 0\nT-50 10 0 0\nT200 35 0 0\nPAD 1 1\n0 90 S 0\nPAD 2 1\n0 60 R 0\n*PARTTYPE*")
+            .replace("RES AX R 0 0 0", "RES AX:BX R 1 0 0\nG 1 2\n1.0.I 2.0.O").replace("G N 0 0 0 0", "G N 0 0 0 1");
+        const auto selected=convert(alt);
+        QVERIFY2(selected.error.isEmpty(),qPrintable(selected.error));
+        QVERIFY(selected.bytes.contains("CP\r\n390 300 90 90 2 0 1 6"));
+        QVERIFY(!selected.bytes.contains("CT\r\n"));
+        QVERIFY(selected.summary.contains("非首选 1"));
+        for (const auto& change : QList<QPair<QByteArray,QByteArray>>{{"1.0.I","3.0.I"},{"AX:BX","AX:CX"},{"1.0.I","2.0.I"},
+            {"G N 0 0 0 1","G N 0 0 0 2"},{"0 90 S 0","-2 90 S 0"},{"G 1 2","G 1 3"},{"2.0.O","2.0.X"}})
+            QVERIFY2(convert(QByteArray(alt).replace(change.first,change.second)).bytes.isEmpty(),change.first.constData());
         const auto mirrored=convert(input.left(input.indexOf("*ROUTE*")).replace("90 G N","0 G M")+"*END*\n");
         QVERIFY(mirrored.summary.contains("丝印线不镜像"));
         QVERIFY(mirrored.bytes.contains("CT\r\n380 410 620 410 8 7 1\r\nCP\r\n450 360 80 80 2 30 1 13"));
