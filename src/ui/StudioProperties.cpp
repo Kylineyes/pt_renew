@@ -18,7 +18,7 @@ void StudioDialog::editItem(qsizetype row, quint64 revision) {
     showProperties(row, revision, *selected);
 }
 
-void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject value) {
+void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject value, const QString& focus) {
     auto* object = &value;
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("studioProperties"));
@@ -107,6 +107,8 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
         if (p->definition) {
             auto* ref = new QLineEdit(p->reference, &dialog);
             auto* comment = new QLineEdit(p->comment, &dialog);
+            ref->setObjectName(QStringLiteral("itemReference"));
+            comment->setObjectName(QStringLiteral("itemComment"));
             form->addRow(QStringLiteral("位号"), ref);
             form->addRow(QStringLiteral("备注"), comment);
             connect(ref, &QLineEdit::textChanged, &dialog, [p](const QString& v) { p->reference = v; });
@@ -211,6 +213,13 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
         else message->setText(error);
     });
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (!focus.isEmpty()) {
+        auto* field = dialog.findChild<QWidget*>(focus);
+        if (!field) { m_status->setText(QStringLiteral("该图元没有请求的属性。")); return; }
+        field->setFocus();
+        if (auto* input = qobject_cast<QLineEdit*>(field)) input->selectAll();
+        if (auto* numberBox = qobject_cast<QSpinBox*>(field)) numberBox->selectAll();
+    }
     if (dialog.exec() == QDialog::Accepted) refresh();
 }
 

@@ -282,6 +282,18 @@ private slots:
         QCOMPARE(n.encode(),saved);
     }
 
+    void keySelectedContext() {
+        pt::LegacyKeyTable table;
+        QVERIFY(table.update(-1,{"width","<F7>",{"<ESC>","<ESC>","E","T","<ENTER>","W"}}).isEmpty());
+        QVERIFY(table.update(-1,{"remove","<F8>",{"<ESC>","<ESC>","D","T","<ENTER>","Y","<ESC>"}}).isEmpty());
+        QVERIFY(table.update(-1,{"bad","<F9>",{"<F8>","<ENTER>"}}).isEmpty());
+        QCOMPARE(table.expand("<F7>").commands,QStringList({"item:widthTrack"}));
+        QCOMPARE(table.expand("<F8>").commands,QStringList({"item:deleteTrack"}));
+        QVERIFY(table.expand("<F9>").commands.isEmpty());
+        QVERIFY(table.update(-1,{"rebinder","<F10>",{"+","<F8>"}}).isEmpty());
+        QVERIFY(table.expand("<F10>").commands.isEmpty());
+    }
+
     void editOriginalKeys() {
         pt::LegacyKeyTable table;
         QVERIFY(table.update(-1,{"one","<F1>",{"+"}}).isEmpty());

@@ -59,7 +59,8 @@ private:
     void insertBlockFile(QPoint anchor);
     void editBlock(QRectF area);
     void editItem(qsizetype row, quint64 revision);
-    void showProperties(qsizetype row, quint64 revision, StudioObject object);
+    void dispatchSelected(const QString& action);
+    void showProperties(qsizetype row, quint64 revision, StudioObject object, const QString& focus = {});
     SpacingRules m_spacing;
     PadProfiles m_profiles;
     QString m_profileName;
@@ -74,7 +75,7 @@ private:
     void reviewLayers();
     unsigned m_hiddenReviewLayers = 0;
     void inspectProject();
-    void deleteItem(qsizetype row, quint64 revision);
+    void deleteItem(qsizetype row, quint64 revision, bool forcePrompt = false);
     void updateBoardSize();
     StudioSession m_session;
     NetlistBrowser* m_network = nullptr;

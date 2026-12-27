@@ -8,7 +8,7 @@
 
 namespace pt {
 QString LegacyKey::shortcut() const {
-    static const QRegularExpression supported(QStringLiteral(R"(^<((?:SHIFT-|ALT-)?F(?:[1-9]|10)|\^[AFGKLTUX])>$)"));
+    static const QRegularExpression supported(QStringLiteral(R"(^<((?:SHIFT-|ALT-)?F(?:[1-9]|10)|\^[AEFGKLNOPTUWX])>$)"));
     const auto m = supported.match(trigger);
     if (!m.hasMatch() || trigger == "<ALT-F4>") return {};
     return m.captured(1).replace("SHIFT-","Shift+").replace("ALT-","Alt+").replace('^',"Ctrl+");
@@ -27,7 +27,17 @@ QString LegacyKey::action() const {
         {"<ESC>|<ESC>|M|R|<ENTER>","reroute"}, {"<ESC>|<ESC>|M|C|<ENTER>","movePart"},
         {"<ESC>|<ESC>|M|T|<ENTER>","select"}, {"<ESC>|<ESC>|M|S|<ENTER>","select"},
         {"<ESC>|<ESC>|C|P","pads"}, {"<ESC>|<ESC>|H|M","netlist"},
-        {"<ESC>|<ESC>|E|C|<ENTER>","select"}, {"<ESC>|<ESC>|E|P","select"},
+        {"<ESC>|<ESC>|E|C|<ENTER>","item:editPart"}, {"<ESC>|<ESC>|E|P","item:editPad"},
+        {"<ESC>|<ESC>|E|P|N","item:namePad"}, {"<ESC>|<ESC>|E|P|P","planes"},
+        {"<ESC>|<ESC>|E|C|<ENTER>|C","item:commentPart"}, {"<ESC>|<ESC>|E|C|<ENTER>|D","item:namePart"},
+        {"<ESC>|<ESC>|E|T|<ENTER>|W","item:widthTrack"}, {"<ESC>|<ESC>|E|T|<ENTER>|L","item:layerTrack"},
+        {"<ESC>|<ESC>|E|T|<ENTER>","item:editTrack"}, {"<ESC>|<ESC>|E|S|<ENTER>","item:editText"},
+        {"<ESC>|<ESC>|E|F|<ENTER>","item:editFill"}, {"<ESC>|<ESC>|E|A|<ENTER>","item:editArc"},
+        {"<ESC>|<ESC>|E|V|<ENTER>","item:editVia"}, {"<ESC>|<ESC>|I|L","library"},
+        {"<ESC>|<ESC>|D|P|<ENTER>|Y|<ESC>","item:deletePad"}, {"<ESC>|<ESC>|D|T|<ENTER>|Y|<ESC>","item:deleteTrack"},
+        {"<ESC>|<ESC>|D|C|<ENTER>","item:deletePart"}, {"<ESC>|<ESC>|D|S|<ENTER>","item:deleteText"},
+        {"<ESC>|<ESC>|D|A|<ENTER>","item:deleteArc"}, {"<ESC>|<ESC>|D|V|<ENTER>","item:deleteVia"},
+        {"<ESC>|<ESC>|D|F|<ENTER>","item:deleteFill"},
         {"<ESC>|<ESC>|S|O|T","route"}, {"<ESC>|<ESC>|U|E","restore"},
         {"<END>","redraw"}, {"<HOME>","fit"}, {"<PGUP>","in"}, {"<PGDN>","out"}, {"+","layer"},
         {"<ESC>|<ESC>|G|S","grid"}, {"<ESC>|<ESC>|C|T","width"}, {"<ESC>|<ESC>|J|C","jump"}
@@ -72,13 +82,16 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger) const {
     static const QSet<QString> terminal{"split","jump","grid","width","inspect","planes","reroute","pads","netlist","restore"};
     for (qsizetype i = 0; i < result.keys.size();) {
         QString action;
-        auto count = qMin<qsizetype>(6,result.keys.size()-i);
+        auto count = qMin<qsizetype>(7,result.keys.size()-i);
         for (; count > 0; --count) {
             action = LegacyKey{entry.name,entry.trigger,result.keys.mid(i,count)}.action();
             if (!action.isEmpty()) break;
         }
-        if (action.isEmpty() || (terminal.contains(action) && i+count != result.keys.size())) {
-            result.reason = action.isEmpty() ? QStringLiteral("第 %1 键未适配").arg(i+1) : QStringLiteral("输入或对话框命令须在末尾");
+        const bool object = action.startsWith("item:");
+        if (action.isEmpty() || ((terminal.contains(action) || action == "library" || object) && i+count != result.keys.size())
+            || (object && i != 0)) {
+            result.reason = action.isEmpty() ? QStringLiteral("第 %1 键未适配").arg(i+1)
+                : object ? QStringLiteral("对象命令必须单独调用") : QStringLiteral("输入或对话框命令须在末尾");
             result.commands.clear();
             return result;
         }
