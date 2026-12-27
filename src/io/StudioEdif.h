@@ -1,10 +1,14 @@
 #pragma once
 #include "domain/Netlist.h"
 #include "io/StudioOutput.h"
+#include <QHash>
 
 namespace pt {
 StudioOutput edifToNet(const QByteArray& bytes, const QByteArray* translations=nullptr);
-StudioOutput translateEdif(const QByteArray& bytes, const QString& translationPath);
+enum class NetSource { Edif, Schema };
+StudioOutput dialectToNet(const QByteArray& bytes, NetSource source, const QHash<QString,QString>& translations);
+StudioOutput importNet(const QByteArray& bytes, const QString& translationPath, NetSource source);
 StudioOutput netToEdif(const Netlist& netlist);
-QString convertNetworkFile(const QString& source, const QString& target, const QString& translationPath={});
+QString convertNetworkFile(const QString& source, const QString& target, const QString& translationPath={},
+                           NetSource format=NetSource::Edif);
 }

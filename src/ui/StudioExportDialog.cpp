@@ -104,17 +104,30 @@ void StudioDialog::exportProject() {
     connect(lib3,&QPushButton::clicked,&dialog,[&] { convertLegacy(&dialog,true); });
     utilities->addWidget(lib3);
     form->addRow(utilities);
-    auto* translate=new QCheckBox(QStringLiteral("EDIF 转 NET 时另选 TRANS.TXT 映射封装名（区分大小写）"),&dialog);
+    auto* dialect=new QComboBox(&dialog);
+    dialect->setObjectName(QStringLiteral("netDialect"));
+    dialect->addItems({QStringLiteral("EDIF"),QStringLiteral("SCHEMA")});
+    auto* translate=new QCheckBox(QStringLiteral("另选 TRANS.TXT 映射封装（区分大小写）"),&dialog);
     translate->setObjectName(QStringLiteral("translateFootprint"));
-    form->addRow(translate);
+    auto* netOptions=new QHBoxLayout;
+    netOptions->addWidget(dialect);
+    netOptions->addWidget(translate);
+    form->addRow(QStringLiteral("转 NET 来源"),netOptions);
     auto* conversion = new QLabel(&dialog);
     conversion->setTextFormat(Qt::PlainText);
     conversion->setObjectName(QStringLiteral("edifStatus"));
     conversion->setWordWrap(true);
     conversion->hide();
     form->addRow(conversion);
+    connect(dialect,&QComboBox::currentTextChanged,&dialog,[&](const QString& name) {
+        convert->setText(name+QStringLiteral(" 转 NET…"));
+        conversion->hide();
+    });
+    connect(translate,&QCheckBox::toggled,conversion,&QWidget::hide);
     connect(convert,&QPushButton::clicked,&dialog,[&] {
-        QFile file(QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开扁平网表"),{},QStringLiteral("EDIF (*.edf *.edif)")));
+        const auto format=static_cast<NetSource>(dialect->currentIndex());
+        const auto filter=format==NetSource::Schema ? QStringLiteral("SCHEMA (*.net *.txt);;所有文件 (*)") : QStringLiteral("EDIF (*.edf *.edif)");
+        QFile file(QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开源网表"),{},filter));
         if (file.fileName().isEmpty()) return;
         conversion->show();
         if (!file.open(QIODevice::ReadOnly)) { conversion->setText(file.errorString()); return; }
@@ -125,7 +138,7 @@ void StudioDialog::exportProject() {
             tablePath=QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开封装映射表"),{},QStringLiteral("映射表 (*.txt)"));
             if (tablePath.isEmpty()) { conversion->setText(QStringLiteral("已取消封装映射，未生成 NET。")); return; }
         }
-        const auto result = translateEdif(bytes,tablePath);
+        const auto result=importNet(bytes,tablePath,format);
         if (!result.error.isEmpty()) { conversion->setText(result.error); return; }
         auto path = QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存转换后的 NET"),{},QStringLiteral("Protel 网表 (*.net)"));
         if (path.isEmpty()) { conversion->setText(QStringLiteral("已取消 NET 另存。")); return; }
