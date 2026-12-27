@@ -109,6 +109,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("edit.repeat", "重复放置单段走线(&R)…", {}, trackPlacementUserEntryAvailable())}},
         {QStringLiteral("S"), QStringLiteral("设置(&S)"), {
             command("setup.keys", "主画布快捷键与宏(&K)…", {}, true), command("setup.layers", "图层显隐面板(&L)", {}, true),
+            command("setup.menu_colors", "菜单配色(&M)…", {}, true),
             command("setup.options", "编辑选项与重绘质量(&O)…", {}, true)}},
         {QStringLiteral("U"), QStringLiteral("恢复(&U)"), {
             command("edit.undelete", "按数量恢复删除的自由走线(&U)…", {}, true)}},

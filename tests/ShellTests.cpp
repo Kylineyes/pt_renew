@@ -7,6 +7,12 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QScopeGuard>
+#include <QTimer>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QLineEdit>
@@ -29,6 +35,37 @@ private:
     }
 
 private slots:
+    void menuColorScope() {
+        pt::MainWindow window;
+        expose(window);
+        auto* action=window.findChild<QAction*>("setup.menu_colors");
+        QVERIFY(action && action->isEnabled());
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto prior=canvas->styleSheet();
+        for (int step=0;step<3;++step) {
+            QTimer::singleShot(0,&window,[&] {
+                auto* dlg=window.findChild<QDialog*>("menuColorsDialog"); QVERIFY(dlg);
+                auto guard=qScopeGuard([dlg]{ if (dlg->isVisible()) dlg->reject(); });
+                auto* custom=dlg->findChild<QCheckBox*>("customMenuColors");
+                auto* bg=dlg->findChild<QLineEdit*>("menuColor0");
+                auto* fg=dlg->findChild<QLineEdit*>("menuColor1");
+                auto* ok=dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                QCOMPARE(custom->isChecked(),step==2);
+                if (step==2) { custom->setChecked(false); ok->click(); return; }
+                custom->setChecked(true);
+                bg->setText("#000000;}"); QVERIFY(!ok->isEnabled());
+                bg->setText("#101010"); fg->setText("#111111"); QVERIFY(!ok->isEnabled());
+                fg->setText("#FFFFFF"); QVERIFY(ok->isEnabled());
+                if (step) ok->click(); else dlg->reject();
+            });
+            action->trigger();
+            QCOMPARE(window.menuBar()->styleSheet().contains("#101010"),step==1);
+            for (const auto& menu : pt::commandCatalog())
+                QCOMPARE(window.findChild<QMenu*>("menu."+menu.key)->styleSheet(),window.menuBar()->styleSheet());
+            QCOMPARE(canvas->styleSheet(),prior);
+        }
+    }
+
     void catalogHasSeventeenUniqueEntries() {
         const auto& menus = pt::commandCatalog();
         QCOMPARE(menus.size(), 17);
