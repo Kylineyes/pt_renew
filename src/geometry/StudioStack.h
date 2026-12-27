@@ -1,5 +1,6 @@
 #pragma once
 #include "application/StudioBoard.h"
+#include "io/StudioOutput.h"
 
 namespace pt {
 
@@ -32,6 +33,7 @@ struct StackLayer {
     QList<PlaneHole> holes;
     int connections = 0;
 };
+StudioOutput planeArtwork(const StackLayer& layer, bool metric);
 struct PlaneStack {
     QString error;
     QList<StackLayer> layers;

@@ -50,6 +50,50 @@ std::optional<PlaneConfig> PlaneConfig::decode(const QByteArray& bytes, const Bo
     return v;
 }
 
+StudioOutput planeArtwork(const StackLayer& layer, bool metric) {
+    if ((layer.number != 9 && layer.number != 10) || !layer.area.isValid() || layer.holes.isEmpty() || !layer.connections)
+        return {{},{},QStringLiteral("未取得可输出的独立内平面。")};
+    const qint64 factor = metric ? 25400 : 1000;
+    const auto size = [factor](qreal mil) {
+        const auto n = qRound64(mil*factor);
+        return QByteArray::number(n/1000000) + '.' + QByteArray::number(n%1000000).rightJustified(6,'0');
+    };
+    QByteArray head = "G04 PT Renew internal plane review L" + QByteArray::number(layer.number) + "*\r\n%FSLAX46Y46*%\r\n";
+    head += metric ? "%MOMM*%\r\n" : "%MOIN*%\r\n";
+    QMap<QByteArray,int> apertures;
+    QByteArray body;
+    const auto flash = [&](const QByteArray& aperture, QPointF p) {
+        if (!apertures.contains(aperture)) {
+            const auto code = 10 + int(apertures.size());
+            apertures.insert(aperture,code);
+            head += "%ADD" + QByteArray::number(code) + aperture + "*%\r\n";
+        }
+        body += 'D' + QByteArray::number(apertures.value(aperture)) + "*\r\nX" + QByteArray::number(qRound64(p.x()*factor))
+            + 'Y' + QByteArray::number(qRound64(p.y()*factor)) + "D03*\r\n";
+    };
+    const auto rect = [&](QRectF box) { flash("R," + size(box.width()) + 'X' + size(box.height()),box.center()); };
+    body += "%LPD*%\r\n";
+    rect(layer.area);
+    body += "%LPC*%\r\n";
+    int clears = 0, reliefs = 0;
+    for (const auto& hole : layer.holes) {
+        if (hole.direct) continue;
+        flash("C," + size(hole.diameter),hole.center);
+        ++clears;
+    }
+    body += "%LPD*%\r\n";
+    for (const auto& hole : layer.holes) {
+        if (!hole.spoke) continue;
+        flash("C," + size(hole.land),hole.center);
+        rect(hole.horizontalBridge());
+        rect(hole.verticalBridge());
+        ++reliefs;
+    }
+    if (apertures.size() > 990) return {{},{},QStringLiteral("所需光圈超过 990 个。")};
+    return {head + body + "M02*\r\n",QStringLiteral("第 %1 层：避空 %2 处，热焊盘 %3 个。钻孔另存，非生产验证。")
+        .arg(layer.number).arg(clears).arg(reliefs),{}};
+}
+
 double PlaneHole::reach() const {
     return spoke ? std::hypot(diameter/2.0+1,spoke/2.0) : diameter/2.0;
 }
