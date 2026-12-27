@@ -526,6 +526,40 @@ private slots:
         QVERIFY(!s.lastPlacement());
     }
 
+    void pcbFileBlocks() {
+        pt::StudioSession source;
+        QVERIFY(source.addPart({500,500}));
+        QVERIFY(source.addTrack({500,500},{500,900},12,2));
+        QVERIFY(source.addHole({1000,600},60,20,true));
+        QVERIFY(source.addHole({1100,600},84,31,false));
+        QVERIFY(source.addArc({{600,1000},120,15,12,7}));
+        QVERIFY(source.addText({{1300,500},"TEST"}));
+        QVERIFY(source.addZone({500,1300},{1000,1500},1));
+        const auto bytes = source.document().pcbBlockBytes({200,200,1800,1500},0);
+        QVERIFY(bytes.startsWith("PCB FILE 4\r\nFT\r\n300 300 300 700 12 2\r\n"));
+        QVERIFY(!bytes.contains(" 8 11 0\r\n"));
+        QVERIFY(bytes.endsWith("ENDPCB\r\n"));
+        pt::StudioSession target;
+        QVERIFY(target.addPart({200,200}));
+        const auto prior = target.document().encode();
+        QString error;
+        QVERIFY2(target.insertPcbBlock(bytes,{700,200},&error),qPrintable(error));
+        QCOMPARE(target.document().itemCount(),8);
+        QCOMPARE(target.document().parts.last().number,2);
+        QCOMPARE(target.document().parts.last().origin,QPoint(1000,500));
+        QCOMPARE(target.document().holes.last().center,QPoint(1600,600));
+        QVERIFY(target.undo());
+        QVERIFY(!target.insertPcbBlock(bytes,{2700,600}));
+        QVERIFY(!target.insertPcbBlock(prior,{}));
+        QVERIFY(!target.insertPcbBlock("PCB FILE 4\nFT\n0 0 100 0 12 1 1\nENDPCB\n",{100,100}));
+        QVERIFY(!target.insertPcbBlock("PCB FILE 4\nFP\n0 0 80 80 1 30 1 13\nA\nENDPCB\n",{100,100}));
+        QVERIFY(!target.insertPcbBlock("PCB FILE 4\nFT\n0 0 100 0 12 1\nNETDEF\nN\n(\nR1-1\n)\nENDPCB\n",{100,100}));
+        QCOMPARE(target.document().encode(),prior);
+        QVERIFY(target.canRedo());
+        QVERIFY(target.insertPcbBlock("PCB FILE 4\nFT\n -100  0 100 0 12 1 0\nENDPCB\n\x1a",{500,500}));
+        QCOMPARE(target.document().tracks.last().start,QPoint(400,500));
+    }
+
     void blockFiles() {
         pt::StudioSession s;
         QVERIFY(s.addPart({400,400}));

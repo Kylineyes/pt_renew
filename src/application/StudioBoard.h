@@ -103,6 +103,7 @@ struct StudioDocument {
     QList<qsizetype> matchingSizes(qsizetype row, bool all) const;
     qsizetype itemCount() const { return firstText() + texts.size(); }
     QByteArray blockBytes(QRectF area, int layer) const;
+    QByteArray pcbBlockBytes(QRectF area, int layer) const;
     QList<qsizetype> blockRows(QRectF area, int layer, bool outside = false) const;
     QList<QPoint> perimeter() const;
     QString validateKeepouts() const;
@@ -146,6 +147,7 @@ public:
     bool populate(const Netlist& net, const FootprintLibrary& library, int clearance, int grid, QString* error = nullptr);
     bool editBlock(const QList<qsizetype>& rows, quint64 revision, BlockAction action, QPoint delta, int count, QString* error = nullptr);
     bool insertBlock(const QByteArray& bytes, QPoint anchor, QString* error = nullptr);
+    bool insertPcbBlock(const QByteArray& bytes, QPoint anchor, QString* error = nullptr);
     bool explodePart(int number, QString* error = nullptr);
     bool addPart(QPoint origin, QString* error = nullptr);
     bool editPart(int number, PartAction action, QPoint origin = {}, QString* error = nullptr);
@@ -204,6 +206,7 @@ private:
     bool commit(StudioDocument candidate, QString* error, bool follow = true, int restore = 0, bool recordObjects = true);
     void advance();
 
+    bool appendBlock(const StudioDocument& block, QPoint anchor, QString* error);
     bool respectsLocks(const StudioDocument& candidate) const;
     QMap<int, StudioPart> m_locked;
     StudioDocument m_document;

@@ -55,6 +55,7 @@ private:
     int m_repeatCount = 1;
     QPoint m_repeatOffset{100,0};
     void repeatPlacement();
+    void insertBlockFile(QPoint anchor);
     void editBlock(QRectF area);
     void editItem(qsizetype row, quint64 revision);
     void showProperties(qsizetype row, quint64 revision, StudioObject object);
