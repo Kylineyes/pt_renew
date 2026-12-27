@@ -18,7 +18,7 @@ void StudioDialog::editItem(qsizetype row, quint64 revision) {
     showProperties(row, revision, *selected);
 }
 
-void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject value, const QString& focus) {
+void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject value, const QString& focus, const QString& preset) {
     auto* object = &value;
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("studioProperties"));
@@ -215,7 +215,27 @@ void StudioDialog::showProperties(qsizetype row, quint64 revision, StudioObject 
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (!focus.isEmpty()) {
         auto* field = dialog.findChild<QWidget*>(focus);
-        if (!field) { m_status->setText(QStringLiteral("该图元没有请求的属性。")); return; }
+        if (!field || !field->isEnabled()) { m_status->setText(QStringLiteral("该图元没有可编辑的请求属性。")); return; }
+        if (!preset.isEmpty()) {
+            if (auto* input=qobject_cast<QLineEdit*>(field)) {
+                if (preset.size()>input->maxLength()) { m_status->setText(QStringLiteral("宏文字超过字段长度。")); return; }
+                input->setText(preset);
+            } else if (auto* numberBox=qobject_cast<QSpinBox*>(field)) {
+                bool ok=false;
+                const int n=preset.toInt(&ok);
+                if (!ok || n<numberBox->minimum() || n>numberBox->maximum()) {
+                    m_status->setText(QStringLiteral("宏参数超出该字段范围。")); return;
+                }
+                numberBox->setValue(n);
+            } else if (auto* box=qobject_cast<QComboBox*>(field)) {
+                const int index=box->findData(preset.toInt());
+                if (index<0) { m_status->setText(QStringLiteral("该图元不支持指定图层。")); return; }
+                box->setCurrentIndex(index);
+            } else return;
+            message->setText(QStringLiteral("已按宏预填，尚未修改板图。请核对范围后确认。"));
+            buttons->button(QDialogButtonBox::Ok)->setAutoDefault(false);
+            buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+        }
         field->setFocus();
         if (auto* input = qobject_cast<QLineEdit*>(field)) input->selectAll();
         if (auto* numberBox = qobject_cast<QSpinBox*>(field)) numberBox->selectAll();

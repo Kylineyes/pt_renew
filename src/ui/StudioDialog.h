@@ -64,7 +64,7 @@ private:
     void editBlock(QRectF area);
     void editItem(qsizetype row, quint64 revision);
     void dispatchSelected(const QString& action);
-    void showProperties(qsizetype row, quint64 revision, StudioObject object, const QString& focus = {});
+    void showProperties(qsizetype row, quint64 revision, StudioObject object, const QString& focus = {}, const QString& preset = {});
     SpacingRules m_spacing;
     PadProfiles m_profiles;
     QString m_profileName;

@@ -1356,7 +1356,9 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     refresh();
 }
 
-void StudioDialog::dispatchSelected(const QString& action) {
+void StudioDialog::dispatchSelected(const QString& command) {
+    const auto action=command.section(':',0,0);
+    auto preset=command.section(':',1);
     const auto row = m_canvas->selectedRow();
     const auto item = m_session.document().item(row);
     const auto* pad = item ? std::get_if<StudioHole>(&*item) : nullptr;
@@ -1371,17 +1373,28 @@ void StudioDialog::dispatchSelected(const QString& action) {
     if (!match) { m_status->setText(QStringLiteral("请先选中与宏命令对应的图元。")); return; }
     if (part && m_session.partLocked(part->number)) { m_status->setText(QStringLiteral("元件已锁定。")); return; }
     if (action.startsWith("delete")) { deleteItem(row,m_session.revision(),true); return; }
-    QString focus;
-    if (action == "moveText") focus = QStringLiteral("firstX");
-    if (action == "namePad") focus = QStringLiteral("padName");
-    if (action == "layerTrack") focus = QStringLiteral("itemLayer");
-    if (action == "widthTrack") focus = QStringLiteral("itemWidth");
-    if (action == "namePart") focus = part->definition ? QStringLiteral("itemReference") : QStringLiteral("itemNumber");
+    static const QMap<QString,QString> fields{
+        {"moveText","firstX"}, {"namePad","padName"}, {"widthPad","itemDiameter"}, {"heightPad","padHeight"},
+        {"drillPad","itemDrill"}, {"sizeVia","itemDiameter"}, {"drillVia","itemDrill"}, {"radiusArc","arcRadius"},
+        {"widthArc","itemWidth"}, {"valueText","textValue"}, {"heightText","textHeight"}, {"strokeText","itemWidth"},
+        {"layerTrack","itemLayer"}, {"widthTrack","itemWidth"}
+    };
+    auto focus=fields.value(action);
+    if (action == "namePart") {
+        focus=part->definition ? QStringLiteral("itemReference") : QStringLiteral("itemNumber");
+        if (!part->definition && !preset.isEmpty()) {
+            if (preset.startsWith('R',Qt::CaseInsensitive)) preset.remove(0,1);
+            if (preset.isEmpty() || preset!=QString::number(preset.toInt())) {
+                m_status->setText(QStringLiteral("内置电阻位号须为 R 加正整数或仅编号。"));
+                return;
+            }
+        }
+    }
     if (action == "commentPart") {
         if (!part->definition) { m_status->setText(QStringLiteral("内置电阻不支持修改固定备注。")); return; }
         focus = QStringLiteral("itemComment");
     }
-    showProperties(row,m_session.revision(),*item,focus);
+    showProperties(row,m_session.revision(),*item,focus,preset);
 }
 
 void StudioDialog::splitSelectedTrack() {
