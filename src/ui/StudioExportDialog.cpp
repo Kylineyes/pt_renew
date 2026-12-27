@@ -1,6 +1,8 @@
 #include "ui/StudioDialog.h"
 #include "io/NewFile.h"
 #include "io/StudioOutput.h"
+#include "io/StudioApertures.h"
+#include <QFile>
 #include "ui/BoardRenderer.h"
 #include "ui/StudioPrint.h"
 #include <QCheckBox>
@@ -41,6 +43,21 @@ void StudioDialog::exportProject() {
     unit->setObjectName(QStringLiteral("exportUnit"));
     unit->addItems({QStringLiteral("毫米"),QStringLiteral("英寸")});
     form->addRow(QStringLiteral("单位"),unit);
+    auto* apertureOptions = new QWidget(&dialog);
+    auto* apertureLayout = new QHBoxLayout(apertureOptions);
+    apertureLayout->setContentsMargins(0,0,0,0);
+    auto* selectTable = new QPushButton(QStringLiteral("按 APT 精确匹配…"),apertureOptions);
+    auto* automatic = new QPushButton(QStringLiteral("恢复自动编号"),apertureOptions);
+    auto* tableName = new QLabel(QStringLiteral("自动编号"),apertureOptions);
+    tableName->setTextFormat(Qt::PlainText);
+    tableName->setWordWrap(true);
+    selectTable->setObjectName(QStringLiteral("gerberSelectApt"));
+    automatic->setObjectName(QStringLiteral("gerberAutoApt"));
+    apertureLayout->addWidget(selectTable);
+    apertureLayout->addWidget(automatic);
+    apertureLayout->addWidget(tableName,1);
+    form->addRow(apertureOptions);
+    std::optional<Apertures> apt;
     auto* summary = new QLabel(&dialog);
     summary->setWordWrap(true);
     summary->setTextFormat(Qt::PlainText);
@@ -72,6 +89,8 @@ void StudioDialog::exportProject() {
     const auto preview = [&] {
         const bool gerber = type->currentData() == QStringLiteral("gbr");
         const bool pdf = type->currentData() == QStringLiteral("pdf");
+        apertureOptions->setVisible(gerber);
+        automatic->setEnabled(apt.has_value());
         layer->setEnabled(gerber || pdf);
         unit->setEnabled(!pdf);
         settings->setVisible(pdf);
@@ -84,7 +103,7 @@ void StudioDialog::exportProject() {
             if (!sheet.page.isNull()) page->setPixmap(QPixmap::fromImage(sheet.page.scaled(660,360,Qt::KeepAspectRatio,Qt::SmoothTransformation)));
         } else {
             output = type->currentData() == QStringLiteral("dxf") ? dxfOutput(*board,unit->currentIndex()==0)
-                     : gerber ? gerberOutput(*board,layer->currentData().toInt(),unit->currentIndex()==0)
+                     : gerber ? gerberOutput(*board,layer->currentData().toInt(),unit->currentIndex()==0,apt ? &*apt : nullptr)
                               : drillOutput(*board,unit->currentIndex()==0,type->currentIndex()==1);
             text->setPlainText(QString::fromUtf8(output.bytes.left(65536)));
             if (output.bytes.size()>65536) text->appendPlainText(QStringLiteral("…仅预览前 64 KiB"));
@@ -92,6 +111,24 @@ void StudioDialog::exportProject() {
         summary->setText(output.error.isEmpty() ? output.summary : output.error);
         save->setEnabled(output.error.isEmpty() && !output.bytes.isEmpty());
     };
+    connect(automatic,&QPushButton::clicked,&dialog,[&] {
+        apt.reset();
+        tableName->setText(QStringLiteral("自动编号"));
+        preview();
+    });
+    connect(selectTable,&QPushButton::clicked,&dialog,[&] {
+        QFile file(QFileDialog::getOpenFileName(&dialog,QStringLiteral("选择只读光圈表"),{},QStringLiteral("光圈表 (*.apt *.APT)")));
+        if (file.fileName().isEmpty()) return;
+        apt.emplace();
+        QString error;
+        if (!file.open(QIODevice::ReadOnly)) error = file.errorString();
+        else {
+            const auto bytes = file.read(Apertures::maxBytes+1);
+            error = file.error() == QFile::NoError ? apt->read(bytes,false) : file.errorString();
+        }
+        tableName->setText(error.isEmpty() ? QFileInfo(file).fileName() : error);
+        preview();
+    });
     for (auto* option : {landscape,fit,mirror}) connect(option,&QCheckBox::toggled,&dialog,preview);
     for (auto* choice : {type,unit,layer}) connect(choice,&QComboBox::currentIndexChanged,&dialog,preview);
     connect(save,&QPushButton::clicked,&dialog,[&] {

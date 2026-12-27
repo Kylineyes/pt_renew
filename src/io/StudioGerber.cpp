@@ -1,9 +1,11 @@
 #include "io/StudioOutput.h"
 #include "application/StudioBoard.h"
+#include "io/StudioApertures.h"
 #include <QMap>
+#include <QSet>
 
 namespace pt {
-StudioOutput gerberOutput(const BoardDocument& board, int layer, bool metric) {
+StudioOutput gerberOutput(const BoardDocument& board, int layer, bool metric, const Apertures* table) {
     if (!signalLayer(layer) && layer != 7 && layer != 8 && layer != 11 && layer != 12)
         return {{},{},QStringLiteral("仅支持正片信号、丝印、板框和禁布层。")};
     const auto include = [layer](int n) { return n == layer || (n == 13 && signalLayer(layer)); };
@@ -20,20 +22,43 @@ StudioOutput gerberOutput(const BoardDocument& board, int layer, bool metric) {
     header += metric ? "%MOMM*%\r\n" : "%MOIN*%\r\n";
     QByteArray body;
     QMap<QByteArray,int> codes;
+    QSet<int> emitted;
+    QString error;
     int current=0, flashes=0, lines=0, arcs=0;
-    const auto select = [&](const QByteArray& aperture) {
-        if (!codes.contains(aperture)) {
-            const auto code = 10 + int(codes.size());
-            codes.insert(aperture,code);
-            header += "%ADD" + QByteArray::number(code) + aperture + "*%\r\n";
+    const auto select = [&](const QByteArray& aperture, int x, int y, bool stroke) {
+        if (!error.isEmpty()) return;
+        const auto key = table ? aperture + (stroke ? ":L" : ":F") : aperture;
+        if (!codes.contains(key)) {
+            int code = 10 + int(codes.size());
+            if (table) {
+                code = 0;
+                const auto shape = aperture.startsWith("C,") ? QStringLiteral("CIRCULAR") : QStringLiteral("RECTANGULAR");
+                const auto use = stroke ? QStringLiteral("LINE") : QStringLiteral("FLASH");
+                for (auto it = table->entries().cbegin(); it != table->entries().cend(); ++it) {
+                    if (aperture.startsWith("O,") || it->hole || it->shape != shape || it->x != x || it->y != y
+                        || (it->use != use && it->use != "MULTI")) continue;
+                    if (code) { error = QStringLiteral("存在多个可匹配光圈：D%1 和 D%2。").arg(code).arg(it.key()); return; }
+                    code = it.key();
+                }
+                if (!code) {
+                    error = QStringLiteral("未找到唯一实心光圈：%1 × %2 mil，%3，%4。")
+                        .arg(x).arg(y).arg(aperture.startsWith("O,") ? QStringLiteral("长圆") : shape,use);
+                    return;
+                }
+            }
+            codes.insert(key,code);
+            if (!emitted.contains(code)) {
+                emitted.insert(code);
+                header += "%ADD" + QByteArray::number(code) + aperture + "*%\r\n";
+            }
         }
-        const auto code = codes.value(aperture);
+        const auto code = codes.value(key);
         if (code != current) body += 'D' + QByteArray::number(code) + "*\r\n";
         current = code;
     };
     const auto flash = [&](QPointF p, int w, int h, bool rectangle) {
-        if (!rectangle && w==h) select("C,"+size(w));
-        else select((rectangle ? QByteArray("R,") : QByteArray("O,")) + size(w) + 'X' + size(h));
+        if (!rectangle && w==h) select("C,"+size(w),w,h,false);
+        else select((rectangle ? QByteArray("R,") : QByteArray("O,")) + size(w) + 'X' + size(h),w,h,false);
         body += point(p)+"D03*\r\n";
         ++flashes;
     };
@@ -46,13 +71,13 @@ StudioOutput gerberOutput(const BoardDocument& board, int layer, bool metric) {
     }
     if (signalLayer(layer)) for (const auto& via : board.vias) flash(via.center,via.diameter,via.diameter,false);
     for (const auto& track : board.tracks) if (include(track.layer)) {
-        select("C,"+size(track.width));
+        select("C,"+size(track.width),track.width,track.width,true);
         body += "G01*\r\n" + point(track.start) + "D02*\r\n" + point(track.end) + "D01*\r\n";
         ++lines;
     }
     const QPointF axes[]{{1,0},{0,1},{-1,0},{0,-1},{1,0}};
     for (const auto& arc : board.arcs) if (include(arc.layer)) {
-        select("C,"+size(arc.width));
+        select("C,"+size(arc.width),arc.width,arc.width,true);
         for (int q=0; q<4; ++q) if (arc.quadrants & (1<<q)) {
             const auto v=axes[q]*arc.radius;
             body += "G75*\r\n"+point(arc.center+v)+"D02*\r\nG03*\r\n"+point(arc.center+axes[q+1]*arc.radius)
@@ -60,8 +85,9 @@ StudioOutput gerberOutput(const BoardDocument& board, int layer, bool metric) {
             ++arcs;
         }
     }
-    if (!current || codes.size()>990) return {{},{},QStringLiteral("图层为空或所需标准光圈超过 990 种。")};
+    if (!error.isEmpty()) return {{},{},error};
+    if (!current || emitted.size()>990) return {{},{},QStringLiteral("图层为空或所需标准光圈超过 990 种。")};
     return {header+"%LPD*%\r\n"+body+"M02*\r\n",QStringLiteral("正片层 %1 · 标准光圈 %2 种 · 闪光 %3、线 %4、象限弧 %5。机械钻孔另存，未生成阻焊或负片。")
-        .arg(layer).arg(codes.size()).arg(flashes).arg(lines).arg(arcs),{}};
+        .arg(layer).arg(emitted.size()).arg(flashes).arg(lines).arg(arcs),{}};
 }
 }
