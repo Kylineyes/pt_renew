@@ -99,6 +99,7 @@ void StudioDialog::designReport() {
     connect(drc,&QPushButton::clicked,&dialog,[&] {
         DrcRules parameters;
         parameters.clearance = rules;
+        parameters.planeProfile = m_stackProfile;
         showDesignCheck(&dialog,board,net,parameters,current);
     });
     QFutureWatcher<QString> watcher;

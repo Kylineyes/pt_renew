@@ -161,6 +161,35 @@ private slots:
         QVERIFY2(uncertain.error.contains(QStringLiteral("不确定")),qPrintable(uncertain.error));
     }
 
+    void checkPlanesInDrc() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        const auto board = s.snapshot();
+        const auto net = pt::LegacyNetlistReader::parse("(\nGND\nR1-1\nR2-1\n)\n(\nPWR\nR1-2\nR2-2\n)\n").netlist;
+        QVERIFY(net);
+        QCOMPARE(pt::checkDesign(*board,net.get()).violations,2);
+        pt::DrcRules rules;
+        pt::PlaneConfig planes{"GND",{},25,20,12,0};
+        rules.planeProfile=planes.encode(*board,*net);
+        QCOMPARE(pt::checkDesign(*board,net.get(),rules).violations,1);
+        planes.power="PWR";
+        rules.planeProfile=planes.encode(*board,*net);
+        const auto both = pt::checkDesign(*board,net.get(),rules);
+        QVERIFY2(!both.violations && !both.unresolved,qPrintable(both.text()));
+        QCOMPARE(pt::planAirwires(*board,*net).edges.size(),2);
+        rules.width=14;
+        QCOMPARE(pt::checkDesign(*board,net.get(),rules).violations,2);
+        rules.width=8;
+        rules.clearance.gaps[3]=22;
+        QVERIFY(pt::checkDesign(*board,net.get(),rules).text().contains(QStringLiteral("平面避空")));
+        QVERIFY(s.addTrack({1400,400},{1500,600},20,1));
+        const auto stale = pt::checkDesign(*s.snapshot(),net.get(),rules);
+        QVERIFY(stale.unresolved);
+        QVERIFY(stale.text().contains(QStringLiteral("定义失效")));
+        QVERIFY(stale.text().contains(QStringLiteral("网络分离")));
+    }
+
     void boardDrcRuleFamilies() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
@@ -435,6 +464,10 @@ private slots:
         config.groundSpoke = 12;
         config.powerSpoke = 16;
         const auto profile = config.encode(*board,net);
+        pt::DrcRules drc;
+        drc.planeProfile = profile;
+        const auto checked = pt::checkDesign(*board,&net,drc);
+        QVERIFY2(checked.violations == 0 && checked.unresolved == 0,qPrintable(checked.text()));
         QVERIFY(profile.contains("PT Renew Planes 2"));
         const auto decoded = pt::PlaneConfig::decode(profile,*board,net);
         QVERIFY(decoded);

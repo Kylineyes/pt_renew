@@ -1,4 +1,5 @@
 #include "geometry/StudioDrc.h"
+#include "geometry/StudioStack.h"
 #include "application/StudioBoard.h"
 #include <QElapsedTimer>
 #include <QSet>
@@ -27,6 +28,60 @@ QString DrcReport::text() const {
     return rows.join('\n') + '\n';
 }
 namespace {
+QString measured(double value,int limit);
+QHash<QString,QSet<qsizetype>> planeConnections(DrcReport& result, const BoardDocument& board,
+        const Netlist& net, const DrcRules& rules, const CopperOwnership& owners) {
+    if (rules.planeProfile.isEmpty()) {
+        result.scope += QStringLiteral("未启用独立内平面。\n");
+        return {};
+    }
+    const auto profile = PlaneConfig::decode(rules.planeProfile,board,net);
+    const auto doc = StudioDocument::decode(board.sourceBytes);
+    if (!profile || !doc || !owners.error.isEmpty()) {
+        result.add(true,QStringLiteral("内平面"),QStringLiteral("定义失效、输入不匹配或铜归属不明，未用于判断连接。"));
+        return {};
+    }
+    const auto stack = buildPlaneStack(*doc,board,net,*profile);
+    if (!stack.error.isEmpty()) {
+        result.add(true,QStringLiteral("内平面"),stack.error);
+        return {};
+    }
+    QHash<QPoint,PrimitiveId> holes;
+    for (qsizetype i = 0; i < board.pads.size(); ++i) if (board.pads.at(i).drill)
+        holes.insert(board.pads.at(i).center.toPoint(),{PrimitiveKind::Pad,i});
+    for (qsizetype i = 0; i < board.vias.size(); ++i)
+        holes.insert(board.vias.at(i).center.toPoint(),{PrimitiveKind::Via,i});
+    QHash<QString,QSet<qsizetype>> joined;
+    for (const auto& layer : stack.layers) {
+        const auto title = QStringLiteral("第 %1 层 %2").arg(layer.number).arg(layer.net);
+        if (profile->inset < rules.edge) result.add(false,QStringLiteral("内平面板边距"),title+" · "+measured(profile->inset,rules.edge));
+        int thermal = 0;
+        for (const auto& h : layer.holes) {
+            const auto id = holes.value(h.center);
+            const auto kind = id.kind == PrimitiveKind::Pad ? CopperKind::Pad : CopperKind::Via;
+            if (!h.direct && !h.spoke) {
+                const auto gap = rules.clearance.minimum(CopperKind::Track,kind);
+                if (profile->gap < gap) result.add(false,QStringLiteral("平面避空"),title+" / "+h.name+" · "+measured(profile->gap,gap),id);
+                continue;
+            }
+            const auto root = id.kind == PrimitiveKind::Pad ? owners.padGroups.value(id.index,-1) : owners.viaGroups.value(id.index,-1);
+            const auto owner = owners.owner(id);
+            if (root < 0 || owner < 0 || net.nets.at(owner).name != layer.net) {
+                result.add(true,QStringLiteral("内平面"),title+QStringLiteral(" 孔归属不一致，未计入平面连接。"),id);
+                return {};
+            }
+            if (h.spoke) {
+                ++thermal;
+                if (h.spoke < rules.width) result.add(false,QStringLiteral("热桥宽度"),title+" / "+h.name+" · "+measured(h.spoke,rules.width),id);
+            }
+            joined[layer.net].insert(root);
+        }
+        result.scope += QStringLiteral("%1：直连 %2、热桥 %3、避空 %4，连接 %5 个信号铜组。\n")
+            .arg(title).arg(layer.connections-thermal).arg(thermal).arg(layer.holes.size()-layer.connections).arg(joined.value(layer.net).size());
+    }
+    return joined;
+}
+
 struct Border {
     QPoint origin;
     StudioDocument shape;
@@ -84,7 +139,7 @@ DrcReport checkDesign(const BoardDocument& board, const Netlist* net, const DrcR
         .arg(rules.width).arg(rules.drill).arg(rules.annulus).arg(rules.edge).arg(rules.wall);
     const auto labels = SpacingRules::labels();
     for (int i = 0; i < 6; ++i) result.scope += labels.at(i) + QString::number(rules.clearance.gaps[i]) + ' ';
-    result.scope += QStringLiteral("mil\n按六信号层及理想镀通模型检查。独立内平面、加工公差和实际镀层不在本检查范围，不作制造放行。\n");
+    result.scope += QStringLiteral("mil\n按六信号层及理想镀通模型检查。加工公差和实际镀层不在本检查范围，不作制造放行。\n");
     const auto valid = [](int value) { return value >= 1 && value <= 1000; };
     if (!valid(rules.width) || !valid(rules.drill) || !valid(rules.annulus) || !valid(rules.edge) || !valid(rules.wall)
         || !std::all_of(rules.clearance.gaps.begin(),rules.clearance.gaps.end(),valid)) {
@@ -108,6 +163,7 @@ DrcReport checkDesign(const BoardDocument& board, const Netlist* net, const DrcR
         QStringLiteral("未覆盖 %1 项，资源超限：%2。").arg(analysis.coverageIssueCount).arg(analysis.limitReached ? QStringLiteral("是") : QStringLiteral("否")));
     for (const auto& issue : analysis.coverageIssues) result.add(true,QStringLiteral("铜模型"),issue.reason,issue.primitive);
     for (const auto& detail : mapping.diagnostics) result.add(true,QStringLiteral("网络声明"),detail);
+    const auto joined = planeConnections(result,board,source,rules,owners);
     QSet<qsizetype> declared;
     for (qsizetype i = 0; i < mapping.nets.size(); ++i) {
         const auto& n = mapping.nets.at(i);
@@ -118,19 +174,22 @@ DrcReport checkDesign(const BoardDocument& board, const Netlist* net, const DrcR
                 result.add(false,QStringLiteral("引脚映射"),n.name + " / " + node.token + " · " + node.status);
             tokens.insert(node.token);
         }
+        const auto planeRoots = joined.value(n.name);
         for (const auto index : n.uniquePads) {
             declared.insert(index);
             if (!owners.padGroups.contains(index)) continue;
             const auto& pin = board.pads.at(index);
-            groups[owners.padGroups.value(index)].append(board.components.at(pin.source.component).designator + '-' + pin.name);
+            const auto root = owners.padGroups.value(index);
+            groups[planeRoots.contains(root) ? -1 : root].append(board.components.at(pin.source.component).designator + '-' + pin.name);
         }
         const auto& state = analysis.nets.at(i);
         if (state.state == CopperNetState::Indeterminate) result.add(true,QStringLiteral("网络连通"),n.name + " · " + state.reason);
-        if (state.state == CopperNetState::Separated) {
+        if (state.state == CopperNetState::Separated && (planeRoots.isEmpty() || groups.size() > 1)) {
             QStringList details;
             for (const auto& group : std::as_const(groups)) if (details.size() < 20) details << group.mid(0,20).join(',');
+            const auto count = planeRoots.isEmpty() ? state.definiteGroups : groups.size();
             result.add(false,QStringLiteral("网络分离"),QStringLiteral("%1 · 明确组 %2、可能组 %3 · %4")
-                .arg(n.name,QString::number(state.definiteGroups),QString::number(state.possibleGroups),details.join(" / ")));
+                .arg(n.name,QString::number(count),QString::number(planeRoots.isEmpty() ? state.possibleGroups : count),details.join(" / ")));
         }
     }
     for (const auto& contact : analysis.crossNetContacts) result.add(false,QStringLiteral("跨网铜接触"),contact.nets.join(" / ") + QStringLiteral("（模型内，非实物短路结论）"));
@@ -225,6 +284,7 @@ DrcReport checkDesign(const BoardDocument& board, const Netlist* net, const DrcR
                 +objectName(a.shape.id)+" / "+objectName(b.shape.id)+" · "+measured(gap,limit),a.shape.id,b.shape.id);
         }
     }
+    if (timer.elapsed() >= limits.maximumMilliseconds) result.add(true,QStringLiteral("资源"),QStringLiteral("检查超过时间预算。"));
     return result;
 }
 }
