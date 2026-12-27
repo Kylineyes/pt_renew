@@ -335,6 +335,17 @@ private slots:
         QCOMPARE(relief.diameter,120);
         QCOMPARE(relief.horizontalBridge(),QRectF(439,494,122,12));
         QCOMPARE(relief.verticalBridge(),QRectF(494,439,12,122));
+        const auto plot = pt::planeArtwork(thermal.layers.first(),true);
+        QVERIFY2(!plot.bytes.isEmpty(),qPrintable(plot.error));
+        QCOMPARE(plot.bytes.count("%LPD*%"),2);
+        QCOMPARE(plot.bytes.count("%LPC*%"),1);
+        QCOMPARE(plot.bytes.count("D03*"),12);
+        QVERIFY(plot.bytes.contains("R,3.098800X0.304800"));
+        const auto imperial = pt::planeArtwork(thermal.layers.last(),false);
+        QVERIFY(imperial.bytes.contains("%MOIN*%"));
+        QCOMPARE(imperial.bytes.count("D03*"),11);
+        QVERIFY(!imperial.bytes.contains("X1500000Y500000D03*"));
+        QVERIFY(pt::planeArtwork({},true).bytes.isEmpty());
         QVERIFY(thermal.layers.last().holes.last().direct);
         QCOMPARE(thermal.layers.last().holes.last().spoke,0);
         config.groundSpoke = 41;

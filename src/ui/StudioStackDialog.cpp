@@ -144,6 +144,12 @@ void StudioDialog::planeStack() {
     auto* apply = button("stackApply",QStringLiteral("记住并返回"));
     auto* cancel = button("stackCancel",QStringLiteral("取消"));
     form->addRow(actions);
+    auto* units = new QComboBox(&dialog);
+    units->setObjectName(QStringLiteral("planeUnits"));
+    units->addItems({QStringLiteral("毫米"),QStringLiteral("英寸")});
+    auto* exportLayer = new QPushButton(QStringLiteral("另存当前层 Gerber（含避空，钻孔另存，仅供复核）…"),&dialog);
+    exportLayer->setObjectName(QStringLiteral("stackGerber"));
+    form->addRow(units,exportLayer);
     const auto current = [&] { return m_netBoard == board && m_session.revision() == board->workingRevision
         && net == m_network->activeFor(board.get()); };
     const auto read = [&] { return PlaneConfig{ground->currentData().toString(),power->currentData().toString(),inset->value(),gap->value(),
@@ -155,6 +161,7 @@ void StudioDialog::planeStack() {
         approved.clear();
         stack = {};
         save->setEnabled(false);
+        exportLayer->setEnabled(false);
         apply->setEnabled(false);
         layers->clear();
         holes->clear();
@@ -221,6 +228,7 @@ void StudioDialog::planeStack() {
         for (const auto& layer : std::as_const(stack.layers)) layers->addItem(layerName(layer.number)+" · "+layer.net);
         approved = requested;
         save->setEnabled(true);
+        exportLayer->setEnabled(true);
         apply->setEnabled(true);
     });
     const auto filter = QStringLiteral("PT Renew 内平面定义 (*.ptplanes)");
@@ -232,6 +240,24 @@ void StudioDialog::planeStack() {
         if (!current()) { dialog.reject(); return; }
         if (!values || file.error() != QFile::NoError) { info->setText(QStringLiteral("文件无效或 PCB／NET 摘要不匹配，未载入。")); return; }
         fill(*values);
+    });
+    connect(exportLayer,&QPushButton::clicked,&dialog,[&] {
+        const auto index = layers->currentIndex();
+        const bool metric = units->currentIndex() == 0;
+        const auto binding = approved;
+        if (index < 0 || index >= stack.layers.size() || !current() || binding.isEmpty()) return;
+        const auto output = planeArtwork(stack.layers.at(index),metric);
+        if (!output.error.isEmpty()) { info->setText(output.error); return; }
+        auto path = QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存内平面复核文件"),{},QStringLiteral("Gerber (*.gbr)"));
+        if (path.isEmpty()) return;
+        if (!current() || approved != binding || read().encode(*board,*net) != binding
+            || index != layers->currentIndex() || metric != (units->currentIndex() == 0)) {
+            info->setText(QStringLiteral("平面预览已失效，未导出。"));
+            return;
+        }
+        if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".gbr");
+        const auto error = writeNewFile(path,QStringLiteral("gbr"),output.bytes);
+        info->setText(error.isEmpty() ? output.summary : error);
     });
     connect(save,&QPushButton::clicked,&dialog,[&] {
         auto path = QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存平面定义"),{},filter);
