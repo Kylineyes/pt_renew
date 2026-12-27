@@ -35,6 +35,7 @@ private:
     void setMacroGrid(int mil);
     void jumpToMacroOrigin();
     void jumpFromMacro(const QString& target);
+    void setupFromMacro(const QString& options);
     void splitSelectedTrack();
     void cancelCanvasPoints();
     void installMacros(QWidget* canvas, QPushButton* control);

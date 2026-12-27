@@ -71,7 +71,7 @@ public:
     }
     bool questionDelete() const { return m_questionDelete; }
     ViaPolicy viaPolicy() const { return m_viaPolicy; }
-    void settings() {
+    void settings(const QStringList& presets={}) {
         QDialog dialog(this);
         dialog.setWindowTitle(QStringLiteral("画布设置"));
         dialog.setObjectName(QStringLiteral("viewSettings"));
@@ -183,6 +183,27 @@ public:
         preview();
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,&dialog);
         buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("应用"));
+        if (!presets.isEmpty()) {
+            const QMap<QString,QCheckBox*> toggles{{"SOA",pan},{"SOV",autoVia},{"SOF",flash},{"SOQ",ask}};
+            const QMap<QString,PrimitiveKind> qualityKeys{{"SRA",PrimitiveKind::Arc},{"SRF",PrimitiveKind::Fill},
+                {"SRP",PrimitiveKind::Pad},{"SRS",PrimitiveKind::Text},{"SRT",PrimitiveKind::Track},{"SRV",PrimitiveKind::Via}};
+            for (const auto& option : presets) {
+                const auto field=option.left(3), value=option.mid(3);
+                if (toggles.contains(field)) toggles.value(field)->setChecked(value=="ON");
+                else if (qualityKeys.contains(field)) drafts.value(qualityKeys.value(field))->setChecked(value=="D");
+                else if (field=="SOC") style->setCurrentIndex(value=="L" ? 2 : value=="S" ? 1 : 0);
+                else if (field=="SCL") labelColor->setCurrentIndex(value=="C" ? 2 : 1);
+                else if (field=="SSD" || field=="SSC") (field=="SSD" ? designator : comment)->setValue(value.toInt());
+                else if (field=="SCD" || field=="SCC") {
+                    auto* size=field=="SCD" ? designator : comment;
+                    if (value=="H") size->setValue(0);
+                    else if (!size->value()) size->setValue(60);
+                } else return;
+            }
+            buttons->button(QDialogButtonBox::Ok)->setAutoDefault(false);
+            buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+            dialog.setWindowTitle(QStringLiteral("画布设置 · 宏预填 %1 项，应用后生效").arg(presets.size()));
+        }
         buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
@@ -1117,7 +1138,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* settings = new QPushButton(QStringLiteral("画布设置"),this);
     settings->setObjectName(QStringLiteral("studioViewSettings"));
     connect(m_canvas, &StudioCanvas::snapGridRequested, this, &StudioDialog::selectSnapGrid);
-    connect(settings,&QPushButton::clicked,m_canvas,&StudioCanvas::settings);
+    connect(settings,&QPushButton::clicked,m_canvas,[this] { m_canvas->settings(); });
     auto* defaults = new QPushButton(QStringLiteral("放置默认值…"), this);
     defaults->setObjectName(QStringLiteral("studioDefaults"));
     connect(defaults, &QPushButton::clicked, this, &StudioDialog::placementDefaults);
@@ -1552,6 +1573,7 @@ void StudioDialog::splitSelectedTrack() {
 
 void StudioDialog::setMacroGrid(int mil) { m_canvas->macroGrid(mil); }
 void StudioDialog::jumpToMacroOrigin() { m_canvas->jumpOrigin(); }
+void StudioDialog::setupFromMacro(const QString& options) { m_canvas->settings(options.split(';')); }
 void StudioDialog::jumpFromMacro(const QString& target) { m_canvas->jump(m_network,m_netBoard,target); }
 void StudioDialog::cancelCanvasPoints() { m_canvas->cancelOperation(); }
 
