@@ -36,7 +36,7 @@ namespace {
 QRectF landBox(QPointF center,int width,int height) {
     return QRectF(center-QPointF(width/2.0,height/2.0),QSizeF(width,height));
 }
-QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={}) {
+QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={},const Track* connection=nullptr) {
     if (board.primitiveCount()>2048) return QStringLiteral("隔离检查限 2048 个图元。");
     const auto keep=area.adjusted(-10,-10,10,10);
     bool framed=false;
@@ -44,6 +44,13 @@ QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={})
         if (t.layer==7 || t.layer==8) continue;
         if (t.layer==11 && !t.extra.value_or(0)) { framed=true; continue; }
         if (!signalLayer(t.layer) || (t.extra && *t.extra!=0 && *t.extra!=1)) return QStringLiteral("存在未支持的走线层或附加值。");
+        if (connection && t.layer==connection->layer && (t.start==connection->start || t.start==connection->end
+            || t.end==connection->start || t.end==connection->end)) {
+            const auto joint=(t.start==connection->start || t.start==connection->end) ? t.start : t.end;
+            const auto u=(joint==t.start ? t.end : t.start)-joint;
+            const auto v=(joint==connection->start ? connection->end : connection->start)-joint;
+            if (t.source.component<0 && !t.extra && !u.isNull() && QPointF::dotProduct(u,v)<=0) continue;
+        }
         const auto r=t.width/2.0;
         if (keep.intersects(QRectF(t.start,t.end).normalized().adjusted(-r,-r,r,r))) return QStringLiteral("与走线外框间距不足 10 mil。");
     }
@@ -63,11 +70,16 @@ QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={})
         if (skip==PrimitiveId{PrimitiveKind::Pad,i}) continue;
         const auto& p=board.pads.at(i);
         if ((!signalLayer(p.layer) && p.layer!=13) || p.planeFlags>1) return QStringLiteral("存在未支持的焊盘层或平面标志。");
+        if (connection && (p.center==connection->start || p.center==connection->end)
+            && (p.layer==13 || p.layer==connection->layer) && BoardEditSession::validateLand(p,false).isEmpty()
+            && connection->width<=qMin(p.width,p.height)) continue;
         if (keep.intersects(landBox(p.center,p.width,p.height))) return QStringLiteral("与焊盘外框间距不足 10 mil。");
     }
     for (qsizetype i=0;i<board.vias.size();++i) {
         if (skip==PrimitiveId{PrimitiveKind::Via,i}) continue;
         const auto& v=board.vias.at(i);
+        if (connection && (v.center==connection->start || v.center==connection->end) && v.source.component<0
+            && v.drill>0 && v.diameter-v.drill>=10 && connection->width<=v.diameter) continue;
         if (keep.intersects(landBox(v.center,v.diameter,v.diameter))) return QStringLiteral("与过孔外框间距不足 10 mil。");
     }
     if (framed) {
@@ -164,6 +176,26 @@ bool BoardEditSession::removeIsolatedComponent(quint64 revision,qsizetype index,
     }
     if (!pins) return fail(QStringLiteral("未找到可核验的元件引脚。"));
     return spliceRecord(revision,"COMP",part.sourceLine,{},error);
+}
+
+bool BoardEditSession::addBoardTrack(quint64 revision,QPoint start,QPoint end,int layer,int width,QString* error) {
+    const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
+    if (!canEditRecords(revision) || m_current->primitiveCount()>=2048 || !signalLayer(layer) || width<1 || width>200
+        || !validPoint(start) || !validPoint(end) || start==end)
+        return fail(QStringLiteral("需要当前修订、有效的非零长度信号线及 1–200 mil 线宽，放置后最多 2048 个图元。"));
+    BoardBorder border;
+    if (!border.collect(*m_current)) return fail(QStringLiteral("按当前参数放线需要单环直线板框。"));
+    const Track line{start,end,width,layer};
+    const double r=width/2.0;
+    const auto box=QRectF(start,end).normalized().adjusted(-r,-r,r,r);
+    for (const auto point : {start,end}) {
+        int hits=0;
+        for (const auto& p : m_current->pads) if (p.center==point) ++hits;
+        for (const auto& v : m_current->vias) if (v.center==point) ++hits;
+        if (hits>1) return fail(QStringLiteral("端点存在重合盘孔，无法确定目标。"));
+    }
+    if (const auto reason=isolatedArea(*m_current,box,{},&line); !reason.isEmpty()) return fail(reason);
+    return spliceRecord(revision,"FT",0,"FT\r\n"+fields({start.x(),start.y(),end.x(),end.y(),width,layer}),error);
 }
 
 bool BoardEditSession::addLand(quint64 revision,const Pad& p,bool via,QString* error) {

@@ -746,6 +746,12 @@ void MainWindow::executeCommand(const QString& id) {
         if (isCurrent(before)) dialog.exec();
         return;
     }
+    if (id=="current.layer" || id=="current.track_width" || id=="place.board_track") {
+        if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || QApplication::activeModalWidget()
+            || !m_actions.value(id)->isEnabled() || m_libraryBrowser->isActiveWindow()) return;
+        boardTrackDialog(id);
+        return;
+    }
     if (id=="place.component" || id=="delete.component") {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || QApplication::activeModalWidget()
             || !m_actions.value(id)->isEnabled() || component!=m_canvas->focusedComponent() || network || m_netlistBrowser->netlist()) return;
@@ -1261,7 +1267,9 @@ void MainWindow::updateEditingActions() {
         && doc->pads.at(selected->index).source.component<0 && !doc->pads.at(selected->index).planeFlags && m_canvas->layerVisible(doc->pads.at(selected->index).layer);
     const bool dropVia=records && selected && selected->kind==PrimitiveKind::Via && selected->index>=0 && selected->index<doc->vias.size()
         && doc->vias.at(selected->index).source.component<0 && m_canvas->layerVisible(13);
-    for (const auto& id : {"current.pad","current.via"}) {
+    m_actions.value("place.board_track")->setEnabled(trackPlacementUserEntryAvailable() && framed && doc->primitiveCount()<2048);
+    if (generation!=m_editActionsGeneration) return;
+    for (const auto& id : {"current.pad","current.via","current.layer","current.track_width"}) {
         m_actions.value(QString::fromLatin1(id))->setEnabled(options);
         if (generation!=m_editActionsGeneration) return;
     }
@@ -1586,6 +1594,83 @@ void MainWindow::restoreTracksDialog() {
     dialog.exec();
     if (applied && state.original==m_editSession.original() && m_editSession.revision()==state.revision+1)
         publishWorkingDocument(QStringLiteral("已恢复 %1 条自由走线，可一次撤销。").arg(count->value()));
+}
+
+void MainWindow::boardTrackDialog(const QString& command) {
+    const auto state=fileState();
+    const bool placing=command=="place.board_track";
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("boardTrackDialog"));
+    dialog.setWindowTitle(placing ? QStringLiteral("按当前参数放置单段信号线") : QStringLiteral("当前放线参数 · 本窗口"));
+    auto* form=new QFormLayout(&dialog);
+    auto* layer=new QComboBox(&dialog);
+    layer->setObjectName(QStringLiteral("boardTrackLayer"));
+    for (int i=1;i<=6;++i) layer->addItem(layerName(i),i);
+    layer->setCurrentIndex(m_currentSignalLayer-1);
+    form->addRow(QStringLiteral("信号层"),layer);
+    const auto spin=[&](const char* id,const QString& title,int value,int low,int high) {
+        auto* box=new QSpinBox(&dialog);
+        box->setObjectName(QString::fromLatin1(id));
+        box->setRange(low,high); box->setValue(value);
+        form->addRow(title,box);
+        return box;
+    };
+    auto* width=spin("boardTrackWidth",QStringLiteral("线宽 (mil)"),m_currentWidth,1,200);
+    QSpinBox *x=nullptr,*y=nullptr,*u=nullptr,*v=nullptr;
+    if (placing) {
+        x=spin("boardStartX",QStringLiteral("起点 X"),0,-1000000,1000000);
+        y=spin("boardStartY",QStringLiteral("起点 Y"),0,-1000000,1000000);
+        u=spin("boardEndX",QStringLiteral("终点 X"),0,-1000000,1000000);
+        v=spin("boardEndY",QStringLiteral("终点 Y"),0,-1000000,1000000);
+        form->addRow(new QLabel(QStringLiteral("绝对坐标，单位 mil。仅在盘孔中心或同层简单线端连接。\n不检查网络，不允许放线后直接投产。请先核对目标引脚。"),&dialog));
+    } else {
+        form->addRow(new QLabel(QStringLiteral("只用于 P → W 带板框放线。F3 的规范简单板仍使用固定 12 mil。"),&dialog));
+        if (command=="current.track_width") width->setFocus(); else layer->setFocus();
+    }
+    auto* message=new QLabel(&dialog);
+    message->setObjectName(QStringLiteral("boardTrackNotice"));
+    message->setWordWrap(true); message->setMinimumSize(410,message->fontMetrics().lineSpacing()*2);
+    form->addRow(message);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);
+    ok->setText(placing ? QStringLiteral("检查并放置") : QStringLiteral("应用参数")); ok->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    for (auto* box : {x,y,u,v,width}) if (box) connect(box,&QSpinBox::valueChanged,message,&QLabel::clear);
+    connect(layer,&QComboBox::currentIndexChanged,message,&QLabel::clear);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    bool applied=false;
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
+        if (!isCurrent(state) || m_loading || m_confirmingDiscard || QApplication::activeModalWidget()!=&dialog
+            || !m_actions.value(command)->isEnabled() || m_libraryBrowser->isActiveWindow()
+            || trackPlacement().state()!=TrackPlacementState::Idle || m_canvas->measurementMode() || m_canvas->definingBlock()
+            || (placing && (m_canvas->document()!=state.document.get() || !m_canvas->layerVisible(11) || m_netlistBrowser->netlist()))) {
+            dialog.reject(); return;
+        }
+        const auto number=layer->currentData().toInt();
+        if (!m_canvas->layerVisible(number)) { message->setText(QStringLiteral("请先显示目标图层。")); return; }
+        if (!placing) { m_currentSignalLayer=number; m_currentWidth=width->value(); }
+        else {
+            const QPoint start(x->value(),y->value()),end(u->value(),v->value());
+            if (!m_canvas->layerVisible(13)) {
+                const auto endpoint=[&](const auto& p) { return p.center==start || p.center==end; };
+                const auto& board=*state.document;
+                if (std::any_of(board.vias.cbegin(),board.vias.cend(),endpoint)
+                    || std::any_of(board.pads.cbegin(),board.pads.cend(),[&](const Pad& p) { return p.layer==13 && endpoint(p); })) {
+                    message->setText(QStringLiteral("端点锚定了隐藏的通孔，请先显示第 13 层。")); return;
+                }
+            }
+            QString error;
+            if (!m_editSession.addBoardTrack(state.revision,start,end,number,width->value(),&error)) {
+                message->setText(error); return;
+            }
+            applied=true;
+        }
+        dialog.accept();
+    });
+    dialog.exec();
+    if (applied && state.original==m_editSession.original() && state.revision+1==m_editSession.revision()) publishWorkingDocument();
 }
 
 void MainWindow::repeatTrackDialog() {

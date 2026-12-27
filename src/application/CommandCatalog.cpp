@@ -34,7 +34,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("block.read", "读取规范走线块(&R)…", {}, trackPlacementUserEntryAvailable()),
             command("block.write", "另存框选走线块(&W)…", {}, trackPlacementUserEntryAvailable())}},
         {QStringLiteral("C"), QStringLiteral("当前(&C)"), {
-            command("current.layer", "当前图层(&L)"), command("current.track_width", "走线宽度(&T)"),
+            command("current.layer", "当前信号层(&L)…", {}, true), command("current.track_width", "当前线宽(&T)…", {}, true),
             command("current.pad", "焊盘默认参数(&P)…", {}, true), command("current.via", "过孔默认参数(&V)…", {}, true)}},
         {QStringLiteral("D"), QStringLiteral("删除(&D)"), {
             command("delete.arc", "删除自由丝印圆弧(&A)…", {}, true),
@@ -107,6 +107,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("place.string", "放置自由丝印文字(&S)…", {}, true),
             command("place.track", trackPlacementUserEntryAvailable() ? "放置自由走线（单段或折线，12 mil）(&T)" : "放置自由走线(&T)",
                     {"F3"}, trackPlacementUserEntryAvailable()),
+            command("place.board_track", "按当前参数放线（需板框）(&W)…", {}, trackPlacementUserEntryAvailable()),
             command("place.via", "放置隔离自由过孔(&V)…", {}, true)}},
         {QStringLiteral("R"), QStringLiteral("重复(&R)"), {
             command("edit.repeat", "重复放置单段走线(&R)…", {}, trackPlacementUserEntryAvailable())}},

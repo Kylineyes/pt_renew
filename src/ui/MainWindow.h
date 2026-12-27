@@ -90,6 +90,8 @@ private:
     void boardPalette();
     void menuColors();
     void editingOptions();
+    int m_currentSignalLayer=1, m_currentWidth=12;
+    void boardTrackDialog(const QString& command);
     void editTrackWidth(PrimitiveId id);
     Pad m_defaultPad{{},80,80,1,30,0,13,QStringLiteral("P")};
     Pad m_defaultVia{{},50,50,1,20,0,13,{}};

@@ -33,6 +33,7 @@ public:
                              QPoint target,int turns,const QString& reference,const QString& comment,QString* error=nullptr);
     bool removeIsolatedComponent(quint64 revision,qsizetype index,QString* error=nullptr);
     static QString validateLand(const Pad& pad,bool via);
+    bool addBoardTrack(quint64 revision,QPoint start,QPoint end,int layer,int width,QString* error=nullptr);
     bool addLand(quint64 revision,const Pad& pad,bool via,QString* error=nullptr);
     bool removeLand(quint64 revision,PrimitiveId id,QString* error=nullptr);
     using Artwork=std::variant<Arc,Fill,BoardText>;
