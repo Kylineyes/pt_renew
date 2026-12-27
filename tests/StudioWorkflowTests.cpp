@@ -1303,6 +1303,39 @@ private slots:
         QCOMPARE(s.document().arcs.size(),1);
     }
 
+    void continuousExistingHolesOnly() {
+        pt::StudioSession s;
+        const auto reuse=pt::ViaPolicy::ExistingOnly;
+        const QList<pt::StudioVertex> path{{{200,200},1},{{500,500},1},{{800,500},6},{{900,600},3}};
+        QString error;
+        QVERIFY(!s.addPolyline(path,12,50,20,&error,reuse));
+        QVERIFY(error.contains("500, 500"));
+        QVERIFY(!s.dirty());
+        QVERIFY(s.addHole({500,500},50,20,true));
+        const auto before=s.document().encode();
+        const auto revision=s.revision();
+        QVERIFY(!s.addPolyline(path,12,50,20,&error,reuse));
+        QVERIFY(error.contains("800, 500"));
+        QCOMPARE(s.revision(),revision);
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.addHole({800,500},60,24,false));
+        QVERIFY(s.addPolyline(path,12,50,20,&error,reuse));
+        QCOMPARE(s.document().tracks.size(),3);
+        QCOMPARE(s.document().holes.size(),2);
+        QVERIFY(s.undo());
+        QVERIFY(s.document().tracks.isEmpty());
+        QCOMPARE(s.document().holes.size(),2);
+        pt::StudioSession component;
+        QVERIFY(component.addPart({500,500}));
+        QVERIFY(component.addPolyline(path,12,50,20,&error,reuse));
+        QVERIFY(component.document().holes.isEmpty());
+        pt::StudioSession smd;
+        QVERIFY(smd.addPad({{500,500},60,0,false,0,60,2,1}));
+        QVERIFY(!smd.addPolyline(path,12,50,20,&error,reuse));
+        QVERIFY(smd.document().tracks.isEmpty());
+        QVERIFY(smd.addPolyline(path.mid(0,2),12,50,20,&error,reuse));
+    }
+
     void continuousRouting() {
         pt::StudioSession s;
         const QList<pt::StudioVertex> path{{{200,200},1},{{500,500},1},{{800,500},6},{{900,600},6}};
