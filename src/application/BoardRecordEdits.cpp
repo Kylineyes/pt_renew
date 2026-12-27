@@ -1,5 +1,6 @@
 #include "application/BoardEditSession.h"
 #include "application/BoardBorder.h"
+#include "io/LegacyLibraryReader.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
 #include <QCryptographicHash>
@@ -89,6 +90,80 @@ QString BoardEditSession::validateLand(const Pad& p,bool via) {
         for (const auto c : p.name) if (c.unicode()<33 || c.unicode()>126) return QStringLiteral("焊盘名限非空格可打印 ASCII。");
     }
     return {};
+}
+
+bool BoardEditSession::addLibraryComponent(quint64 revision,const FootprintLibrary& library,int slot,const QString& anchor,
+                                           QPoint target,int turns,const QString& reference,const QString& comment,QString* error) {
+    const auto fail=[&](const QString& why) { if (error) *error=why; return false; };
+    if (!canEditRecords(revision) || turns<0 || turns>3 || !validPoint(target) || m_current->components.size()>=512)
+        return fail(QStringLiteral("请检查修订、转角、坐标或元件数量。"));
+    for (const auto& c : m_current->components) if (c.designator.compare(reference,Qt::CaseInsensitive)==0)
+        return fail(QStringLiteral("板上已有相同位号。"));
+    BoardBorder border;
+    if (!border.collect(*m_current)) return fail(QStringLiteral("放置元件需要完整单环直线板框。"));
+    const auto read=LegacyLibraryReader::parse(library.sourceBytes);
+    if (!read.succeeded() || read.library->sha256!=library.sha256) return fail(QStringLiteral("库字节与摘要不符。"));
+    for (const auto& entry : read.library->entries) if (entry.slot==slot) {
+        const auto definition=StudioPart::libraryDefinition(entry,anchor);
+        if (!definition) return fail(QStringLiteral("无法解码封装或找不到锚点。"));
+        const StudioPart instance{1,target,turns,reference,entry.name,comment,definition};
+        const auto invalid=instance.validateInstance(border.shape.width,border.shape.height,border.origin);
+        if (!invalid.isEmpty()) return fail(invalid);
+        const auto part=instance.placed();
+        if (part.primitiveCount()+m_current->primitiveCount()>2048) return fail(QStringLiteral("放置后图元数超过 2048。"));
+        for (qsizetype i=0;i<part.pads.size();++i) {
+            const auto& pad=part.pads.at(i);
+            if (const auto reason=validateLand(pad,false); !reason.isEmpty()) return fail(reason);
+            const auto box=landBox(pad.center,pad.width,pad.height);
+            for (qsizetype j=0;j<i;++j) {
+                const auto& other=part.pads.at(j);
+                if (box.adjusted(-10,-10,10,10).intersects(landBox(other.center,other.width,other.height)))
+                    return fail(QStringLiteral("封装内引脚外框间距不足 10 mil。"));
+            }
+        }
+        if (const auto reason=isolatedArea(*m_current,part.bounds()); !reason.isEmpty()) return fail(reason);
+        const auto block=instance.encodeInstance();
+        const auto check=LegacyPcbReader::parse("PCB FILE 4\r\n"+block+"ENDPCB\r\n");
+        if (!check.succeeded() || check.document->components.size()!=1 || check.document->primitiveCount()!=part.primitiveCount()
+            || check.document->pads.size()!=part.pads.size() || check.document->components.first().designator!=reference)
+            return fail(QStringLiteral("封装实体记录重读不一致。"));
+        for (qsizetype i=0;i<part.pads.size();++i) {
+            const auto& a=part.pads.at(i); const auto& b=check.document->pads.at(i);
+            if (a.name!=b.name || a.center!=b.center || a.width!=b.width || a.height!=b.height || a.drill!=b.drill
+                || a.shape!=b.shape || a.layer!=b.layer || a.planeFlags!=b.planeFlags)
+                return fail(QStringLiteral("重读引脚与目标位置或几何不一致。"));
+        }
+        return spliceRecord(revision,"COMP",0,block,error);
+    }
+    return fail(QStringLiteral("不存在指定目录槽。"));
+}
+
+bool BoardEditSession::removeIsolatedComponent(quint64 revision,qsizetype index,QString* error) {
+    const auto fail=[&](const QString& why) { if (error) *error=why; return false; };
+    if (!canEditRecords(revision) || index<0 || index>=m_current->components.size() || m_current->primitiveCount()>2048)
+        return fail(QStringLiteral("元件或修订无效，或超过 2048 个图元。"));
+    const auto& part=m_current->components.at(index);
+    if (part.placement!=2 || part.designator.isEmpty()) return fail(QStringLiteral("不支持该元件的标注或放置状态。"));
+    for (const auto& c : m_current->components) if (c.sourceLine!=part.sourceLine && c.designator.compare(part.designator,Qt::CaseInsensitive)==0)
+        return fail(QStringLiteral("位号不唯一。"));
+    const auto supported=[&](const auto& list) {
+        for (const auto& item : list) if (item.source.component==index && item.layer!=7 && item.layer!=8) return false;
+        return true;
+    };
+    if (!supported(m_current->tracks) || !supported(m_current->arcs) || !supported(m_current->texts) || !supported(m_current->fills))
+        return fail(QStringLiteral("元件包含非丝印轮廓，不能安全移除。"));
+    for (const auto& via : m_current->vias) if (via.source.component==index) return fail(QStringLiteral("元件含内部过孔。"));
+    int pins=0;
+    for (qsizetype i=0;i<m_current->pads.size();++i) {
+        const auto& pad=m_current->pads.at(i);
+        if (pad.source.component!=index) continue;
+        if (const auto reason=validateLand(pad,false); !reason.isEmpty()) return fail(reason);
+        if (const auto reason=isolatedArea(*m_current,landBox(pad.center,pad.width,pad.height),{PrimitiveKind::Pad,i}); !reason.isEmpty())
+            return fail(part.designator+'-'+pad.name+QStringLiteral("：")+reason);
+        ++pins;
+    }
+    if (!pins) return fail(QStringLiteral("未找到可核验的元件引脚。"));
+    return spliceRecord(revision,"COMP",part.sourceLine,{},error);
 }
 
 bool BoardEditSession::addLand(quint64 revision,const Pad& p,bool via,QString* error) {

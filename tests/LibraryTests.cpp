@@ -353,6 +353,45 @@ private slots:
         QVERIFY(!pt::changeCatalogArtwork(single,0,std::nullopt).isEmpty());
     }
 
+    void addAndRemoveBoardComponents() {
+        const QByteArray head="PCB FILE 4\nFT\n-500 -500 1500 -500 8 11 0\nFT\n1500 -500 1500 1500 8 11 0\n"
+                              "FT\n1500 1500 -500 1500 8 11 0\nFT\n-500 1500 -500 -500 8 11 0\n";
+        const QByteArray tail="ENDPCB\r\n\x1a";
+        auto p=record(13,3);
+        putWord(p,6,100); putWord(p,8,80); putWord(p,10,30); p[12]=2;
+        const auto first=p+stringRecord(4,"1");
+        putWord(p,2,300);
+        const auto read=pt::LegacyLibraryReader::parse(library({{9,"PAIR",3,first+track()+p+stringRecord(4,"2")}}));
+        QVERIFY(read.succeeded());
+        pt::BoardEditSession s; s.reset(pt::LegacyPcbReader::parse(head+tail).document);
+        const auto rev=s.revision();
+        const auto& lib=*read.library;
+        QVERIFY(!s.addLibraryComponent(rev,lib,9,"9",{0,0},0,"J1",""));
+        QVERIFY(!s.addLibraryComponent(rev,lib,9,"1",{-480,0},1,"J1",""));
+        QVERIFY(!s.addLibraryComponent(rev,lib,9,"2",{0,0},1,"J-1",""));
+        QVERIFY(s.addLibraryComponent(rev,lib,9,"2",{0,0},1,"J1","TEST"));
+        QCOMPARE(s.document()->pads.first().center,QPointF(0,-300));
+        QCOMPARE(s.document()->pads.first().width,80);
+        QCOMPARE(s.document()->pads.first().height,100);
+        QVERIFY(!s.addLibraryComponent(s.revision(),lib,9,"1",{700,0},1,"j1",""));
+        QVERIFY(!s.addLibraryComponent(s.revision(),lib,9,"1",{0,0},0,"J2",""));
+        QVERIFY(s.addLibraryComponent(s.revision(),lib,9,"1",{700,0},1,"J2",""));
+        QVERIFY(!s.removeIsolatedComponent(rev,0));
+        QVERIFY(s.removeIsolatedComponent(s.revision(),0));
+        QCOMPARE(s.document()->components.first().designator,QStringLiteral("J2"));
+        QCOMPARE(s.document()->pads.first().source.component,0);
+        QVERIFY(s.undo()); QCOMPARE(s.document()->components.size(),2);
+        QVERIFY(s.redo());
+        QVERIFY(s.removeIsolatedComponent(s.revision(),0));
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("again.pcb"),s,s.revision()).bytes,head+tail);
+        const auto connected=head+"COMP\nJ1\nONE\nX\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCP\n0 0 80 80 1 30 0 13\n1\nENDCOMP\nFT\n0 0 900 0 12 1\n"+tail;
+        s.reset(pt::LegacyPcbReader::parse(connected).document);
+        QVERIFY(s.document());
+        QVERIFY(!s.removeIsolatedComponent(s.revision(),0));
+        QVERIFY(!s.dirty());
+    }
+
     void createCatalogFootprint() {
         QList<pt::CatalogItem> items;
         for (const auto name : {"","A B","AXIAL300","0123456789abcdef"})

@@ -39,7 +39,7 @@ const QList<MenuSpec>& commandCatalog() {
         {QStringLiteral("D"), QStringLiteral("删除(&D)"), {
             command("delete.arc", "删除自由丝印圆弧(&A)…", {}, true),
             command("delete.fill", "删除自由丝印填充(&F)…", {}, true),
-            command("delete.string", "删除自由丝印文字(&S)…", {}, true), command("delete.component", "删除元件(&C)"),
+            command("delete.string", "删除自由丝印文字(&S)…", {}, true), command("delete.component", "删除已定位的隔离元件(&C)…", {}, true),
             command("delete.pad", "删除隔离自由焊盘(&P)…", {}, true), command("delete.track", "删除所选自由走线(&T)", {"Delete"}, true),
             command("delete.via", "删除隔离自由过孔(&V)…", {}, true)}},
         {QStringLiteral("E"), QStringLiteral("编辑(&E)"), {
@@ -102,7 +102,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("netlist.drc", "全板设计规则检查(&D)…", {}, true),
             command("netlist.autoplace", "自动布局(&A)"), command("netlist.route", "布线(&R)")}},
         {QStringLiteral("P"), QStringLiteral("放置(&P)"), {
-            command("place.arc", "放置自由丝印圆弧(&A)…", {}, true), command("place.component", "放置元件(&C)"),
+            command("place.arc", "放置自由丝印圆弧(&A)…", {}, true), command("place.component", "放置库元件（需板框）(&C)…", {}, true),
             command("place.fill", "放置自由丝印填充(&F)…", {}, true), command("place.pad", "放置隔离自由焊盘(&P)…", {"F1"},true),
             command("place.string", "放置自由丝印文字(&S)…", {}, true),
             command("place.track", trackPlacementUserEntryAvailable() ? "放置自由走线（单段或折线，12 mil）(&T)" : "放置自由走线(&T)",
