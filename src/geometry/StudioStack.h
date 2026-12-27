@@ -12,6 +12,17 @@ struct PlaneConfig {
     static std::optional<PlaneConfig> decode(const QByteArray& bytes, const BoardDocument& board, const Netlist& net);
 };
 
+struct SpacingRules;
+struct StringerPlan {
+    QList<StudioItem> tracks;
+    QList<StudioHole> vias;
+    QStringList details;
+    QString error;
+    QByteArray profile;
+    std::shared_ptr<const BoardDocument> preview;
+};
+StringerPlan planStringers(StudioSession session,const Netlist& net,const PlaneConfig& config,
+                           const SpacingRules& rules,int step,int width,int diameter,int drill);
 struct PlaneHole {
     QPoint center;
     int diameter = 0, drill = 0;

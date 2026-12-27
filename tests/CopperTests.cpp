@@ -782,6 +782,44 @@ private slots:
         QVERIFY(!pt::externalPlanePlan(s,&net,opt).preview);
     }
 
+    void smdToPowerGround() {
+        auto pcb=pt::StudioDocument{}.encode();
+        QByteArray parts;
+        for (int i=0; i<4; ++i) {
+            const auto p=QByteArray::number(i%2 ? 2400 : 500)+' '+QByteArray::number(i/2 ? 1500 : 500);
+            parts+="COMP\r\nU"+QByteArray::number(i+1)+"\r\nSMD\r\nC\r\n"+(p+" 11 0 1 7\r\n").repeated(2)
+                +p+" 2 2 2\r\nCP\r\n"+p+" 80 80 2 0 0 "+(i%2 ? "6" : "1")+"\r\n1\r\nENDCOMP\r\n";
+        }
+        pcb.replace("ENDPCB",parts+"ENDPCB");
+        const auto net=pt::LegacyNetlistReader::parse("(\nGND\nU1-1\nU2-1\n)\n(\nVCC\nU3-1\nU4-1\n)\n").netlist;
+        pt::StudioSession s;
+        QVERIFY(s.load(pcb));
+        pt::PlaneConfig config{"GND","VCC"};
+        const auto plan=pt::planStringers(s,*net,config,{},50,12,80,30);
+        QVERIFY2(plan.preview,qPrintable(plan.error));
+        QCOMPARE(plan.tracks.size(),4); QCOMPARE(plan.vias.size(),4);
+        QCOMPARE(plan.tracks.at(1).layer,6);
+        QCOMPARE(plan.vias.at(0).center,QPoint(600,500));
+        QVERIFY(pt::PlaneConfig::decode(plan.profile,*plan.preview,*net));
+        QVERIFY(!pt::PlaneConfig::decode(plan.profile,*s.snapshot(),*net));
+        QVERIFY(!pt::planStringers(s,*net,config,{},50,12,38,30).preview);
+        config.gap=8;
+        QVERIFY(!pt::planStringers(s,*net,config,{},50,12,80,30).preview);
+        config.gap=20;
+        QCOMPARE(s.document().encode(),pcb);
+        QVERIFY(s.appendRouting(s.revision(),plan.tracks,plan.vias));
+        QCOMPARE(s.document().encode(),plan.preview->sourceBytes);
+        const auto built=pt::buildPlaneStack(s.document(),*s.snapshot(),*net,config);
+        QVERIFY2(built.error.isEmpty(),qPrintable(built.error));
+        QCOMPARE(built.layers[0].connections,2); QCOMPARE(built.layers[1].connections,2);
+        pt::DrcRules rules; rules.planeProfile=plan.profile;
+        const auto checked=pt::checkDesign(*s.snapshot(),net.get(),rules);
+        QVERIFY2(!checked.violations && !checked.unresolved,qPrintable(checked.text()));
+        QVERIFY(!pt::planStringers(s,*net,config,{},50,12,80,30).preview);
+        QVERIFY(s.undo()); QCOMPARE(s.document().encode(),pcb);
+        QVERIFY(s.addZone({1000,500},{1200,700},12));
+        QVERIFY(!pt::planStringers(s,*net,config,{},50,12,80,30).preview);
+    }
     void finishPassTransaction() {
         using F=pt::FinishPass;
         using Plan=pt::RouteOptimization;
