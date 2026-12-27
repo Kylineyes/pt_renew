@@ -233,6 +233,22 @@ private slots:
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
     }
 
+    void originalPadsSilkscreen() {
+        const QByteArray input="!PADS-POWERPCB-V3.5-MILS!\n*PCB*\nORIGIN -150 20\n*TEXT*\n100 200 90 1 100 10 M\nA  B\n"
+            "-20 30 270 2 90 12 N\nENDPCB\n*END*\n";
+        const QByteArray dat="1 BottomOverlay\n2 TopOverlay\n";
+        const auto result=pt::convertPadsBoard(input,dat,true);
+        QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+        QCOMPARE(result.bytes,QByteArray("PCB FILE 4\r\nFS\r\n-50 220 100 17 10 8\r\nA  B\r\nFS\r\n-170 50 90 3 12 7\r\nENDPCB\r\nENDPCB\r\n"));
+        QVERIFY(pt::convertPadsBoard(input,dat).bytes.isEmpty());
+        QVERIFY(pt::convertPadsBoard(input,"1 TopLayer\n2 TopOverlay\n",true).bytes.isEmpty());
+        for (const auto& replacement : {"", "*END*", "  ", "x\ty", "汉字"})
+            QVERIFY(pt::convertPadsBoard(QByteArray(input).replace("A  B",replacement),dat,true).bytes.isEmpty());
+        const QList<QByteArray> bad={input.chopped(6),QByteArray(input).replace("90 1 100","45 1 100"),
+            QByteArray(input).replace("100 10 M","100 101 M"),QByteArray(input).replace("10 M","10 X"),
+            QByteArray(input).replace("90 1 100","90 5 100"),QByteArray(input).replace("*TEXT*","*TEXT*\n*END*")};
+        for (const auto& bytes : bad) QVERIFY(pt::convertPadsBoard(bytes,dat,true).bytes.isEmpty());
+    }
     void originalPadsPhysicalRoutes() {
         const QByteArray asc="!PADS-POWERPCB-V3.5-MILS!\n*PCB*\nORIGIN 10 -5\n*LINES*\nL LINES 100 20 1 0\n"
             "OPEN 2 12 1\n10 10\n50 50\n*ROUTE*\n*SIGNAL* SIG 15\nU1.1 J1.A R\n0 0 T2\n100 0\n100 500 T31\n"
