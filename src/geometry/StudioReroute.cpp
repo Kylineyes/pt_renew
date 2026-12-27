@@ -226,7 +226,7 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
     return result;
 }
 
-RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options) {
+static RouterResult rebuildNetwork(StudioSession session, const Netlist& nets, const RouterOptions& options, bool removeOnly) {
     const auto fail = [](const QString& reason) { RouterResult r; r.error = reason; return r; };
     if (options.net < -1 || options.net >= nets.nets.size() || options.wire != -1 || nets.nets.isEmpty())
         return fail(QStringLiteral("重布范围须为整网或全板。"));
@@ -286,6 +286,22 @@ RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const Rou
     if (!original.error.isEmpty() || original.skipped) return fail(QStringLiteral("旧板连接存在不确定项，未拆线。"));
     QString error;
     if (!session.editBlock(rows,session.revision(),BlockAction::Remove,{},1,&error)) return fail(error);
+    if (removeOnly) {
+        RouterResult removed;
+        removed.preview = session.snapshot();
+        if (!removed.preview) return fail(QStringLiteral("拆线候选无法重读。"));
+        const auto after = copperOwnership(*removed.preview,nets);
+        if (!after.error.isEmpty()) return fail(after.error);
+        if (removed.preview->pads.size() != board->pads.size()) return fail(QStringLiteral("拆线改变了焊盘清单。"));
+        for (qsizetype i = 0; i < board->pads.size(); ++i) {
+            const PrimitiveId id{PrimitiveKind::Pad,i};
+            if (ownership.owner(id) != after.owner(id)) return fail(QStringLiteral("拆线改变了焊盘归属。"));
+        }
+        removed.removedRows = rows;
+        removed.removedVias = viaCount;
+        removed.replacedNets.append(nets.nets.at(options.net).name);
+        return removed;
+    }
     auto ordered = nets;
     if (options.net == -1) {
         QSet<QString> pending;
@@ -315,5 +331,20 @@ RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const Rou
     for (qsizetype i = 0; i < nets.nets.size(); ++i)
         if (affected.contains(i)) result.replacedNets.append(nets.nets.at(i).name);
     return result;
+}
+
+RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options) {
+    return rebuildNetwork(std::move(session),nets,options,false);
+}
+
+RouterResult previewNetRemoval(StudioSession session, const Netlist& nets, qsizetype net) {
+    if (net < 0) {
+        RouterResult result;
+        result.error = QStringLiteral("请选择一个高亮网络。");
+        return result;
+    }
+    RouterOptions options;
+    options.net = net;
+    return rebuildNetwork(std::move(session),nets,options,true);
 }
 }
