@@ -627,6 +627,15 @@ private slots:
         QVERIFY(set(menu("GS100",false)).isEmpty());
         QVERIFY(set(menu("ND",false)+menu("CT8")).isEmpty());
         QVERIFY(set(menu("FQ",false)).isEmpty());
+        QCOMPARE(set(menu("U2")),QStringList({"restore:2"}));
+        QCOMPARE(set(menu("U5000")),QStringList({"restore:5000"}));
+        QCOMPARE(set(menu("UE",false)),QStringList({"restore"}));
+        QCOMPARE(set(menu("U",false)),QStringList({"restore"}));
+        QVERIFY(set(menu("U5001")).isEmpty());
+        QVERIFY(set(menu("U0")).isEmpty());
+        QVERIFY(set(menu("U2",false)).isEmpty());
+        QVERIFY(set(menu("CT12")+menu("U2")).isEmpty());
+        QVERIFY(set(menu("U1")+QStringList{"Y"}).isEmpty());
         QCOMPARE(set(menu("SOF",false)),QStringList({"viewSettings"}));
         QCOMPARE(set(menu("SOC",false)),QStringList({"viewSettings"}));
         QVERIFY(set(menu("SOF",false)+menu("CT8")).isEmpty());
@@ -1073,6 +1082,34 @@ private slots:
         QVERIFY(s.undo());
         QCOMPARE(s.document().parts.first().number,1);
         QCOMPARE(s.deletedCount(),0);
+    }
+
+    void deletionStackBeyondUndoHistory() {
+        pt::StudioSession s;
+        QVERIFY(s.resizeBoard(10000,10000));
+        QVERIFY(s.addTrack({200,100},{300,100},12,1));
+        for (int n=0; n<4; ++n) QVERIFY(s.repeatPlacement(1000,{0,2}));
+        QVERIFY(s.addHole({1000,100},50,20,true));
+        QVERIFY(s.repeatPlacement(999,{0,2}));
+        QList<qsizetype> rows;
+        for (qsizetype i=0;i<s.document().itemCount();++i) rows.append(i);
+        QCOMPARE(rows.size(),5001);
+        const auto firstRetained=s.document().tracks.at(1).id;
+        QVERIFY(s.editBlock(rows,s.revision(),pt::BlockAction::Remove,{},1));
+        QCOMPARE(s.deletedCount(),5000);
+        QVERIFY(!s.undelete(5001));
+        for (int n=0;n<260;++n) QVERIFY(s.resizeBoard(10001+n,10000));
+        QCOMPARE(s.deletedCount(),5000);
+        QVERIFY(s.undelete(1));
+        QCOMPARE(s.document().holes.size(),1);
+        QVERIFY(s.undo());
+        QVERIFY(s.undelete(5000));
+        QCOMPARE(s.document().tracks.first().id,firstRetained);
+        QCOMPARE(s.document().tracks.size(),4000);
+        QCOMPARE(s.document().holes.size(),1000);
+        QCOMPARE(s.deletedCount(),0);
+        QVERIFY(s.undo()); QCOMPARE(s.deletedCount(),5000);
+        QVERIFY(s.redo()); QCOMPARE(s.deletedCount(),0);
     }
 
     void recoverDeletedObjects() {

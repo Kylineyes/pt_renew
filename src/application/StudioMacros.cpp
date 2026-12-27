@@ -18,13 +18,14 @@ QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used
     static const QMap<QString,ValueCommand> parameters{
         {"CT",{"trackWidth",1,200}}, {"CA",{"arcWidth",0,200}}, {"CS",{"textHeight",1,1000}},
         {"CV",{"viaOuter",2,400}}, {"GS",{"snap",1,1000}}, {"CG",{"snap",1,1000}}, {"CL",{"copper",1,6}},
-        {"GV",{"visible",0,1000}}, {"RC",{"repeatCount",1,1000}}, {"RE",{"repeat",1,1000}},
+        {"U",{"restore",1,5000}}, {"GV",{"visible",0,1000}}, {"RC",{"repeatCount",1,1000}}, {"RE",{"repeat",1,1000}},
         {"RX",{"repeatX",-10000,10000}}, {"RY",{"repeatY",-10000,10000}}
     };
-    const auto command=(keys[index+2]+keys[index+3]).toUpper();
+    const bool restore=keys[index+2].compare(QStringLiteral("U"),Qt::CaseInsensitive)==0;
+    const auto command=restore ? QStringLiteral("U") : (keys[index+2]+keys[index+3]).toUpper();
     const auto it=parameters.constFind(command);
     if (it==parameters.cend()) return {};
-    qsizetype cursor=index+4;
+    qsizetype cursor=index+(restore ? 3 : 4);
     const bool signedOffset=it->minimum<0;
     const bool negative=signedOffset && keys.at(cursor)=="-";
     if (negative || (signedOffset && keys.at(cursor)=="+")) ++cursor;
@@ -88,6 +89,7 @@ QString LegacyKey::action(bool manual) const {
         {"<ESC>|<ESC>|D|C|<ENTER>","item:deletePart"}, {"<ESC>|<ESC>|D|S|<ENTER>","item:deleteText"},
         {"<ESC>|<ESC>|D|A|<ENTER>","item:deleteArc"}, {"<ESC>|<ESC>|D|V|<ENTER>","item:deleteVia"},
         {"<ESC>|<ESC>|D|F|<ENTER>","item:deleteFill"},
+        {"<ESC>|<ESC>|U","restore"}, {"<ESC>|<ESC>|U|<ENTER>","restore"},
         {"<ESC>|<ESC>|S|O|F","viewSettings"}, {"<ESC>|<ESC>|S|O|C","viewSettings"},
         {"<ESC>|<ESC>|S|O|V","viewSettings"}, {"<ESC>|<ESC>|S|O|T","route"}, {"<ESC>|<ESC>|U|E","restore"},
         {"<END>","redraw"}, {"<HOME>","fit"}, {"<PGUP>","in"}, {"<PGDN>","out"}, {"+","layer"},
@@ -212,7 +214,7 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
             count=result.keys.size()-i;
         }
         const bool object = action.startsWith("item:") || action == "listHighlight" || action == "removeHighlight"
-            || action == "closeRequest" || action == "defaults";
+            || action == "closeRequest" || action == "defaults" || action=="restore" || action.startsWith("restore:");
         result.exclusive=terminal.contains(action) || action=="library" || object || action.startsWith("placeText:")
             || action.startsWith("repeat:");
         if (action.isEmpty() || (result.exclusive && i+count != result.keys.size())

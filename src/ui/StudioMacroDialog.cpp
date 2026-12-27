@@ -143,7 +143,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         else if (action == "reroute") autoRoute(true);
         else if (action == "pads") findChild<QPushButton*>("studioProfiles")->click();
         else if (action == "netlist") generateNetlist();
-        else if (action == "restore") findChild<QPushButton*>("studioRestore")->click();
+        else if (action=="restore" || action.startsWith("restore:")) restoreDeleted(parameter ? parameter : 1);
     });
     const auto record=[state,control](const QString& key,int value) {
         if (!state->recording || state->overflow) return;

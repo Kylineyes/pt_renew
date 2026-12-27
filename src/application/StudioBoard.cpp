@@ -20,6 +20,7 @@ constexpr int minimumBoard = 200;
 constexpr int maximumBoard = 50000;
 constexpr qsizetype maximumTracks = 4096;
 constexpr qsizetype maximumHistory = 256;
+constexpr qsizetype maximumDeleted = 5000;
 
 QString destinationError(const QString& path, const QString& original) {
     if (path.trimmed().isEmpty()) return QStringLiteral("另存为路径不能为空。");
@@ -368,9 +369,9 @@ std::shared_ptr<const BoardDocument> StudioSession::snapshot() const {
 bool StudioSession::dirty() const { return m_stateId != m_savedState; }
 void StudioSession::advance() { ++m_revision; }
 
-QList<StudioObject> StudioSession::deleted() const {
+StudioSession::DeletedObjects StudioSession::deleted() const {
     if (m_position) return m_history.at(m_position-1).deletedAfter;
-    return m_history.isEmpty() ? QList<StudioObject>() : m_history.first().deletedBefore;
+    return m_history.isEmpty() ? DeletedObjects{} : m_history.first().deletedBefore;
 }
 
 bool StudioSession::undelete(int count, QString* error) {
@@ -389,7 +390,7 @@ bool StudioSession::undelete(int count, QString* error) {
             if constexpr (std::is_same_v<T,StudioText>) candidate.texts.append(item);
             if constexpr (std::is_same_v<T,StudioArc>) candidate.arcs.append(item);
             if constexpr (std::is_same_v<T,StudioPart>) candidate.parts.append(item);
-        },recent.at(i));
+        },*recent.at(i));
     }
     return commit(std::move(candidate),error,false,count);
 }
@@ -443,7 +444,7 @@ bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow
             if (oldList.size() == newList.size()) return;
             QSet<quint64> kept;
             for (const auto& item : newList) kept.insert(key(item));
-            for (const auto& item : oldList) if (!kept.contains(key(item))) after.append(StudioObject(item));
+            for (const auto& item : oldList) if (!kept.contains(key(item))) after.append(std::make_shared<const StudioObject>(item));
         };
         const auto id = [](const auto& item) { return item.id; };
         collect(m_document.tracks,candidate.tracks,id);
@@ -452,7 +453,7 @@ bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow
         collect(m_document.zones,candidate.zones,id);
         collect(m_document.arcs,candidate.arcs,id);
         collect(m_document.texts,candidate.texts,id);
-        if (after.size() > maximumHistory) after.remove(0,after.size()-maximumHistory);
+        if (after.size() > maximumDeleted) after.remove(0,after.size()-maximumDeleted);
     }
     if (recordObjects && !restore && candidate.itemCount() == m_document.itemCount() + 1) {
         const auto remember = [&](const auto& oldList, const auto& newList) {
