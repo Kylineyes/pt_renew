@@ -151,6 +151,28 @@ GerberPlot GerberPlot::parse(const QByteArray& bytes) {
     return plot;
 }
 
+qint64 GerberPlot::snap(qint64 value, qint64 step) {
+    if (step<1 || step>10000000000LL || value<=-10000000000LL || value>=10000000000LL) return value;
+    const auto rounded=(qAbs(value)+step/2)/step*step;
+    return value<0 ? -rounded : rounded;
+}
+
+QList<PlotOperation> GerberPlot::atOrigin() const {
+    if (operations.isEmpty()) return {};
+    qint64 left=operations.first().x, bottom=operations.first().y;
+    // 整象限圆弧的中心线极值均在端点，不把光圈半径算入基准。
+    for (const auto& op : operations) {
+        left=qMin(left,qMin(op.x,op.endX));
+        bottom=qMin(bottom,qMin(op.y,op.endY));
+    }
+    auto result=operations;
+    for (auto& op : result) {
+        op.x-=left; op.endX-=left;
+        op.y-=bottom; op.endY-=bottom;
+    }
+    return result;
+}
+
 QList<int> GerberPlot::matchingOperations(int index) const {
     QList<int> matches;
     if (index<0 || index>=operations.size()) return matches;
