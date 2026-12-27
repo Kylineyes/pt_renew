@@ -232,6 +232,26 @@ private slots:
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
     }
 
+    void edifFootprintTranslations() {
+        const QByteArray input="[\r\nC1\r\nSmall\r\nSmall\r\n]\r\n[\r\nU1\r\n\r\nIC\r\n]\r\n(\r\nGATE\r\nC1-1\r\nU1-2\r\n)\r\n";
+        const auto data=pt::LegacyNetlistReader::parse(input);
+        QVERIFY(data.succeeded());
+        auto edif=pt::netToEdif(*data.netlist).bytes;
+        edif.replace("(cell C2 ","(cell (rename C2 \"Gate\") ");
+        QCOMPARE(pt::edifToNet(edif).bytes,input);
+        const QByteArray table="Small,CAP\r\nEDIF\r\nGate,DIP14\r\nCAP,CAP2\r\nSCHEMA\r\nGate,X\r\nPADS\r\nGate,Y\r\n\x1a";
+        const auto translated=pt::edifToNet(edif,&table);
+        QVERIFY2(translated.error.isEmpty(),qPrintable(translated.error));
+        QCOMPARE(translated.bytes,QByteArray(input).replace("C1\r\nSmall","C1\r\nCAP").replace("U1\r\n\r\n","U1\r\nDIP14\r\n"));
+        const QByteArray lower="EDIF\nsmall,CAP\ngate,DIP\nC1,OTHER\n";
+        QCOMPARE(pt::edifToNet(edif,&lower).bytes,input);
+        const QList<QByteArray> invalid={"","EDIF\n","FOO\nA,B","PADS\nGate,P","A,B\nEDIF\nA,B",
+            "A,B\nA,C","EDIF\nA,B\nEDIF\n","A,\n",",B","A,B,C","Gate,]","Gate,X\x1aZ","A, B",QByteArray(262145,'a')};
+        for (const auto& bad : invalid) {
+            const auto result=pt::edifToNet(edif,&bad);
+            QVERIFY2(!result.error.isEmpty() && result.bytes.isEmpty(),bad.left(128).constData());
+        }
+    }
     void edifExplicitNodes() {
         const auto data = pt::LegacyNetlistReader::parse("[\nR1\nAXIAL\n4K7\n]\n[\nU-2\nDIP\nIC\n]\n(\nSIG/0\nR1-2\nU-2-A-1\n)\n");
         QVERIFY(data.succeeded());
