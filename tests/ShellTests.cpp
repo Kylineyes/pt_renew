@@ -35,6 +35,36 @@ private:
     }
 
 private slots:
+    void boardColorScope() {
+        pt::MainWindow window;
+        expose(window);
+        auto* board=window.findChild<pt::BoardCanvas*>();
+        auto* action=window.findChild<QAction*>("setup.palette");
+        QVERIFY(action && board);
+        const auto original=board->boardColors();
+        QCOMPARE(original.size(),17);
+        board->setLayerVisible(2,false);
+        for (int n=0;n<3;++n) {
+            QTimer::singleShot(0,&window,[&] {
+                auto* dlg=window.findChild<QDialog*>("boardPaletteDialog"); QVERIFY(dlg);
+                auto guard=qScopeGuard([dlg]{ if (dlg->isVisible()) dlg->reject(); });
+                auto* top=dlg->findChild<QLineEdit*>("boardColor1");
+                auto* ok=dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                QVERIFY(ok->isEnabled());
+                if (n==2) { dlg->findChild<QPushButton*>("resetBoardColors")->click(); ok->click(); return; }
+                top->setText("red"); QVERIFY(!ok->isEnabled());
+                top->setText(original.value(0).name()); QVERIFY(!ok->isEnabled());
+                top->setText("#55ffff"); QVERIFY(ok->isEnabled());
+                if (n) ok->click(); else dlg->reject();
+            });
+            action->trigger();
+            QCOMPARE(board->boardColors().value(1),n==1 ? QColor("#55ffff") : original.value(1));
+            QVERIFY(!board->layerVisible(2));
+            QVERIFY(!window.editSession().dirty());
+        }
+        QCOMPARE(board->boardColors(),original);
+    }
+
     void menuColorScope() {
         pt::MainWindow window;
         expose(window);

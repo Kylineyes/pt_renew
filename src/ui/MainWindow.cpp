@@ -921,6 +921,10 @@ void MainWindow::executeCommand(const QString& id) {
         m_canvas->selectNextOverlap();
     } else if (id == QStringLiteral("info.selection")) {
         m_selectionDock->show(); m_selectionDock->raise();
+    } else if (id==QStringLiteral("setup.palette")) {
+        if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
+            && !m_libraryBrowser->isActiveWindow() && !QApplication::activeModalWidget()) boardPalette();
+        return;
     } else if (id==QStringLiteral("setup.menu_colors")) {
         if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
             && !m_libraryBrowser->isActiveWindow() && !QApplication::activeModalWidget()) menuColors();

@@ -87,6 +87,7 @@ private:
     std::optional<PrimitiveId> m_keySelection;
     bool m_askDeleteTrack=false;
     QStringList m_menuColors;
+    void boardPalette();
     void menuColors();
     void editingOptions();
     void editTrackWidth(PrimitiveId id);
