@@ -10,6 +10,7 @@
 #include <QEvent>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -25,8 +26,6 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         StudioMacros macros;
         LegacyKeyTable legacy;
         QList<QShortcut*> shortcuts;
-        QStringList pending;
-        quint64 revision = 0;
         StudioMacro draft;
         int recording = 0;
         bool enabled = true;
@@ -36,9 +35,15 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
     class KeyPump final : public QTimer {
     public:
         using QTimer::QTimer;
+        LegacyKeyQueue queue;
+        quint64 revision=0;
+        void cancel() { stop(); queue.clear(); }
         bool eventFilter(QObject*,QEvent* event) override {
-            if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate
-                || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress) stop();
+            if (event->type()==QEvent::KeyPress) {
+                const auto key=static_cast<QKeyEvent*>(event)->key();
+                if (key!=Qt::Key_Control && key!=Qt::Key_Shift && key!=Qt::Key_Alt) cancel();
+            } else if (event->type()==QEvent::FocusOut || event->type()==QEvent::Hide
+                       || event->type()==QEvent::WindowDeactivate || event->type()==QEvent::MouseButtonPress) cancel();
             return false;
         }
     };
@@ -49,18 +54,19 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
     const auto active = [this,canvas,state] {
         return state->enabled && !state->recording && canvas->hasFocus() && QApplication::activeModalWidget() == this;
     };
-    const auto startQueue=[this,pump,state,active](const QStringList& commands) {
-        if (commands.isEmpty() || !active()) return;
-        if (pump->isActive()) { m_status->setText(QStringLiteral("上一个宏尚未结束，请稍后再触发。")); return; }
-        for (const auto& action : commands) {
+    const auto startQueue=[this,pump,active](const KeyExpansion& plan) {
+        if (plan.commands.isEmpty() || !active()) return;
+        if (pump->revision!=m_session.revision()) pump->cancel();
+        for (const auto& action : plan.commands) {
             if (action.startsWith("viaOuter:") && action.section(':',1).toInt()<=findChild<QSpinBox*>("studioHole")->value()) {
                 m_status->setText(QStringLiteral("宏中过孔外径不大于当前孔径，未执行任何步骤。"));
                 return;
             }
         }
-        state->pending=commands;
-        state->revision=m_session.revision();
-        pump->start();
+        const auto error=pump->queue.enqueue(plan);
+        if (!error.isEmpty()) { m_status->setText(error); return; }
+        pump->revision=m_session.revision();
+        if (!pump->isActive()) pump->start();
     };
     const auto placeText=[this,canvas](const QString& value) {
         if (value.size()>32 || value.trimmed().isEmpty()) return;
@@ -72,13 +78,13 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         showProperties(-1,revision,StudioText{anchor,value,m_textHeight,0,m_textStroke,overlay ? overlay : layer,layer==6},QStringLiteral("firstX"));
         if (QApplication::activeModalWidget()==this) canvas->setFocus();
     };
-    connect(pump,&QTimer::timeout,this,[this,canvas,pump,state,active,placeText] {
-        if (!active() || state->revision != m_session.revision() || state->pending.isEmpty()) {
-            pump->stop();
+    connect(pump,&QTimer::timeout,this,[this,canvas,pump,active,placeText] {
+        if (!active() || pump->revision!=m_session.revision() || !pump->queue.remainingKeys()) {
+            pump->cancel();
             return;
         }
-        const auto action = state->pending.takeFirst();
-        if (state->pending.isEmpty()) pump->stop();
+        const auto action=pump->queue.takeNext();
+        if (!pump->queue.remainingKeys()) pump->stop();
         static const QMap<QString,int> tools{{"track",0},{"pad",1},{"via",2},{"movePart",4},{"fill",6},{"select",7},{"arc",9},
                                              {"text",10},{"part",11},{"route",14},{"block",16},{"insertBlock",17},{"plane",19}};
         const int parameter=action.section(':',1).toInt();
@@ -160,6 +166,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         key->setAutoRepeat(false);
         connect(key,&QShortcut::activated,this,[=] {
             if (!state->enabled || state->recording || QApplication::activeModalWidget()!=this || !canvas->hasFocus()) return;
+            pump->cancel();
             const auto it=state->macros.bindings().constFind(k);
             if (it==state->macros.bindings().cend()) return;
             for (const auto& step : it->steps) {
@@ -171,6 +178,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         });
     }
     connect(control,&QPushButton::clicked,this,[=] {
+        pump->cancel();
         if (state->recording) {
             const auto reason=state->overflow ? QStringLiteral("录制超过 100 步，未更新绑定。") : state->macros.bind(state->recording,state->draft);
             state->recording=0;
@@ -230,7 +238,8 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         auto* run = button(author,"legacyManual",QStringLiteral("手动执行"));
         run->setAutoDefault(false);
         run->setEnabled(false);
-        QStringList manualCommands;
+        KeyExpansion manualPlan;
+        auto& manualCommands=manualPlan.commands;
         form->addRow(author);
         form->addRow(new QLabel(QStringLiteral("只启用已识别的画布操作，放置序列只选工具，不自动取点。\n未适配的定义仅保留，不能自动删除、退出、运行脚本或回放任意按键。"),&dialog));
         auto* diagnostics = new QLabel(&dialog);
@@ -279,7 +288,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
                 message->setText(enabled->isChecked() ? plan.reason : QStringLiteral("请先启用画布快捷键。"));
                 return;
             }
-            manualCommands = plan.commands;
+            manualPlan=plan;
             dialog.accept();
         });
         connect(legacyList,&QListWidget::currentRowChanged,&dialog,[&](int index) {
@@ -434,7 +443,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
             hotkey->setContext(Qt::WidgetShortcut);
             hotkey->setAutoRepeat(false);
             state->shortcuts.append(hotkey);
-            connect(hotkey,&QShortcut::activated,this,[startQueue,commands=plan.commands] { startQueue(commands); });
+            connect(hotkey,&QShortcut::activated,this,[startQueue,plan] { startQueue(plan); });
         }
         if (state->recording) control->setText(QStringLiteral("结束录制"));
         canvas->setFocus();
@@ -453,7 +462,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
             dispatchSelected(QStringLiteral("moveText"));
         } else if (manualCommands.size()==1 && manualCommands.first().startsWith("placeText:")) {
             placeText(manualCommands.first().mid(10));
-        } else startQueue(manualCommands);
+        } else startQueue(manualPlan);
     });
 }
 }

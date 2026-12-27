@@ -104,7 +104,8 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
     KeyExpansion result;
     const auto key = trigger.toUpper();
     if (!bindings.contains(key)) { result.reason = QStringLiteral("触发键未定义"); return result; }
-    constexpr int capacity = 2000, maxDepth = 10;
+    constexpr qsizetype capacity = LegacyKeyQueue::capacity;
+    constexpr int maxDepth = 10;
     QMap<QPair<qsizetype,int>,KeyExpansion> cache;
     const auto flatten = [&](auto&& self,qsizetype index,int depth) -> KeyExpansion {
         KeyExpansion out;
@@ -162,12 +163,13 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
                 result.commands.clear();
                 return result;
             }
-            result.commands.append(QStringLiteral("placeText:")+value);
-            return result;
+            action=QStringLiteral("placeText:")+value;
+            count=result.keys.size()-i;
         }
         const bool object = action.startsWith("item:") || action == "listHighlight" || action == "removeHighlight"
             || action == "closeRequest" || action == "defaults";
-        if (action.isEmpty() || ((terminal.contains(action) || action == "library" || object) && i+count != result.keys.size())
+        result.exclusive=terminal.contains(action) || action=="library" || object || action.startsWith("placeText:");
+        if (action.isEmpty() || (result.exclusive && i+count != result.keys.size())
             || (object && i != 0)) {
             result.reason = action.isEmpty() ? QStringLiteral("第 %1 键未适配").arg(i+1)
                 : object ? QStringLiteral("对象命令必须单独调用") : QStringLiteral("输入或对话框命令须在末尾");
@@ -175,9 +177,43 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
             return result;
         }
         result.commands.append(action);
+        result.commandKeys.append(count);
         i += count;
     }
     return result;
+}
+
+QString LegacyKeyQueue::enqueue(const KeyExpansion& plan) {
+    if (!plan.reason.isEmpty() || plan.depthLimit || plan.queueFull || plan.commands.isEmpty()
+        || plan.commandKeys.size()!=plan.commands.size()) return QStringLiteral("宏未完整解析，未加入队列。");
+    if (m_count && (m_exclusive || plan.exclusive))
+        return QStringLiteral("对象、输入或对话框宏须单独执行，请等队列结束。");
+    if (plan.keys.size()>capacity-m_count)
+        return QStringLiteral("队列剩余容量不足，本次宏未加入（上限 2000 键）。");
+    qsizetype total=0;
+    for (const auto cost : plan.commandKeys) {
+        if (cost<=0 || cost>plan.keys.size()-total) return QStringLiteral("宏指令键数无效。");
+        total+=cost;
+    }
+    if (total!=plan.keys.size()) return QStringLiteral("宏指令键数不符。");
+    for (qsizetype i=0;i<plan.commands.size();++i) m_steps.append({plan.commands.at(i),plan.commandKeys.at(i)});
+    m_count+=total;
+    m_exclusive=plan.exclusive;
+    return {};
+}
+
+QString LegacyKeyQueue::takeNext() {
+    if (m_steps.isEmpty()) return {};
+    auto step=m_steps.takeFirst();
+    m_count-=step.keys;
+    if (!m_count) m_exclusive=false;
+    return step.command;
+}
+
+void LegacyKeyQueue::clear() {
+    m_steps.clear();
+    m_count=0;
+    m_exclusive=false;
 }
 
 QString LegacyKeyTable::update(qsizetype index, const LegacyKey& macro) {
