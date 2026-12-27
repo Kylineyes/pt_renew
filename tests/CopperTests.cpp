@@ -1,5 +1,6 @@
 #include "geometry/CopperConnectivity.h"
 #include "geometry/StudioClearance.h"
+#include "geometry/StudioDrc.h"
 #include "geometry/StudioPlane.h"
 #include "geometry/StudioGerberView.h"
 #include "geometry/StudioStack.h"
@@ -158,6 +159,47 @@ private slots:
         const auto uncertain = pt::deriveCopperNetlist(bad);
         QVERIFY(uncertain.bytes.isEmpty());
         QVERIFY2(uncertain.error.contains(QStringLiteral("不确定")),qPrintable(uncertain.error));
+    }
+
+    void boardDrcRuleFamilies() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        QVERIFY(s.addTrack({500,500},{500,1500},12,1));
+        QVERIFY(s.addTrack({800,500},{800,1500},12,1));
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        net.nets.append({"B",{{"R1-2"},{"R2-2"}}});
+        const auto board = s.snapshot();
+        const auto clean = pt::checkDesign(*board,&net);
+        QVERIFY2(!clean.violations && !clean.unresolved,qPrintable(clean.text()));
+        auto broken = *board;
+        broken.tracks.removeLast();
+        QVERIFY(pt::checkDesign(broken,&net).text().contains(QStringLiteral("网络分离")));
+        broken = *board;
+        broken.tracks.append({{500,500},{800,500},12,1});
+        const auto shorted = pt::checkDesign(broken,&net);
+        QVERIFY(shorted.violations && shorted.unresolved);
+        QVERIFY(shorted.text().contains(QStringLiteral("跨网铜接触")));
+        broken = *board;
+        broken.tracks.append({{500,900},{780,900},12,1});
+        QVERIFY(pt::checkDesign(broken,&net).text().contains(QStringLiteral("异网净距")));
+        broken.tracks.append({{200,5},{400,5},4,1});
+        broken.vias.append({{200,300},16,10});
+        broken.vias.append({{215,300},20,10});
+        broken.fills.append({QRectF(450,700,100,200),12});
+        const auto faults = pt::checkDesign(broken,&net).text();
+        for (const auto& label : {"最小线宽","最小孔径","单边孔环","孔壁间距","板边距","禁布区接触"})
+            QVERIFY2(faults.contains(QString::fromUtf8(label)),qPrintable(faults));
+        QVERIFY(pt::checkDesign(*board,nullptr).unresolved);
+        QVERIFY(pt::checkDesign(*board,&net,{}, {0,0,0}).unresolved);
+        net.nets.last().nodes.last().token="MISSING-9";
+        QVERIFY(pt::checkDesign(*board,&net).text().contains(QStringLiteral("引脚映射")));
+        auto unsupported = *board;
+        unsupported.pads.first().shape=3;
+        QVERIFY(pt::checkDesign(unsupported,&net).unresolved);
+        std::reverse(unsupported.tracks.begin(),unsupported.tracks.end());
+        QVERIFY(!pt::checkDesign(unsupported,&net).text().contains(QStringLiteral("未取得单一闭合")));
     }
 
     void declaredNetRules() {
@@ -2451,7 +2493,13 @@ private slots:
         canvas->setFocus();QTest::keyClick(canvas,Qt::Key_N);
         auto* menu=window.findChild<QMenu*>(QStringLiteral("menu.N"));QTRY_VERIFY(menu->isVisible());
         QTest::keyClick(menu,Qt::Key_A);QTRY_COMPARE(finished.size(),3);
-        QVERIFY(!window.findChild<QAction*>(QStringLiteral("netlist.drc"))->isEnabled());QVERIFY(!window.findChild<QAction*>(QStringLiteral("file.save"))->isEnabled());
+        auto* drc = window.findChild<QAction*>(QStringLiteral("netlist.drc"));
+        QVERIFY(drc && drc->isEnabled());
+        QVERIFY(!window.findChild<QAction*>(QStringLiteral("file.save"))->isEnabled());
+        const auto report = pt::checkDesign(*window.editSession().document(),browser->netlist());
+        QVERIFY(report.unresolved > 0);
+        QVERIFY(report.text().contains(QStringLiteral("未取得单一闭合")));
+        QVERIFY(!window.editSession().dirty());
         browser->runCopperAnalysis();browser->setBoard(nullptr);QTRY_VERIFY(!browser->copperAnalysisRunning());
         QCOMPARE(finished.size(),3);QVERIFY(!text->toPlainText().contains(QStringLiteral("支持模型内已连接")));
         QVERIFY(pcb.open(QIODevice::ReadOnly));QCOMPARE(pcb.readAll(),input);

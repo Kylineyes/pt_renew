@@ -1,4 +1,5 @@
 #include "ui/StudioDialog.h"
+#include "ui/StudioDrcDialog.h"
 #include "ui/NetlistBrowser.h"
 #include "geometry/CopperConnectivity.h"
 #include "io/NewFile.h"
@@ -92,6 +93,14 @@ void StudioDialog::designReport() {
     save->setEnabled(false);
     layout->addWidget(save);
     const auto current = [&] { return board->workingRevision == m_session.revision() && net == m_network->activeFor(m_netBoard.get()); };
+    auto* drc = new QPushButton(QStringLiteral("全板设计规则检查与定位…"),&dialog);
+    drc->setObjectName(QStringLiteral("studioBoardDrc"));
+    layout->addWidget(drc);
+    connect(drc,&QPushButton::clicked,&dialog,[&] {
+        DrcRules parameters;
+        parameters.clearance = rules;
+        showDesignCheck(&dialog,board,net,parameters,current);
+    });
     QFutureWatcher<QString> watcher;
     connect(&watcher,&QFutureWatcher<QString>::finished,&dialog,[&] {
         if (!current()) { text->setPlainText(QStringLiteral("板图或网络来源已改变，请重新检查。")); return; }
