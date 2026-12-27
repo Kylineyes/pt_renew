@@ -89,7 +89,7 @@ void StudioDialog::viewGerber(QWidget* parent) {
     auto* fit = button("plotFit",QStringLiteral("适配全图"));
     actions->addStretch();
     auto* close = button("plotClose",QStringLiteral("返回"));
-    auto* summary = new QLabel(QStringLiteral("打开一份含内嵌光圈的 RS-274X 文件。支持绝对 4.6、前导零省略、毫米或英寸。"),&dialog);
+    auto* summary = new QLabel(QStringLiteral("打开一份含内嵌光圈和 FS 声明的光绘文件。支持绝对或增量、前导或后导抑零、毫米或英寸。"),&dialog);
     summary->setObjectName(QStringLiteral("plotSummary"));
     summary->setTextFormat(Qt::PlainText);
     summary->setWordWrap(true);
@@ -144,7 +144,12 @@ void StudioDialog::viewGerber(QWidget* parent) {
         summary->setText(QStringLiteral("%1 · 源单位 %2 · 光圈 %3 · 闪光 %4 · 直线 %5 · 弧 %6\n图元外框：左下 (%7, %8) · %9 × %10 mm")
             .arg(QFileInfo(path).fileName(),plot.metric ? QStringLiteral("毫米") : QStringLiteral("英寸"))
             .arg(plot.tools.size()).arg(flashes).arg(lines).arg(arcs).arg(bounds.left(),0,'f',4).arg(bounds.top(),0,'f',4)
-            .arg(bounds.width(),0,'f',4).arg(bounds.height(),0,'f',4));
+            .arg(bounds.width(),0,'f',4).arg(bounds.height(),0,'f',4)
+            +QStringLiteral("\n%1.%2 %3 · %4抑零 · 开光 %5 mm · 关光 %6 mm（首点前不计）")
+                .arg(plot.integerDigits).arg(plot.fractionalDigits)
+                .arg(plot.incremental ? QStringLiteral("增量") : QStringLiteral("绝对"),
+                     plot.trailing ? QStringLiteral("后导") : QStringLiteral("前导"))
+                .arg(plot.lightOn,0,'f',4).arg(plot.lightOff,0,'f',4));
         status->setText(QStringLiteral("拖动平移，滚轮缩放；选择光圈高亮，清除图元显示虚线轮廓。图元外框包含清除记录，非实际板框。"));
     });
     dialog.exec();

@@ -411,6 +411,35 @@ private slots:
         QVERIFY(!pt::rerouteStudio(s,net,options).preview);
     }
 
+    void gerberCoordinateFormatsAndDistances() {
+        const QByteArray header="%MOMM*%\n%ADD12C,0.500*%\n%LPD*%\nG54D12*\n";
+        const QByteArray absolute="%FSLAX24Y24*%\n"+header+
+            "X-10000Y20000D03*\nX20000Y60000D02*\nX50000Y60000D01*\nX50000Y20000D03*\nM02*\n";
+        const QByteArray delta="%FSTIX24Y24*%\n"+header+
+            "X-01Y02D03*\nX03Y04D02*\nX03Y0D01*\nX0Y-04D03*\nM02*\n";
+        const auto a=pt::GerberPlot::parse(absolute), b=pt::GerberPlot::parse(delta);
+        QVERIFY2(a.error.isEmpty(),qPrintable(a.error));
+        QVERIFY2(b.error.isEmpty(),qPrintable(b.error));
+        QVERIFY(!a.trailing && !a.incremental && b.trailing && b.incremental);
+        QCOMPARE(a.bounds,b.bounds);
+        QCOMPARE(a.marks.size(),3);
+        for (int i=0; i<3; ++i) QVERIFY(a.marks[i].area==b.marks[i].area);
+        QCOMPARE(b.lightOn,3.0); QCOMPARE(b.lightOff,9.0);
+        const auto arc=pt::GerberPlot::parse("%FSLIX25Y25*%\n"+QByteArray(header).replace("MOMM","MOIN")+
+            "G75*\nX100000Y0D02*\nG03*\nX-100000Y100000I-100000J0D01*\nM02*\n");
+        QVERIFY2(arc.error.isEmpty(),qPrintable(arc.error));
+        QCOMPARE(arc.lightOn,25.4*std::acos(-1.0)/2);
+        QCOMPARE(arc.lightOff,0.0);
+        const auto fixed=pt::GerberPlot::parse("%FSTAX24Y24*%\n"+header+"X-010000Y020000D03*\nM02*\n");
+        QCOMPARE(fixed.bounds.center(),QPointF(-1,2));
+        const QList<QByteArray> invalid={QByteArray(delta).replace("Y24","Y25"),QByteArray(delta).replace("X03","X0300000"),
+            QByteArray(delta).replace("G54D12","G54D23"),QByteArray(delta).replace("FSTI","FSNI"),
+            "%FSLIX41Y41*%\n"+header+"X99999Y0D03*\nX1Y0D03*\nM02*\n"};
+        for (const auto& bytes : invalid) {
+            const auto rejected=pt::GerberPlot::parse(bytes);
+            QVERIFY(!rejected.error.isEmpty() && rejected.marks.isEmpty());
+        }
+    }
     void readGerberArtwork() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({300,600},{1200,600},24,1));

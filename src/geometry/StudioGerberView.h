@@ -22,6 +22,9 @@ struct GerberPlot {
     QList<PlotMark> marks;
     QRectF bounds;
     bool metric = true;
+    bool incremental = false, trailing = false;
+    int integerDigits = 4, fractionalDigits = 6;
+    double lightOn = 0, lightOff = 0;
     QString error;
     static GerberPlot parse(const QByteArray& bytes);
 };
