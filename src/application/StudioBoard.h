@@ -200,13 +200,14 @@ public:
 
 private:
     friend class RouteOptimization;
+    using DeletedObjects = QList<std::shared_ptr<const StudioObject>>;
     struct Change {
         StudioDocument before, after;
         quint64 beforeState = 0, afterState = 0;
         std::optional<StudioObject> placement;
-        QList<StudioObject> deletedBefore, deletedAfter;
+        DeletedObjects deletedBefore, deletedAfter;
     };
-    QList<StudioObject> deleted() const;
+    DeletedObjects deleted() const;
     bool commit(StudioDocument candidate, QString* error, bool follow = true, int restore = 0, bool recordObjects = true);
     void advance();
 

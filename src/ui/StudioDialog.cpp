@@ -1312,22 +1312,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(report,&QPushButton::clicked,this,&StudioDialog::designReport);
     auto* restore = new QPushButton(QStringLiteral("恢复删除…"),this);
     restore->setObjectName(QStringLiteral("studioRestore"));
-    connect(restore,&QPushButton::clicked,this,[this] {
-        const auto revision = m_session.revision();
-        QInputDialog dialog(this);
-        dialog.setObjectName(QStringLiteral("restoreCount"));
-        dialog.setWindowTitle(QStringLiteral("恢复删除"));
-        dialog.setLabelText(QStringLiteral("取回最近删除的对象数（可恢复 %1 项）").arg(m_session.deletedCount()));
-        dialog.setInputMode(QInputDialog::IntInput);
-        dialog.setIntRange(1,int(m_session.deletedCount()));
-        dialog.setIntValue(1);
-        dialog.setOkButtonText(QStringLiteral("恢复"));
-        dialog.setCancelButtonText(QStringLiteral("取消"));
-        if (dialog.exec() != QDialog::Accepted || revision != m_session.revision()) return;
-        QString error;
-        if (m_session.undelete(dialog.intValue(),&error)) { m_start.reset(); refresh(); }
-        else m_status->setText(error);
-    });
+    connect(restore,&QPushButton::clicked,this,[this] { restoreDeleted(1); });
     auto* output = new QPushButton(QStringLiteral("工程输出…"),this);
     output->setObjectName(QStringLiteral("studioExport"));
     connect(output,&QPushButton::clicked,this,&StudioDialog::exportProject);
@@ -1742,6 +1727,27 @@ void StudioDialog::inspectProject() {
     actions->addWidget(back);
     layout->addLayout(actions);
     if (dialog.exec() == QDialog::Accepted) deleteItem(items->currentRow(), revision);
+}
+
+void StudioDialog::restoreDeleted(int requested) {
+    const auto revision=m_session.revision();
+    const int available=int(m_session.deletedCount());
+    if (!available) { m_status->setText(QStringLiteral("当前没有可恢复的删除记录。")); return; }
+    QInputDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("restoreCount"));
+    dialog.setWindowTitle(QStringLiteral("恢复删除"));
+    dialog.setLabelText(requested>available
+        ? QStringLiteral("宏请求 %1 项，仅有 %2 项可用。请确认实际恢复数量。").arg(requested).arg(available)
+        : QStringLiteral("取回最近删除的对象数（可恢复 %1 项）").arg(available));
+    dialog.setInputMode(QInputDialog::IntInput);
+    dialog.setIntRange(1,available);
+    dialog.setIntValue(qMin(requested,available));
+    dialog.setOkButtonText(QStringLiteral("恢复"));
+    dialog.setCancelButtonText(QStringLiteral("取消"));
+    if (dialog.exec()!=QDialog::Accepted || revision!=m_session.revision()) return;
+    QString error;
+    if (m_session.undelete(dialog.intValue(),&error)) { m_start.reset(); refresh(); }
+    else m_status->setText(error);
 }
 
 void StudioDialog::deleteItem(qsizetype row, quint64 revision, bool forcePrompt) {
