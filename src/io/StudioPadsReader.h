@@ -46,7 +46,7 @@ struct Terminal { QPoint center; int layer; };
 struct Instances {
     QByteArray records;
     QHash<QByteArray,Terminal> pins;
-    int count=0,tracks=0;
+    int count=0,tracks=0,multiple=0,alternatives=0,gates=0,auxiliary=0;
     bool unmirroredOutline=false;
 };
 Instances readParts(Lines& source,const QMap<int,int>& map,QSet<int>& used,QPoint origin,

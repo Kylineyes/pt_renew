@@ -263,6 +263,8 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
         if (texts) summary+=QStringLiteral(" 丝印文字 %1 条，已分隔数值并保留完整正文。").arg(texts);
         if (parts.count) summary+=QStringLiteral(" 元件 %1 个，焊盘 %2 个，封装轮廓 %3 段。")
             .arg(parts.count).arg(parts.pins.size()).arg(parts.tracks);
+        if (parts.gates || parts.auxiliary) summary+=QStringLiteral(" 门组 %1，附加脚记录 %2，未执行门交换。").arg(parts.gates).arg(parts.auxiliary);
+        if (parts.multiple) summary+=QStringLiteral(" 多候选 %1 件，非首选 %2 件。采用实例索引的实际尺寸，可能与旧程序不同，请复核。").arg(parts.multiple).arg(parts.alternatives);
         if (parts.unmirroredOutline) summary+=QStringLiteral(" 注意：按原式，零度 M 元件的焊盘镜像而丝印线不镜像，请复核。");
         if (routed) summary+=QStringLiteral(" 其中路由 %1 段，未生成 NETDEF。").arg(routed);
         return {bytes,summary,{}};

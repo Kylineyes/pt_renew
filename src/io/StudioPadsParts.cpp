@@ -1,4 +1,5 @@
 #include "io/StudioPadsReader.h"
+#include "io/StudioPadsType.h"
 
 namespace pt::pads {
 namespace {
@@ -90,7 +91,7 @@ Instances readParts(Lines& source,const QMap<int,int>& map,QSet<int>& used,QPoin
                     int labelHeight,int stroke,int budget,QByteArray& nextSection) {
     if (!labelHeight || !stroke) source.fail(QStringLiteral("元件需要有效的 REFNAMESIZE 字高与笔画。"));
     QHash<QByteArray,Decal> decals;
-    QHash<QByteArray,QByteArray> types;
+    QHash<QByteArray,PartType> types;
     QSet<QByteArray> ids;
     Instances result;
     auto line=source.next();
@@ -104,9 +105,20 @@ Instances readParts(Lines& source,const QMap<int,int>& map,QSet<int>& used,QPoin
     line=source.next();
     while (!line.isEmpty() && !line.startsWith('*')) {
         const auto row=line.split(' ');
-        if (row.size()!=6 || !name(row[0]) || !decals.contains(row[1]) || !name(row[2]) || row[3]!="0" || row[4]!="0" || row[5]!="0"
-            || types.contains(row[0]) || types.size()>=4096) source.fail(QStringLiteral("需要唯一类型、已知单封装且无附加门或交换记录。"));
-        types.insert(row[0],row[1]);
+        if (row.size()!=6 || !name(row[0]) || !name(row[2]) || types.contains(row[0]) || types.size()>=4096)
+            source.fail(QStringLiteral("类型名重复、类型行错误或类型数量超限。"));
+        PartType type;
+        const auto error=readPartType(row,[&] { return source.next(); },type);
+        if (!error.isEmpty()) source.fail(error);
+        for (const auto& candidate : std::as_const(type.decals)) {
+            const auto found=decals.constFind(candidate);
+            if (found==decals.cend()) source.fail(QStringLiteral("候选封装未定义。"));
+            for (int id : std::as_const(type.gatePins)) if (id>found->pins.size()) source.fail(QStringLiteral("门引脚越过候选封装末端。"));
+            for (int id : std::as_const(type.auxPins)) if (id>found->pins.size()) source.fail(QStringLiteral("附加引脚越过候选封装末端。"));
+        }
+        result.gates+=type.gates;
+        result.auxiliary+=type.extra+type.power;
+        types.insert(row[0],type);
         line=source.next();
     }
     if (line!="*PART*" || types.isEmpty()) source.fail(QStringLiteral("缺少有效的类型表或 *PART*。"));
@@ -115,10 +127,14 @@ Instances readParts(Lines& source,const QMap<int,int>& map,QSet<int>& used,QPoin
     while (!line.isEmpty() && !line.startsWith('*')) {
         const auto row=line.split(' ');
         if (row.size()!=11 || !name(row[0]) || row[0].size()>8 || ids.contains(row[0].toUpper()) || !types.contains(row[1])
-            || (row[5]!="G" && row[5]!="0") || (row[6]!="M" && row[6]!="N") || row[10]!="0")
+            || (row[5]!="G" && row[5]!="0") || (row[6]!="M" && row[6]!="N"))
             source.fail(QStringLiteral("元件位号、类型、放置或镜像字段未通过检查。"));
         ids.insert(row[0].toUpper());
-        const auto& decal=decals.constFind(types.value(row[1])).value();
+        const auto& options=types.constFind(row[1])->decals;
+        const int choice=source.number(row[10],0,int(options.size())-1);
+        if (options.size()>1) ++result.multiple;
+        if (choice) ++result.alternatives;
+        const auto& decal=decals.constFind(options.at(choice)).value();
         budget-=int(decal.pins.size()+decal.lines.size()+2);
         if (++result.count>1024 || budget<0) source.fail(QStringLiteral("元件超过 1024 个或展开图元超限。"));
         const auto base=origin+source.xy(row[2],row[3]);
