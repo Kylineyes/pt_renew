@@ -1,9 +1,61 @@
 #include "application/PadProfiles.h"
+#include "io/DosText.h"
+#include <QRegularExpression>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
 namespace pt {
+QString LegacyPadTable::add(const LegacyPadType& pad) {
+    if (m_entries.size() >= 128 || pad.name.isEmpty() || pad.name.size() > 16)
+        return QStringLiteral("最多 128 项，名称限 1–16 个非空格 ASCII 字符。");
+    for (const auto c : pad.name) if (c.unicode() < 33 || c.unicode() > 126)
+        return QStringLiteral("原式模板名含非法字符。");
+    for (const auto& other : std::as_const(m_entries)) if (other.name.compare(pad.name,Qt::CaseInsensitive) == 0)
+        return QStringLiteral("模板名重复：") + pad.name;
+    if (pad.shape < 1 || pad.shape > 6 || (pad.type != 1 && pad.type != 2) || pad.x < 2 || pad.y < 2
+        || pad.x > 50000 || pad.y > 50000 || pad.drill < 0 || pad.drill >= qMin(pad.x,pad.y))
+        return QStringLiteral("PAD 形状、层类型、尺寸或孔径不合法。");
+    if (pad.shape >= 5 ? pad.type != 1 || pad.drill || pad.x != pad.y : (pad.type == 1) != (pad.drill > 0))
+        return QStringLiteral("通孔、贴片或定位标记参数不符合已支持的 PAD 组合。");
+    m_entries.append(pad);
+    return {};
+}
+
+QString LegacyPadTable::read(const QByteArray& data, bool merge) {
+    if (data.size() > 128*1024 || dosTextEnd(data) < 0) return QStringLiteral("PAD 文件过大或文件尾无效。");
+    auto rows = data.left(dosTextEnd(data)).split('\n');
+    for (auto& row : rows) {
+        if (row.endsWith('\r')) row.chop(1);
+        for (auto c : row) if (c != '\t' && (c < 32 || c > 126)) return QStringLiteral("PAD 仅支持 ASCII 文本。");
+    }
+    while (!rows.isEmpty() && rows.last().trimmed().isEmpty()) rows.removeLast();
+    if (rows.size() < 3 || rows.size()%2 != 1 || rows.first() != "PADMACROFILE")
+        return QStringLiteral("PAD 文件头无效或名称和参数不成对。");
+    LegacyPadTable next = merge ? *this : LegacyPadTable{};
+    static const QRegularExpression values(QStringLiteral(R"(^([1-6]) ([12]) ([0-9]{1,5}) ([0-9]{1,5}) ([0-9]{1,5})$)"));
+    for (qsizetype i = 1; i < rows.size(); i += 2) {
+        const auto m = values.match(QString::fromLatin1(rows.at(i+1).simplified()));
+        if (!m.hasMatch()) return QStringLiteral("第 %1 行不是五项 PAD 参数。").arg(i+2);
+        const auto reason = next.add({QString::fromLatin1(rows.at(i)),m.captured(1).toInt(),m.captured(2).toInt(),
+                                      m.captured(3).toInt(),m.captured(4).toInt(),m.captured(5).toInt()});
+        if (!reason.isEmpty()) return reason;
+    }
+    *this = std::move(next);
+    return {};
+}
+
+QByteArray LegacyPadTable::encode() const {
+    if (m_entries.isEmpty()) return {};
+    QByteArray bytes = "PADMACROFILE\r\n";
+    for (const auto& pad : m_entries) {
+        bytes += pad.name.toLatin1() + "\r\n";
+        for (int field : {pad.shape,pad.type,pad.x,pad.y,pad.drill}) bytes += QByteArray::number(field).rightJustified(6,' ');
+        bytes += "\r\n";
+    }
+    return bytes;
+}
+
 QString PadProfiles::add(QString title, StudioHole pin) {
     title=title.trimmed();
     if (title.isEmpty() || title.size()>40 || m_entries.contains(title) || m_entries.size()>=128)
