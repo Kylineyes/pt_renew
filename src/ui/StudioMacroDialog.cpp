@@ -118,7 +118,10 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         } else if (action=="autoRoute") autoRoute();
         else if (action=="spacing") inspectSpacingRules();
         else if (action=="layers") reviewLayers();
-        else if (action=="repeat") repeatPlacement();
+        else if (action.startsWith("repeatCount:")) m_repeatCount=parameter;
+        else if (action.startsWith("repeatX:")) m_repeatOffset.setX(parameter);
+        else if (action.startsWith("repeatY:")) m_repeatOffset.setY(parameter);
+        else if (action=="repeat" || action.startsWith("repeat:")) repeatPlacement(parameter);
         else if (tools.contains(action)) {
             cancelCanvasPoints();
             findChild<QComboBox*>("studioTool")->setCurrentIndex(tools.value(action));

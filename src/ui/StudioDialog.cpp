@@ -941,7 +941,7 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     tools->addWidget(redo);
     auto* repeat = new QPushButton(QStringLiteral("重复放置"),this);
     repeat->setObjectName(QStringLiteral("studioRepeat"));
-    connect(repeat,&QPushButton::clicked,this,&StudioDialog::repeatPlacement);
+    connect(repeat,&QPushButton::clicked,this,[this] { repeatPlacement(); });
     tools->addWidget(repeat);
     tools->addStretch(1);
     auto* saveCurrent = new QPushButton(QStringLiteral("保存"),this);
