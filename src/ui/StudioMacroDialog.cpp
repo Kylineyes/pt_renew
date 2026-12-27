@@ -17,6 +17,8 @@ namespace pt {
 void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
     struct State {
         StudioMacros macros;
+        LegacyKeyTable legacy;
+        QList<QShortcut*> shortcuts;
         StudioMacro draft;
         int recording = 0;
         bool enabled = true;
@@ -97,6 +99,49 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         auto* done=button(files,"macroApply",QStringLiteral("应用"));
         form->addRow(edit);form->addRow(files);
         form->addRow(new QLabel(QStringLiteral("只录制工具、铜层、网格与尺寸切换，不录制坐标、文字和文件操作。\n点击“结束录制”完成绑定。关闭本窗口前请另存需要保留的宏。"),&dialog));
+        auto legacy = state->legacy;
+        auto* legacyList = new QListWidget(&dialog);
+        legacyList->setObjectName(QStringLiteral("keyDefinitions"));
+        legacyList->setMaximumHeight(100);
+        form->addRow(QStringLiteral("原式 KEY"),legacyList);
+        auto* keys = new QHBoxLayout;
+        auto* readKey = button(keys,"legacyKeyOpen",QStringLiteral("载入 KEY"));
+        auto* mergeKey = button(keys,"legacyKeyMerge",QStringLiteral("合并 KEY"));
+        auto* saveKey = button(keys,"legacyKeySave",QStringLiteral("另存 KEY"));
+        auto* clearKey = button(keys,"legacyKeyClear",QStringLiteral("卸载 KEY"));
+        form->addRow(keys);
+        form->addRow(new QLabel(QStringLiteral("只启用已识别的画布操作，放置序列只选工具，不自动取点。\n未适配的定义仅保留，不能自动删除、退出、运行脚本或回放任意按键。"),&dialog));
+        const auto showLegacy = [&] {
+            legacyList->clear();
+            for (const auto& entry : legacy.entries()) {
+                const auto action = entry.action();
+                const auto stateText = action.isEmpty() ? QStringLiteral("仅保留") : QStringLiteral("画布可用");
+                auto* item = new QListWidgetItem(QStringLiteral("%1 · %2 · %3").arg(entry.trigger,entry.name,stateText),legacyList);
+                item->setToolTip(entry.tokens.join(' ').toHtmlEscaped());
+            }
+            saveKey->setEnabled(legacyList->count() > 0);
+            clearKey->setEnabled(legacyList->count() > 0);
+        };
+        const auto keyFilter = QStringLiteral("原式宏表 (*.key *.KEY)");
+        for (auto* b : {readKey,mergeKey}) connect(b,&QPushButton::clicked,&dialog,[&,b] {
+            QFile file(QFileDialog::getOpenFileName(&dialog,b->text(),{},keyFilter));
+            if (file.fileName().isEmpty()) return;
+            if (!file.open(QIODevice::ReadOnly)) { message->setText(file.errorString()); return; }
+            const auto bytes = file.read(128*1024+1);
+            if (file.error() != QFile::NoError) { message->setText(file.errorString()); return; }
+            const auto error = legacy.read(bytes,b == mergeKey);
+            message->setText(error.isEmpty() ? QStringLiteral("KEY 表已读入，应用后生效。") : error);
+            if (error.isEmpty()) showLegacy();
+        });
+        connect(clearKey,&QPushButton::clicked,&dialog,[&] { legacy = {}; showLegacy(); });
+        connect(saveKey,&QPushButton::clicked,&dialog,[&] {
+            auto path = QFileDialog::getSaveFileName(&dialog,saveKey->text(),{},keyFilter);
+            if (path.isEmpty()) return;
+            if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".key");
+            const auto error = writeNewFile(path,QStringLiteral("key"),legacy.encode());
+            message->setText(error.isEmpty() ? QStringLiteral("KEY 已另存。") : error);
+        });
+        showLegacy();
         StudioMacros macros=state->macros;
         const auto redraw=[&] {
             list->clear();
@@ -151,6 +196,36 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         redraw();
         if (dialog.exec()!=QDialog::Accepted) return;
         state->macros=macros;state->enabled=enabled->isChecked();
+        for (auto* shortcut : std::as_const(state->shortcuts)) {
+            shortcut->setEnabled(false);
+            shortcut->deleteLater();
+        }
+        state->shortcuts.clear();
+        state->legacy = legacy;
+        if (state->enabled) for (const auto& entry : legacy.entries()) {
+            const auto action = entry.action();
+            if (action.isEmpty()) continue;
+            auto* hotkey = new QShortcut(QKeySequence::fromString(entry.shortcut(),QKeySequence::PortableText),canvas);
+            hotkey->setContext(Qt::WidgetShortcut);
+            hotkey->setAutoRepeat(false);
+            state->shortcuts.append(hotkey);
+            connect(hotkey,&QShortcut::activated,this,[this,canvas,state,action] {
+                if (state->recording || !state->enabled || QApplication::activeModalWidget() != this || !canvas->hasFocus()) return;
+                static const QMap<QString,int> tools{{"track",0},{"pad",1},{"fill",6},{"arc",9},{"text",10},{"part",11},{"block",16}};
+                if (tools.contains(action)) {
+                    cancelCanvasPoints();
+                    findChild<QComboBox*>("studioTool")->setCurrentIndex(tools.value(action));
+                } else if (action == "cancel") cancelCanvasPoints();
+                else if (action == "redraw") canvas->update();
+                else if (action == "in") findChild<QPushButton*>("studioZoomIn")->click();
+                else if (action == "out") findChild<QPushButton*>("studioZoomOut")->click();
+                else if (action == "fit") findChild<QPushButton*>("studioFit")->click();
+                else if (action == "jump") findChild<QPushButton*>("studioJumpButton")->click();
+                else if (action == "grid") findChild<QComboBox*>("studioGrid")->setFocus();
+                else if (action == "width") { m_trackWidth->setFocus(); m_trackWidth->selectAll(); }
+                else if (action == "layer") m_layer->setCurrentIndex((m_layer->currentIndex()+1)%m_layer->count());
+            });
+        }
         if (state->recording) control->setText(QStringLiteral("结束录制"));
         canvas->setFocus();
     });
