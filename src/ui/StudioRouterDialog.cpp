@@ -301,7 +301,7 @@ void StudioDialog::improvePlacement() {
     view->setMinimumSize(580,300);
     view->setDocument(board);
     form->addRow(view);
-    auto* notice = new QLabel(QStringLiteral("只处理仅含元件的矩形板。对齐网格无需网表，按网表交换位置时比较引脚外框宽高之和。"),&dialog);
+    auto* notice = new QLabel(QStringLiteral("交换、对齐仅限纯元件矩形板。网格空位搜索可保留已有线路、禁布区和多边形板框。"),&dialog);
     notice->setTextFormat(Qt::PlainText);
     notice->setObjectName(QStringLiteral("placementScore"));
     notice->setWordWrap(true);
@@ -325,7 +325,7 @@ void StudioDialog::improvePlacement() {
         result = {};
         view->setDocument(board);
         grid->setEnabled(mode->currentIndex()!=0);
-        if (mode->currentIndex()==2) notice->setText(QStringLiteral("在网格上寻找新锚点，最多八轮。只接受缩短网络包围框半周长的移动，不旋转元件。"));
+        if (mode->currentIndex()==2) notice->setText(QStringLiteral("按外框固定可能已接线的元件，避让所有自由图元。最多八轮，只接受缩短估算长度的移动，不旋转或拖线。"));
         else notice->setText(mode->currentIndex() ? QStringLiteral("按板图原点对齐各元件锚点；半格向坐标增大方向取整。请计算候选。")
                                             : QStringLiteral("按引脚外框宽高之和估算，非实际布线长度。请计算候选。"));
     };
@@ -367,6 +367,8 @@ void StudioDialog::improvePlacement() {
         if (requestedMode==2) {
             notice->setText(QStringLiteral("估算 %1 → %2 mil · 网格 %3 mil · %4 次移位，非实际线长。移动：%5")
                 .arg(result.beforeMil).arg(result.afterMil).arg(requestedGrid).arg(result.relocations).arg(changed.join(QStringLiteral("、"))));
+            if (!result.protectedParts.isEmpty()) notice->setText(notice->text()+QStringLiteral("\n外框接触保护：")
+                +result.protectedParts.join(QStringLiteral("、")));
         } else if (requestedMode==1) {
             notice->setText(QStringLiteral("对齐至 %1 mil 网格，移动 %2 个元件：%3")
                 .arg(requestedGrid).arg(changed.size()).arg(changed.join(QStringLiteral("、"))));

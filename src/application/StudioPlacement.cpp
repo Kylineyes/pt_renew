@@ -6,11 +6,22 @@
 
 namespace pt {
 namespace {
-QString checkBoard(const StudioDocument& doc, int gap) {
-    if (doc.parts.isEmpty() || doc.parts.size() > 64 || doc.itemCount() != doc.parts.size() || !doc.outline.isEmpty())
-        return QStringLiteral("仅支持有 1–64 个元件、无自由图元和布线的矩形板。");
+QString checkBoard(const StudioDocument& doc, int gap, bool allowObstacles) {
+    if (doc.parts.isEmpty() || doc.parts.size()>64) return QStringLiteral("排件需要 1–64 个元件。");
+    if (!allowObstacles && (doc.itemCount()!=doc.parts.size() || !doc.outline.isEmpty()))
+        return QStringLiteral("交换和对齐只支持仅有元件的矩形板。请改用网格空位搜索。");
+    if (doc.itemCount()>256) return QStringLiteral("空位搜索最多处理 256 个元件和自由图元。");
     if (gap < 1 || gap > 1000) return QStringLiteral("外框间距须为 1–1000 mil。");
     return {};
+}
+
+QList<QRectF> placementBoxes(const StudioDocument& doc) {
+    QList<QRectF> boxes;
+    const auto first=doc.tracks.size()+doc.holes.size();
+    for (qsizetype i=0; i<doc.parts.size(); ++i) boxes.append(doc.itemBounds(first+i));
+    for (qsizetype i=0; i<doc.itemCount(); ++i)
+        if (i<first || i>=first+doc.parts.size()) boxes.append(doc.itemBounds(i));
+    return boxes;
 }
 
 bool fits(const StudioDocument& doc, const QList<QRectF>& boxes, qsizetype index, int gap) {
@@ -19,29 +30,34 @@ bool fits(const StudioDocument& doc, const QList<QRectF>& boxes, qsizetype index
     const auto expanded = box.adjusted(-gap,-gap,gap,gap);
     for (qsizetype i = 0; i < boxes.size(); ++i)
         if (i != index && expanded.intersects(boxes.at(i))) return false;
-    return true;
+    return doc.outline.isEmpty() || doc.edgeClearance(box)>0;
 }
 }
 
 bool StudioSession::repositionParts(quint64 revision, const QList<QPoint>& targets, int gap, QString* error) {
     const auto fail = [&](const QString& reason) { if (error) *error = reason; return false; };
     if (revision != m_revision || targets.size() != m_document.parts.size()) return fail(QStringLiteral("位置预览已失效。"));
-    if (const auto reason = checkBoard(m_document,gap); !reason.isEmpty()) return fail(reason);
+    if (const auto reason = checkBoard(m_document,gap,true); !reason.isEmpty()) return fail(reason);
+    const auto before=placementBoxes(m_document);
+    const bool constrained=m_document.itemCount()!=m_document.parts.size() || !m_document.outline.isEmpty();
     auto next = m_document;
-    QList<QRectF> boxes;
     bool changed = false;
     for (qsizetype i = 0; i < targets.size(); ++i) {
         const auto target = targets.at(i);
         if (target.x() < 0 || target.y() < 0 || target.x() > next.width || target.y() > next.height)
             return fail(QStringLiteral("元件锚点超出板框。"));
-        changed |= next.parts.at(i).origin != target;
+        if (target==next.parts.at(i).origin) continue;
+        if (constrained && !fits(m_document,before,i,1)) return fail(QStringLiteral("原位置可能与现有图元接触，不能移走：")+next.parts.at(i).designator());
+        changed=true;
         next.parts[i].origin = target;
-        boxes.append(next.itemBounds(i));
     }
     if (!changed) return fail(QStringLiteral("没有需要移动的元件。"));
-    for (qsizetype i = 0; i < boxes.size(); ++i)
+    const auto boxes=placementBoxes(next);
+    for (qsizetype i = 0; i < targets.size(); ++i) {
+        if (constrained && targets.at(i)==m_document.parts.at(i).origin) continue;
         if (!fits(next,boxes,i,gap)) return fail(QStringLiteral("元件越界或外框间距不足：") + next.parts.at(i).designator());
-    return commit(std::move(next),error);
+    }
+    return commit(std::move(next),error,false);
 }
 
 PlacementPlan alignPlacement(const StudioSession& session, int grid, int gap) {
@@ -50,6 +66,8 @@ PlacementPlan alignPlacement(const StudioSession& session, int grid, int gap) {
         result.error = QStringLiteral("对齐网格须为 1–1000 mil。");
         return result;
     }
+    result.error=checkBoard(session.document(),gap,false);
+    if (!result.error.isEmpty()) return result;
     const auto align = [grid](int v) { return ((v + grid/2) / grid) * grid; };
     for (const auto& part : session.document().parts) {
         const auto p = part.origin;
@@ -68,7 +86,7 @@ PlacementPlan alignPlacement(const StudioSession& session, int grid, int gap) {
 PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& netlist, int gap, int searchGrid) {
     const auto fail = [](const QString& reason) { PlacementPlan result; result.error = reason; return result; };
     const auto& doc = session.document();
-    if (const auto reason = checkBoard(doc,gap); !reason.isEmpty()) return fail(reason);
+    if (const auto reason = checkBoard(doc,gap,searchGrid>0); !reason.isEmpty()) return fail(reason);
     if (searchGrid<0 || searchGrid>1000) return fail(QStringLiteral("空位搜索网格须为 1–1000 mil。"));
     const auto board = session.snapshot();
     if (!board || netlist.nets.isEmpty() || netlist.nets.size() > 256) return fail(QStringLiteral("需要有效板图和 1–256 个网络。"));
@@ -89,15 +107,20 @@ PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& net
         }
     }
     PlacementPlan result;
-    QList<QRectF> boxes, local;
+    auto boxes=placementBoxes(doc);
+    QList<QRectF> local;
+    const bool constrained=doc.itemCount()!=doc.parts.size() || !doc.outline.isEmpty();
     QList<qsizetype> free;
     for (qsizetype i = 0; i < doc.parts.size(); ++i) {
         const auto& part = doc.parts.at(i);
         result.targets.append(part.origin);
-        boxes.append(doc.itemBounds(i));
-        local.append(boxes.last().translated(-part.origin));
-        if (!session.partLocked(part.number)) free.append(i);
+        local.append(boxes.at(i).translated(-part.origin));
+        if (session.partLocked(part.number)) continue;
+        if (constrained && !fits(doc,boxes,i,1)) result.protectedParts.append(part.designator());
+        else free.append(i);
     }
+    if (free.isEmpty() && !result.protectedParts.isEmpty())
+        return fail(QStringLiteral("没有可移动元件。已保护可能与其它图元接触的元件：")+result.protectedParts.join(QStringLiteral("、")));
     const auto score = [&] {
         qint64 total = 0;
         for (const auto& net : std::as_const(nets)) {
@@ -151,6 +174,11 @@ PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& net
                 steps.insert(int(std::floor((left-gap-high)/searchGrid)));
                 steps.insert(int(std::ceil((right+gap-low)/searchGrid)));
             }
+            for (const auto vertex : doc.outline) {
+                const int edge=horizontal ? vertex.x() : vertex.y();
+                steps.insert(int(std::floor((edge-low)/searchGrid))+1);
+                steps.insert(int(std::ceil((edge-high)/searchGrid))-1);
+            }
             for (const auto step : std::as_const(steps)) if (step>=first && step<=last)
                 choices.append({step*searchGrid,cost(step)});
             result.targets[index]=original;
@@ -159,6 +187,7 @@ PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& net
             });
             return choices;
         };
+        int budget=250000;
         for (int pass=0; pass<8; ++pass) {
             const auto start=result.afterMil;
             for (const auto index : std::as_const(free)) {
@@ -170,6 +199,7 @@ PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& net
                     if (x.delta+ys.first().delta>=best) break;
                     for (const auto& y : ys) {
                         if (x.delta+y.delta>=best) break;
+                        if (--budget<0) return fail(QStringLiteral("空位搜索超过 25 万个位置，未生成部分候选。"));
                         const QPoint candidate(x.position,y.position);
                         boxes[index]=local.at(index).translated(candidate);
                         if (!fits(doc,boxes,index,gap)) continue;

@@ -8,6 +8,7 @@ struct PlacementPlan {
     QList<QPoint> targets;
     qint64 beforeMil = 0, afterMil = 0;
     int swaps = 0, relocations = 0;
+    QStringList protectedParts;
     std::shared_ptr<const BoardDocument> preview;
 };
 
