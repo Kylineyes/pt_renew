@@ -151,7 +151,7 @@ void StudioDialog::exportProject() {
     form->addRow(utilities);
     auto* dialect=new QComboBox(&dialog);
     dialect->setObjectName(QStringLiteral("netDialect"));
-    dialect->addItems({QStringLiteral("EDIF"),QStringLiteral("SCHEMA"),QStringLiteral("PADS")});
+    dialect->addItems({QStringLiteral("EDIF"),QStringLiteral("SCHEMA"),QStringLiteral("PADS"),QStringLiteral("SCHEMA 原式")});
     auto* translate=new QCheckBox(QStringLiteral("另选 TRANS.TXT 映射封装（区分大小写）"),&dialog);
     translate->setObjectName(QStringLiteral("translateFootprint"));
     auto* netOptions=new QHBoxLayout;
@@ -166,13 +166,14 @@ void StudioDialog::exportProject() {
     form->addRow(conversion);
     connect(dialect,&QComboBox::currentTextChanged,&dialog,[&](const QString& name) {
         convert->setText(name+QStringLiteral(" 转 NET…"));
-        conversion->hide();
+        conversion->setVisible(dialect->currentIndex()==int(NetSource::Schema2Net));
+        if (conversion->isVisible()) conversion->setText(QStringLiteral("原式模式会忽略三个保留行、为无名网编号。仅用于已核对的 SCHEMA 格式。"));
     });
     connect(translate,&QCheckBox::toggled,conversion,&QWidget::hide);
     connect(convert,&QPushButton::clicked,&dialog,[&] {
         const auto format=static_cast<NetSource>(dialect->currentIndex());
         const auto filter=format==NetSource::Pads ? QStringLiteral("PADS-PCB 网表段 (*.asc);;所有文件 (*)")
-            : format==NetSource::Schema ? QStringLiteral("SCHEMA (*.net *.txt);;所有文件 (*)") : QStringLiteral("EDIF (*.edf *.edif)");
+            : format!=NetSource::Edif ? QStringLiteral("SCHEMA (*.net *.txt);;所有文件 (*)") : QStringLiteral("EDIF (*.edf *.edif)");
         QFile file(QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开源网表"),{},filter));
         if (file.fileName().isEmpty()) return;
         conversion->show();
@@ -186,6 +187,7 @@ void StudioDialog::exportProject() {
         }
         const auto result=importNet(bytes,tablePath,format);
         if (!result.error.isEmpty()) { conversion->setText(result.error); return; }
+        conversion->setText(result.summary);
         auto path = QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存转换后的 NET"),{},QStringLiteral("Protel 网表 (*.net)"));
         if (path.isEmpty()) { conversion->setText(QStringLiteral("已取消 NET 另存。")); return; }
         if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".net");
