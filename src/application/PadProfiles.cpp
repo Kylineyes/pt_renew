@@ -22,6 +22,17 @@ QString LegacyPadTable::add(const LegacyPadType& pad) {
     return {};
 }
 
+QString LegacyPadTable::replace(qsizetype row, const LegacyPadType& pad) {
+    if (row<0 || row>=m_entries.size()) return QStringLiteral("请选择要编辑的 PAD 定义。");
+    auto candidate=*this;
+    candidate.remove(row);
+    const auto reason=candidate.add(pad);
+    if (!reason.isEmpty()) return reason;
+    candidate.m_entries.move(candidate.m_entries.size()-1,row);
+    *this=std::move(candidate);
+    return {};
+}
+
 QString LegacyPadTable::read(const QByteArray& data, bool merge) {
     if (data.size() > 128*1024 || dosTextEnd(data) < 0) return QStringLiteral("PAD 文件过大或文件尾无效。");
     auto rows = data.left(dosTextEnd(data)).split('\n');
