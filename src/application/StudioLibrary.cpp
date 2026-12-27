@@ -51,11 +51,11 @@ BoardDocument StudioPart::placed() const {
     return result;
 }
 
-QString StudioPart::validateInstance(int width, int height) const {
+QString StudioPart::validateInstance(int width, int height, QPoint lower) const {
     if (!ascii(reference, 16) || reference.contains('-') || !ascii(comment, 32, true) || !ascii(footprint, 15, true)
         || footprint.trimmed().isEmpty() || footprint == QStringLiteral("AXIAL300"))
         return QStringLiteral("请检查位号、封装名与备注。位号限 16 个非空格 ASCII 字符，不含连字符；备注限 32 个可打印 ASCII 字符。");
-    const QRectF board(0,0,width,height);
+    const QRectF board(lower,QSizeF(width,height));
     if (!board.contains(origin)) return QStringLiteral("元件原点越界。");
     const auto b = placed();
     if (b.pads.isEmpty() || b.primitiveCount() > 512 || !b.texts.isEmpty() || !b.vias.isEmpty())
@@ -106,8 +106,7 @@ QByteArray StudioPart::encodeInstance() const {
     return bytes + "ENDCOMP\r\n";
 }
 
-namespace {
-std::shared_ptr<const BoardDocument> definitionFor(const LibraryEntry& entry, const QString& anchor) {
+std::shared_ptr<const BoardDocument> StudioPart::libraryDefinition(const LibraryEntry& entry, const QString& anchor) {
     if (!entry.preview || !entry.error.isEmpty() || entry.primitiveCount > 512 || entry.endRecord <= entry.firstRecord) return {};
     auto definition = std::make_shared<BoardDocument>(*entry.preview);
     Component c;
@@ -123,7 +122,6 @@ std::shared_ptr<const BoardDocument> definitionFor(const LibraryEntry& entry, co
     };
     bind(definition->tracks); bind(definition->pads); bind(definition->arcs); bind(definition->fills);
     return definition;
-}
 }
 
 bool StudioSession::explodePart(int number, QString* error) {
@@ -181,7 +179,7 @@ bool StudioSession::populate(const Netlist& net, const FootprintLibrary& library
         const auto indices = choices.value(component.footprint);
         if (indices.size() != 1) return fail(QStringLiteral("库中找不到唯一封装：") + component.footprint);
         const auto& entry = entries.at(indices.first());
-        const auto definition = definitionFor(entry,QStringLiteral("1"));
+        const auto definition = StudioPart::libraryDefinition(entry,QStringLiteral("1"));
         if (!definition) return fail(QStringLiteral("封装无有效 1 脚或解码失败：") + ref);
         const auto local = definition->bounds().translated(-definition->components.first().origin);
         const auto envelope = local.adjusted(-clearance,-clearance,clearance,clearance);
@@ -230,7 +228,7 @@ bool StudioSession::replaceFootprint(int number, quint64 revision, const Footpri
     const auto& entries = checked.library->entries;
     const auto match = std::find_if(entries.cbegin(), entries.cend(), [slot](const auto& entry) { return entry.slot == slot; });
     if (match == entries.cend()) return fail(QStringLiteral("库目录槽不存在。"));
-    const auto definition = definitionFor(*match, anchor);
+    const auto definition = StudioPart::libraryDefinition(*match, anchor);
     if (!definition) return fail(QStringLiteral("封装无法解码或指定锚点不存在。"));
     auto candidate = m_document;
     for (auto& part : candidate.parts) {
@@ -272,7 +270,7 @@ bool StudioSession::placeFootprint(const FootprintLibrary& library, int slot, co
     if (!checked.succeeded() || checked.library->sha256 != library.sha256) return fail(QStringLiteral("库快照与摘要不符。"));
     for (const auto& entry : checked.library->entries) {
         if (entry.slot != slot) continue;
-        const auto definition = definitionFor(entry,anchor);
+        const auto definition = StudioPart::libraryDefinition(entry,anchor);
         if (!definition) return fail(QStringLiteral("封装无法解码或指定锚点不存在。"));
         auto candidate = m_document;
         candidate.parts.append({m_nextPart, target, turns, reference, entry.name, comment, definition});

@@ -746,6 +746,12 @@ void MainWindow::executeCommand(const QString& id) {
         if (isCurrent(before)) dialog.exec();
         return;
     }
+    if (id=="place.component" || id=="delete.component") {
+        if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || QApplication::activeModalWidget()
+            || !m_actions.value(id)->isEnabled() || component!=m_canvas->focusedComponent() || network || m_netlistBrowser->netlist()) return;
+        changeComponentList(id=="place.component");
+        return;
+    }
     if (id=="current.pad" || id=="current.via" || id=="place.pad" || id=="place.via" || id=="delete.pad" || id=="delete.via") {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || QApplication::activeModalWidget()
             || !m_actions.value(id)->isEnabled() || selection!=m_canvas->selection()) return;
@@ -1243,6 +1249,13 @@ void MainWindow::updateEditingActions() {
     };
     const auto& doc=m_editSession.document();
     const bool options=!m_loading && !placing && !m_libraryBrowser->isActiveWindow() && !m_canvas->measurementMode() && !m_canvas->definingBlock();
+    const bool changeParts=records && !m_netlistBrowser->netlist() && doc->primitiveCount()<=2048;
+    const bool framed=changeParts && m_canvas->layerVisible(11) && std::any_of(doc->tracks.cbegin(),doc->tracks.cend(),
+        [](const Track& t) { return t.layer==11 && t.source.component<0; });
+    m_actions.value("place.component")->setEnabled(framed);
+    if (generation!=m_editActionsGeneration) return;
+    m_actions.value("delete.component")->setEnabled(changeParts && m_canvas->focusedComponent().has_value());
+    if (generation!=m_editActionsGeneration) return;
     const bool addLand=records && doc->primitiveCount()<2048;
     const bool dropPad=records && selected && selected->kind==PrimitiveKind::Pad && selected->index>=0 && selected->index<doc->pads.size()
         && doc->pads.at(selected->index).source.component<0 && !doc->pads.at(selected->index).planeFlags && m_canvas->layerVisible(doc->pads.at(selected->index).layer);

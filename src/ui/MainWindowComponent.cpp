@@ -3,7 +3,12 @@
 #include "ui/LibraryBrowser.h"
 #include "ui/NetlistBrowser.h"
 #include "application/ComponentMovePreflight.h"
+#include "io/LegacyLibraryReader.h"
 #include <QApplication>
+#include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QFormLayout>
@@ -13,6 +18,116 @@
 #include <QStatusBar>
 
 namespace pt {
+void MainWindow::changeComponentList(bool adding) {
+    const auto before=fileState();
+    const auto selected=m_canvas->focusedComponent();
+    const auto current=[&] {
+        return before.document && isCurrent(before) && !m_loading && !m_confirmingDiscard && !m_netlistBrowser->netlist()
+            && m_canvas->document()==before.document.get() && !m_libraryBrowser->isActiveWindow()
+            && m_editSession.canEditRecords(before.revision) && !m_canvas->definingBlock() && !m_canvas->measurementMode()
+            && trackPlacement().state()==TrackPlacementState::Idle
+            && (adding ? m_canvas->layerVisible(11) : selected && selected==m_canvas->focusedComponent());
+    };
+    if (!current() || QApplication::activeModalWidget()) return;
+    QString error;
+    if (!adding) {
+        const auto& component=before.document->components.at(*selected);
+        for (const auto& p : before.document->pads) if (p.source.component==*selected && !m_canvas->layerVisible(p.layer)) {
+            statusBar()->showMessage(QStringLiteral("请先显示元件的所有焊盘层。"),10000);
+            return;
+        }
+        QMessageBox prompt(QMessageBox::Question,QStringLiteral("删除整件"),
+            QStringLiteral("从工作副本删除 %1（%2）及其全部成员？\n不修改外部网表；仅支持引脚隔离的元件。")
+                .arg(component.designator,component.footprint),QMessageBox::Yes|QMessageBox::Cancel,this);
+        prompt.setObjectName(QStringLiteral("deleteComponentPrompt"));
+        prompt.setTextFormat(Qt::PlainText);
+        prompt.setDefaultButton(QMessageBox::Cancel);
+        prompt.button(QMessageBox::Yes)->setText(QStringLiteral("检查并删除"));
+        prompt.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+        connect(m_canvas,&BoardCanvas::selectionChanged,&prompt,&QDialog::reject);
+        connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&prompt,&QDialog::reject);
+        connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,&prompt,&QDialog::reject);
+        if (prompt.exec()!=QMessageBox::Yes || !current()) return;
+        if (m_editSession.removeIsolatedComponent(before.revision,*selected,&error)) publishWorkingDocument();
+        else statusBar()->showMessage(error,12000);
+        return;
+    }
+    const auto path=QFileDialog::getOpenFileName(this,QStringLiteral("选择只读封装库"),{},QStringLiteral("PCB 4 封装库 (*.lib *.LIB)"));
+    if (path.isEmpty() || !current()) return;
+    const auto read=LegacyLibraryReader::readFile(path);
+    if (!read.succeeded() || read.library->entries.isEmpty()) {
+        statusBar()->showMessage(read.error.isEmpty() ? QStringLiteral("库中没有可用条目。") : read.error,10000);
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("旧板放置库元件 · 仅新增隔离元件"));
+    dialog.setObjectName(QStringLiteral("placeBoardComponent"));
+    auto* form=new QFormLayout(&dialog);
+    auto* entry=new QComboBox(&dialog);
+    entry->setObjectName(QStringLiteral("boardPartSlot"));
+    for (const auto& e : read.library->entries) entry->addItem(QStringLiteral("槽 %1 · %2").arg(e.slot+1).arg(e.name));
+    form->addRow(QStringLiteral("封装"),entry);
+    auto* preview=new BoardCanvas(&dialog);
+    preview->setMinimumSize(510,220);
+    form->addRow(QStringLiteral("库局部预览"),preview);
+    auto* anchor=new QComboBox(&dialog);
+    anchor->setObjectName(QStringLiteral("boardPartAnchor"));
+    form->addRow(QStringLiteral("锚点引脚"),anchor);
+    auto* ref=new QLineEdit(&dialog);
+    auto* comment=new QLineEdit(&dialog);
+    ref->setObjectName(QStringLiteral("boardPartRef")); comment->setObjectName(QStringLiteral("boardPartComment"));
+    form->addRow(QStringLiteral("位号"),ref); form->addRow(QStringLiteral("备注"),comment);
+    auto* x=new QSpinBox(&dialog); auto* y=new QSpinBox(&dialog);
+    x->setObjectName(QStringLiteral("boardPartX")); y->setObjectName(QStringLiteral("boardPartY"));
+    for (auto* field : {x,y}) field->setRange(-1000000,1000000);
+    form->addRow(QStringLiteral("锚点 X (mil)"),x); form->addRow(QStringLiteral("锚点 Y (mil)"),y);
+    auto* turns=new QComboBox(&dialog);
+    turns->setObjectName(QStringLiteral("boardPartAngle"));
+    turns->addItems({QStringLiteral("0°"),QStringLiteral("90°"),QStringLiteral("180°"),QStringLiteral("270°")});
+    form->addRow(QStringLiteral("逆时针旋转"),turns);
+    form->addRow(new QLabel(QStringLiteral("外框距板边、已有盘孔和信号铜至少 10 mil。请单独复核丝印及网表。"),&dialog));
+    auto* note=new QLabel(&dialog);
+    note->setObjectName(QStringLiteral("boardPartStatus")); note->setTextFormat(Qt::PlainText);
+    note->setWordWrap(true); note->setMinimumHeight(note->fontMetrics().lineSpacing()*2);
+    form->addRow(note);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);
+    ok->setObjectName(QStringLiteral("placeBoardPart")); ok->setText(QStringLiteral("检查并放置")); ok->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    const auto display=[&] {
+        const auto& e=read.library->entries.at(entry->currentIndex());
+        preview->setDocument(e.preview);
+        anchor->clear();
+        if (e.preview) for (const auto& pin : e.preview->pads) anchor->addItem(pin.name);
+        note->setText(e.error);
+        ok->setEnabled(anchor->count()>0);
+    };
+    for (auto* field : {x,y}) connect(field,&QSpinBox::valueChanged,note,&QLabel::clear);
+    for (auto* field : {ref,comment}) connect(field,&QLineEdit::textChanged,note,&QLabel::clear);
+    for (auto* box : {turns,anchor}) connect(box,&QComboBox::currentIndexChanged,note,&QLabel::clear);
+    connect(entry,&QComboBox::currentIndexChanged,&dialog,display);
+    connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,&dialog,&QDialog::reject);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    bool committed=false;
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
+        if (!current() || QApplication::activeModalWidget()!=&dialog) { dialog.reject(); return; }
+        const auto& e=read.library->entries.at(entry->currentIndex());
+        if (!e.preview) return;
+        for (const auto& p : e.preview->pads) if (!m_canvas->layerVisible(p.layer)) {
+            note->setText(QStringLiteral("请先显示元件的所有焊盘层。")); return;
+        }
+        if (!m_editSession.addLibraryComponent(before.revision,*read.library,e.slot,anchor->currentText(),{x->value(),y->value()},
+            turns->currentIndex(),ref->text(),comment->text(),&error)) { note->setText(error); return; }
+        committed=true;
+        dialog.accept();
+    });
+    display();
+    dialog.exec();
+    if (committed && m_editSession.original()==before.original && m_editSession.revision()==before.revision+1) publishWorkingDocument();
+}
+
 bool MainWindow::componentPadsVisible() const {
     const auto& board=m_editSession.document();
     const auto index=m_canvas->focusedComponent();

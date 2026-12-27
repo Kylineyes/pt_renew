@@ -57,7 +57,8 @@ struct StudioPart {
     static void mirrorGeometry(BoardDocument& board);
     QString designator() const { return definition ? reference : QStringLiteral("R%1").arg(number); }
     BoardDocument placed() const;
-    QString validateInstance(int width, int height) const;
+    static std::shared_ptr<const BoardDocument> libraryDefinition(const struct LibraryEntry& entry,const QString& anchor);
+    QString validateInstance(int width, int height, QPoint lower = {}) const;
     QByteArray encodeInstance() const;
     bool hit(QPointF point, int layer, double tolerance) const;
 };

@@ -29,6 +29,9 @@ public:
     bool hasComponentEdits() const { return m_componentMoves != 0; }
     bool hasRecordEdits() const { return m_recordEdits!=0; }
     bool canEditRecords(quint64 revision) const;
+    bool addLibraryComponent(quint64 revision,const struct FootprintLibrary& library,int slot,const QString& anchor,
+                             QPoint target,int turns,const QString& reference,const QString& comment,QString* error=nullptr);
+    bool removeIsolatedComponent(quint64 revision,qsizetype index,QString* error=nullptr);
     static QString validateLand(const Pad& pad,bool via);
     bool addLand(quint64 revision,const Pad& pad,bool via,QString* error=nullptr);
     bool removeLand(quint64 revision,PrimitiveId id,QString* error=nullptr);
