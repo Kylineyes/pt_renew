@@ -43,6 +43,7 @@ void StudioDialog::manageLibrary() {
         return b;
     };
     auto* merge=button(top,"catalogMerge",QStringLiteral("打开 / 合并 LIB…"));
+    auto* choose=button(top,"catalogPick",QStringLiteral("按名称合并…"));
     auto* undo=button(top,"catalogUndo",QStringLiteral("撤销"));
     auto* save=button(top,"catalogSave",QStringLiteral("紧凑另存新库…"));
     form->addRow(top);
@@ -102,6 +103,60 @@ void StudioDialog::manageLibrary() {
         if (!reason.isEmpty()) { info->setText(reason); return; }
         if (items.isEmpty()) { items=std::move(next);saved=encodeCatalog(items).bytes;redraw(0); }
         else change(next,int(items.size()));
+    });
+    connect(choose,&QPushButton::clicked,&dialog,[&] {
+        const auto path=QFileDialog::getOpenFileName(&dialog,QStringLiteral("选择封装来源库"),{},QStringLiteral("封装库 (*.lib *.LIB)"));
+        if (path.isEmpty()) return;
+        const auto read=LegacyLibraryReader::readFile(path);
+        if (!read.succeeded()) { info->setText(read.error); return; }
+        if (read.library->entries.isEmpty()) { info->setText(QStringLiteral("源库没有可选择的封装。")); return; }
+        QDialog picker(&dialog);
+        picker.setObjectName(QStringLiteral("catalogPicker"));
+        picker.setWindowTitle(QStringLiteral("合并一个封装 · ")+QFileInfo(path).fileName());
+        auto* layout=new QFormLayout(&picker);
+        auto* query=new QComboBox(&picker);
+        query->setObjectName(QStringLiteral("catalogSourceName"));
+        query->setEditable(true);
+        query->setInsertPolicy(QComboBox::NoInsert);
+        query->setCompleter(nullptr);
+        for (const auto& e : read.library->entries) query->addItem(e.name);
+        layout->addRow(QStringLiteral("选择或输入完整名称"),query);
+        auto* view=new BoardCanvas(&picker);
+        view->setMinimumSize(540,260);
+        layout->addRow(view);
+        auto* status=new QLabel(&picker);
+        status->setObjectName(QStringLiteral("catalogSourceInfo"));
+        status->setTextFormat(Qt::PlainText);
+        status->setWordWrap(true);
+        layout->addRow(status);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&picker);
+        auto* ok=buttons->button(QDialogButtonBox::Ok);
+        ok->setObjectName(QStringLiteral("catalogAppend"));
+        ok->setText(QStringLiteral("只追加此封装"));
+        ok->setAutoDefault(false);
+        buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+        buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+        layout->addRow(buttons);
+        QList<CatalogItem> next;
+        const auto preview=[&] {
+            next=items;
+            const auto reason=mergeFootprint(next,*read.library,query->currentText());
+            ok->setEnabled(false);
+            view->setDocument({});
+            if (!reason.isEmpty()) { status->setText(reason); return; }
+            for (const auto& e : read.library->entries) if (e.name==next.last().name) {
+                view->setDocument(e.preview);
+                status->setText(QStringLiteral("源槽 %1 · %2 · %3 个图元 · %4 条物理记录。只复制本项有效成员，保留原库。")
+                    .arg(e.slot+1).arg(e.name).arg(e.primitiveCount).arg(e.endRecord-e.firstRecord));
+                ok->setEnabled(true);
+                break;
+            }
+        };
+        connect(query,&QComboBox::currentTextChanged,&picker,preview);
+        connect(buttons,&QDialogButtonBox::accepted,&picker,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&picker,&QDialog::reject);
+        preview();
+        if (picker.exec()==QDialog::Accepted && ok->isEnabled()) change(std::move(next),int(items.size()));
     });
     connect(undo,&QPushButton::clicked,&dialog,[&] { items=history.takeLast(); redraw(0); });
     connect(remove,&QPushButton::clicked,&dialog,[&] {
