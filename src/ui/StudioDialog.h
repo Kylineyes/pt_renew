@@ -62,6 +62,7 @@ private:
     QString m_profileName;
     bool managePads(std::optional<StudioHole> selected);
     void manageLibrary();
+    void manageApertures(QWidget* parent);
     void viewGerber(QWidget* parent);
     void exportProject();
     void designReport();

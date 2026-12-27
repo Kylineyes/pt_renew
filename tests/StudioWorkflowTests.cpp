@@ -6,6 +6,7 @@
 #include "application/NetlistMapping.h"
 #include "io/LegacyNetlistReader.h"
 #include "io/StudioOutput.h"
+#include "io/StudioApertures.h"
 
 #include <QLineF>
 #include <QFile>
@@ -148,6 +149,28 @@ private slots:
         values.drill = values.outer;
         QVERIFY(values.encode().isEmpty());
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
+    }
+
+    void apertureTableRoundTrip() {
+        pt::Apertures table;
+        QVERIFY(table.read("; demo\r\nd50 circular 55 55 0\r\nD22 SQUARE 55 55 12 FLASH\r\n\x1a",false).isEmpty());
+        QCOMPARE(table.entries().size(),2);
+        QCOMPARE(table.entries().value(50).use,QStringLiteral("MULTI"));
+        QCOMPARE(table.entries().value(22).hole,12);
+        const auto before = table.encode();
+        QCOMPARE(before,QByteArray("D22 SQUARE 55 55 12 FLASH\r\nD50 CIRCULAR 55 55 0 MULTI\r\n"));
+        QVERIFY(!table.read("D60 MOIRE 40 40 0\nD50 CIRCULAR 12 12 0",true).isEmpty());
+        QVERIFY(!table.read("D55 ROUNDRECT 30 40 30",false).isEmpty());
+        QVERIFY(!table.read("D55 SQUARE 30 40 0",false).isEmpty());
+        QVERIFY(!table.read("D12 CIRCULAR 20 20 0\x1a\nD13 CIRCULAR 50 50 0",false).isEmpty());
+        QVERIFY(!table.read("D10 X 1 1 0",false).isEmpty());
+        QVERIFY(!table.set(22,50,{"CIRCULAR",40,40,0,"LINE"}).isEmpty());
+        QCOMPARE(table.encode(),before);
+        QVERIFY(table.read("D65 CROSSHAIR 25 55 0 FLASH",true).isEmpty());
+        QVERIFY(table.set(65,66,{"MOIRE",25,25,0,"FLASH"}).isEmpty());
+        pt::Apertures read;
+        QVERIFY(read.read(table.encode(),false).isEmpty());
+        QCOMPARE(read.encode(),table.encode());
     }
 
     void customGridAndPresetMacros() {
