@@ -3,6 +3,7 @@
 #include "io/LegacyNetlistReader.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
+#include "geometry/StudioDrc.h"
 #include <QSet>
 
 namespace pt {
@@ -63,9 +64,11 @@ QString checkFields(const BoardDocument& original) {
         return QStringLiteral("预检要求每个元件有焊盘，且整板焊盘和走线合计不超过 4000 个。");
     if (!board.vias.isEmpty() || !board.arcs.isEmpty() || !board.fills.isEmpty() || !board.texts.isEmpty())
         return QStringLiteral("仅预检隐藏双标签、只含受支持焊盘的元件和顶层自由走线。");
-    for (const auto& t : board.tracks)
-        if (t.source.component >= 0 || t.extra || t.layer != 1 || t.start == t.end)
-            return QStringLiteral("只接受非零长度、六字段的顶层自由走线。");
+    for (const auto& t : board.tracks) {
+        const bool border=t.layer==11 && t.extra.value_or(0)==0;
+        if (t.source.component>=0 || t.start==t.end || (!border && (t.extra || t.layer!=1)))
+            return QStringLiteral("只接受六字段的非零长顶层自由走线和附加值缺省或为 0 的独立直线板框。");
+    }
     for (const auto& p : board.pads) {
         const bool surface=p.layer==1 && p.shape==2 && p.drill==0;
         const bool through=p.layer==13 && p.drill>0 && qMin(p.width,p.height)-p.drill>=10
@@ -106,6 +109,7 @@ QRectF padBox(const Pad& p) {
     return {p.center - QPointF(p.width / 2.0, p.height / 2.0), QSizeF(p.width, p.height)};
 }
 QString checkIsolation(const BoardDocument& board, std::optional<qsizetype> index = std::nullopt) {
+    if (const auto reason=componentBorderRestriction(board); !reason.isEmpty()) return reason;
     for (const auto& pad : board.pads) {
         if (index && pad.source.component != *index) continue;
         const auto box = padBox(pad);
@@ -118,6 +122,7 @@ QString checkIsolation(const BoardDocument& board, std::optional<qsizetype> inde
             if (&pad != &other && touches(box, padBox(other)))
                 return padLabel() + QStringLiteral("与第 %1 行焊盘外框接触或重叠。").arg(other.source.line);
         for (const auto& t : board.tracks) {
+            if (t.layer==11) continue;
             const auto radius = t.width / 2.0;
             const auto bounds = QRectF(t.start, t.end).normalized().adjusted(-radius, -radius, radius, radius);
             if (touches(box, bounds))

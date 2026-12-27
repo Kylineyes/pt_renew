@@ -132,6 +132,24 @@ QString measured(double value,int limit) {
 }
 }
 
+QString componentBorderRestriction(const BoardDocument& board) {
+    if (std::none_of(board.tracks.cbegin(),board.tracks.cend(),[](const Track& line) { return line.layer==11; })) return {};
+    Border border;
+    if (!border.collect(board)) return QStringLiteral("板框层必须为单一、简单、闭合的直线轮廓。");
+    const auto offset=QPointF(border.origin);
+    for (const auto& pad : board.pads) {
+        const QRectF box(pad.center-offset-QPointF(pad.width/2.0,pad.height/2.0),QSizeF(pad.width,pad.height));
+        if (border.shape.edgeClearance(box)<10)
+            return QStringLiteral("第 %1 行焊盘越过板框或外框距板边不足 10 mil。").arg(pad.source.line);
+    }
+    for (const auto& line : board.tracks) {
+        if (line.layer==11) continue;
+        if (border.shape.edgeClearance(line.start-offset,line.end-offset)-line.width/2.0<10)
+            return QStringLiteral("第 %1 行走线越过板框或距板边不足 10 mil。").arg(line.source.line);
+    }
+    return {};
+}
+
 DrcReport checkDesign(const BoardDocument& board, const Netlist* net, const DrcRules& rules, const CopperAnalysisLimits& limits) {
     DrcReport result;
     result.scope = QStringLiteral("工作修订 %1 · 原输入 SHA-256：%2\nNET：%3\n线宽 %4 · 孔径 %5 · 单边孔环 %6 · 板边 %7 · 孔壁 %8 mil\n")

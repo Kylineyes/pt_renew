@@ -22,5 +22,6 @@ struct DrcReport {
     QString status() const;
     QString text() const;
 };
+QString componentBorderRestriction(const BoardDocument& board);
 DrcReport checkDesign(const BoardDocument& board, const Netlist* net, const DrcRules& rules = {}, const CopperAnalysisLimits& limits = {});
 }
