@@ -71,6 +71,8 @@ private:
     bool confirmDiscard();
     bool selectedTrackEditable() const;
     bool componentPadsVisible() const;
+    bool m_askDeleteTrack=false;
+    void editingOptions();
     void editTrackWidth(PrimitiveId id);
     void editFreePad(PrimitiveId id,bool moveOnly);
     void editSilk(PrimitiveId id,bool moveOnly=false);

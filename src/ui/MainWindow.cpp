@@ -903,6 +903,10 @@ void MainWindow::executeCommand(const QString& id) {
         m_canvas->selectNextOverlap();
     } else if (id == QStringLiteral("info.selection")) {
         m_selectionDock->show(); m_selectionDock->raise();
+    } else if (id==QStringLiteral("setup.options")) {
+        if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
+            && !m_libraryBrowser->isActiveWindow() && !QApplication::activeModalWidget()) editingOptions();
+        return;
     } else if (id == QStringLiteral("setup.layers")) {
         auto* dock = findChild<QDockWidget*>(QStringLiteral("layerDock"));
         dock->show(); dock->raise();
@@ -1245,9 +1249,66 @@ bool MainWindow::moveSelectedTrack(QPointF delta, QString* error) {
     publishWorkingDocument(); return true;
 }
 
+void MainWindow::editingOptions() {
+    const auto before=fileState();
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("主板窗口 · 编辑选项与重绘质量"));
+    dialog.setObjectName(QStringLiteral("boardOptions"));
+    auto* form=new QFormLayout(&dialog);
+    auto* ask=new QCheckBox(QStringLiteral("删除所选自由走线前询问"),&dialog);
+    ask->setObjectName(QStringLiteral("askDeleteTrack"));
+    ask->setChecked(m_askDeleteTrack);
+    form->addRow(ask);
+    auto* choices=new QHBoxLayout;
+    QMap<PrimitiveKind,QCheckBox*> fields;
+    const auto draft=[&](PrimitiveKind kind,const char* id,const QString& title) {
+        auto* field=new QCheckBox(title,&dialog);
+        field->setObjectName(QString::fromLatin1(id));
+        field->setChecked(m_canvas->draftKinds().contains(kind));
+        fields.insert(kind,field);
+        choices->addWidget(field);
+    };
+    draft(PrimitiveKind::Arc,"draftArc",QStringLiteral("弧"));
+    draft(PrimitiveKind::Fill,"draftFill",QStringLiteral("填充"));
+    draft(PrimitiveKind::Pad,"draftPad",QStringLiteral("焊盘"));
+    draft(PrimitiveKind::Text,"draftText",QStringLiteral("文字"));
+    draft(PrimitiveKind::Track,"draftTrack",QStringLiteral("走线"));
+    draft(PrimitiveKind::Via,"draftVia",QStringLiteral("过孔"));
+    form->addRow(QStringLiteral("草图重绘"),choices);
+    form->addRow(new QLabel(QStringLiteral("草图只画中心线或轮廓，不改变实际尺寸、命中或保存。\n独立画板另行设置，块删除仍须确认。"),&dialog));
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("应用"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    form->addRow(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if (dialog.exec()!=QDialog::Accepted || !isCurrent(before) || m_loading || m_confirmingDiscard) return;
+    QSet<PrimitiveKind> kinds;
+    for (auto it=fields.cbegin(); it!=fields.cend(); ++it) if (it.value()->isChecked()) kinds.insert(it.key());
+    m_askDeleteTrack=ask->isChecked();
+    m_canvas->setDraftKinds(kinds);
+}
+
 bool MainWindow::deleteSelectedTrack() {
     if (!selectedTrackEditable()) return false;
-    if (!m_editSession.deleteTrack(*m_canvas->selection(), m_editSession.revision())) return false;
+    const auto state=fileState();
+    const auto id=*m_canvas->selection();
+    if (m_askDeleteTrack) {
+        if (m_loading || m_confirmingDiscard || QApplication::activeModalWidget()) return false;
+        const auto& line=state.document->tracks.at(id.index);
+        QMessageBox prompt(QMessageBox::Question,QStringLiteral("删除自由走线"),
+            QStringLiteral("删除%1的 %2 mil 走线？\n(%3, %4) → (%5, %6) mil")
+                .arg(layerName(line.layer)).arg(line.width).arg(line.start.x()).arg(line.start.y()).arg(line.end.x()).arg(line.end.y()),
+            QMessageBox::Yes|QMessageBox::Cancel,this);
+        prompt.setObjectName(QStringLiteral("trackDeleteConfirm"));
+        prompt.setDefaultButton(QMessageBox::Cancel);
+        prompt.button(QMessageBox::Yes)->setText(QStringLiteral("删除"));
+        prompt.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+        connect(m_canvas,&BoardCanvas::selectionChanged,&prompt,&QDialog::reject);
+        if (prompt.exec()!=QMessageBox::Yes || !isCurrent(state) || m_loading || m_confirmingDiscard
+            || m_canvas->selection()!=id || !selectedTrackEditable()) return false;
+    }
+    if (!m_editSession.deleteTrack(id,state.revision)) return false;
     publishWorkingDocument(); return true;
 }
 
@@ -1801,7 +1862,8 @@ void MainWindow::updateViewStatus() {
              : m_canvas->definingBlock() ? QStringLiteral("框选中")
              : !m_canvas->selectedTracks().isEmpty() ? QStringLiteral("已选 %1 条").arg(m_canvas->selectedTracks().size())
              : m_canvas->measurementMode()?QStringLiteral("测量取点中"):QStringLiteral("选择模式"))
-        .arg(m_editSession.dirty()?QStringLiteral("已修改"):QStringLiteral("未修改")));
+        .arg(m_editSession.dirty()?QStringLiteral("已修改"):QStringLiteral("未修改"))
+        +(m_canvas->draftKinds().isEmpty() ? QString() : QStringLiteral(" · 草图 %1 类").arg(m_canvas->draftKinds().size())));
 }
 
 }

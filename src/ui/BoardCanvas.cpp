@@ -402,6 +402,14 @@ void BoardCanvas::resizeEvent(QResizeEvent* event) {
     update();
 }
 
+void BoardCanvas::setDraftKinds(const QSet<PrimitiveKind>& kinds) {
+    if (m_draft==kinds) return;
+    m_draft=kinds;
+    m_background={};
+    update();
+    emit viewChanged();
+}
+
 void BoardCanvas::setGridVisible(bool visible) {
     m_background = {};
     m_gridVisible = visible;
@@ -479,7 +487,7 @@ void BoardCanvas::drawBackground(QPainter& painter) const {
     if (m_document) {
         painter.save();
         applyBoardTransform(painter);
-        m_renderIndex.draw(painter,m_visibleLayers);
+        m_renderIndex.draw(painter,m_visibleLayers,m_draft);
         painter.restore();
     }
 }

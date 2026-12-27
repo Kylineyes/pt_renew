@@ -46,8 +46,8 @@ void BoardRenderIndex::setDocument(std::shared_ptr<const BoardDocument> document
     });
 }
 
-void BoardRenderIndex::draw(QPainter& painter, const QSet<int>& visible) const {
-    if (m_document) drawImpl(painter,*m_document,visible);
+void BoardRenderIndex::draw(QPainter& painter, const QSet<int>& visible, const QSet<PrimitiveKind>& draft) const {
+    if (m_document) drawImpl(painter,*m_document,visible,{},draft);
 }
 
 void drawBoard(QPainter& painter, const BoardDocument& board, const QSet<int>& visible,
