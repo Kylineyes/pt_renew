@@ -27,7 +27,33 @@ void StudioDialog::exportProject() {
     auto* viewer = new QPushButton(QStringLiteral("查看已有 Gerber 文件…"), &dialog);
     viewer->setObjectName(QStringLiteral("gerberViewer"));
     connect(viewer,&QPushButton::clicked,&dialog,[&] { viewGerber(&dialog); });
-    form->addRow(viewer);
+    auto* utilities = new QHBoxLayout;
+    utilities->addWidget(viewer);
+    auto* convert = new QPushButton(QStringLiteral("EDIF 转 NET…"),&dialog);
+    convert->setObjectName(QStringLiteral("importEdif"));
+    utilities->addWidget(convert);
+    form->addRow(utilities);
+    auto* conversion = new QLabel(&dialog);
+    conversion->setTextFormat(Qt::PlainText);
+    conversion->setObjectName(QStringLiteral("edifStatus"));
+    conversion->setWordWrap(true);
+    conversion->hide();
+    form->addRow(conversion);
+    connect(convert,&QPushButton::clicked,&dialog,[&] {
+        QFile file(QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开扁平网表"),{},QStringLiteral("EDIF (*.edf *.edif)")));
+        if (file.fileName().isEmpty()) return;
+        conversion->show();
+        if (!file.open(QIODevice::ReadOnly)) { conversion->setText(file.errorString()); return; }
+        const auto bytes = file.read(8*1024*1024+1);
+        if (file.error() != QFile::NoError) { conversion->setText(file.errorString()); return; }
+        const auto result = edifToNet(bytes);
+        if (!result.error.isEmpty()) { conversion->setText(result.error); return; }
+        auto path = QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存转换后的 NET"),{},QStringLiteral("Protel 网表 (*.net)"));
+        if (path.isEmpty()) { conversion->setText(QStringLiteral("已取消 NET 另存。")); return; }
+        if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".net");
+        const auto error = writeNewFile(path,QStringLiteral("net"),result.bytes);
+        conversion->setText(error.isEmpty() ? result.summary + QStringLiteral(" 已另存，未切换项目网表。") : error);
+    });
     auto* type = new QComboBox(&dialog);
     type->setObjectName(QStringLiteral("exportType"));
     type->addItem(QStringLiteral("NC 钻孔 · 显式十进制"),QStringLiteral("drl"));

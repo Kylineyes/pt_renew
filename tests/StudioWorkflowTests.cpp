@@ -162,6 +162,14 @@ private slots:
         QVERIFY(out.bytes.contains("(port (rename P1 \"A-1\"))"));
         QVERIFY(out.bytes.contains("(rename N1 \"SIG/0\")"));
         QVERIFY(out.bytes.contains("(portRef P1 (instanceRef I2))"));
+        const auto back = pt::edifToNet(out.bytes);
+        QVERIFY2(back.error.isEmpty(),qPrintable(back.error));
+        QCOMPARE(back.bytes,QByteArray("[\r\nR1\r\nAXIAL\r\n4K7\r\n]\r\n[\r\nU-2\r\nDIP\r\nIC\r\n]\r\n(\r\nSIG/0\r\nR1-2\r\nU-2-A-1\r\n)\r\n"));
+        QVERIFY(pt::edifToNet(out.bytes+"(extra)").bytes.isEmpty());
+        QVERIFY(pt::edifToNet(QByteArray(out.bytes).replace("(instanceRef I1)","(instanceRef I3)")).bytes.isEmpty());
+        QVERIFY(pt::edifToNet(QByteArray(out.bytes).replace("(portRef P1", "(portRef PX")).bytes.isEmpty());
+        QVERIFY(pt::edifToNet(QByteArray(out.bytes).replace("(edifVersion 2 0 0)","(edifVersion 3 0 0)")).bytes.isEmpty());
+        QVERIFY(pt::edifToNet(QByteArray(out.bytes).replace("(joined", "(unknown")).bytes.isEmpty());
         net.components.append({"U","DIP",""});
         QVERIFY(pt::netToEdif(net).bytes.isEmpty());
         net = *data.netlist;
