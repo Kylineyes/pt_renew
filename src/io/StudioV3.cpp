@@ -163,14 +163,15 @@ StudioOutput convertPcb3(QByteArray input, const V3Options& options) {
     try { return Pcb3Reader(std::move(input),options).convert(); }
     catch (const Failure& error) { return {{},{},error.message}; }
 }
-StudioOutput readV3(const QString& path, const V3Options& options) {
+StudioOutput readV3(const QString& path, const V3Options& options, bool library) {
     const QFileInfo info(path);
-    if (!info.isFile() || info.suffix().compare(QStringLiteral("pcb"),Qt::CaseInsensitive)!=0)
-        return {{},{},QStringLiteral("请指定已有的 3.xx PCB 文件。")};
+    const auto suffix=library ? QStringLiteral("lib") : QStringLiteral("pcb");
+    if (!info.isFile() || info.suffix().compare(suffix,Qt::CaseInsensitive)!=0)
+        return {{},{},QStringLiteral("请指定已有的 3.xx .%1 文件。").arg(suffix)};
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) return {{},{},file.errorString()};
     const auto bytes=file.read(maxBytes+1);
     if (file.error()!=QFile::NoError) return {{},{},file.errorString()};
-    return convertPcb3(bytes,options);
+    return library ? convertLib3(bytes,options.elongated) : convertPcb3(bytes,options);
 }
 }

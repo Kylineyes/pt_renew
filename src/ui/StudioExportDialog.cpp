@@ -18,13 +18,18 @@
 
 namespace pt {
 namespace {
-void convertLegacy(QWidget* parent) {
+void convertLegacy(QWidget* parent, bool library) {
     QDialog dialog(parent);
+    const auto extension=library ? QStringLiteral("lib") : QStringLiteral("pcb");
     dialog.setObjectName(QStringLiteral("v3Dialog"));
-    dialog.setWindowTitle(QStringLiteral("转换 Protel PCB 3.xx 板图"));
+    dialog.setWindowTitle(library ? QStringLiteral("转换 Protel 3.xx 封装库") : QStringLiteral("转换 Protel PCB 3.xx 板图"));
     dialog.resize(570,320);
     auto* form=new QFormLayout(&dialog);
-    form->addRow(new QLabel(QStringLiteral("只读载入旧格式子集，转换为 PCB FILE 4。不会切换当前项目。"),&dialog));
+    const auto hint=library ? QStringLiteral("只读转换为 PCB 4 LIBRARY，按原目录顺序紧排。仅核对合成库，未与原程序输出对照。")
+                            : QStringLiteral("只读载入旧格式子集，转换为 PCB FILE 4。不会切换当前项目。");
+    auto* instructions=new QLabel(hint,&dialog);
+    instructions->setWordWrap(true);
+    form->addRow(instructions);
     auto* dip=new QCheckBox(QStringLiteral("DIP 使用长形焊盘（R），不选则为等边（C）"),&dialog);
     auto* comments=new QCheckBox(QStringLiteral("显示元件备注"),&dialog);
     auto* ids=new QCheckBox(QStringLiteral("显示元件位号"),&dialog);
@@ -36,7 +41,9 @@ void convertLegacy(QWidget* parent) {
     form->addRow(dip);
     form->addRow(comments);
     form->addRow(ids);
-    auto* load=new QPushButton(QStringLiteral("选择 3.xx 板图并检查…"),&dialog);
+    form->setRowVisible(comments,!library);
+    form->setRowVisible(ids,!library);
+    auto* load=new QPushButton(library ? QStringLiteral("选择 3.xx 库并检查…") : QStringLiteral("选择 3.xx 板图并检查…"),&dialog);
     auto* save=new QPushButton(QStringLiteral("另存新文件…"),&dialog);
     auto* status=new QLabel(&dialog);
     status->setTextFormat(Qt::PlainText);
@@ -54,17 +61,19 @@ void convertLegacy(QWidget* parent) {
         status->setText(QStringLiteral("选项已改变，请重新选择文件并检查。"));
     });
     QObject::connect(load,&QPushButton::clicked,&dialog,[&] {
-        const auto path=QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开旧板图"),{},QStringLiteral("PCB 3.xx (*.pcb)"));
+        const auto path=QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开 3.xx 文件"),{},
+            library ? QStringLiteral("3.xx 封装库 (*.lib)") : QStringLiteral("PCB 3.xx (*.pcb)"));
         if (path.isEmpty()) return;
-        result=readV3(path,{dip->isChecked(),comments->isChecked(),ids->isChecked()});
+        result=readV3(path,{dip->isChecked(),comments->isChecked(),ids->isChecked()},library);
         save->setEnabled(result.error.isEmpty());
         status->setText(QFileInfo(path).fileName()+QStringLiteral("\n")+(result.error.isEmpty() ? result.summary : result.error));
     });
     QObject::connect(save,&QPushButton::clicked,&dialog,[&] {
-        auto path=QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存转换结果"),{},QStringLiteral("PCB FILE 4 (*.pcb)"));
+        auto path=QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存转换结果"),{},
+            library ? QStringLiteral("PCB 4 LIBRARY (*.lib)") : QStringLiteral("PCB FILE 4 (*.pcb)"));
         if (path.isEmpty()) return;
-        if (QFileInfo(path).suffix().isEmpty()) path+=QStringLiteral(".pcb");
-        const auto error=writeNewFile(path,QStringLiteral("pcb"),result.bytes);
+        if (QFileInfo(path).suffix().isEmpty()) path+='.'+extension;
+        const auto error=writeNewFile(path,extension,result.bytes);
         status->setText(error.isEmpty() ? result.summary+QStringLiteral(" 已另存：%1").arg(path) : error);
     });
     dialog.exec();
@@ -88,8 +97,12 @@ void StudioDialog::exportProject() {
     utilities->addWidget(convert);
     auto* v3=new QPushButton(QStringLiteral("转换 3.xx 板图…"),&dialog);
     v3->setObjectName(QStringLiteral("convertV3"));
-    connect(v3,&QPushButton::clicked,&dialog,[&] { convertLegacy(&dialog); });
+    connect(v3,&QPushButton::clicked,&dialog,[&] { convertLegacy(&dialog,false); });
     utilities->addWidget(v3);
+    auto* lib3=new QPushButton(QStringLiteral("转换 3.xx 库…"),&dialog);
+    lib3->setObjectName(QStringLiteral("convertLib3"));
+    connect(lib3,&QPushButton::clicked,&dialog,[&] { convertLegacy(&dialog,true); });
+    utilities->addWidget(lib3);
     form->addRow(utilities);
     auto* conversion = new QLabel(&dialog);
     conversion->setTextFormat(Qt::PlainText);

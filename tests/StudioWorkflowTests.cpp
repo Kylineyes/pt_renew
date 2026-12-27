@@ -9,6 +9,8 @@
 #include "io/StudioApertures.h"
 #include "io/StudioEdif.h"
 #include "io/StudioV3.h"
+#include "io/LegacyLibraryReader.h"
+#include <QtEndian>
 
 #include <QLineF>
 #include <QFile>
@@ -18,6 +20,58 @@
 class StudioTests final : public QObject {
     Q_OBJECT
 private slots:
+    void oldLibraryConversion() {
+        QByteArray source(207*12,'\0');
+        const auto row=[&](int index,std::initializer_list<int> values) {
+            int offset=index*12;
+            for (int n : values) { qToLittleEndian(quint16(n),source.data()+offset); offset+=2; }
+        };
+        row(199,{0,0,0,0,200,7});
+        source.replace(199*12,8,"PART8   ");
+        row(200,{20,-20,55,21,2,13});
+        row(201,{20,-35,7,278,3,13});
+        row(202,{20,200,800,288,4,6});
+        row(203,{20,240,600,10,7,13});
+        row(204,{32,-200,700,500,-40,7});
+        row(205,{50,11,12,8,1,7});
+        row(206,{0,0,0,0,0,3});
+        source.replace(206*12+2,3,"A B");
+        const auto output=pt::convertLib3(source,true);
+        QVERIFY2(output.error.isEmpty(),qPrintable(output.error));
+        const auto parsed=pt::LegacyLibraryReader::parse(output.bytes);
+        QVERIFY(parsed.succeeded());
+        QCOMPARE(parsed.library->entries.size(),1);
+        const auto& item=parsed.library->entries.first();
+        QCOMPARE(item.name,QStringLiteral("PART8"));
+        QCOMPARE(item.primitiveCount,6);
+        QVERIFY(item.preview && item.endRecord==item.limitRecord);
+        const auto& pads=item.preview->pads;
+        QCOMPARE(pads.size(),4);
+        QCOMPARE(pads[0].width,70); QCOMPARE(pads[0].height,120); QCOMPARE(pads[0].shape,4);
+        QCOMPARE(pads[1].width,120); QCOMPARE(pads[1].height,40); QCOMPARE(pads[1].shape,2); QCOMPARE(pads[1].drill,27);
+        QCOMPARE(pads[2].width,500); QCOMPARE(pads[2].height,80); QCOMPARE(pads[2].layer,6); QCOMPARE(pads[2].drill,0);
+        QCOMPARE(pads[3].width,50); QCOMPARE(pads[3].shape,2); QCOMPARE(pads[3].drill,28);
+        QCOMPARE(item.preview->tracks.first().start,QPointF(-200,700));
+        QCOMPARE(item.preview->tracks.first().width,50);
+        QCOMPARE(item.preview->texts.first().value,QStringLiteral("A B"));
+        QCOMPARE(item.preview->texts.first().height,96);
+        const auto valid=source;
+        const auto rejects=[&](int at,std::initializer_list<int> values) {
+            source=valid; row(at,values);
+            if (at==199) source.replace(199*12,8,"PART8   ");
+            const auto result=pt::convertLib3(source);
+            QVERIFY(!result.error.isEmpty() && result.bytes.isEmpty());
+        };
+        rejects(199,{65,0,0,0,199,7});
+        rejects(199,{65,0,0,0,200,8});
+        rejects(199,{65,0,0,0,200,6});
+        rejects(204,{9}); rejects(204,{11,0,0,50,16,7}); rejects(204,{15,0,0,10,10,257});
+        rejects(202,{20,0,0,30,1,13}); rejects(200,{20,0,0,24,1,13});
+        rejects(206,{0,0,0,0,0,9}); rejects(206,{0,65,66,0,0,1});
+        QVERIFY(!pt::convertLib3(valid.chopped(1)).error.isEmpty());
+        QVERIFY(!pt::convertLib3(valid+QByteArray(12,'\0')).error.isEmpty());
+        QVERIFY(!pt::convertLib3(output.bytes).error.isEmpty());
+    }
     void oldPcbConversion() {
         const QByteArray source="4\n20 250 276 350 1 141 0\n30 -20 110 15 70 1 0\n"
             "20 90 7 150 0 13 0\n11 150 80 300 13 7 0\n1\nNOTE\n5 25 -45 7\n2 0 0 0 0\n"
