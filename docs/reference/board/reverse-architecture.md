@@ -144,6 +144,8 @@ python -I -B tools/compare_drill.py --checker ./build/release/pt-pcb-check.exe '
 
 **新版实际对照。** `77a` 双配置各 30/30，严格模式回归通过。SCHEMA 原式 CLI 在 `ref4` 七例和 `ref8` 八例中 14 份逐字节一致，唯一拒绝为 `noconn` 的 N1 冲突。界面五图，`schemaboth` 映射后 108 字节匹配，报告无名网 2、忽略非空保留行 3。元件排序仅据当前前缀及数字样例验证；保留行可能具有源格式私有意义，严格入口不放宽。
 
+`78a` 双配置 CLI 的 PADS 原式八份结果全部与 `ref4/8` 目标逐字节一致；加上 SCHEMA 共 22 份相同、1 份拒绝。两配置 CTest 各 30/30，五张离屏图，坏终点在第 14 行拒绝，`netboth` 三组点列对应两网五节点，映射后输出 147 字节。此处校验点列结构但不推断铜连接或引脚实际位置。
+
 ### Ghidra 静态结构探测
 
 对未修改的 `PT.EXE` 使用 Ghidra 12.1.4、`x86:LE:16:Real Mode:default` 自动分析：

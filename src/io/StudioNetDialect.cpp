@@ -1,5 +1,6 @@
 #include "io/StudioEdif.h"
 #include "io/DosText.h"
+#include "io/StudioPadsRoute.h"
 #include "io/LegacyNetlistReader.h"
 #include <QSet>
 #include <algorithm>
@@ -121,6 +122,21 @@ struct Reader {
             network(name,pins);
         }
     }
+    int routes=0;
+    void routePoints() {
+        bool first=true,extended=false;
+        while (pos<lines.size()) {
+            const auto line=take().simplified();
+            if (line.isEmpty() || line=="*REMARK*" || line.startsWith("*REMARK* ")) continue;
+            const auto words=line.split(' ');
+            if (first) extended=words.size()==6;
+            PadsRoutePoint point;
+            if (!padsRoutePoint(words,first,extended,point)) fail(QStringLiteral("路由点列格式有误或缺少 T31 终点。"));
+            if (point.last) { ++routes; return; }
+            first=false;
+        }
+        fail(QStringLiteral("路由点列缺少 T31 终点。"));
+    }
     void pads() {
         enum class Section { Start, Types, Instances, Routes, End };
         Section section=Section::Start;
@@ -152,7 +168,9 @@ struct Reader {
             if (tag=="*PARTTYPE*" && section==Section::Start) { section=Section::Types; continue; }
             if (tag=="*PART*" && section==Section::Types && !types.isEmpty()) { section=Section::Instances; continue; }
             if (tag=="*ROUTE*" && section==Section::Instances && !parts.isEmpty()) { section=Section::Routes; continue; }
-            if (tag=="*SIGNAL*" && section==Section::Routes && words.size()==2) {
+            if (tag=="*SIGNAL*" && section==Section::Routes && (words.size()==2 || (originalStyle && words.size()==3))) {
+                int width=0;
+                if (words.size()==3 && !padsInteger(words[2],1,10000,width)) fail(QStringLiteral("路由信号默认线宽无效。"));
                 flush();
                 signal=words[1]; identifier(signal,40);
                 continue;
@@ -178,13 +196,15 @@ struct Reader {
                 }
                 component(tag,types.value(words[1]),words[1]);
             } else if (section==Section::Routes && !signal.isEmpty()) {
-                if (words.size()!=2) fail(QStringLiteral("只接受端点对，不接受附带物理布线的记录。"));
+                if (words.size()!=2 && !(originalStyle && words.size()==3 && (words[2]=="R" || words[2]=="P" || words[2]=="0")))
+                    fail(QStringLiteral("端点对或路由类别无效。带点列时请明确选用 PADS 原式。"));
                 const auto a=endpoint(tag), b=endpoint(words[1]);
                 if (a==b) fail(QStringLiteral("两个端点相同。"));
                 for (const auto& pin : {a,b}) if (!seen.contains(pin)) {
                     if (seen.size()+assigned.size()>=20000) fail(QStringLiteral("网表节点超限。"));
                     seen.insert(pin); pins.append(pin);
                 }
+                if (originalStyle) routePoints();
             } else fail(QStringLiteral("未识别的 PADS 网表记录。"));
         }
         if (section!=Section::End) fail(QStringLiteral("缺少 *END* 或 PADS 必需段。"));
@@ -210,6 +230,7 @@ struct Reader {
             .arg(format).arg(parts.size()).arg(names.size()).arg(assigned.size());
         if (!table.isEmpty()) text+=QStringLiteral(" 封装映射命中 %1 个元件。").arg(hits);
         if (originalStyle && format==QStringLiteral("SCHEMA")) text+=QStringLiteral(" 无名网编号 %1 个，忽略非空保留字段 %2 行。").arg(generated).arg(ignored);
+        if (routes) text+=QStringLiteral(" 校验 %1 组路由点列，仅输出引脚关系。").arg(routes);
         return {output,text,{}};
     }
 };
@@ -218,7 +239,8 @@ StudioOutput dialectToNet(const QByteArray& bytes,NetSource source,const QHash<Q
     try {
         Reader reader(translations);
         reader.load(bytes);
-        if (source==NetSource::Pads) {
+        if (source==NetSource::Pads || source==NetSource::Pads2Net) {
+            reader.originalStyle=source==NetSource::Pads2Net;
             reader.pads();
             return reader.finish(QStringLiteral("PADS"));
         }

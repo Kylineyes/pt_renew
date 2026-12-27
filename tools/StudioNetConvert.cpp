@@ -6,7 +6,7 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc,argv);
     const auto args=app.arguments();
     const auto usage=[] {
-        QTextStream(stderr) << QStringLiteral("用法：pt-net-convert 输入.net 新文件.edf，或 pt-net-convert 来源 新文件.net [--from edif|schema|pads|schema-2net] [--trans 表.txt]\n");
+        QTextStream(stderr) << QStringLiteral("用法：pt-net-convert 输入.net 新文件.edf，或 pt-net-convert 来源 新文件.net [--from edif|schema|pads|schema-2net|pads-2net] [--trans 表.txt]\n");
         return 2;
     };
     if (args.size()<3 || args.size()%2==0) return usage();
@@ -22,6 +22,7 @@ int main(int argc, char** argv) {
             if (name=="schema") format=pt::NetSource::Schema;
             else if (name=="schema-2net") format=pt::NetSource::Schema2Net;
             else if (name=="pads") format=pt::NetSource::Pads;
+            else if (name=="pads-2net") format=pt::NetSource::Pads2Net;
             else if (name!="edif") return usage();
         } else return usage();
     }

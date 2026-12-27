@@ -151,7 +151,7 @@ void StudioDialog::exportProject() {
     form->addRow(utilities);
     auto* dialect=new QComboBox(&dialog);
     dialect->setObjectName(QStringLiteral("netDialect"));
-    dialect->addItems({QStringLiteral("EDIF"),QStringLiteral("SCHEMA"),QStringLiteral("PADS"),QStringLiteral("SCHEMA 原式")});
+    dialect->addItems({QStringLiteral("EDIF"),QStringLiteral("SCHEMA"),QStringLiteral("PADS"),QStringLiteral("SCHEMA 原式"),QStringLiteral("PADS 原式")});
     auto* translate=new QCheckBox(QStringLiteral("另选 TRANS.TXT 映射封装（区分大小写）"),&dialog);
     translate->setObjectName(QStringLiteral("translateFootprint"));
     auto* netOptions=new QHBoxLayout;
@@ -167,12 +167,15 @@ void StudioDialog::exportProject() {
     connect(dialect,&QComboBox::currentTextChanged,&dialog,[&](const QString& name) {
         convert->setText(name+QStringLiteral(" 转 NET…"));
         conversion->setVisible(dialect->currentIndex()==int(NetSource::Schema2Net));
-        if (conversion->isVisible()) conversion->setText(QStringLiteral("原式模式会忽略三个保留行、为无名网编号。仅用于已核对的 SCHEMA 格式。"));
+        if (dialect->currentIndex()==int(NetSource::Pads2Net)) {
+            conversion->setText(QStringLiteral("逐对核对路由点至 T31，只转换引脚关系，不生成物理走线。"));
+            conversion->show();
+        } else if (conversion->isVisible()) conversion->setText(QStringLiteral("原式模式会忽略三个保留行、为无名网编号。仅用于已核对的 SCHEMA 格式。"));
     });
     connect(translate,&QCheckBox::toggled,conversion,&QWidget::hide);
     connect(convert,&QPushButton::clicked,&dialog,[&] {
         const auto format=static_cast<NetSource>(dialect->currentIndex());
-        const auto filter=format==NetSource::Pads ? QStringLiteral("PADS-PCB 网表段 (*.asc);;所有文件 (*)")
+        const auto filter=(format==NetSource::Pads || format==NetSource::Pads2Net) ? QStringLiteral("PADS-PCB 网表段 (*.asc);;所有文件 (*)")
             : format!=NetSource::Edif ? QStringLiteral("SCHEMA (*.net *.txt);;所有文件 (*)") : QStringLiteral("EDIF (*.edf *.edif)");
         QFile file(QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开源网表"),{},filter));
         if (file.fileName().isEmpty()) return;
