@@ -180,15 +180,38 @@ class PlotEditor final : public QDialog {
         } else if (kind==PlotKind::Arc) {
             form->addWidget(new QLabel(QStringLiteral("修改起点会整体平移圆弧，保留半径和象限。")),3,0,1,3);
         }
+        const auto matches=canvas->plot.matchingOperations(index);
+        auto* batch=new QCheckBox(QStringLiteral("仅换光圈：全部 %1 个同极性 D%2 %3")
+            .arg(matches.size()).arg(op.aperture).arg(kind==PlotKind::Flash ? QStringLiteral("闪光") : QStringLiteral("描线（含弧）")),&detail);
+        batch->setObjectName(QStringLiteral("editMatching"));
+        batch->setVisible(!adding);
+        batch->setEnabled(matches.size()>1 && tool->count()>1);
+        form->addWidget(batch,4,0,1,3);
         auto* error=new QLabel(&detail);
-        form->addWidget(error,4,0,1,3);
+        form->addWidget(error,5,0,1,3);
         auto* ok=new QPushButton(QStringLiteral("应用到副本"),&detail);
         ok->setObjectName(QStringLiteral("editApply"));
-        form->addWidget(ok,5,1);
+        form->addWidget(ok,6,1);
         auto* cancel=new QPushButton(QStringLiteral("取消"),&detail);
-        form->addWidget(cancel,5,2);
+        form->addWidget(cancel,6,2);
+        const auto updateBatch=[&] {
+            const bool single=!batch->isChecked();
+            for (auto* fieldBox : {x,y,endX,endY}) if (fieldBox) fieldBox->setEnabled(single);
+            clear->setEnabled(single);
+            ok->setEnabled(single || tool->currentData().toInt()!=op.aperture);
+            error->setText(single ? QString() : QStringLiteral("整批只更换 D 码，不应用坐标或极性修改。"));
+        };
+        connect(batch,&QCheckBox::toggled,&detail,updateBatch);
+        connect(tool,&QComboBox::currentIndexChanged,&detail,updateBatch);
         connect(cancel,&QPushButton::clicked,&detail,&QDialog::reject);
         connect(ok,&QPushButton::clicked,&detail,[&] {
+            if (batch->isChecked()) {
+                auto next=operations();
+                for (int n : matches) next[n].aperture=tool->currentData().toInt();
+                if (apply(next,index)) detail.accept();
+                else error->setText(status->text());
+                return;
+            }
             auto draft=op;
             draft.aperture=tool->currentData().toInt();
             draft.dark=!clear->isChecked();

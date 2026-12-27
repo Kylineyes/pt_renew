@@ -151,6 +151,18 @@ GerberPlot GerberPlot::parse(const QByteArray& bytes) {
     return plot;
 }
 
+QList<int> GerberPlot::matchingOperations(int index) const {
+    QList<int> matches;
+    if (index<0 || index>=operations.size()) return matches;
+    const auto& reference=operations[index];
+    for (int n=0; n<operations.size(); ++n) {
+        const auto& op=operations[n];
+        if (op.aperture==reference.aperture && op.dark==reference.dark
+            && (op.kind==PlotKind::Flash)==(reference.kind==PlotKind::Flash)) matches.append(n);
+    }
+    return matches;
+}
+
 bool PlotOperation::operator==(const PlotOperation& o) const {
     return aperture==o.aperture && dark==o.dark && kind==o.kind && x==o.x && y==o.y
         && endX==o.endX && endY==o.endY && i==o.i && j==o.j;
