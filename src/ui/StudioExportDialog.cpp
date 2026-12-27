@@ -26,6 +26,9 @@ void convertPads(QWidget* parent) {
     dialog.resize(570,260);
     auto* form=new QFormLayout(&dialog);
     form->addRow(new QLabel(QStringLiteral("仅接受明确标注 MILS 的 *LINES* 子集与单独的 DAT 层对照。\n只读检查，不导入网络，不切换当前项目。")));
+    auto* originalStyle=new QCheckBox(QStringLiteral("PADS2PCB 原式：按原点和对象偏移，保留 FT 第七字段"),&dialog);
+    originalStyle->setObjectName(QStringLiteral("padsOriginalStyle"));
+    form->addRow(originalStyle);
     auto* status=new QLabel(&dialog);
     status->setWordWrap(true);
     status->setTextFormat(Qt::PlainText);
@@ -38,6 +41,10 @@ void convertPads(QWidget* parent) {
     form->addRow(load,save);
     form->addRow(status);
     StudioOutput result;
+    QObject::connect(originalStyle,&QCheckBox::toggled,&dialog,[&] {
+        result={}; save->setEnabled(false);
+        status->setText(QStringLiteral("模式已改变，请重新选择输入文件与层对照。"));
+    });
     QObject::connect(load,&QPushButton::clicked,&dialog,[&] {
         const auto asc=QFileDialog::getOpenFileName(&dialog,QStringLiteral("打开 PADS 线图"),{},QStringLiteral("PADS-PCB (*.asc)"));
         if (asc.isEmpty()) return;
@@ -45,7 +52,7 @@ void convertPads(QWidget* parent) {
         save->setEnabled(false);
         const auto dat=QFileDialog::getOpenFileName(&dialog,QStringLiteral("选择源层与目标层对照"),{},QStringLiteral("层对照 (*.dat)"));
         if (dat.isEmpty()) { status->setText(QStringLiteral("未选择层对照，未生成 PCB。")); return; }
-        result=readPadsBoard(asc,dat);
+        result=readPadsBoard(asc,dat,originalStyle->isChecked());
         status->setText(QFileInfo(asc).fileName()+QStringLiteral(" / ")+QFileInfo(dat).fileName()+'\n'
             +(result.error.isEmpty() ? result.summary : result.error));
         save->setEnabled(result.error.isEmpty());

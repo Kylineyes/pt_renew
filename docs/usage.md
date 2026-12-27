@@ -199,6 +199,8 @@ Gerber 采用 RS-274X 正片子集，分层另存 `.gbr`。支持 1–6 信号�
 - ASC 为可打印 ASCII，最多 4 MiB，显式 `!PADS-POWERPCB-V3.5-MILS!` 一类整数 mil 头、`*LINES*` 段、`*END*` 结束。对象行 `名称 BOARD或LINES 0 0 子段数 0`，子段 `OPEN或CLOSED 点数 线宽 源层`，每个点一行 `X Y`。闭合图形只支持 3–128 个顶点的简单轮廓，允许末尾重复首点，最多输出 20000 条线。未知段、圆弧、特殊铜区、文字、非零偏移、小数或其它单位整份拒绝。
 - DAT 最多 16 KiB，每行 `0至30源层号 目标层名`。例如 `20 BoardLayer`、`1 TopLayer`、`2 BottomLayer`。BOARD 只允许一个闭合框，必须指向 BoardLayer；LINES 允许 TopLayer、MidLayer1–4、BottomLayer、TopOverlay 或 BottomOverlay。未映射、重复源层或未知目标拒绝。要求显式提供对照，不使用安装目录默认值。仅验证[合成输入子集](reference/board/reverse-architecture.md#net-dialects)。
 
+勾选“PADS2PCB 原式”或加 `--pads2pcb`：允许 `*LINES*` 前有 `*PCB*` 和 `ORIGIN X Y`。对象头的第三、四词为 X/Y 偏移，与全局原点一同加到每个坐标。原式 CLOSED 必须重复首点；LINES 中可用 `CIRCLE 2 线宽 层` 加两个点表示水平／竖直直径或正方形对角，两点换算后各坐标必须为偶数且直径大于线宽。输出整圆 FA 的掩码 15，普通 FT 增加原式末词 1，并补足 `ENDPCB`。原式附加词未解释，不能据此判定电气连通。切换模式须重检。对照范围见[原转换器隔离实测](reference/board/reverse-architecture.md#translator-reference)。
+
 ### 2NET 风格封装映射
 
 从 EDIF 生成 NET 时可勾选“另选 TRANS.TXT 映射封装名”，选好 EDIF 后再选映射表。命令行用 `pt-net-convert 输入.edf 新文件.net --trans 映射表.txt`。默认关闭，不搜索安装目录。表用 ASCII，每行一对 `源名,目标封装`；首个段名前为通用段，专用段名分别为 `EDIF`、`SCHEMA`、`PADS`，每段至多一次。可有末尾 DOS EOF。上限 256 KiB、8192 个换行符。重复段、段内重复源名及通用段与当前段同名均拒绝，不猜优先级。
