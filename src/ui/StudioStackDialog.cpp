@@ -107,7 +107,7 @@ void StudioDialog::planeStack() {
         bridges->addWidget(field);
     }
     form->addRow(bridges);
-    auto* note = new QLabel(QStringLiteral("仅用于矩形板内层复核。金色标识连接孔及热桥，黑色为避空或钻孔。\n定义独立于 PCB，不改原始平面标志，不计入六层飞线、自动布线和 DRC。"),&dialog);
+    auto* note = new QLabel(QStringLiteral("仅用于矩形板内层复核。金色标识连接孔及热桥，黑色为避空或钻孔。\n定义独立于 PCB，不改原始标志及六层飞线。“记住并返回”后参与全板 DRC。"),&dialog);
     form->addRow(note);
     auto* layers = new QComboBox(&dialog);
     layers->setObjectName(QStringLiteral("stackLayer"));
@@ -142,6 +142,8 @@ void StudioDialog::planeStack() {
     auto* calculate = button("stackCalculate",QStringLiteral("计算平面"));
     auto* save = button("stackSave",QStringLiteral("另存定义…"));
     auto* apply = button("stackApply",QStringLiteral("记住并返回"));
+    auto* forget = button("stackForget",QStringLiteral("解除本板定义"));
+    forget->setEnabled(!m_stackProfile.isEmpty());
     auto* cancel = button("stackCancel",QStringLiteral("取消"));
     form->addRow(actions);
     auto* units = new QComboBox(&dialog);
@@ -266,6 +268,12 @@ void StudioDialog::planeStack() {
         if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".ptplanes");
         const auto error = writeNewFile(path,QStringLiteral("ptplanes"),approved);
         info->setText(error.isEmpty() ? QStringLiteral("平面定义已另存。") : error);
+    });
+    connect(forget,&QPushButton::clicked,&dialog,[&] {
+        if (!current()) { dialog.reject(); return; }
+        m_stackProfile.clear();
+        m_status->setText(QStringLiteral("已解除本板内平面定义，磁盘文件未改变。"));
+        dialog.reject();
     });
     connect(apply,&QPushButton::clicked,&dialog,&QDialog::accept);
     connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);

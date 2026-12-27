@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.56 [全板规则检查](docs/topics/connectivity.md#全板设计规则检查)、[旧板元件直接编辑](docs/topics/editing.md#受检旧板元件编辑)，其余见[操作指南](docs/usage.md)。余旧格式、原版及生产对照。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
+[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.56.1 [全板和内平面联检](docs/topics/connectivity.md#全板设计规则检查)、[旧板元件直接编辑](docs/topics/editing.md#受检旧板元件编辑)，其余见[操作指南](docs/usage.md)。余旧格式、原版及生产对照。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
 
 <a id="plan"></a>
 

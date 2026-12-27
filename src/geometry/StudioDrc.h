@@ -6,6 +6,7 @@ namespace pt {
 struct DrcRules {
     int width = 8, drill = 12, annulus = 5, edge = 10, wall = 10;
     SpacingRules clearance;
+    QByteArray planeProfile;
 };
 struct DrcFinding {
     bool unresolved;
