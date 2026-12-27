@@ -80,32 +80,44 @@ QByteArray boundedRead(const QString& path,int limit) {
     return data;
 }
 }
-StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping) {
+StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bool originalStyle) {
     try {
         const auto map=layerTable(mapping);
         Lines source(asc,QStringLiteral("ASC"),maxSource);
         static const QRegularExpression header(QStringLiteral(R"(^!PADS-(?:POWERPCB|PCB)-V[0-9]+(?:\.[0-9]+)*-MILS!(?: .*)?$)"));
         if (!header.match(QString::fromLatin1(source.next())).hasMatch()) source.fail(QStringLiteral("需要明确的 PADS MILS 文件头。"));
-        const auto section=source.next();
-        if (section!="*LINES*" && !section.startsWith("*LINES* ")) source.fail(QStringLiteral("仅支持 *LINES* 几何段。"));
+        const auto xy=[&](const QByteArray& x,const QByteArray& y) {
+            return QPoint(source.number(x,-1000000,1000000),source.number(y,-1000000,1000000));
+        };
+        auto section=source.next();
+        QPoint origin;
+        if (originalStyle && (section=="*PCB*" || section.startsWith("*PCB* "))) {
+            const auto fields=source.next().split(' ');
+            if (fields.size()!=3 || fields[0]!="ORIGIN") source.fail(QStringLiteral("PCB 参数段只接受一行 ORIGIN X Y。"));
+            origin=xy(fields[1],fields[2]);
+            section=source.next();
+        }
+        if (section!="*LINES*" && !section.startsWith("*LINES* ")) source.fail(QStringLiteral("需要 *LINES* 几何段。"));
         QByteArray bytes="PCB FILE 4\r\n";
         QSet<int> used;
-        int segments=0,loops=0;
+        int segments=0,loops=0,circles=0;
         for (;;) {
             const auto line=source.next();
             if (line=="*END*") break;
             if (line.isEmpty()) source.fail(QStringLiteral("缺少 *END*。"));
             const auto object=line.split(' ');
             if (object.size()!=6 || object[0].startsWith('*') || (object[1]!="BOARD" && object[1]!="LINES")
-                || object[2]!="0" || object[3]!="0" || object[5]!="0")
-                source.fail(QStringLiteral("只接受零偏移、无附带文字的 BOARD 或 LINES 对象。"));
+                || (!originalStyle && (object[2]!="0" || object[3]!="0")) || object[5]!="0")
+                source.fail(QStringLiteral("需要无附带文字的 BOARD 或 LINES 对象，非零偏移请选原式。"));
+            const auto offset=origin+xy(object[2],object[3]);
             const bool board=object[1]=="BOARD";
             const int pieces=source.number(object[4],1,1024);
             for (int piece=0; piece<pieces; ++piece) {
                 const auto row=source.next().split(' ');
-                if (row.size()!=4 || (row[0]!="OPEN" && row[0]!="CLOSED")) source.fail(QStringLiteral("只支持 OPEN 和 CLOSED 四字段子段。"));
+                const bool circle=originalStyle && row.first()=="CIRCLE";
+                if (row.size()!=4 || (row[0]!="OPEN" && row[0]!="CLOSED" && !circle)) source.fail(QStringLiteral("未知图形子段或参数不完整。"));
                 const bool closed=row[0]=="CLOSED";
-                const int count=source.number(row[1],closed ? 3 : 2,closed ? 129 : 20001);
+                const int count=source.number(row[1],closed ? 3 : 2,circle ? 2 : closed ? 129 : 20001);
                 const int width=source.number(row[2],1,10000);
                 const int level=source.number(row[3],0,30);
                 const int layer=map.value(level);
@@ -117,9 +129,25 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping) {
                 for (int n=0; n<count; ++n) {
                     const auto point=source.next().split(' ');
                     if (point.size()!=2) source.fail(QStringLiteral("仅接受两坐标的直线顶点，拒绝圆弧和附加属性。"));
-                    points.append(QPoint(source.number(point[0],-1000000,1000000),source.number(point[1],-1000000,1000000)));
+                    const auto p=xy(point[0],point[1])+offset;
+                    if (qAbs(p.x())>1000000 || qAbs(p.y())>1000000) source.fail(QStringLiteral("应用偏移后顶点越界。"));
+                    points.append(p);
+                }
+                if (circle) {
+                    const auto a=points[0], b=points[1], delta=b-a;
+                    const int dx=qAbs(delta.x()),dy=qAbs(delta.y());
+                    const int diameter=qMax(dx,dy);
+                    if (!diameter || (dx && dy && dx!=dy) || diameter<=width
+                        || a.x()%2 || a.y()%2 || b.x()%2 || b.y()%2)
+                        source.fail(QStringLiteral("整圆需要轴向直径或正方形对角点，偏移后坐标须为偶数，直径须大于线宽。"));
+                    const auto center=(a+b)/2;
+                    if (++circles+segments>20000) source.fail(QStringLiteral("图元数量超限。"));
+                    bytes+="FA\r\n"+QByteArray::number(center.x())+' '+QByteArray::number(center.y())+' '
+                        +QByteArray::number(diameter/2)+" 15 "+QByteArray::number(width)+' '+QByteArray::number(layer)+"\r\n";
+                    continue;
                 }
                 if (closed) {
+                    if (originalStyle && points.first()!=points.last()) source.fail(QStringLiteral("原式 CLOSED 必须显式重复首点。"));
                     if (points.first()==points.last()) points.removeLast();
                     const auto why=checkLoop(points);
                     if (!why.isEmpty()) source.fail(why);
@@ -127,24 +155,28 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping) {
                 }
                 for (int i=1; i<points.size(); ++i) {
                     const auto a=points[i-1], b=points[i];
-                    if (a==b || ++segments>20000) source.fail(QStringLiteral("零长线或线段超过 20000 条。"));
+                    if (a==b || ++segments+circles>20000) source.fail(QStringLiteral("零长线或图元超过 20000 个。"));
                     bytes+="FT\r\n"+QByteArray::number(a.x())+' '+QByteArray::number(a.y())+' '+QByteArray::number(b.x())+' '
-                        +QByteArray::number(b.y())+' '+QByteArray::number(width)+' '+QByteArray::number(layer)+"\r\n";
+                        +QByteArray::number(b.y())+' '+QByteArray::number(width)+' '+QByteArray::number(layer)+(originalStyle ? " 1\r\n" : "\r\n");
                 }
             }
         }
-        if (!segments || !source.next().isEmpty()) source.fail(QStringLiteral("无几何图元或结束后仍有记录。"));
+        if ((!segments && !circles) || !source.next().isEmpty()) source.fail(QStringLiteral("无几何图元或结束后仍有记录。"));
         bytes+="ENDPCB\r\n";
         const auto check=LegacyPcbReader::parse(bytes);
-        if (!check.succeeded() || check.document->tracks.size()!=segments) source.fail(QStringLiteral("输出重读失败。"));
+        if (!check.succeeded() || check.document->tracks.size()!=segments || check.document->arcs.size()!=circles)
+            source.fail(QStringLiteral("输出重读失败。"));
         QStringList layers;
         for (auto it=map.cbegin(); it!=map.cend(); ++it) if (used.contains(it.key())) layers.append(QStringLiteral("%1→%2").arg(it.key()).arg(it.value()));
-        return {bytes,QStringLiteral("PCB FILE 4：%1 条线段，板框 %2 个。源层→目标层：%3。仅几何，未导入网络。")
-            .arg(segments).arg(loops).arg(layers.join(QStringLiteral("、"))),{}};
+        auto summary=QStringLiteral("PCB FILE 4：%1 条线段，板框 %2 个。源层→目标层：%3。仅几何，未导入网络。")
+            .arg(segments).arg(loops).arg(layers.join(QStringLiteral("、")));
+        if (originalStyle) summary+=QStringLiteral(" 原点 (%1,%2)，整圆 %3 个，保留 FT 附加词，补写 ENDPCB。")
+            .arg(origin.x()).arg(origin.y()).arg(circles);
+        return {bytes,summary,{}};
     } catch (const QString& reason) { return {{},{},reason}; }
 }
-StudioOutput readPadsBoard(const QString& asc,const QString& mapping) {
-    try { return convertPadsBoard(boundedRead(asc,maxSource),boundedRead(mapping,maxTable)); }
+StudioOutput readPadsBoard(const QString& asc,const QString& mapping,bool originalStyle) {
+    try { return convertPadsBoard(boundedRead(asc,maxSource),boundedRead(mapping,maxTable),originalStyle); }
     catch (const QString& reason) { return {{},{},reason}; }
 }
 }

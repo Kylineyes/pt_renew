@@ -233,6 +233,19 @@ private slots:
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
     }
 
+    void originalPadsGeometry() {
+        const QByteArray asc="!PADS-POWERPCB-V3.5-MILS!\n*PCB*\nORIGIN -20 100\n*LINES*\nL LINES 10 -32 2 0\n"
+            "OPEN 2 12 2\n5 0\n20 100\nCIRCLE 2 8 2\n-20 20\n20 -20\n*END*\n";
+        const QByteArray dat="2 BottomLayer\n";
+        const auto out=pt::convertPadsBoard(asc,dat,true);
+        QVERIFY2(out.error.isEmpty(),qPrintable(out.error));
+        QCOMPARE(out.bytes,QByteArray("PCB FILE 4\r\nFT\r\n-5 68 10 168 12 6 1\r\nFA\r\n-10 68 20 15 8 6\r\nENDPCB\r\n"));
+        QVERIFY(!pt::convertPadsBoard(asc,dat).error.isEmpty());
+        for (const auto& row : {"-20 19","-20 18","-20 -20 45","20 -20"})
+            QVERIFY(!pt::convertPadsBoard(QByteArray(asc).replace("\n-20 20\n",QByteArray("\n")+row+"\n"),dat,true).error.isEmpty());
+        QVERIFY(!pt::convertPadsBoard(QByteArray(asc).replace("10 -32","10 1000000"),dat,true).error.isEmpty());
+        QVERIFY(!pt::convertPadsBoard(QByteArray(asc).replace("ORIGIN","UNKNOWN"),dat,true).error.isEmpty());
+    }
     void padsDrawingImport() {
         const QByteArray asc="!PADS-POWERPCB-V3.5-MILS!\n*LINES*\n*REMARK* header\nB BOARD 0 0 1 0\n"
             "CLOSED 4 8 21\n-100 0\n300 0\n300 600\n-100 600\nA LINES 0 0 1 0\nOPEN 2 15 4\n30 120\n50 240\n*END*\n";
