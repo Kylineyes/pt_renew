@@ -1062,6 +1062,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     cleanup->setObjectName(QStringLiteral("studioCleanRoutes"));
     wireLayout->addWidget(cleanup);
     connect(cleanup, &QPushButton::clicked, this, &StudioDialog::cleanRoutes);
+    auto* finish=new QPushButton(QStringLiteral("分轮优化…"),wireBar);
+    finish->setObjectName(QStringLiteral("studioFinishRoutes"));
+    connect(finish,&QPushButton::clicked,this,&StudioDialog::optimizeRoutes);
+    wireLayout->addWidget(finish);
     auto* prune = new QPushButton(QStringLiteral("网络整理…"),wireBar);
     prune->setObjectName(QStringLiteral("studioPruneNet"));
     connect(prune,&QPushButton::clicked,this,&StudioDialog::pruneNetwork);

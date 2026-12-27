@@ -197,6 +197,7 @@ public:
     QString backupTo(const QString& directory, QString* backupPath) const;
 
 private:
+    friend class RouteOptimization;
     struct Change {
         StudioDocument before, after;
         quint64 beforeState = 0, afterState = 0;

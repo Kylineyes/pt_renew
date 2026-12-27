@@ -48,6 +48,7 @@ private:
     void externalPlane(QRectF area);
     int m_planeGrid = 100, m_planeWidth = 20;
     void inspectHighlight(bool previewRemoval);
+    void optimizeRoutes();
     void pruneNetwork();
     void cleanRoutes();
     void autoRoute(bool reroute = false);
