@@ -1,4 +1,5 @@
 #include "geometry/StudioGerberView.h"
+#include <QLineF>
 #include <QRegularExpression>
 #include <cmath>
 #include <optional>
@@ -13,12 +14,14 @@ GerberPlot GerberPlot::parse(const QByteArray& bytes) {
     };
     if (bytes.size() > maxBytes || bytes.count('\n') > 120000) return fail(QStringLiteral("文件超过 4 MiB 或 12 万行。"));
     static const QRegularExpression toolPattern(QStringLiteral(R"(^%ADD([1-9][0-9]{1,2})([CRO]),([0-9]{1,4}(?:\.[0-9]{1,6})?)(?:X([0-9]{1,4}(?:\.[0-9]{1,6})?))?\*%$)"));
-    static const QRegularExpression codePattern(QStringLiteral(R"(^D([1-9][0-9]{1,2})\*$)"));
+    static const QRegularExpression formatPattern(QStringLiteral(R"(^%FS([LT])([AI])X([1-4])([1-6])Y\3\4\*%$)"));
+    static const QRegularExpression codePattern(QStringLiteral(R"(^(?:G54)?D([1-9][0-9]{1,2})\*$)"));
     static const QRegularExpression pointPattern(QStringLiteral(R"(^X(-?[0-9]{1,10})Y(-?[0-9]{1,10})(?:I(-?[0-9]{1,10})J(-?[0-9]{1,10}))?D0([123])\*$)"));
     GerberPlot plot;
     bool format = false, started = false, dark = true, end = false, circular = false, multi = false;
     int code = 0;
     double unit = 0;
+    qint64 rawX = 0, rawY = 0, divisor = 1;
     std::optional<QPointF> position;
     for (auto row : bytes.split('\n')) {
         ++line;
@@ -28,7 +31,13 @@ GerberPlot GerberPlot::parse(const QByteArray& bytes) {
         for (const auto ch : row) if (ch < 32 || ch > 126) return fail(QStringLiteral("仅支持可打印 ASCII。"));
         if (row.startsWith("G04 ") && row.endsWith('*') && row.count('*') == 1) continue;
         if (!format) {
-            if (row != "%FSLAX46Y46*%") return fail(QStringLiteral("仅支持明确声明的绝对坐标 4.6、前导零省略格式。"));
+            const auto fs=formatPattern.match(QString::fromLatin1(row));
+            if (!fs.hasMatch()) return fail(QStringLiteral("需要明确声明的 FS 格式：前导或后导抑零、绝对或增量，双轴相同的 1–4 位整数及 1–6 位小数。"));
+            plot.trailing=fs.captured(1)==QStringLiteral("T");
+            plot.incremental=fs.captured(2)==QStringLiteral("I");
+            plot.integerDigits=fs.captured(3).toInt();
+            plot.fractionalDigits=fs.captured(4).toInt();
+            for (int i=0; i<plot.fractionalDigits; ++i) divisor*=10;
             format = true;
             continue;
         }
@@ -69,10 +78,25 @@ GerberPlot GerberPlot::parse(const QByteArray& bytes) {
         }
         const auto cmd = pointPattern.match(text);
         if (!cmd.hasMatch() || !code) return fail(QStringLiteral("未知命令、缺少光圈或坐标不完整。"));
-        const auto number = [&](int i) { return cmd.captured(i).toLongLong() * unit / 1000000.0; };
-        const QPointF to(number(1),number(2));
+        qint64 coordinates[4]={};
+        const int digits=plot.integerDigits+plot.fractionalDigits;
+        for (int i=0; i<4 && cmd.hasCaptured(i+1); ++i) {
+            const auto field=cmd.capturedView(i+1);
+            const int length=int(field.size())-(field.startsWith('-') ? 1 : 0);
+            if (length>digits) return fail(QStringLiteral("坐标位数超过 FS 声明。"));
+            coordinates[i]=field.toLongLong();
+            if (plot.trailing) for (int j=length; j<digits; ++j) coordinates[i]*=10;
+        }
+        // 增量只作用于终点。I/J 在两种模式下均相对于本次起点。
+        rawX=coordinates[0]+(plot.incremental ? rawX : 0);
+        rawY=coordinates[1]+(plot.incremental ? rawY : 0);
+        if (qAbs(rawX)>=10000*divisor || qAbs(rawY)>=10000*divisor)
+            return fail(QStringLiteral("累计坐标超出四位整数范围。"));
+        const auto mm=[&](qint64 n) { return double(n)*unit/double(divisor); };
+        const QPointF to(mm(rawX),mm(rawY));
         const int operation = cmd.captured(5).toInt();
         if (cmd.hasCaptured(3) != (operation == 1 && circular)) return fail(QStringLiteral("圆心参数与绘制方式不符。"));
+        if (operation!=1 && position) plot.lightOff+=QLineF(*position,to).length();
         if (operation == 2) { position = to; continue; }
         if (plot.marks.size() >= 30000) return fail(QStringLiteral("图元超过 30000 个。"));
         auto& tool = plot.tools[code];
@@ -89,15 +113,19 @@ GerberPlot GerberPlot::parse(const QByteArray& bytes) {
         } else {
             if (!position || tool.shape != 'C' || *position == to) return fail(QStringLiteral("仅支持有起点、非零长的圆光圈描线。"));
             QPainterPath centerline(*position);
-            if (!circular) { centerline.lineTo(to); ++tool.lines; }
-            else {
-                const QPointF offset(number(3),number(4));
+            if (!circular) {
+                plot.lightOn+=QLineF(*position,to).length();
+                centerline.lineTo(to);
+                ++tool.lines;
+            } else {
+                const QPointF offset(mm(coordinates[2]),mm(coordinates[3]));
                 const auto center = *position + offset;
                 const double radius = std::hypot(offset.x(),offset.y());
                 if (!radius || (offset.x() && offset.y()) || (to-center-QPointF(offset.y(),-offset.x())).manhattanLength() > 1e-7)
                     return fail(QStringLiteral("仅支持逆时针整象限圆弧。"));
                 const auto angle = std::atan2(offset.y(),-offset.x())*180/std::acos(-1.0);
                 centerline.arcTo(center.x()-radius,center.y()-radius,2*radius,2*radius,angle,-90);
+                plot.lightOn+=radius*std::acos(-1.0)/2;
                 ++tool.arcs;
             }
             QPainterPathStroker stroker;
