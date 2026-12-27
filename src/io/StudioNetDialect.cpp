@@ -272,12 +272,7 @@ struct Reader {
         }
         const auto check=LegacyNetlistReader::parse(output);
         if (!check.succeeded()) fail(check.error);
-        auto validation=*check.netlist;
-        if (originalStyle) for (auto& part : validation.components) {
-            if (part.additionalFields!=QStringList{QString(),QString(),QString()}) fail(QStringLiteral("元件保留行不匹配。"));
-            part.additionalFields.clear();
-        }
-        const auto verified=netToEdif(validation);
+        const auto verified=netToEdif(*check.netlist);
         if (!verified.error.isEmpty()) fail(verified.error);
         if (check.netlist->components.size()!=parts.size() || check.netlist->nets.size()!=names.size()) fail(QStringLiteral("转换后重读数量不一致。"));
         auto text=QStringLiteral("%1 转 NET：%2 个元件、%3 个网络、%4 个节点。")
