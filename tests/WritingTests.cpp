@@ -56,6 +56,37 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void silkFillKeepsCornerPairing() {
+        const QList<QPair<QByteArray,QByteArray>> cases{
+            {"-50 -10 +0100 20","-60 -30 +0100 40"}, {"+0100 -10 -50 20","+0100 -30 -60 40"},
+            {"-50 20 +0100 -10","-60 40 +0100 -30"}, {"+0100 20 -50 -10","+0100 40 -60 -30"}
+        };
+        const pt::PrimitiveId id{pt::PrimitiveKind::Fill,0};
+        for (const auto& pair : cases) {
+            const auto head=QByteArray("PCB FILE 4\r\nFF\n");
+            const auto tail=QByteArray("  08\r\nFF\n-10 -10 10 10 1\nFS\n20 20 40 0 2 7\nA\nENDPCB\r\n\x1a");
+            const auto input=pt::LegacyPcbReader::parse(head+pair.first+tail);
+            QVERIFY2(input.succeeded(),qPrintable(input.error));
+            pt::BoardEditSession s; s.reset(input.document);
+            const auto revision=s.revision();
+            QVERIFY(!s.silkEditable({pt::PrimitiveKind::Fill,1},revision));
+            for (auto invalid : {QRectF(0,0,0,50),QRectF(0,0,-1,90),QRectF(0.125,0,20,30),QRectF(999999,0,2,1)})
+                QVERIFY(!s.changeSilkFill(id,revision,invalid));
+            QVERIFY(s.changeSilkFill(id,revision,{-60,-30,160,70}));
+            QVERIFY(!s.changeSilkFill(id,revision,{1,2,3,4}));
+            auto text=s.document()->texts.first(); text.value="B";
+            QVERIFY(s.changeSilkText({pt::PrimitiveKind::Text,0},s.revision(),text));
+            QVERIFY(s.undo());
+            QTemporaryDir dir; QVERIFY(dir.isValid());
+            const auto out=pt::LegacyPcbWriter::saveSilkCopy(dir.filePath("fill.pcb"),s,s.revision());
+            QVERIFY2(out.succeeded(),qPrintable(out.error));
+            QCOMPARE(out.bytes,head+pair.second+tail);
+            QVERIFY(s.undo()); QCOMPARE(s.document()->fills.first().rectangle,QRectF(-50,-10,150,30));
+            QVERIFY(s.redo()); QVERIFY(s.redo());
+            QCOMPARE(s.document()->texts.first().value,QStringLiteral("B"));
+        }
+    }
+
     void isolatedViaPatch() {
         const QByteArray bytes="PCB FILE 4\r\nFV\n+0000  000\t080 030\r\nFV\r\n500 0 80 30\nENDPCB\r\n\x1a";
         const auto input=pt::LegacyPcbReader::parse(bytes);

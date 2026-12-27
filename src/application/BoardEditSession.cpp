@@ -142,6 +142,10 @@ bool BoardEditSession::silkEditable(PrimitiveId id,quint64 revision) const {
     if (!m_current || revision!=m_revision || m_silkEdits!=m_position || !m_identitiesValid
         || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
         || m_original->sourceBytes.size()>2*1024*1024 || id.index<0) return false;
+    if (id.kind==PrimitiveKind::Fill && id.index<m_current->fills.size()) {
+        const auto& fill=m_current->fills.at(id.index);
+        return fill.source.component<0 && fill.source.line>0 && (fill.layer==7 || fill.layer==8) && fill.rectangle.isValid();
+    }
     if (id.kind==PrimitiveKind::Arc && id.index<m_current->arcs.size()) {
         const auto& arc=m_current->arcs[id.index];
         return arc.source.component<0 && arc.source.line>0 && (arc.layer==7 || arc.layer==8)
@@ -156,6 +160,12 @@ bool BoardEditSession::silkEditable(PrimitiveId id,quint64 revision) const {
 }
 
 namespace {
+bool sameSilk(const Fill& a,const Fill& b) {
+    return a.rectangle.x()==b.rectangle.x() && a.rectangle.y()==b.rectangle.y()
+        && a.rectangle.width()==b.rectangle.width() && a.rectangle.height()==b.rectangle.height()
+        && a.layer==b.layer && a.source.line==b.source.line && a.source.component==b.source.component
+        && a.source.byteOffset==b.source.byteOffset;
+}
 bool sameSilk(const Arc& a,const Arc& b) {
     return a.center.x()==b.center.x() && a.center.y()==b.center.y() && a.radius==b.radius && a.width==b.width
         && a.layer==b.layer && a.quadrants==b.quadrants && a.source.line==b.source.line
@@ -167,6 +177,19 @@ bool sameSilk(const BoardText& a,const BoardText& b) {
         && a.source.line==b.source.line && a.source.component==b.source.component && a.source.byteOffset==b.source.byteOffset;
 }
 }
+bool BoardEditSession::changeSilkFill(PrimitiveId id,quint64 revision,QRectF rectangle,QString* error) {
+    const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
+    if (id.kind!=PrimitiveKind::Fill || !silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印填充。"));
+    if (!rectangle.isValid() || !coordinate(rectangle.left()) || !coordinate(rectangle.top())
+        || !coordinate(rectangle.right()) || !coordinate(rectangle.bottom()))
+        return fail(QStringLiteral("矩形最小坐标须小于最大坐标，四边均须为 ±1000000 mil 内的整数。"));
+    const auto& old=m_current->fills.at(id.index);
+    auto after=old;
+    after.rectangle=rectangle;
+    if (sameSilk(old,after)) return fail(QStringLiteral("填充没有变化。"));
+    return record(FillEdit{id.index,old,after},error);
+}
+
 bool BoardEditSession::changeSilkArc(PrimitiveId id,quint64 revision,const Arc& arc,QString* error) {
     const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
     if (id.kind!=PrimitiveKind::Arc || !silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印圆弧。"));
@@ -694,7 +717,8 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     if (m_padEdits) return false;
     const auto* silk=std::get_if<SilkEdit>(&entry);
     const auto* arc=std::get_if<ArcEdit>(&entry);
-    if (silk || arc) {
+    const auto* fill=std::get_if<FillEdit>(&entry);
+    if (silk || arc || fill) {
         if (m_silkEdits!=m_position) return false;
         auto next=std::make_shared<BoardDocument>(*m_current);
         const auto replay=[&](auto& items,const auto& step) {
@@ -702,7 +726,7 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
             items[step.index]=forward ? step.after : step.before;
             return true;
         };
-        if (silk ? !replay(next->texts,*silk) : !replay(next->arcs,*arc)) return false;
+        if (silk ? !replay(next->texts,*silk) : arc ? !replay(next->arcs,*arc) : !replay(next->fills,*fill)) return false;
         const auto checked=LegacyPcbWriter::prepareFields(*m_original,*next,LegacyPcbWriter::Fields::Silk);
         if (!checked.succeeded()) { if (error) *error=checked.error; return false; }
         if (forward) ++m_silkEdits; else --m_silkEdits;

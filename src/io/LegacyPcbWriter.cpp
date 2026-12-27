@@ -523,7 +523,7 @@ BoardWriteResult LegacyPcbWriter::prepareFields(const BoardDocument& original,co
         || !current.sourceContext.isEmpty() || raw!=current.sourceBytes || original.sha256!=current.sha256
         || current.byteSize!=raw.size() || original.byteSize!=raw.size() || current.filePath!=original.filePath
         || current.recordCounts!=original.recordCounts || original.texts.size()!=current.texts.size() || original.arcs.size()!=current.arcs.size()
-        || original.pads.size()!=current.pads.size() || original.tracks.size()!=current.tracks.size()
+        || original.fills.size()!=current.fills.size() || original.pads.size()!=current.pads.size() || original.tracks.size()!=current.tracks.size()
         || (category!=Fields::Width && !sameList(original.tracks,current.tracks,true))
         || !sameNetlist(original.embeddedNetlist,current.embeddedNetlist,true))
         return fail(QStringLiteral("图元编辑的来源、记录计数或网表改变。"));
@@ -584,6 +584,16 @@ BoardWriteResult LegacyPcbWriter::prepareFields(const BoardDocument& original,co
         if (const auto reason=clearanceRestriction(original,changed,PrimitiveKind::Pad); !reason.isEmpty()) return fail(QStringLiteral("原板：")+reason);
         if (const auto reason=clearanceRestriction(current,changed,PrimitiveKind::Pad); !reason.isEmpty()) return fail(QStringLiteral("目标：")+reason);
     }
+    for (qsizetype n=0; n<current.fills.size(); ++n) {
+        const auto& a=original.fills[n];
+        const auto& b=current.fills[n];
+        if (same(a,b,true)) continue;
+        const auto& box=b.rectangle;
+        if (category!=Fields::Silk || a.source.component>=0 || !sameSource(a.source,b.source,true) || a.layer!=b.layer
+            || (a.layer!=7 && a.layer!=8) || !box.isValid() || !coordinate(box.left()) || !coordinate(box.right())
+            || !coordinate(box.top()) || !coordinate(box.bottom())) return fail(QStringLiteral("不支持的自由丝印填充修改。"));
+        changes.insert(a.source.line,Patch{"FF",{int(box.left()),int(box.top()),int(box.right()),int(box.bottom())},{},{}});
+    }
     for (qsizetype n=0; n<current.arcs.size(); ++n) {
         const auto& a=original.arcs[n];
         const auto& b=current.arcs[n];
@@ -619,7 +629,19 @@ BoardWriteResult LegacyPcbWriter::prepareFields(const BoardDocument& original,co
         const auto fieldEnd=raw.indexOf('\n',cursor);
         if (cursor<=it->beginOffset || fieldEnd<cursor || fieldEnd>=it->endOffset)
             return fail(QStringLiteral("自由图元记录不完整。"));
-        for (int value : change->values) {
+        auto values=change->values;
+        if (change->tag=="FF") {
+            // 读取器将矩形归一化，原记录的两个轴可能分别逆序。
+            auto probe=cursor;
+            std::array<int,4> corners;
+            for (auto& point : corners) {
+                bool ok=false;
+                point=nextField(raw,probe,fieldEnd).toInt(&ok);
+                if (!ok) return fail(QStringLiteral("原填充角点不完整。"));
+            }
+            for (int axis : {0,1}) if (corners[axis]>corners[axis+2]) values.swapItemsAt(axis,axis+2);
+        }
+        for (int value : std::as_const(values)) {
             const auto field=nextField(raw,cursor,fieldEnd);
             bool ok=false;
             const int old=field.toInt(&ok);

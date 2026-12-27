@@ -73,7 +73,7 @@ private:
     bool componentPadsVisible() const;
     void editTrackWidth(PrimitiveId id);
     void editFreePad(PrimitiveId id,bool moveOnly);
-    void editSilk(PrimitiveId id);
+    void editSilk(PrimitiveId id,bool moveOnly=false);
     void editFocusedComponent();
     void findNetTarget(bool jump);
     void highlightConnection();

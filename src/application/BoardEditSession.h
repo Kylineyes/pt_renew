@@ -39,6 +39,7 @@ public:
     bool hasSilkEdits() const { return m_silkEdits!=0; }
     bool silkEditable(PrimitiveId id, quint64 revision) const;
     bool changeSilkText(PrimitiveId id, quint64 revision, const BoardText& value, QString* error=nullptr);
+    bool changeSilkFill(PrimitiveId id,quint64 revision,QRectF rectangle,QString* error=nullptr);
     bool changeSilkArc(PrimitiveId id, quint64 revision, const Arc& value, QString* error=nullptr);
     bool componentNetworkMatches(const Netlist* active, bool forRedo = false) const;
     // 未经预检直接发起的元件事务不授予磁盘写出权限。
@@ -133,7 +134,11 @@ private:
         Via before,after;
     };
     size_t m_viaEdits=0;
-    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition, SilkEdit, ArcEdit, PadEdit, WidthEdit, ViaEdit>;
+    struct FillEdit {
+        qsizetype index;
+        Fill before,after;
+    };
+    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition, SilkEdit, ArcEdit, FillEdit, PadEdit, WidthEdit, ViaEdit>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     enum class HistoryAction { Commit, Undo, Redo };

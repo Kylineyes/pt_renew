@@ -742,10 +742,10 @@ void MainWindow::executeCommand(const QString& id) {
         editFreePad(*selection,id.startsWith("move."));
         return;
     }
-    if (id==QStringLiteral("edit.string") || id==QStringLiteral("edit.arc")) {
+    if (id==QStringLiteral("edit.string") || id==QStringLiteral("edit.arc") || id==QStringLiteral("edit.fill") || id==QStringLiteral("move.fill")) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !selection || !isCurrent(before)
             || m_canvas->selection()!=selection || QApplication::activeModalWidget() || !m_actions.value(id)->isEnabled()) return;
-        editSilk(*selection);
+        editSilk(*selection,id==QStringLiteral("move.fill"));
         return;
     }
     if (id == QStringLiteral("move.component") || id == QStringLiteral("edit.component")) {
@@ -1166,6 +1166,10 @@ void MainWindow::updateEditingActions() {
     const bool silk=!m_loading && !placing && selected && !m_libraryBrowser->isActiveWindow()
         && !m_canvas->measurementMode() && m_canvas->document()==m_editSession.document().get()
         && m_editSession.silkEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(),*selected));
+    for (const auto& id : {"edit.fill","move.fill"}) {
+        m_actions.value(QString::fromLatin1(id))->setEnabled(silk && selected->kind==PrimitiveKind::Fill);
+        if (generation!=m_editActionsGeneration) return;
+    }
     m_actions.value(QStringLiteral("edit.string"))->setEnabled(silk && selected->kind==PrimitiveKind::Text);
     if (generation!=m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("edit.arc"))->setEnabled(silk && selected->kind==PrimitiveKind::Arc);
