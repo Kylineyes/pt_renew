@@ -56,6 +56,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_position = 0; m_savedPosition = 0; ++m_revision;
     m_componentMoves = 0;
     m_silkEdits=0;
+    m_padEdits=0;
     m_componentTurns = {};
     m_nextTrackSequence = 1;
     m_identitiesValid = m_original != nullptr;
@@ -73,6 +74,29 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     auto current = m_original ? std::make_shared<BoardDocument>(*m_original) : nullptr;
     if (current) current->workingRevision = m_revision;
     m_current = std::move(current);
+}
+
+bool BoardEditSession::padEditable(PrimitiveId id,quint64 revision) const {
+    if (!m_current || revision!=m_revision || m_padEdits!=m_position || !m_identitiesValid
+        || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
+        || m_original->sourceBytes.size()>2*1024*1024 || m_current->embeddedNetlist || m_current->primitiveCount()>512
+        || id.kind!=PrimitiveKind::Pad || id.index<0 || id.index>=m_current->pads.size()) return false;
+    const auto& pad=m_current->pads[id.index];
+    return pad.source.component<0 && pad.source.line>0 && pad.planeFlags==1 && pad.width<=1000 && pad.height<=1000
+        && (pad.shape==2 || (pad.shape==1 && pad.width==pad.height))
+        && ((pad.layer==13 && pad.drill>0 && qMin(pad.width,pad.height)-pad.drill>=10)
+            || ((pad.layer==1 || pad.layer==6) && !pad.drill));
+}
+bool BoardEditSession::changeFreePad(PrimitiveId id,quint64 revision,QPoint center,int width,int height,QString* error) {
+    const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
+    if (!padEditable(id,revision)) return fail(QStringLiteral("仅支持独立历史中的常规自由焊盘。"));
+    const auto& old=m_current->pads[id.index];
+    if (!coordinate(center.x()) || !coordinate(center.y()) || width<1 || width>1000 || height<1 || height>1000
+        || (old.shape==1 && width!=height)) return fail(QStringLiteral("请指定有效坐标及 1–1000 mil 的尺寸，圆盘必须等宽高。"));
+    if (old.drill && qMin(width,height)-old.drill<10) return fail(QStringLiteral("通孔每侧孔环至少 5 mil。"));
+    if (old.center==center && old.width==width && old.height==height) return fail(QStringLiteral("焊盘没有变化。"));
+    auto pad=old; pad.center=center; pad.width=width; pad.height=height;
+    return record(PadEdit{id.index,old,pad},error);
 }
 
 bool BoardEditSession::silkEditable(PrimitiveId id,quint64 revision) const {
@@ -129,7 +153,7 @@ bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const Boar
 }
 
 bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
-    return revision == m_revision && m_current && !hasSilkEdits() && m_identitiesValid && m_original->sourceContext.isEmpty()
+    return revision == m_revision && m_current && !hasSilkEdits() && !hasPadEdits() && m_identitiesValid && m_original->sourceContext.isEmpty()
         && id.kind == PrimitiveKind::Track && id.index >= 0 && id.index < m_current->tracks.size()
         && m_current->tracks[id.index].source.component < 0;
 }
@@ -576,6 +600,24 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     if (!m_current) return false;
     const bool forward = action != HistoryAction::Undo;
     const auto* component = std::get_if<ComponentMove>(&entry);
+    if (const auto* pad=std::get_if<PadEdit>(&entry)) {
+        if (m_padEdits!=m_position || pad->index<0 || pad->index>=m_current->pads.size()) return false;
+        const auto& expected=forward ? pad->before : pad->after;
+        const auto& actual=m_current->pads[pad->index];
+        if (actual.source.line!=expected.source.line || actual.center!=expected.center || actual.width!=expected.width
+            || actual.height!=expected.height || actual.name!=expected.name || actual.layer!=expected.layer
+            || actual.drill!=expected.drill || actual.shape!=expected.shape || actual.planeFlags!=expected.planeFlags
+            || actual.source.component!=expected.source.component || actual.source.byteOffset!=expected.source.byteOffset) return false;
+        auto next=std::make_shared<BoardDocument>(*m_current);
+        next->pads[pad->index]=forward ? pad->after : pad->before;
+        const auto checked=LegacyPcbWriter::prepareFields(*m_original,*next,true);
+        if (!checked.succeeded()) { if (error) *error=checked.error; return false; }
+        if (forward) ++m_padEdits; else --m_padEdits;
+        next->workingRevision=++m_revision;
+        m_current=std::move(next);
+        return true;
+    }
+    if (m_padEdits) return false;
     const auto* silk=std::get_if<SilkEdit>(&entry);
     const auto* arc=std::get_if<ArcEdit>(&entry);
     if (silk || arc) {
@@ -587,7 +629,7 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
             return true;
         };
         if (silk ? !replay(next->texts,*silk) : !replay(next->arcs,*arc)) return false;
-        const auto checked=LegacyPcbWriter::prepareSilk(*m_original,*next);
+        const auto checked=LegacyPcbWriter::prepareFields(*m_original,*next,false);
         if (!checked.succeeded()) { if (error) *error=checked.error; return false; }
         if (forward) ++m_silkEdits; else --m_silkEdits;
         next->workingRevision=++m_revision;

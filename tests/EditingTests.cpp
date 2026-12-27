@@ -992,6 +992,51 @@ private slots:
         expected.replace("100 300 100 15 8", "100 300 240 5 22");
         QCOMPARE(result.bytes,expected);
     }
+    void isolatedFreePadCopy() {
+        const QByteArray input="PCB FILE 4\r\nFP\n0100  200 080 80 1 030 1 13\r\nA\nFP\n300 200 60 50 2 0 1 6\nB\n"
+            "FT\n100 400 500 400 12 1\nFS\n0 0 50 0 4 7\nFP\nENDPCB\n\x1a";
+        const auto parsed=pt::LegacyPcbReader::parse(input);
+        QVERIFY2(parsed.succeeded(),qPrintable(parsed.error));
+        const pt::PrimitiveId a{pt::PrimitiveKind::Pad,0},b{pt::PrimitiveKind::Pad,1};
+        pt::BoardEditSession session; session.reset(parsed.document);
+        const auto rev=session.revision();
+        QVERIFY(session.padEditable(a,rev));
+        QVERIFY(!session.changeFreePad(a,rev,{100,190},38,38));
+        QVERIFY(!session.changeFreePad(a,rev,{100,190},50,51));
+        QVERIFY(!session.changeFreePad(a,rev,{221,200},80,80));
+        QVERIFY(!session.changeFreePad(a,rev,{100,345},80,80));
+        QVERIFY(!session.changeFreePad(a,rev,{100,200},80,80));
+        QVERIFY(session.changeFreePad(a,rev,{100,334},100,100));
+        QVERIFY(!session.changeFreePad(b,rev,{900,400},50,60));
+        QVERIFY(session.changeFreePad(b,session.revision(),{900,400},50,60));
+        QVERIFY(!session.silkEditable({pt::PrimitiveKind::Text,0},session.revision()));
+        QVERIFY(!session.deleteTrack({pt::PrimitiveKind::Track,0},session.revision()));
+        QVERIFY(!pt::LegacyPcbWriter::prepare(*session.original(),*session.document()).succeeded());
+        QTemporaryDir dir;
+        const auto path=dir.filePath("new.pcb");
+        QVERIFY(!pt::LegacyPcbWriter::savePadCopy(path,session,rev).succeeded());
+        const auto result=pt::LegacyPcbWriter::savePadCopy(path,session,session.revision());
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        auto expected=input;
+        expected.replace("0100  200 080 80","0100  334 100 100");
+        expected.replace("300 200 60 50","900 400 50 60");
+        QCOMPARE(result.bytes,expected);
+        QVERIFY(!pt::LegacyPcbWriter::savePadCopy(path,session,session.revision()).succeeded());
+        session.markSaved(); QVERIFY(session.undo());
+        QVERIFY(!session.changeFreePad(b,session.revision(),{100,334},50,60));
+        QVERIFY(session.redo() && !session.dirty());
+        QVERIFY(session.undo() && session.undo() && !session.hasPadEdits());
+        const QList<QByteArray> invalid={QByteArray(input).replace("030 1 13","030 2 13"),
+            QByteArray(input).replace("300 200 60 50","120 200 60 50"),QByteArray(input).replace("12 1\n","12 1 1\n"),
+            QByteArray(input).replace("080 80 1","080 80 4"),QByteArray(input).replace("ENDPCB","FV\n750 300 80 30\nENDPCB"),
+            QByteArray(input).replace("ENDPCB","FT\n100 200 300 300 8 11\nENDPCB")};
+        for (const auto& bytes : invalid) {
+            const auto read=pt::LegacyPcbReader::parse(bytes);
+            QVERIFY(read.succeeded()); session.reset(read.document);
+            QVERIFY(!session.changeFreePad(a,session.revision(),{200,600},90,90));
+            QVERIFY(!session.dirty());
+        }
+    }
     void publishOnlyCheckedComponentHistory() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
