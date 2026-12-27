@@ -275,6 +275,19 @@ private slots:
             QVERIFY2(!rejected.error.isEmpty() && rejected.bytes.isEmpty(),bytes.constData());
         }
     }
+    void originalSchemaStyle() {
+        const QByteArray src="[\nR\nR10\nA1\n20K\nZ\nY\n]\n[\nR\nR2\n\n5K\n\n\n]\n(\nR10-1\nR2-1\n)\n(\nR2-2\n)\n";
+        auto convert=[](const QByteArray& data) { return pt::importNet(data,{},pt::NetSource::Schema2Net); };
+        const auto result=convert(src);
+        QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+        QCOMPARE(result.bytes,QByteArray("[\r\nR2\r\nR\r\n5K\r\n\r\n\r\n\r\n]\r\n[\r\nR10\r\nR\r\n20K\r\n\r\n\r\n\r\n]\r\n(\r\nN1\r\nR10-1\r\nR2-1\r\n)\r\n(\r\nN2\r\nR2-2\r\n)\r\n"));
+        QVERIFY(result.summary.contains("3 行") && result.summary.contains("编号 2"));
+        QVERIFY(!pt::importNet(src,{},pt::NetSource::Schema).error.isEmpty());
+        QVERIFY(!convert(QByteArray(src).replace("R2-2", "N1\nR2-2")).error.isEmpty());
+        QVERIFY(!convert(QByteArray(src).replace("R10-1", "N1\nR10-1")).error.isEmpty());
+        QVERIFY(!convert(QByteArray(src).replace("A1", "]")).error.isEmpty());
+        QVERIFY(!convert(QByteArray(src).replace("R10-1", "Q10-1")).error.isEmpty());
+    }
     void schemaNetlistImport() {
         const QByteArray input="[\nCHIP\nU1\n\nGate A\n\n\n]\n[\nRES\nR1\n\n10K\n\n\n]\n(\nU1-5\n$G-1\nR1-A\n)\n";
         const auto convert=[](const QByteArray& bytes) {

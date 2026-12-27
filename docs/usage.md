@@ -182,6 +182,8 @@ Gerber 采用 RS-274X 正片子集，分层另存 `.gbr`。支持 1–6 信号�
 
 [静态核对的 SCHEMA 子集](reference/board/reverse-architecture.md#net-dialects)按八行描述每个元件：`[`、元件名、位号、空行、描述、空行、空行、`]`，元件名作为默认封装。随后是以单行 `(` 和 `)` 围住的网络；每组一个网名和至少一个 `位号-引脚`，可先列引脚。形如 `$G-1` 的词按网名处理。只接受可打印 ASCII、LF 或 CRLF 和可选尾部 DOS EOF。未知附加行、重复或未声明位号、同脚重复或跨网等整份拒绝。8 MiB、最多 4096 件、8192 网、20000 节点。仅校验合成输入，不保证所有旧版变体。
 
+另选“SCHEMA 原式”或 `pt-net-convert 来源.net 新文件.net --from schema-2net [--trans 表.txt]` 可按[原 2NET 合成对照](reference/board/reverse-architecture.md#translator-reference)转换。此模式**不保留**元件第 4、6、7 行的附加内容，显示非空忽略行数；仅在确认来源时使用。按位号前缀和末尾数字位数、字节排序，每件备注后写三行空白。无名组从 `N1` 连续编号，与显式网名冲突时整份拒绝，不合并。默认 SCHEMA 严格模式仍拒绝非空保留行和无名组。
+
 ### PADS 网表段转 NET
 
 “工程输出 → 转 NET 来源”选择 PADS，点“PADS 转 NET…”，或 `pt-net-convert 源文件.asc 新文件.net --from pads [--trans 表.txt]`。只处理[明确的网表段](reference/board/reverse-architecture.md#net-dialects)，不会将走线转为铜。输入限制同 SCHEMA，按 `*PARTTYPE*`、`*PART*`、`*ROUTE*`、`*END*` 排列，允许首行 `!PADS-…!` 与 `*REMARK*` 注释。类型行为 `类型 单封装 类别 0 0 0`，元件行为 `位号 类型 X Y 角度 标志 N或M 0 0 0 0`。位置和姿态不进入网表。类型名作为注释，封装名可按通用段和 PADS 段映射。

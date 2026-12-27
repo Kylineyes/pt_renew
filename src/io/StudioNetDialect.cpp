@@ -2,6 +2,7 @@
 #include "io/DosText.h"
 #include "io/LegacyNetlistReader.h"
 #include <QSet>
+#include <algorithm>
 
 namespace pt {
 namespace {
@@ -11,7 +12,28 @@ struct Reader {
     qsizetype pos=0;
     QByteArray output;
     QSet<QByteArray> parts,names,assigned;
-    int hits=0;
+    int hits=0,generated=0,ignored=0;
+    bool originalStyle=false;
+    QList<std::pair<QByteArray,QByteArray>> declarations;
+    static bool refLess(const QByteArray& a,const QByteArray& b) {
+        const auto prefix=[](const QByteArray& id) {
+            auto p=id.size();
+            while (p>0 && id[p-1]>='0' && id[p-1]<='9') --p;
+            return p;
+        };
+        const auto i=prefix(a), j=prefix(b);
+        const auto order=a.left(i).compare(b.left(j));
+        if (order) return order<0;
+        if (a.size()-i!=b.size()-j) return a.size()-i<b.size()-j;
+        return a<b;
+    }
+    void optionalLine() {
+        const auto extra=take();
+        if (extra.isEmpty()) return;
+        if (!originalStyle || (extra.size()==1 && QByteArray("[](){}").contains(extra)))
+            fail(QStringLiteral("非空附加字段或错位的分隔符。"));
+        ++ignored;
+    }
     explicit Reader(const QHash<QString,QString>& entries) : table(entries) {}
     [[noreturn]] void fail(const QString& reason) const {
         throw QStringLiteral("源网表第 %1 行：%2").arg(qMax<qsizetype>(1,pos)).arg(reason);
@@ -49,7 +71,9 @@ struct Reader {
         auto footprint=package;
         const auto found=table.constFind(QString::fromLatin1(package));
         if (found!=table.cend()) { footprint=found.value().toLatin1(); ++hits; }
-        output+="[\r\n"+id+"\r\n"+footprint+"\r\n"+comment+"\r\n]\r\n";
+        const auto record="[\r\n"+id+"\r\n"+footprint+"\r\n"+comment+"\r\n";
+        if (originalStyle) declarations.append(std::make_pair(id,record+"\r\n\r\n\r\n]\r\n"));
+        else output+=record+"]\r\n";
     }
     void network(const QByteArray& name,const QList<QByteArray>& pins) {
         identifier(name,40);
@@ -69,10 +93,10 @@ struct Reader {
             const auto part=take(); identifier(part,10);
             const auto id=take();
             if (id.contains('-') || id.startsWith('$')) fail(QStringLiteral("位号含 SCHEMA 节点分隔符。"));
-            expect({});
+            optionalLine();
             const auto comment=take();
             if (comment.size()>32) fail(QStringLiteral("元件描述超过 32 字节。"));
-            expect({}); expect({}); expect("]");
+            optionalLine(); optionalLine(); expect("]");
             component(id,part,comment);
         }
         while (pos<lines.size()) {
@@ -93,6 +117,7 @@ struct Reader {
                     pins.append(token);
                 }
             }
+            if (name.isEmpty() && originalStyle) name='N'+QByteArray::number(++generated);
             network(name,pins);
         }
     }
@@ -165,14 +190,26 @@ struct Reader {
         if (section!=Section::End) fail(QStringLiteral("缺少 *END* 或 PADS 必需段。"));
     }
     StudioOutput finish(const QString& format) {
+        if (originalStyle) {
+            std::sort(declarations.begin(),declarations.end(),[](const auto& a,const auto& b) { return refLess(a.first,b.first); });
+            QByteArray header;
+            for (const auto& declaration : std::as_const(declarations)) header+=declaration.second;
+            output.prepend(header);
+        }
         const auto check=LegacyNetlistReader::parse(output);
         if (!check.succeeded()) fail(check.error);
-        const auto verified=netToEdif(*check.netlist);
+        auto validation=*check.netlist;
+        if (originalStyle) for (auto& part : validation.components) {
+            if (part.additionalFields!=QStringList{QString(),QString(),QString()}) fail(QStringLiteral("元件保留行不匹配。"));
+            part.additionalFields.clear();
+        }
+        const auto verified=netToEdif(validation);
         if (!verified.error.isEmpty()) fail(verified.error);
         if (check.netlist->components.size()!=parts.size() || check.netlist->nets.size()!=names.size()) fail(QStringLiteral("转换后重读数量不一致。"));
         auto text=QStringLiteral("%1 转 NET：%2 个元件、%3 个网络、%4 个节点。")
             .arg(format).arg(parts.size()).arg(names.size()).arg(assigned.size());
         if (!table.isEmpty()) text+=QStringLiteral(" 封装映射命中 %1 个元件。").arg(hits);
+        if (originalStyle && format==QStringLiteral("SCHEMA")) text+=QStringLiteral(" 无名网编号 %1 个，忽略非空保留字段 %2 行。").arg(generated).arg(ignored);
         return {output,text,{}};
     }
 };
@@ -185,7 +222,8 @@ StudioOutput dialectToNet(const QByteArray& bytes,NetSource source,const QHash<Q
             reader.pads();
             return reader.finish(QStringLiteral("PADS"));
         }
-        if (source!=NetSource::Schema) return {{},{},QStringLiteral("未指定支持的旧网表类型。")};
+        reader.originalStyle=source==NetSource::Schema2Net;
+        if (!reader.originalStyle && source!=NetSource::Schema) return {{},{},QStringLiteral("未指定支持的旧网表类型。")};
         reader.schema();
         return reader.finish(QStringLiteral("SCHEMA"));
     } catch (const QString& error) { return {{},{},error}; }
