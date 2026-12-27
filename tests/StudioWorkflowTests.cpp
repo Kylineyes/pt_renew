@@ -254,6 +254,22 @@ private slots:
             "21 TopLayer\n4 BottomLayer","21 BoardLayer\n4 GroundLayer"};
         for (const auto& map : maps) QVERIFY(pt::convertPadsBoard(asc,map).bytes.isEmpty());
     }
+    void padsRoutedNetlist() {
+        const QByteArray src="*PARTTYPE*\nR10K RES R 0 0 0\n*PART*\nR2 R10K 0 0 0 0 N 0 0 0 0\nR1 R10K 50 100 0 0 N 0 0 0 0\n"
+            "*ROUTE*\n*SIGNAL* A 12\nR2.1 R1.1 R\n0 0 T1 12\n50 0\n50 100 T31\nR1.1 R2.2 P\n50 100 T2\n80 90 T31\n*END*\n";
+        const auto convert=[](const QByteArray& data) { return pt::importNet(data,{},pt::NetSource::Pads2Net); };
+        const auto net=convert(src);
+        QVERIFY2(net.error.isEmpty(),qPrintable(net.error));
+        QCOMPARE(net.bytes,QByteArray("[\r\nR1\r\nRES\r\nR10K\r\n\r\n\r\n\r\n]\r\n[\r\nR2\r\nRES\r\nR10K\r\n\r\n\r\n\r\n]\r\n(\r\nA\r\nR2-1\r\nR1-1\r\nR2-2\r\n)\r\n"));
+        QVERIFY(!pt::importNet(src,{},pt::NetSource::Pads).error.isEmpty());
+        const auto extended=QByteArray(src).replace("0 0 T1 12\n50 0\n50 100 T31","0 0 1 12 0 T1\n50 0 1 12 0\n50 100 1 12 0 T31");
+        QCOMPARE(convert(extended).bytes,net.bytes);
+        const QList<QByteArray> invalid={QByteArray(src).replace("50 100 T31\n",""),QByteArray(src).replace("A 12","A 0"),
+            QByteArray(src).replace("R2.2 P","R2.2 UNKNOWN"),QByteArray(src).replace("T1 12","T31"),
+            QByteArray(src).replace("50 0\n","50 0 X\n"),QByteArray(src).replace("T31","T99"),
+            QByteArray(src).replace("80 90 T31","*SIGNAL* B"),QByteArray(extended).replace("12 0 T1","12 1 T1")};
+        for (const auto& data : invalid) QVERIFY2(convert(data).bytes.isEmpty(),data.constData());
+    }
     void padsNetlistImport() {
         const QByteArray input="!PADS-POWERPCB-V3.5-MILS!\n*PARTTYPE* ITEMS\nIC QFP U 0 0 0\n*PART* ITEMS\n"
             "*REMARK* example\nU1 IC 100 300 90 0 N 0 0 0 0\nU2 IC 0 -300 0 0 M 0 0 0 0\n"
