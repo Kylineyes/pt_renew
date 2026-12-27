@@ -316,6 +316,38 @@ private slots:
         QCOMPARE(s.document().encode(),bytes);
     }
 
+    void catalogPinChanges() {
+        auto p=record(13,3);
+        putWord(p,6,80); putWord(p,8,80); putWord(p,10,30); p[12]=1;
+        const auto first=p+stringRecord(4,"A");
+        putWord(p,2,300);
+        const auto original=first+track()+p+stringRecord(4,"B");
+        pt::CatalogItem item{"PAIR",3,original};
+        const auto preview=pt::catalogPreview(item);
+        QVERIFY(preview);
+        auto pin=preview->pads.last();
+        pin.name="a"; QVERIFY(!pt::changeCatalogPin(item,1,pin).isEmpty());
+        pin.name="A-2"; QVERIFY(!pt::changeCatalogPin(item,1,pin).isEmpty());
+        pin.name="P2"; pin.center={0,0}; QVERIFY(!pt::changeCatalogPin(item,1,pin).isEmpty());
+        pin.center={-32769,100}; QVERIFY(!pt::changeCatalogPin(item,1,pin).isEmpty());
+        pin.center={-300,100}; pin.drill=71; QVERIFY(!pt::changeCatalogPin(item,1,pin).isEmpty());
+        QCOMPARE(item.body,original);
+        pin.drill=0; pin.layer=6; pin.width=120; pin.shape=2;
+        QVERIFY(pt::changeCatalogPin(item,1,pin).isEmpty());
+        p[0]=6; p[12]=2; putWord(p,2,-300); putWord(p,4,100); putWord(p,6,120); putWord(p,10,0);
+        QCOMPARE(item.body,first+track()+p+stringRecord(4,"P2"));
+        pin.name="C"; pin.center={32767,-32768};
+        QVERIFY(pt::changeCatalogPin(item,-1,pin).isEmpty());
+        QCOMPARE(item.count,4);
+        QVERIFY(pt::changeCatalogPin(item,1,std::nullopt).isEmpty());
+        QCOMPARE(pt::catalogPreview(item)->pads.last().name,QStringLiteral("C"));
+        QVERIFY(pt::changeCatalogPin(item,1,std::nullopt).isEmpty());
+        QCOMPARE(item.body,first+track());
+        QVERIFY(!pt::changeCatalogPin(item,0,std::nullopt).isEmpty());
+        item.body[13]=1;
+        QVERIFY(!pt::changeCatalogPin(item,-1,pin).isEmpty());
+    }
+
     void mergeNamedFootprint() {
         const auto input=library({{0,"OLD",1,track()},{77,"OTHER",1,record(7,99)},
                                   {199,"CHOSEN",6,allPrimitives()+QByteArray(16,'x')}});

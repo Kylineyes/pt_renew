@@ -11,5 +11,7 @@ struct CatalogItem {
 QString mergeCatalog(QList<CatalogItem>& items, const QByteArray& source);
 QString mergeFootprint(QList<CatalogItem>& items, const FootprintLibrary& source, const QString& name);
 StudioOutput encodeCatalog(const QList<CatalogItem>& items);
+std::shared_ptr<const BoardDocument> catalogPreview(const CatalogItem& item);
+QString changeCatalogPin(CatalogItem& item,qsizetype index,const std::optional<Pad>& replacement);
 StudioOutput footprintFromBlock(const StudioDocument& board, QRectF area, const QString& name, bool autoNumber);
 }

@@ -88,6 +88,84 @@ StudioOutput encodeCatalog(const QList<CatalogItem>& items) {
     return {data,QStringLiteral("封装库共 %1 项。").arg(items.size()),{}};
 }
 
+std::shared_ptr<const BoardDocument> catalogPreview(const CatalogItem& item) {
+    const auto encoded=encodeCatalog({item});
+    if (!encoded.error.isEmpty()) return {};
+    const auto parsed=LegacyLibraryReader::parse(encoded.bytes);
+    if (!parsed.succeeded() || parsed.library->entries.size()!=1) return {};
+    return parsed.library->entries.first().preview;
+}
+
+QString changeCatalogPin(CatalogItem& item,qsizetype index,const std::optional<Pad>& replacement) {
+    const auto board=catalogPreview(item);
+    if (!board || index< -1 || index>=board->pads.size() || (index<0 && !replacement))
+        return QStringLiteral("封装或引脚序号无效。");
+    if (!replacement && board->pads.size()<=1) return QStringLiteral("至少保留一个引脚。");
+    if (!board->vias.isEmpty()) return QStringLiteral("含过孔的封装暂不编辑引脚。");
+    for (const auto& line : board->tracks) if (line.layer!=7 && line.layer!=8) return QStringLiteral("封装含非丝印走线。");
+    for (const auto& arc : board->arcs) if (arc.layer!=7 && arc.layer!=8) return QStringLiteral("封装含非丝印圆弧。");
+    for (const auto& fill : board->fills) if (fill.layer!=7 && fill.layer!=8) return QStringLiteral("封装含非丝印填充。");
+    for (const auto& text : board->texts) if (text.layer!=7 && text.layer!=8) return QStringLiteral("封装含非丝印文字。");
+    const auto valid=[](const Pad& p) {
+        return printable(p.name,13) && !p.name.contains('-') && p.planeFlags==0 && p.shape>=1 && p.shape<=4
+            && p.width>=2 && p.height>=2 && p.width<=400 && p.height<=400
+            && (p.layer==13 ? p.drill>=1 && p.drill<=qMin(p.width,p.height)-10 : (p.layer==1 || p.layer==6) && p.drill==0);
+    };
+    const auto coordinate=[](qreal v) { return v>=-32768 && v<=32767 && v==int(v); };
+    if (replacement && (!valid(*replacement) || !coordinate(replacement->center.x()) || !coordinate(replacement->center.y())))
+        return QStringLiteral("请输入合法引脚名、整数坐标和尺寸，通孔单侧孔环至少 5 mil，贴片无孔。");
+    QSet<QString> names;
+    if (replacement) names.insert(replacement->name.toUpper());
+    for (qsizetype i=0;i<board->pads.size();++i) {
+        const auto& p=board->pads.at(i);
+        if (!valid(p)) return QStringLiteral("原封装含不支持的引脚或平面标志。");
+        if (i==index) continue;
+        if (names.contains(p.name.toUpper())) return QStringLiteral("引脚名称重复：")+p.name;
+        names.insert(p.name.toUpper());
+        if (replacement && (p.layer==13 || replacement->layer==13 || p.layer==replacement->layer)
+            && qAbs(p.center.x()-replacement->center.x())*2<=p.width+replacement->width
+            && qAbs(p.center.y()-replacement->center.y())*2<=p.height+replacement->height)
+            return QStringLiteral("引脚外框触及其它引脚：")+p.name;
+    }
+    CatalogItem next=item;
+    int offset=int(item.body.size());
+    if (index>=0) {
+        // 预览只编码这一项，成员偏移以单项库数据区为基准，不能按引脚序号乘记录长。
+        offset=int(board->pads.at(index).source.byteOffset-LegacyLibraryReader::firstDataRecord*LegacyLibraryReader::recordSize);
+        if (offset<0 || offset+32>item.body.size() || item.body.at(offset+1)!=3 || item.body.at(offset+17)!=4)
+            return QStringLiteral("未找到引脚及名称续记录。");
+    }
+    if (!replacement) {
+        next.body.remove(offset,32);
+        --next.count;
+    } else {
+        const auto& p=*replacement;
+        if (index<0) { next.body.append(QByteArray(32,'\0')); ++next.count; }
+        auto& data=next.body;
+        data[offset]=char(p.layer); data[offset+1]=3;
+        word(data,offset+2,int(p.center.x())); word(data,offset+4,int(p.center.y()));
+        word(data,offset+6,p.width); word(data,offset+8,p.height); word(data,offset+10,p.drill);
+        data[offset+12]=char(p.shape);
+        if (index<0 || board->pads.at(index).name!=p.name) {
+            QByteArray label(16,'\0'); label[1]=4; label[2]=char(p.name.size());
+            label.replace(3,p.name.size(),p.name.toLatin1());
+            data.replace(offset+16,16,label);
+        }
+    }
+    if (next.body==item.body) return QStringLiteral("引脚没有变化。");
+    const auto check=catalogPreview(next);
+    if (!check || check->pads.size()!=board->pads.size()+next.count-item.count)
+        return QStringLiteral("修改后封装无法完整重读，或图元数量超限。");
+    if (replacement) {
+        const auto& pin=check->pads.at(index<0 ? check->pads.size()-1 : index);
+        if (pin.name!=replacement->name || pin.center!=replacement->center || pin.width!=replacement->width
+            || pin.height!=replacement->height || pin.drill!=replacement->drill || pin.shape!=replacement->shape
+            || pin.layer!=replacement->layer || pin.planeFlags!=0) return QStringLiteral("引脚参数与重读结果不一致。");
+    }
+    item=std::move(next);
+    return {};
+}
+
 StudioOutput footprintFromBlock(const StudioDocument& board, QRectF area, const QString& name, bool autoNumber) {
     if (!board.validate().isEmpty()) return reject(QStringLiteral("板图无效。"));
     const auto rows=board.blockRows(area,0);

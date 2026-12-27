@@ -9,6 +9,7 @@
 #include "io/LegacyPcbReader.h"
 #include <QSpinBox>
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -18,6 +19,112 @@
 #include <QPushButton>
 
 namespace pt {
+namespace {
+bool editCatalogPin(QWidget* parent,CatalogItem& item) {
+    const auto original=catalogPreview(item);
+    if (!original) return false;
+    QDialog dialog(parent);
+    dialog.setObjectName(QStringLiteral("catalogPinEditor"));
+    dialog.setWindowTitle(QStringLiteral("封装引脚 · ")+item.name);
+    auto* form=new QFormLayout(&dialog);
+    auto* choice=new QComboBox(&dialog);
+    choice->setObjectName(QStringLiteral("pinChoice"));
+    for (const auto& pin : original->pads) choice->addItem(QStringLiteral("%1 · (%2, %3)").arg(pin.name).arg(pin.center.x()).arg(pin.center.y()));
+    choice->addItem(QStringLiteral("新增引脚"));
+    form->addRow(QStringLiteral("原引脚"),choice);
+    auto* name=new QLineEdit(&dialog);
+    name->setObjectName(QStringLiteral("pinName"));
+    form->addRow(QStringLiteral("脚号"),name);
+    auto* layer=new QComboBox(&dialog);
+    layer->setObjectName(QStringLiteral("pinLayer"));
+    layer->addItem(QStringLiteral("多层通孔"),13);
+    layer->addItem(QStringLiteral("顶层贴片"),1);
+    layer->addItem(QStringLiteral("底层贴片"),6);
+    auto* shape=new QComboBox(&dialog);
+    shape->setObjectName(QStringLiteral("pinShape"));
+    shape->addItems({QStringLiteral("圆形／长圆"),QStringLiteral("矩形"),QStringLiteral("八角"),QStringLiteral("圆角矩形")});
+    form->addRow(QStringLiteral("层"),layer);
+    form->addRow(QStringLiteral("形状"),shape);
+    const auto spin=[&](const char* id,const QString& title,int lo,int hi) {
+        auto* field=new QSpinBox(&dialog);
+        field->setObjectName(QString::fromLatin1(id));
+        field->setRange(lo,hi);
+        form->addRow(title,field);
+        return field;
+    };
+    auto* x=spin("pinX",QStringLiteral("局部 X (mil)"),-32768,32767);
+    auto* y=spin("pinY",QStringLiteral("局部 Y (mil)"),-32768,32767);
+    auto* width=spin("pinWidth",QStringLiteral("宽 (mil)"),2,400);
+    auto* height=spin("pinHeight",QStringLiteral("高 (mil)"),2,400);
+    auto* drill=spin("pinDrill",QStringLiteral("孔径 (mil)"),0,399);
+    auto* drop=new QCheckBox(QStringLiteral("移除选中引脚及其脚号"),&dialog);
+    drop->setObjectName(QStringLiteral("pinRemove"));
+    form->addRow(drop);
+    auto* view=new BoardCanvas(&dialog);
+    view->setMinimumSize(500,210);
+    form->addRow(view);
+    auto* status=new QLabel(&dialog);
+    status->setObjectName(QStringLiteral("pinStatus"));
+    status->setTextFormat(Qt::PlainText);
+    status->setWordWrap(true);
+    status->setMinimumHeight(status->fontMetrics().lineSpacing()*2);
+    form->addRow(status);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);
+    ok->setObjectName(QStringLiteral("pinConfirm"));
+    ok->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    CatalogItem next;
+    bool loading=false;
+    const auto index=[&] { return choice->currentIndex()==original->pads.size() ? -1 : choice->currentIndex(); };
+    const auto update=[&] {
+        if (loading) return;
+        const bool remove=drop->isChecked();
+        for (auto* widget : QList<QWidget*>{name,layer,shape,x,y,width,height}) widget->setEnabled(!remove);
+        drill->setEnabled(!remove && layer->currentData().toInt()==13);
+        std::optional<Pad> pin;
+        if (!remove) pin=Pad{QPointF(x->value(),y->value()),width->value(),height->value(),shape->currentIndex()+1,
+            drill->isEnabled() ? drill->value() : 0,0,layer->currentData().toInt(),name->text()};
+        next=item;
+        const auto error=changeCatalogPin(next,index(),pin);
+        ok->setText(remove ? QStringLiteral("确认移除") : index()<0 ? QStringLiteral("确认新增") : QStringLiteral("确认修改"));
+        ok->setEnabled(error.isEmpty());
+        view->setDocument(error.isEmpty() ? catalogPreview(next) : original);
+        status->setText(error.isEmpty() ? QStringLiteral("预览为修改后的封装，仅更新库副本。请复核脚号、间距及网表对应关系。")
+                                       : error+QStringLiteral(" 当前显示原封装。"));
+    };
+    const auto load=[&] {
+        loading=true;
+        const auto p=index()<0 ? Pad{{},80,80,1,30,0,13,QString()} : original->pads.at(index());
+        drop->setChecked(false);
+        drop->setEnabled(index()>=0 && original->pads.size()>1);
+        name->setText(p.name); x->setValue(int(p.center.x())); y->setValue(int(p.center.y()));
+        width->setValue(p.width); height->setValue(p.height); drill->setValue(p.drill);
+        shape->setCurrentIndex(p.shape-1); layer->setCurrentIndex(layer->findData(p.layer));
+        loading=false;
+        update();
+    };
+    QObject::connect(choice,&QComboBox::currentIndexChanged,&dialog,load);
+    QObject::connect(name,&QLineEdit::textChanged,&dialog,update);
+    QObject::connect(shape,&QComboBox::currentIndexChanged,&dialog,update);
+    QObject::connect(layer,&QComboBox::currentIndexChanged,&dialog,[&] {
+        if (loading) return;
+        drill->setValue(layer->currentData().toInt()==13 ? 30 : 0);
+        update();
+    });
+    for (auto* field : {x,y,width,height,drill}) QObject::connect(field,&QSpinBox::valueChanged,&dialog,update);
+    QObject::connect(drop,&QCheckBox::toggled,&dialog,update);
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    load();
+    if (dialog.exec()!=QDialog::Accepted || !ok->isEnabled()) return false;
+    item=std::move(next);
+    return true;
+}
+}
+
 void StudioDialog::manageLibrary() {
     class Manager final : public QDialog {
     public:
@@ -57,6 +164,8 @@ void StudioDialog::manageLibrary() {
     auto* name=new QLineEdit(&dialog);
     name->setObjectName(QStringLiteral("catalogName"));
     bottom->addWidget(name);
+    auto* pins=button(bottom,"catalogPins",QStringLiteral("编辑引脚…"));
+    pins->setEnabled(false);
     auto* rename=button(bottom,"catalogRename",QStringLiteral("修改名称"));
     auto* remove=button(bottom,"catalogRemove",QStringLiteral("从副本移除"));
     form->addRow(bottom);
@@ -73,6 +182,7 @@ void StudioDialog::manageLibrary() {
         const bool valid = snapshot && row>=0 && row<items.size();
         name->setText(valid ? items.at(row).name : QString());
         canvas->setDocument(valid ? snapshot->entries.at(row).preview : nullptr);
+        pins->setEnabled(valid);
         rename->setEnabled(valid); remove->setEnabled(valid && items.size()>1);
     });
     const auto redraw=[&](int index) {
@@ -93,6 +203,12 @@ void StudioDialog::manageLibrary() {
         if (history.size()>=64) history.removeFirst();
         history.append(items); items=std::move(next); redraw(row);
     };
+    connect(pins,&QPushButton::clicked,&dialog,[&] {
+        const auto row=list->currentRow();
+        if (row<0 || row>=items.size()) return;
+        auto next=items;
+        if (editCatalogPin(&dialog,next[row])) change(std::move(next),row);
+    });
     connect(merge,&QPushButton::clicked,&dialog,[&] {
         const auto path=QFileDialog::getOpenFileName(&dialog,QStringLiteral("选择完整库"),{},QStringLiteral("封装库 (*.lib *.LIB)"));
         if (path.isEmpty()) return;
