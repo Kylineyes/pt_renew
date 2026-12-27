@@ -712,6 +712,50 @@ private slots:
         QVERIFY(table.encode().isEmpty());
     }
 
+    void sharedKeyQueue() {
+        pt::LegacyKeyTable table;
+        QVERIFY(table.update(-1,{"width","<F7>",{"<ESC>","<ESC>","C","T","4","0","<ENTER>","+"}}).isEmpty());
+        QVERIFY(table.update(-1,{"nested","<F8>",{"<F7>","<PGUP>"}}).isEmpty());
+        QVERIFY(table.update(-1,{"drc","<F9>",{"+","<ESC>","<ESC>","N","D"}}).isEmpty());
+        QVERIFY(table.update(-1,{"delete","<F10>",{"<ESC>","<ESC>","D","A","<ENTER>"}}).isEmpty());
+        QVERIFY(table.update(-1,{"text","<F5>",{"<ESC>","<ESC>","P","S","A","<ENTER>"}}).isEmpty());
+        const auto nested=table.expand("<F8>");
+        pt::LegacyKeyQueue queue;
+        QVERIFY(queue.enqueue(nested).isEmpty());
+        QCOMPARE(queue.remainingKeys(),9);
+        QCOMPARE(queue.takeNext(),QStringLiteral("trackWidth:40"));
+        QCOMPARE(queue.remainingKeys(),2);
+        QVERIFY(queue.enqueue(table.expand("<F7>")).isEmpty());
+        QCOMPARE(queue.remainingKeys(),10);
+        QCOMPARE(queue.takeNext(),QStringLiteral("layer"));
+        QCOMPARE(queue.takeNext(),QStringLiteral("in"));
+        QCOMPARE(queue.takeNext(),QStringLiteral("trackWidth:40"));
+        QCOMPARE(queue.takeNext(),QStringLiteral("layer"));
+        QCOMPARE(queue.remainingKeys(),0);
+        for (const auto trigger : {"<F9>","<F10>","<F5>"}) {
+            const auto single=table.expand(trigger);
+            QVERIFY(queue.enqueue(nested).isEmpty());
+            QVERIFY(!queue.enqueue(single).isEmpty());
+            QCOMPARE(queue.remainingKeys(),9);
+            queue.clear();
+            QVERIFY(queue.enqueue(single).isEmpty());
+            QVERIFY(!queue.enqueue(nested).isEmpty());
+            QCOMPARE(queue.remainingKeys(),single.keys.size());
+            queue.clear();
+        }
+        QVERIFY(table.update(-1,{"hundred","<F1>",QStringList(100,QStringLiteral("+"))}).isEmpty());
+        const auto hundred=table.expand("<F1>");
+        for (int n=0; n<20; ++n) QVERIFY(queue.enqueue(hundred).isEmpty());
+        QCOMPARE(queue.remainingKeys(),2000);
+        QVERIFY(!queue.enqueue(nested).isEmpty());
+        for (int n=0; n<9; ++n) QCOMPARE(queue.takeNext(),QStringLiteral("layer"));
+        QVERIFY(queue.enqueue(nested).isEmpty());
+        QCOMPARE(queue.remainingKeys(),2000);
+        queue.clear();
+        QVERIFY(queue.takeNext().isEmpty());
+        QVERIFY(!queue.enqueue(table.expand("<undefined>")).isEmpty());
+    }
+
     void legacyQueueLimitsAndChaining() {
         const auto def = [](QByteArray name,QByteArray trigger,QByteArray body) {
             return "<DEF>\n" + name + '\n' + trigger + '\n' + body + "<ENDDEF>\n";

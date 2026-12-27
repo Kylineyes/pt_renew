@@ -15,6 +15,21 @@ struct KeyExpansion {
     QStringList keys, commands;
     bool depthLimit = false, queueFull = false;
     QString reason, literal;
+    QList<qsizetype> commandKeys;
+    bool exclusive = false;
+};
+class LegacyKeyQueue {
+public:
+    static constexpr qsizetype capacity = 2000;
+    QString enqueue(const KeyExpansion& plan);
+    QString takeNext();
+    qsizetype remainingKeys() const { return m_count; }
+    void clear();
+private:
+    struct Step { QString command; qsizetype keys; };
+    QList<Step> m_steps;
+    qsizetype m_count = 0;
+    bool m_exclusive = false;
 };
 class LegacyKeyTable {
 public:
