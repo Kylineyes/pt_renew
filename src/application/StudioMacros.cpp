@@ -20,12 +20,71 @@ QString LegacyKey::action() const {
         {"<ESC>|<ESC>|P|P|<ENTER>|<ESC>","pad"}, {"<ESC>|<ESC>|P|T|<ENTER>","track"},
         {"<ESC>|<ESC>|P|A|<ENTER>","arc"}, {"<ESC>|<ESC>|P|F","fill"},
         {"<ESC>|<ESC>|P|S","text"}, {"<ESC>|<ESC>|P|C","part"},
-        {"<ESC>|<ESC>|B","block"}, {"<ESC>|<ESC>","cancel"},
+        {"<ESC>|<ESC>|P|V","via"}, {"<ESC>|<ESC>|P|E","plane"},
+        {"<ESC>|<ESC>|B","block"}, {"<ESC>|<ESC>","cancel"}, {"<ESC>","cancel"},
+        {"<ESC>|<ESC>|I|C","inspect"}, {"<ESC>|<ESC>|I|P","planes"},
+        {"<ESC>|<ESC>|M|R|<ENTER>","reroute"}, {"<ESC>|<ESC>|M|C|<ENTER>","movePart"},
+        {"<ESC>|<ESC>|M|T|<ENTER>","select"}, {"<ESC>|<ESC>|M|S|<ENTER>","select"},
+        {"<ESC>|<ESC>|C|P","pads"}, {"<ESC>|<ESC>|H|M","netlist"},
+        {"<ESC>|<ESC>|E|C|<ENTER>","select"}, {"<ESC>|<ESC>|E|P","select"},
+        {"<ESC>|<ESC>|S|O|T","route"}, {"<ESC>|<ESC>|U|E","restore"},
         {"<END>","redraw"}, {"<HOME>","fit"}, {"<PGUP>","in"}, {"<PGDN>","out"}, {"+","layer"},
         {"<ESC>|<ESC>|G|S","grid"}, {"<ESC>|<ESC>|C|T","width"}, {"<ESC>|<ESC>|J|C","jump"}
     };
     if (tokens.contains(QStringLiteral("|"))) return {};
     return actions.value(tokens.join('|'));
+}
+
+KeyExpansion LegacyKeyTable::expand(const QString& trigger) const {
+    QMap<QString,qsizetype> bindings;
+    for (qsizetype i = 0; i < m_entries.size(); ++i) bindings.insert(m_entries.at(i).trigger,i);
+    KeyExpansion result;
+    const auto key = trigger.toUpper();
+    if (!bindings.contains(key)) { result.reason = QStringLiteral("触发键未定义"); return result; }
+    constexpr int capacity = 2000, maxDepth = 10;
+    QMap<QPair<qsizetype,int>,KeyExpansion> cache;
+    const auto flatten = [&](auto&& self,qsizetype index,int depth) -> KeyExpansion {
+        KeyExpansion out;
+        if (depth >= maxDepth) { out.depthLimit = true; return out; }
+        const auto id = qMakePair(index,depth);
+        if (const auto i = cache.constFind(id); i != cache.cend()) return i.value();
+        for (const auto& token : m_entries.at(index).tokens) {
+            if (out.keys.size() == capacity) { out.queueFull = true; break; }
+            const auto callee = bindings.constFind(token.toUpper());
+            if (callee == bindings.cend()) { out.keys.append(token); continue; }
+            const auto nested = self(self,callee.value(),depth+1);
+            const auto room = capacity - out.keys.size();
+            out.depthLimit |= nested.depthLimit;
+            out.queueFull |= nested.queueFull || nested.keys.size() > room;
+            out.keys.append(nested.keys.mid(0,room));
+            if (out.queueFull) break;
+        }
+        cache.insert(id,out);
+        return out;
+    };
+    const auto& entry = m_entries.at(bindings.value(key));
+    result = flatten(flatten,bindings.value(key),0);
+    if (result.queueFull) result.reason = QStringLiteral("超过 2000 键，未执行");
+    else if (result.depthLimit) result.reason = QStringLiteral("超过 10 层调用，未执行");
+    else if (entry.shortcut().isEmpty()) result.reason = QStringLiteral("保留触发键，不绑定");
+    if (!result.reason.isEmpty()) return result;
+    static const QSet<QString> terminal{"jump","grid","width","inspect","planes","reroute","pads","netlist","restore"};
+    for (qsizetype i = 0; i < result.keys.size();) {
+        QString action;
+        auto count = qMin<qsizetype>(6,result.keys.size()-i);
+        for (; count > 0; --count) {
+            action = LegacyKey{entry.name,entry.trigger,result.keys.mid(i,count)}.action();
+            if (!action.isEmpty()) break;
+        }
+        if (action.isEmpty() || (terminal.contains(action) && i+count != result.keys.size())) {
+            result.reason = action.isEmpty() ? QStringLiteral("第 %1 键未适配").arg(i+1) : QStringLiteral("输入或对话框命令须在末尾");
+            result.commands.clear();
+            return result;
+        }
+        result.commands.append(action);
+        i += count;
+    }
+    return result;
 }
 
 QString LegacyKeyTable::read(const QByteArray& bytes, bool merge) {
@@ -51,8 +110,10 @@ QString LegacyKeyTable::read(const QByteArray& bytes, bool merge) {
         macro.name = QString::fromLatin1(lines.at(i++));
         const auto trigger = lines.at(i++);
         macro.trigger = QString::fromLatin1(trigger).toUpper();
-        if (macro.name.trimmed().isEmpty() || macro.name.size() > 40 || !token(trigger) || names.contains(macro.name.toUpper())
-            || keys.contains(macro.trigger)) return QStringLiteral("宏名称或触发键无效、重复。");
+        if (macro.name.trimmed().isEmpty() || macro.name.size() > 40 || !token(trigger))
+            return QStringLiteral("KEY 第 %1 行附近的宏名称或触发键无效。").arg(i);
+        if (names.contains(macro.name.toUpper())) return QStringLiteral("宏名称重复：") + macro.name;
+        if (keys.contains(macro.trigger)) return QStringLiteral("宏触发键重复：") + macro.trigger;
         while (i < lines.size() && lines.at(i) != "<ENDDEF>") {
             if (macro.tokens.size() >= 100 || !token(lines.at(i))) return QStringLiteral("存在无效按键或超过 100 步。");
             macro.tokens.append(QString::fromLatin1(lines.at(i++)));

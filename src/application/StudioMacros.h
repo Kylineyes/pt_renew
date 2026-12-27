@@ -11,8 +11,14 @@ struct LegacyKey {
     QString shortcut() const;
     QString action() const;
 };
+struct KeyExpansion {
+    QStringList keys, commands;
+    bool depthLimit = false, queueFull = false;
+    QString reason;
+};
 class LegacyKeyTable {
 public:
+    KeyExpansion expand(const QString& trigger) const;
     QString read(const QByteArray& bytes, bool merge);
     QByteArray encode() const;
     const QList<LegacyKey>& entries() const { return m_entries; }
