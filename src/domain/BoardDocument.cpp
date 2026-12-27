@@ -71,6 +71,35 @@ qsizetype BoardDocument::primitiveCount() const {
     return tracks.size() + pads.size() + vias.size() + arcs.size() + fills.size() + texts.size();
 }
 
+QString BoardDocument::dimensionsText() const {
+    const auto format = [](double mil) {
+        return QStringLiteral("%1 mil / %2 mm").arg(mil,0,'f',2).arg(mil*0.0254,0,'f',4);
+    };
+    const auto extent = [&](QRectF box) {
+        return QStringLiteral("最小 X：%1\n最小 Y：%2\nX 尺寸：%3\nY 尺寸：%4")
+            .arg(format(box.left()),format(box.top()),format(box.width()),format(box.height()));
+    };
+    QStringList rows{QStringLiteral("板图尺寸 · 当前修订 %1 · Y 向上").arg(workingRevision)};
+    qsizetype count = 0;
+    double x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+    for (const auto& line : tracks) {
+        if (line.layer != 11 || line.source.component >= 0) continue;
+        if (!count++) { x0 = x1 = line.start.x(); y0 = y1 = line.start.y(); }
+        for (const auto p : {line.start,line.end}) {
+            x0 = qMin(x0,p.x()); y0 = qMin(y0,p.y());
+            x1 = qMax(x1,p.x()); y1 = qMax(y1,p.y());
+        }
+    }
+    if (count) rows << QStringLiteral("\n板框层自由线中心范围（%1 段，不判定闭合）").arg(count)
+                    << extent({QPointF(x0,y0),QPointF(x1,y1)});
+    else rows << QStringLiteral("\n无板框层自由线，不推断板框尺寸。");
+    if (primitiveCount() > texts.size() || std::any_of(texts.cbegin(),texts.cend(),[](const auto& t) { return !t.value.isEmpty(); }))
+        rows << QStringLiteral("\n全部图元预览范围（含线宽，文字与圆弧为保守外框）") << extent(bounds());
+    else rows << QStringLiteral("\n没有可量取的图元。");
+    rows << QStringLiteral("\n按全部图层统计，不随视口或图层显隐变化，不用于生产定尺寸。");
+    return rows.join('\n') + '\n';
+}
+
 QRectF BoardDocument::bounds() const {
     qreal left = std::numeric_limits<qreal>::max();
     qreal top = left, right = -left, bottom = -left;

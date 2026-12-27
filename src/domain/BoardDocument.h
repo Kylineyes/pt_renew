@@ -80,6 +80,7 @@ struct BoardDocument {
     std::shared_ptr<const Netlist> embeddedNetlist;
 
     QRectF bounds() const;
+    QString dimensionsText() const;
     qsizetype primitiveCount() const;
 };
 
