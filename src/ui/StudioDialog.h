@@ -34,6 +34,7 @@ private:
     void selectSnapGrid(int mil);
     void setMacroGrid(int mil);
     void jumpToMacroOrigin();
+    void jumpFromMacro(const QString& target);
     void splitSelectedTrack();
     void cancelCanvasPoints();
     void installMacros(QWidget* canvas, QPushButton* control);

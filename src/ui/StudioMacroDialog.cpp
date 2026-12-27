@@ -130,6 +130,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         else if (action == "in") findChild<QPushButton*>("studioZoomIn")->click();
         else if (action == "out") findChild<QPushButton*>("studioZoomOut")->click();
         else if (action == "fit") findChild<QPushButton*>("studioFit")->click();
+        else if (action.startsWith("jump:")) jumpFromMacro(action.mid(5));
         else if (action == "jump") findChild<QPushButton*>("studioJumpButton")->click();
         else if (action == "grid") findChild<QComboBox*>("studioGrid")->setFocus();
         else if (action == "width") { m_trackWidth->setFocus(); m_trackWidth->selectAll(); }

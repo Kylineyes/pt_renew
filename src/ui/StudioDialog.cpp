@@ -266,7 +266,10 @@ public:
     void resetOrigin() { m_view.setOrigin({}); m_view.setRelative(false); update(); }
     void macroGrid(int mil) { m_visibleGrid=mil; m_showGrid=true; update(); }
     void jumpOrigin() { centerOn(m_view.absolute({})); }
-    void jump(NetlistBrowser* network, std::shared_ptr<const BoardDocument> board) {
+    void jump(NetlistBrowser* network, std::shared_ptr<const BoardDocument> board, const QString& preset={}) {
+        const auto kind=preset.section(':',0,0);
+        const auto query=preset.mid(2);
+        const bool named=!kind.isEmpty() && kind!="L";
         QDialog dialog(this);
         dialog.setObjectName(QStringLiteral("studioJump"));
         const auto active = network->activeFor(board.get());
@@ -282,25 +285,41 @@ public:
         auto* source = new QStandardItemModel(&dialog);
         targets->setModel(source);
         targets->setObjectName(QStringLiteral("jumpTargets"));
-        targets->addItem(QStringLiteral("输入坐标"));
-        targets->addItem(QStringLiteral("板图原点"),QPoint());
+        if (!named) {
+            targets->addItem(QStringLiteral("输入坐标"));
+            targets->addItem(QStringLiteral("板图原点"),QPoint());
+        } else {
+            search->setText(query);
+            search->setReadOnly(true);
+            search->setClearButtonEnabled(false);
+        }
+        const auto matches=[&](const QString& type,const QString& value) {
+            return !named || (type==kind && query.compare(value,Qt::CaseInsensitive)==0);
+        };
+        const auto addPin=[&](const QString& name,QPoint position) {
+            if (matches("P",name)) targets->addItem(name,position);
+        };
         for (const auto& p : m_document.parts) {
             const auto ref = p.designator();
-            targets->addItem(ref,p.origin);
+            if (matches("C",ref)) targets->addItem(ref,p.origin);
             if (p.definition) {
                 const auto geometry = p.placed();
-                for (const auto& pin : geometry.pads) targets->addItem(ref + '-' + pin.name,pin.center.toPoint());
+                for (const auto& pin : geometry.pads) addPin(ref + '-' + pin.name,pin.center.toPoint());
             } else {
-                targets->addItem(ref + "-1",p.origin);
-                targets->addItem(ref + "-2",p.second());
+                addPin(ref + "-1",p.origin);
+                addPin(ref + "-2",p.second());
             }
         }
-        for (const auto& h : m_document.holes)
+        for (const auto& h : m_document.holes) {
+            if (named && (h.via || !matches("P",h.name))) continue;
             targets->addItem((h.via ? QStringLiteral("过孔") : QStringLiteral("焊盘 ")+h.name) +
                 QStringLiteral(" (%1,%2)").arg(h.center.x()).arg(h.center.y()), h.center);
-        for (const auto& text : m_document.texts) targets->addItem(QStringLiteral("文字 ") + text.value,text.position);
+        }
+        for (const auto& text : m_document.texts) if (matches("S",text.value))
+            targets->addItem(QStringLiteral("文字 ") + text.value,text.position);
         if (active && board->workingRevision == m_revision) {
             for (const auto& net : network->mapping().nets) {
+                if (!matches("N",net.name)) continue;
                 for (const auto index : net.uniquePads) {
                     const auto& pad = board->pads.at(index);
                     if (pad.layer != 13 && pad.layer != m_layer) continue;
@@ -349,6 +368,24 @@ public:
             buttons->button(QDialogButtonBox::Ok)->setEnabled(targets->count() > 0);
             syncTarget();
         });
+        if (named) {
+            targets->setCurrentIndex(targets->count() ? 0 : -1);
+            syncTarget();
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(targets->count()>0);
+            form->addRow(new QLabel(targets->count() ? QStringLiteral("请核对同类完整匹配目标后再居中。")
+                : QStringLiteral("没有同类完整匹配目标，不能居中。"),&dialog));
+        } else if (kind=="L") {
+            const auto p=m_view.absolute({query.section(':',0,0).toInt(),query.section(':',1).toInt()});
+            if (!QRectF(0,0,m_document.width,m_document.height).contains(p)) {
+                buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
+                form->addRow(new QLabel(QStringLiteral("宏坐标超出画板范围，请取消并修正宏。"),&dialog));
+                targets->setCurrentIndex(-1);
+                targets->setEnabled(false);
+                search->setEnabled(false);
+                relative->setEnabled(false);
+                syncTarget();
+            } else setCoordinates(p);
+        }
         buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
         form->addRow(buttons);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
@@ -1515,6 +1552,7 @@ void StudioDialog::splitSelectedTrack() {
 
 void StudioDialog::setMacroGrid(int mil) { m_canvas->macroGrid(mil); }
 void StudioDialog::jumpToMacroOrigin() { m_canvas->jumpOrigin(); }
+void StudioDialog::jumpFromMacro(const QString& target) { m_canvas->jump(m_network,m_netBoard,target); }
 void StudioDialog::cancelCanvasPoints() { m_canvas->cancelOperation(); }
 
 void StudioDialog::selectSnapGrid(int mil) {

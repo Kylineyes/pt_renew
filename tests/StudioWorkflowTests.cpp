@@ -627,6 +627,17 @@ private slots:
         QVERIFY(set(menu("GS100",false)).isEmpty());
         QVERIFY(set(menu("ND",false)+menu("CT8")).isEmpty());
         QVERIFY(set(menu("FQ",false)).isEmpty());
+        QCOMPARE(set(menu("JCj1")),QStringList({"jump:C:j1"}));
+        QCOMPARE(set(menu("JPR3-2")),QStringList({"jump:P:R3-2"}));
+        QCOMPARE(set(menu("JN+5V")),QStringList({"jump:N:+5V"}));
+        QCOMPARE(set(menu("JSa: B")),QStringList({"jump:S:a: B"}));
+        QCOMPARE(set(menu("JL-50000")+QStringList{"+","2","5","<ENTER>"}),QStringList({"jump:L:-50000:25"}));
+        QVERIFY(table.expand("<F7>").exclusive);
+        QVERIFY(set(menu("JL30")).isEmpty());
+        QVERIFY(set(menu("JL0")+QStringList{"5","0","0","0","1","<ENTER>"}).isEmpty());
+        QVERIFY(set(menu("JN ")).isEmpty());
+        QVERIFY(set(menu("JCX",false)).isEmpty());
+        QVERIFY(set(menu("JCR2")+menu("CT23")).isEmpty());
         QCOMPARE(set(menu("U2")),QStringList({"restore:2"}));
         QCOMPARE(set(menu("U5000")),QStringList({"restore:5000"}));
         QCOMPARE(set(menu("UE",false)),QStringList({"restore"}));
