@@ -76,9 +76,47 @@ StudioOutput netToEdif(const Netlist& netlist) {
 }
 
 namespace {
+constexpr int tableLimit=256*1024;
+QString readTranslations(QByteArray bytes, const QString& format, QHash<QString,QString>& entries) {
+    if (bytes.size()>tableLimit) return QStringLiteral("封装映射表超过 256 KiB。");
+    if (bytes.endsWith('\x1a')) bytes.chop(1);
+    if (bytes.count('\n')>8192) return QStringLiteral("封装映射表超过行数上限。");
+    QString section;
+    QSet<QString> sections, keys;
+    int line=0;
+    const auto fail=[&](const QString& reason) { return QStringLiteral("封装映射表第 %1 行：%2").arg(line).arg(reason); };
+    for (auto row : bytes.split('\n')) {
+        ++line;
+        if (row.endsWith('\r')) row.chop(1);
+        if (row.isEmpty()) continue;
+        const auto text=QString::fromLatin1(row);
+        if (text=="EDIF" || text=="SCHEMA" || text=="PADS") {
+            if (sections.contains(text)) return fail(QStringLiteral("重复格式段：%1。").arg(text));
+            sections.insert(text);
+            section=text;
+            keys.clear();
+            continue;
+        }
+        const auto pair=text.split(',');
+        if (pair.size()!=2) return fail(QStringLiteral("需要格式段名或一对逗号分隔的封装名。"));
+        for (const auto& field : pair) {
+            if (field.isEmpty() || !plain(field) || field!=field.trimmed() || field=="NETDEF" || field=="ENDPCB"
+                || (field.size()==1 && QStringLiteral("[](){}").contains(field)))
+                return fail(QStringLiteral("封装名为空、过长或含不支持的字符。"));
+        }
+        if (keys.contains(pair[0])) return fail(QStringLiteral("段内重复的源名：%1。").arg(pair[0]));
+        keys.insert(pair[0]);
+        if (!section.isEmpty() && section!=format) continue;
+        if (entries.contains(pair[0])) return fail(QStringLiteral("通用段与专用段有重复的源名：%1。").arg(pair[0]));
+        entries.insert(pair[0],pair[1]);
+    }
+    return entries.isEmpty() ? QStringLiteral("表中没有通用映射或 %1 映射。").arg(format) : QString();
+}
 struct EdifReader {
     struct Name { QString id, text; };
-    struct Cell { QString view; QHash<QString,QString> pins; };
+    struct Cell { QString view; QHash<QString,QString> pins; QString label; };
+    QHash<QString,QString> translations;
+    int hits=0;
     struct Instance { QString ref, cell; };
     const QByteArray& data;
     qsizetype pos = 0;
@@ -156,7 +194,13 @@ struct EdifReader {
         }
         close();
         instances.insert(item.id,{item.text,cell});
-        output += "[\r\n" + item.text.toLatin1() + "\r\n" + fields.value("FOOTPRINT").toLatin1() + "\r\n"
+        auto package=fields.value("FOOTPRINT");
+        const auto found=translations.constFind(package.isEmpty() ? cells.constFind(cell)->label : package);
+        if (found!=translations.cend()) {
+            package=found.value();
+            ++hits;
+        }
+        output += "[\r\n" + item.text.toLatin1() + "\r\n" + package.toLatin1() + "\r\n"
             + fields.value("COMMENT_TEXT").toLatin1() + "\r\n]\r\n";
     }
     void network() {
@@ -180,11 +224,12 @@ struct EdifReader {
     }
     void cell() {
         open("cell");
-        const auto key = name().id;
+        const auto cellName=name();
+        const auto key=cellName.id;
         if (cells.contains(key) || cells.size() > 4096 || !top.isEmpty()) fail();
         open("cellType"); keyword("generic"); close();
         open("view");
-        Cell def{name().id,{}};
+        Cell def{name().id,{},cellName.text};
         open("viewType"); keyword("netlist"); close();
         open("interface");
         QSet<QString> labels;
@@ -227,28 +272,46 @@ struct EdifReader {
 };
 }
 
-StudioOutput edifToNet(const QByteArray& bytes) {
+StudioOutput edifToNet(const QByteArray& bytes, const QByteArray* translations) {
     if (bytes.size() > 8*1024*1024) return {{},{},QStringLiteral("EDIF 超过 8 MiB。")};
     EdifReader reader(bytes);
+    if (translations) {
+        const auto error=readTranslations(*translations,QStringLiteral("EDIF"),reader.translations);
+        if (!error.isEmpty()) return {{},{},error};
+    }
     try { reader.parse(); } catch (const QString& error) { return {{},{},error}; }
     const auto check = LegacyNetlistReader::parse(reader.output);
     if (!check.succeeded()) return {{},{},check.error};
     const auto verified = netToEdif(*check.netlist);
     if (!verified.error.isEmpty()) return {{},{},verified.error};
-    return {reader.output,QStringLiteral("NET · %1 个元件、%2 个网络、%3 个节点。")
-        .arg(reader.instances.size()).arg(reader.networks.size()).arg(reader.nodes),{}};
+    auto summary=QStringLiteral("NET · %1 个元件、%2 个网络、%3 个节点。")
+        .arg(reader.instances.size()).arg(reader.networks.size()).arg(reader.nodes);
+    if (translations) summary+=QStringLiteral(" 封装映射命中 %1 个元件，未命中 %2 个。")
+        .arg(reader.hits).arg(reader.instances.size()-reader.hits);
+    return {reader.output,summary,{}};
 }
 
-QString convertNetworkFile(const QString& source, const QString& target) {
+StudioOutput translateEdif(const QByteArray& bytes, const QString& translationPath) {
+    if (translationPath.isEmpty()) return edifToNet(bytes);
+    QFile file(translationPath);
+    if (!QFileInfo(translationPath).isFile()) return {{},{},QStringLiteral("请指定已有的封装映射表。")};
+    if (!file.open(QIODevice::ReadOnly)) return {{},{},file.errorString()};
+    const auto table=file.read(tableLimit+1);
+    if (file.error()!=QFile::NoError) return {{},{},file.errorString()};
+    return edifToNet(bytes,&table);
+}
+
+QString convertNetworkFile(const QString& source, const QString& target, const QString& translationPath) {
     if (QFileInfo(target).suffix().compare("net",Qt::CaseInsensitive) == 0) {
         QFile file(source);
         if (!file.open(QIODevice::ReadOnly)) return file.errorString();
         const auto bytes = file.read(8*1024*1024+1);
         if (file.error() != QFile::NoError) return file.errorString();
-        const auto out = edifToNet(bytes);
+        const auto out = translateEdif(bytes,translationPath);
         if (!out.error.isEmpty()) return out.error;
         return writeNewFile(target,QStringLiteral("net"),out.bytes);
     }
+    if (!translationPath.isEmpty()) return QStringLiteral("封装映射仅适用于转换到 NET。");
     const auto read = LegacyNetlistReader::readFile(source);
     if (!read.succeeded()) return read.error;
     const auto out = netToEdif(*read.netlist);
