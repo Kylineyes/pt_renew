@@ -122,7 +122,33 @@ struct Reader {
             network(name,pins);
         }
     }
-    int routes=0;
+    int routes=0,geometrySections=0;
+    void skipPadsGraphics() {
+        // NET 只描述声明的意图。非网表段里可能有外观像段名的一整行文字。
+        int section=0;
+        const QList<QByteArray> headers={"*PCB*","*TEXT*","*LINES*","*PARTDECAL*"};
+        while (pos<lines.size()) {
+            const auto line=take().simplified();
+            if (line.isEmpty() || line=="*REMARK*" || line.startsWith("*REMARK* ")) continue;
+            if (pos==1 && line.startsWith("!PADS-") && line.endsWith('!')) continue;
+            const auto fields=line.split(' ');
+            const auto& tag=fields.first();
+            if (tag=="*PARTTYPE*") { --pos; return; }
+            if (tag.startsWith('*')) {
+                const int next=int(headers.indexOf(tag))+1;
+                if (next<=section) fail(QStringLiteral("PADS 网表前置段未知、重复或顺序错误。"));
+                section=next;
+                ++geometrySections;
+            } else if (!section) fail(QStringLiteral("需要 PADS 的类型段或明确的板图段。"));
+            else if (section==2) {
+                if (fields.size()!=7) fail(QStringLiteral("无法定位 PADS 文字的完整正文行。"));
+                take();
+            } else if (section==4 && fields.size()==10 && fields.last()!="0") {
+                fail(QStringLiteral("不支持带附加文字的封装段。"));
+            }
+        }
+        fail(QStringLiteral("PADS 输入缺少 *PARTTYPE* 段。"));
+    }
     void routePoints() {
         bool first=true,extended=false;
         while (pos<lines.size()) {
@@ -138,6 +164,7 @@ struct Reader {
         fail(QStringLiteral("路由点列缺少 T31 终点。"));
     }
     void pads() {
+        if (originalStyle) skipPadsGraphics();
         enum class Section { Start, Types, Instances, Routes, End };
         Section section=Section::Start;
         QHash<QByteArray,QByteArray> types;
@@ -189,7 +216,7 @@ struct Reader {
                 if (words.size()!=11 || tag.contains('.') || tag.contains('-') || !types.contains(words[1])
                     || (words[6]!="N" && words[6]!="M")) fail(QStringLiteral("未知类型、位号或元件行格式。"));
                 for (int i=2; i<11; ++i) {
-                    if (i==6) continue;
+                    if (i==6 || (i==5 && originalStyle && words[i]=="G")) continue;
                     bool ok=false;
                     const auto value=words[i].toInt(&ok);
                     if (!ok || (i>=7 && value!=0)) fail(QStringLiteral("元件参数有误或含未支持的附加记录。"));
@@ -230,6 +257,7 @@ struct Reader {
             .arg(format).arg(parts.size()).arg(names.size()).arg(assigned.size());
         if (!table.isEmpty()) text+=QStringLiteral(" 封装映射命中 %1 个元件。").arg(hits);
         if (originalStyle && format==QStringLiteral("SCHEMA")) text+=QStringLiteral(" 无名网编号 %1 个，忽略非空保留字段 %2 行。").arg(generated).arg(ignored);
+        if (geometrySections) text+=QStringLiteral(" 跳过 %1 个板图段，不检查焊盘几何。").arg(geometrySections);
         if (routes) text+=QStringLiteral(" 校验 %1 组路由点列，仅输出引脚关系。").arg(routes);
         return {output,text,{}};
     }

@@ -175,7 +175,7 @@ void StudioDialog::exportProject() {
         convert->setText(name+QStringLiteral(" 转 NET…"));
         conversion->setVisible(dialect->currentIndex()==int(NetSource::Schema2Net));
         if (dialect->currentIndex()==int(NetSource::Pads2Net)) {
-            conversion->setText(QStringLiteral("逐对核对路由点至 T31，只转换引脚关系，不生成物理走线。"));
+            conversion->setText(QStringLiteral("可从含板图的 ASC 提取声明。仅核对端点对和路由点列至 T31，不检查焊盘位置。"));
             conversion->show();
         } else if (conversion->isVisible()) conversion->setText(QStringLiteral("原式模式会忽略三个保留行、为无名网编号。仅用于已核对的 SCHEMA 格式。"));
     });

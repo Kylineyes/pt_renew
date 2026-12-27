@@ -27,6 +27,8 @@ int main(int argc, char** argv) {
         } else return usage();
     }
     if (specified && !args[2].endsWith(".net",Qt::CaseInsensitive)) return usage();
+    if (format==pt::NetSource::Pads2Net)
+        QTextStream(stderr)<<QStringLiteral("PADS 原式只输出声明，忽略板图几何，不验证焊盘与路由位置。\n");
     if (format==pt::NetSource::Schema2Net)
         QTextStream(stderr)<<QStringLiteral("SCHEMA 原式转换：三个保留行不写入输出，无名网自动编号。\n");
     const auto error=pt::convertNetworkFile(args[1],args[2],table,format);
