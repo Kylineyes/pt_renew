@@ -46,7 +46,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("selection.clear", "取消当前工具 / 清除选择(&C)", {"Esc"}, true),
             command("selection.next", "切换重叠图元(&N)", {"Ctrl+Tab"}, true),
             command("edit.arc", "编辑自由丝印圆弧(&A)…", {}, true), command("edit.component", "编辑元件位置与转角（受限）(&O)…", {}, true),
-            command("edit.pad", "编辑焊盘(&P)"),
+            command("edit.pad", "编辑隔离自由焊盘(&P)…", {}, true),
             command("edit.track", "编辑自由走线端点或图层（受限）(&T)", {"Ctrl+E"}, trackPlacementUserEntryAvailable()),
             command("edit.string", "编辑自由丝印文字(&S)…", {}, true)}},
         {QStringLiteral("F"), QStringLiteral("文件(&F)"), {
@@ -83,7 +83,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("library.add", "添加封装(&A)"), command("library.merge", "合并封装库(&M)")}},
         {QStringLiteral("M"), QStringLiteral("移动(&M)"), {
             command("move.preview", "预览元件位移与旋转（只读）(&V)", {"Ctrl+Alt+M"}, true),
-            command("move.component", "移动或旋转已定位元件（受限）(&C)…", {}, true), command("move.pad", "移动焊盘(&P)"),
+            command("move.component", "移动或旋转已定位元件（受限）(&C)…", {}, true), command("move.pad", "移动隔离自由焊盘(&P)…", {}, true),
             command("move.track", "移动所选自由走线(&T)", {}, true),
             command("move.break", "打断所选自由走线（分成两段）(&B)", {"Ctrl+B"}, trackPlacementUserEntryAvailable())}},
         {QStringLiteral("N"), QStringLiteral("网络(&N)"), {

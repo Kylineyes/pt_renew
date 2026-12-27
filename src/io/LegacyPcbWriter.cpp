@@ -1,5 +1,6 @@
 #include "io/LegacyPcbWriter.h"
 #include "application/BoardEditSession.h"
+#include "application/BoardBorder.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyTrackInsertionPlanner.h"
 #include <QCryptographicHash>
@@ -443,24 +444,85 @@ BoardWriteResult LegacyPcbWriter::prepareWithCreated(const BoardDocument& origin
     return verifyOutput(output, current, expectedTracks, expectedCounts, plan.baseLayout, plan.baseBytes);
 }
 
-BoardWriteResult LegacyPcbWriter::prepareSilk(const BoardDocument& original,const BoardDocument& current) {
+namespace {
+QString padRestriction(const BoardDocument& board, const QList<qsizetype>& changed) {
+    if (board.embeddedNetlist || board.primitiveCount()>512 || !board.vias.isEmpty() || !board.fills.isEmpty())
+        return QStringLiteral("自由焊盘编辑仅限 512 个图元以内且无 NETDEF、过孔和填充的板图。");
+    for (const auto& arc : board.arcs) if (arc.layer!=7 && arc.layer!=8) return QStringLiteral("不支持含非丝印圆弧的板图。");
+    for (const auto& text : board.texts) if (text.layer!=7 && text.layer!=8) return QStringLiteral("不支持含非丝印文字的板图。");
+    QList<QRectF> obstacles;
+    bool framed=false;
+    for (const auto& line : board.tracks) {
+        if (line.layer==11 && !line.extra.value_or(0)) { framed=true; continue; }
+        if (line.layer==7 || line.layer==8) continue;
+        if (!signalLayer(line.layer) || line.extra || line.start==line.end) return QStringLiteral("走线含未支持的层、附加值或零长度。");
+        const auto r=line.width/2.0;
+        obstacles.append(QRectF(line.start,line.end).normalized().adjusted(-r,-r,r,r));
+    }
+    BoardBorder border;
+    if (framed && !border.collect(board)) return QStringLiteral("需要单个完整的直线板框。");
+    QList<QRectF> boxes;
+    for (const auto& p : board.pads) {
+        if (p.planeFlags!=1 || (p.shape!=1 && p.shape!=2) || (!signalLayer(p.layer) && p.layer!=13)
+            || (p.layer==13)!=(p.drill>0) || p.drill>=qMin(p.width,p.height))
+            return QStringLiteral("板上存在未知焊盘形状、层、孔或平面标志。");
+        boxes.append(QRectF(p.center-QPointF(p.width/2.0,p.height/2.0),QSizeF(p.width,p.height)));
+    }
+    for (auto index : changed) {
+        const auto& p=board.pads[index];
+        if (p.source.component>=0 || p.width<1 || p.height<1 || p.width>1000 || p.height>1000
+            || !coordinate(p.center.x()) || !coordinate(p.center.y()) || (p.shape==1 && p.width!=p.height)
+            || (p.drill && qMin(p.width,p.height)-p.drill<10) || (p.layer!=1 && p.layer!=6 && p.layer!=13))
+            return QStringLiteral("只接受圆形或矩形自由焊盘，通孔每侧孔环至少 5 mil。");
+        const auto box=boxes.at(index);
+        if (framed && border.shape.edgeClearance(box.translated(-border.origin))<10)
+            return QStringLiteral("焊盘外框越界或距板边不足 10 mil。");
+        const auto keep=box.adjusted(-10,-10,10,10);
+        for (qsizetype n=0; n<boxes.size(); ++n) if (n!=index && keep.intersects(boxes.at(n)))
+            return QStringLiteral("与其他焊盘的外框间距不足 10 mil。");
+        for (const auto& track : std::as_const(obstacles)) if (keep.intersects(track))
+            return QStringLiteral("与走线的外框间距不足 10 mil。");
+    }
+    return {};
+}
+}
+
+BoardWriteResult LegacyPcbWriter::prepareFields(const BoardDocument& original,const BoardDocument& current,bool padsOnly) {
     const auto fail=[](const QString& message) { return BoardWriteResult{{},{},{},message}; };
     const auto& raw=original.sourceBytes;
     if (raw.isEmpty() || raw.size()>2*1024*1024 || original.workingRevision || !original.sourceContext.isEmpty()
         || !current.sourceContext.isEmpty() || raw!=current.sourceBytes || original.sha256!=current.sha256
         || current.byteSize!=raw.size() || original.byteSize!=raw.size() || current.filePath!=original.filePath
         || current.recordCounts!=original.recordCounts || original.texts.size()!=current.texts.size() || original.arcs.size()!=current.arcs.size()
+        || original.pads.size()!=current.pads.size() || !sameList(original.tracks,current.tracks,true)
         || !sameNetlist(original.embeddedNetlist,current.embeddedNetlist,true))
-        return fail(QStringLiteral("丝印编辑的来源、记录计数或网表改变。"));
+        return fail(QStringLiteral("图元编辑的来源、记录计数或网表改变。"));
     const auto baseline=LegacyPcbReader::parseWithLayout(raw,original.filePath);
     if (!matchesOriginal(original,baseline) || baseline.document->sha256!=original.sha256)
-        return fail(QStringLiteral("丝印编辑的原始字节核验失败。"));
+        return fail(QStringLiteral("图元编辑的原始字节核验失败。"));
     struct Patch {
         QByteArray tag;
         std::array<int,5> values;
         QByteArray before, after;
     };
     QMap<qsizetype,Patch> changes;
+    if (padsOnly) {
+        if (!sameList(original.arcs,current.arcs,true) || !sameList(original.texts,current.texts,true))
+            return fail(QStringLiteral("不能混用丝印和焊盘修改。"));
+        QList<qsizetype> changed;
+        for (qsizetype n=0; n<current.pads.size(); ++n) {
+            const auto& a=original.pads[n];
+            const auto& b=current.pads[n];
+            if (same(a,b,true)) continue;
+            if (!sameSource(a.source,b.source,true) || a.name!=b.name || a.drill!=b.drill || a.layer!=b.layer
+                || a.shape!=b.shape || a.planeFlags!=b.planeFlags || !coordinate(b.center.x()) || !coordinate(b.center.y()))
+                return fail(QStringLiteral("不支持修改焊盘身份、形状、层、孔径或标志。"));
+            changes.insert(a.source.line,Patch{"FP",{int(b.center.x()),int(b.center.y()),b.width,b.height,b.shape},{},{}});
+            changed.append(n);
+        }
+        if (const auto reason=padRestriction(original,changed); !reason.isEmpty()) return fail(QStringLiteral("原板：")+reason);
+        if (const auto reason=padRestriction(current,changed); !reason.isEmpty()) return fail(QStringLiteral("目标：")+reason);
+    }
     for (qsizetype n=0; n<current.arcs.size(); ++n) {
         const auto& a=original.arcs[n];
         const auto& b=current.arcs[n];
@@ -491,7 +553,7 @@ BoardWriteResult LegacyPcbWriter::prepareSilk(const BoardDocument& original,cons
     for (auto change=changes.cbegin(); change!=changes.cend(); ++change) {
         while (it!=baseline.layout.topLevelRecords.cend() && it->line<change.key()) ++it;
         if (it==baseline.layout.topLevelRecords.cend() || it->line!=change.key() || it->tag!=change->tag || it->beginOffset<copied)
-            return fail(QStringLiteral("找不到精确的自由丝印区间。"));
+            return fail(QStringLiteral("找不到精确的自由图元区间。"));
         qsizetype cursor=raw.indexOf('\n',it->beginOffset)+1;
         const auto fieldEnd=raw.indexOf('\n',cursor);
         if (cursor<=it->beginOffset || fieldEnd<cursor || fieldEnd>=it->endOffset)
@@ -528,7 +590,14 @@ BoardWriteResult LegacyPcbWriter::saveSilkCopy(const QString& path,const BoardEd
     if (!session.hasSilkEdits() || session.m_silkEdits!=session.m_position || session.revision()!=revision
         || !session.document() || session.document()->workingRevision!=revision || !session.original())
         return {{},{},{},QStringLiteral("没有有效的丝印编辑修订。")};
-    return publish(path,*session.original(),prepareSilk(*session.original(),*session.document()));
+    return publish(path,*session.original(),prepareFields(*session.original(),*session.document(),false));
+}
+
+BoardWriteResult LegacyPcbWriter::savePadCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
+    if (!session.hasPadEdits() || session.m_padEdits!=session.m_position || session.revision()!=revision
+        || !session.document() || session.document()->workingRevision!=revision || !session.original())
+        return {{},{},{},QStringLiteral("没有有效的自由焊盘编辑修订。")};
+    return publish(path,*session.original(),prepareFields(*session.original(),*session.document(),true));
 }
 
 BoardWriteResult LegacyPcbWriter::publishComponentCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified) {

@@ -71,6 +71,7 @@ private:
     bool confirmDiscard();
     bool selectedTrackEditable() const;
     bool componentPadsVisible() const;
+    void editFreePad(PrimitiveId id,bool moveOnly);
     void editSilk(PrimitiveId id);
     void editFocusedComponent();
     void findNetTarget(bool jump);

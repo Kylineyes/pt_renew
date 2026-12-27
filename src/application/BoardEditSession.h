@@ -27,6 +27,9 @@ public:
     bool canRedo() const { return m_position < m_history.size(); }
     bool editable(PrimitiveId id, quint64 revision) const;
     bool hasComponentEdits() const { return m_componentMoves != 0; }
+    bool hasPadEdits() const { return m_padEdits!=0; }
+    bool padEditable(PrimitiveId id,quint64 revision) const;
+    bool changeFreePad(PrimitiveId id,quint64 revision,QPoint center,int width,int height,QString* error=nullptr);
     bool hasSilkEdits() const { return m_silkEdits!=0; }
     bool silkEditable(PrimitiveId id, quint64 revision) const;
     bool changeSilkText(PrimitiveId id, quint64 revision, const BoardText& value, QString* error=nullptr);
@@ -108,7 +111,12 @@ private:
         qsizetype index;
         Arc before, after;
     };
-    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition, SilkEdit, ArcEdit>;
+    struct PadEdit {
+        qsizetype index;
+        Pad before, after;
+    };
+    size_t m_padEdits=0;
+    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition, SilkEdit, ArcEdit, PadEdit>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     enum class HistoryAction { Commit, Undo, Redo };
