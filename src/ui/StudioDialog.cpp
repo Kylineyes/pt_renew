@@ -1324,7 +1324,9 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         if (m_session.moveItem(row, revision, delta, &error)) refresh();
         else if (!error.isEmpty()) m_status->setText(error);
     });
-    connect(m_canvas, &StudioCanvas::deleteRequested, this, &StudioDialog::deleteItem);
+    connect(m_canvas, &StudioCanvas::deleteRequested, this, [this](qsizetype row,quint64 revision) {
+        deleteItem(row,revision);
+    });
     const auto changeTool = [=] {
         m_start.reset();
         m_canvas->setBlockTool(tool->currentIndex() == 16 || tool->currentIndex() == 19);
@@ -1342,6 +1344,33 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(open, &QPushButton::clicked, this, &StudioDialog::openProject);
     connect(close, &QPushButton::clicked, this, &StudioDialog::reject);
     refresh();
+}
+
+void StudioDialog::dispatchSelected(const QString& action) {
+    const auto row = m_canvas->selectedRow();
+    const auto item = m_session.document().item(row);
+    const auto* pad = item ? std::get_if<StudioHole>(&*item) : nullptr;
+    const auto* part = item ? std::get_if<StudioPart>(&*item) : nullptr;
+    const bool match = item && ((action.endsWith("Pad") && pad && !pad->via)
+        || (action.endsWith("Via") && pad && pad->via)
+        || (action.endsWith("Part") && part)
+        || (action.endsWith("Track") && std::holds_alternative<StudioItem>(*item))
+        || (action.endsWith("Text") && std::holds_alternative<StudioText>(*item))
+        || (action.endsWith("Arc") && std::holds_alternative<StudioArc>(*item))
+        || (action.endsWith("Fill") && std::holds_alternative<StudioZone>(*item)));
+    if (!match) { m_status->setText(QStringLiteral("请先选中与宏命令对应的图元。")); return; }
+    if (part && m_session.partLocked(part->number)) { m_status->setText(QStringLiteral("元件已锁定。")); return; }
+    if (action.startsWith("delete")) { deleteItem(row,m_session.revision(),true); return; }
+    QString focus;
+    if (action == "namePad") focus = QStringLiteral("padName");
+    if (action == "layerTrack") focus = QStringLiteral("itemLayer");
+    if (action == "widthTrack") focus = QStringLiteral("itemWidth");
+    if (action == "namePart") focus = part->definition ? QStringLiteral("itemReference") : QStringLiteral("itemNumber");
+    if (action == "commentPart") {
+        if (!part->definition) { m_status->setText(QStringLiteral("内置电阻不支持修改固定备注。")); return; }
+        focus = QStringLiteral("itemComment");
+    }
+    showProperties(row,m_session.revision(),*item,focus);
 }
 
 void StudioDialog::splitSelectedTrack() {
@@ -1606,7 +1635,7 @@ void StudioDialog::inspectProject() {
     if (dialog.exec() == QDialog::Accepted) deleteItem(items->currentRow(), revision);
 }
 
-void StudioDialog::deleteItem(qsizetype row, quint64 revision) {
+void StudioDialog::deleteItem(qsizetype row, quint64 revision, bool forcePrompt) {
     if (revision != m_session.revision()) return;
     const auto object = m_session.document().item(row);
     if (!object) return;
@@ -1614,7 +1643,7 @@ void StudioDialog::deleteItem(qsizetype row, quint64 revision) {
         m_status->setText(part->designator() + QStringLiteral(" 已锁定，请先解除锁定。"));
         return;
     }
-    if (m_canvas->questionDelete()) {
+    if (forcePrompt || m_canvas->questionDelete()) {
         QString target;
         if (const auto* part = std::get_if<StudioPart>(&*object)) target = QStringLiteral("元件 ") + part->designator();
         else if (const auto* pad = std::get_if<StudioHole>(&*object)) target = pad->via ? QStringLiteral("过孔") : QStringLiteral("焊盘 ") + pad->name;
@@ -1630,7 +1659,7 @@ void StudioDialog::deleteItem(qsizetype row, quint64 revision) {
         confirm.button(QMessageBox::Yes)->setText(QStringLiteral("删除"));
         confirm.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
         confirm.setDefaultButton(QMessageBox::Cancel);
-        if (confirm.exec() != QMessageBox::Yes) return;
+        if (confirm.exec() != QMessageBox::Yes || (forcePrompt && m_canvas->selectedRow() != row)) return;
     }
     if (!m_session.removeItem(row, revision)) {
         m_status->setText(QStringLiteral("无法删除该对象，请重新选择。"));
