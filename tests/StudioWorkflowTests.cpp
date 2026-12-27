@@ -151,6 +151,31 @@ private slots:
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
     }
 
+    void explicitApertureMatching() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({300,500},{900,500},20,1));
+        QVERIFY(s.addHole({1100,500},80,30,false));
+        pt::Apertures t;
+        QVERIFY(t.read("D41 CIRCULAR 20 20 0 LINE\nD51 CIRCULAR 80 80 0 FLASH\nD52 CIRCULAR 80 80 10 FLASH\n",false).isEmpty());
+        const auto board = s.snapshot();
+        for (const bool metric : {true,false}) {
+            const auto out = pt::gerberOutput(*board,1,metric,&t);
+            QVERIFY2(!out.bytes.isEmpty(),qPrintable(out.error));
+            QVERIFY(out.bytes.contains("%ADD41C,") && out.bytes.contains("%ADD51C,"));
+            QVERIFY(!out.bytes.contains("%ADD52"));
+        }
+        QVERIFY(t.read("D53 CIRCULAR 80 80 0 FLASH",true).isEmpty());
+        QVERIFY(pt::gerberOutput(*board,1,true,&t).bytes.isEmpty());
+        t.remove(53);
+        QVERIFY(t.set(41,41,{"CIRCULAR",20,20,0,"FLASH"}).isEmpty());
+        QVERIFY(pt::gerberOutput(*board,1,true,&t).bytes.isEmpty());
+        QVERIFY(t.set(41,41,{"CIRCULAR",20,20,0,"MULTI"}).isEmpty());
+        QVERIFY(s.addZone({600,1000},{700,1100},1));
+        QVERIFY(pt::gerberOutput(*s.snapshot(),1,true,&t).bytes.isEmpty());
+        QVERIFY(t.set(0,65,{"RECTANGULAR",100,100,0,"FLASH"}).isEmpty());
+        QVERIFY(pt::gerberOutput(*s.snapshot(),1,true,&t).bytes.contains("%ADD65R,"));
+    }
+
     void apertureTableRoundTrip() {
         pt::Apertures table;
         QVERIFY(table.read("; demo\r\nd50 circular 55 55 0\r\nD22 SQUARE 55 55 12 FLASH\r\n\x1a",false).isEmpty());

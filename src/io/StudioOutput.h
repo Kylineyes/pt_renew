@@ -8,6 +8,7 @@ struct StudioOutput {
     QString summary, error;
 };
 StudioOutput dxfOutput(const BoardDocument& board, bool metric);
-StudioOutput gerberOutput(const BoardDocument& board, int layer, bool metric);
+class Apertures;
+StudioOutput gerberOutput(const BoardDocument& board, int layer, bool metric, const Apertures* table = nullptr);
 StudioOutput drillOutput(const BoardDocument& board, bool metric, bool table);
 }
