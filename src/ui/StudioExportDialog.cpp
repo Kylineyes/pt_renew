@@ -21,11 +21,11 @@ namespace pt {
 namespace {
 void convertPads(QWidget* parent) {
     QDialog dialog(parent);
-    dialog.setWindowTitle(QStringLiteral("PADS-PCB 转 PCB FILE 4 · 线图与路由"));
+    dialog.setWindowTitle(QStringLiteral("PADS-PCB 转 PCB FILE 4 · 线图、文字与路由"));
     dialog.setObjectName(QStringLiteral("padsBoardDialog"));
     dialog.resize(570,260);
     auto* form=new QFormLayout(&dialog);
-    form->addRow(new QLabel(QStringLiteral("仅接受明确标注 MILS 的 *LINES* 与单独的 DAT 层对照。\n原式可含同层 R/P 路由，仅输出几何，不切换项目或导入网络。")));
+    form->addRow(new QLabel(QStringLiteral("仅接受明确标注 MILS 的 *LINES* 与单独的 DAT 层对照。\n原式可含丝印文字与同层 R/P 路由，不切换项目或导入网络。")));
     auto* originalStyle=new QCheckBox(QStringLiteral("PADS2PCB 原式：按原点和对象偏移，保留 FT 第七字段"),&dialog);
     originalStyle->setObjectName(QStringLiteral("padsOriginalStyle"));
     form->addRow(originalStyle);

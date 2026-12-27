@@ -23,12 +23,13 @@ struct Lines {
         if (data.size()>limit || data.count('\n')>100000 || end<0) fail(QStringLiteral("文件超限或 DOS EOF 无效。"));
         rows=data.left(end).split('\n');
     }
-    QByteArray next() {
+    QByteArray next(bool literal=false) {
         while (index<rows.size()) {
             auto line=rows.at(index++);
             if (line.endsWith('\r')) line.chop(1);
             if (line.size()>512) fail(QStringLiteral("单行超过 512 字节。"));
             for (char c : std::as_const(line)) if ((c<32 && c!='\t') || c>126) fail(QStringLiteral("仅支持 ASCII。"));
+            if (literal) return line;
             line=line.simplified();
             if (line.isEmpty() || line=="*REMARK*" || line.startsWith("*REMARK* ")) continue;
             return line;
@@ -151,16 +152,41 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
             origin=xy(fields[1],fields[2]);
             section=source.next();
         }
-        if (section!="*LINES*" && !section.startsWith("*LINES* ")) source.fail(QStringLiteral("需要 *LINES* 几何段。"));
         QByteArray bytes;
         QSet<int> used;
-        int segments=0,loops=0,circles=0,routed=0;
-        for (;;) {
+        int segments=0,loops=0,circles=0,routed=0,texts=0;
+        if (originalStyle && (section=="*TEXT*" || section.startsWith("*TEXT* "))) {
+            for (;;) {
+                section=source.next();
+                if (section.startsWith('*')) break;
+                const auto fields=section.split(' ');
+                if (fields.size()!=7) source.fail(QStringLiteral("丝印文字需要 X、Y、方向、层、字高、笔画和镜像方式。"));
+                const auto pos=origin+xy(fields[0],fields[1]);
+                const int angle=source.number(fields[2],0,270);
+                const int level=source.number(fields[3],0,30), layer=map.value(level);
+                const int height=source.number(fields[4],1,1000), stroke=source.number(fields[5],1,height);
+                if (layer!=7 && layer!=8) source.fail(QStringLiteral("文字必须明确映射到顶层或底层丝印。"));
+                if (angle%90 || (fields[6]!="M" && fields[6]!="N")) source.fail(QStringLiteral("方向须为 90° 整数倍，镜像仅接受 M 或 N。"));
+                const auto text=source.next(true);
+                if (text.trimmed().isEmpty() || text.size()>32 || text.contains('\t') || text.trimmed().startsWith('*'))
+                    source.fail(QStringLiteral("丝印正文须为 1–32 个可打印 ASCII 字符且不能与段标记混淆。"));
+                if (++texts>20000) source.fail(QStringLiteral("文字超过 20000 条。"));
+                used.insert(level);
+                const int direction=angle/90+(fields[6]=="M" ? 16 : 0);
+                bytes+="FS\r\n"+QByteArray::number(pos.x())+' '+QByteArray::number(pos.y())+' '+QByteArray::number(height)+' '
+                       +QByteArray::number(direction)+' '+QByteArray::number(stroke)+' '+QByteArray::number(layer)+"\r\n"+text+"\r\n";
+            }
+            if (!texts) source.fail(QStringLiteral("文字段没有有效文字。"));
+        }
+        const bool textOnly=texts && section=="*END*";
+        if (!textOnly && section!="*LINES*" && !section.startsWith("*LINES* ")) source.fail(QStringLiteral("需要 *LINES* 几何段。"));
+        const int limit=20000-texts;
+        while (!textOnly) {
             const auto line=source.next();
             if (line=="*END*") break;
             if (originalStyle && (line=="*ROUTE*" || line.startsWith("*ROUTE* "))) {
                 if (!segments && !circles) source.fail(QStringLiteral("路由前需要有效的线图对象。"));
-                bytes.prepend(routes(source,map,used,origin,20000-segments-circles,routed));
+                bytes.prepend(routes(source,map,used,origin,limit-segments-circles,routed));
                 segments+=routed;
                 break;
             }
@@ -201,7 +227,7 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
                         || a.x()%2 || a.y()%2 || b.x()%2 || b.y()%2)
                         source.fail(QStringLiteral("整圆需要轴向直径或正方形对角点，偏移后坐标须为偶数，直径须大于线宽。"));
                     const auto center=(a+b)/2;
-                    if (++circles+segments>20000) source.fail(QStringLiteral("图元数量超限。"));
+                    if (++circles+segments>limit) source.fail(QStringLiteral("图元数量超限。"));
                     bytes+="FA\r\n"+QByteArray::number(center.x())+' '+QByteArray::number(center.y())+' '
                         +QByteArray::number(diameter/2)+" 15 "+QByteArray::number(width)+' '+QByteArray::number(layer)+"\r\n";
                     continue;
@@ -215,16 +241,17 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
                 }
                 for (int i=1; i<points.size(); ++i) {
                     const auto a=points[i-1], b=points[i];
-                    if (a==b || ++segments+circles>20000) source.fail(QStringLiteral("零长线或图元超过 20000 个。"));
+                    if (a==b || ++segments+circles>limit) source.fail(QStringLiteral("零长线或图元超过 20000 个。"));
                     bytes+=segment(a,b,width,layer)+(originalStyle ? " 1\r\n" : "\r\n");
                 }
             }
         }
-        if ((!segments && !circles) || !source.next().isEmpty()) source.fail(QStringLiteral("无几何图元或结束后仍有记录。"));
+        if ((!textOnly && !segments && !circles) || !source.next().isEmpty()) source.fail(QStringLiteral("无几何图元或结束后仍有记录。"));
         bytes.prepend("PCB FILE 4\r\n");
         bytes+="ENDPCB\r\n";
         const auto check=LegacyPcbReader::parse(bytes);
-        if (!check.succeeded() || check.document->tracks.size()!=segments || check.document->arcs.size()!=circles)
+        if (!check.succeeded() || check.document->tracks.size()!=segments || check.document->arcs.size()!=circles
+            || check.document->texts.size()!=texts)
             source.fail(QStringLiteral("输出重读失败。"));
         QStringList layers;
         for (auto it=map.cbegin(); it!=map.cend(); ++it) if (used.contains(it.key())) layers.append(QStringLiteral("%1→%2").arg(it.key()).arg(it.value()));
@@ -232,6 +259,7 @@ StudioOutput convertPadsBoard(const QByteArray& asc,const QByteArray& mapping,bo
             .arg(segments).arg(loops).arg(layers.join(QStringLiteral("、")));
         if (originalStyle) summary+=QStringLiteral(" 原点 (%1,%2)，整圆 %3 个，保留 FT 附加词，补写 ENDPCB。")
             .arg(origin.x()).arg(origin.y()).arg(circles);
+        if (texts) summary+=QStringLiteral(" 丝印文字 %1 条，已分隔数值并保留完整正文。").arg(texts);
         if (routed) summary+=QStringLiteral(" 其中路由 %1 段，未生成 NETDEF。").arg(routed);
         return {bytes,summary,{}};
     } catch (const QString& reason) { return {{},{},reason}; }
