@@ -13,7 +13,7 @@
 #include <QStatusBar>
 
 namespace pt {
-void MainWindow::editSilk(PrimitiveId id) {
+void MainWindow::editSilk(PrimitiveId id,bool moveOnly) {
     const auto state=fileState();
     const auto current=[&] {
         return isCurrent(state) && state.document && m_canvas->document()==state.document.get()
@@ -23,20 +23,24 @@ void MainWindow::editSilk(PrimitiveId id) {
     };
     if (!current() || QApplication::activeModalWidget()) return;
     const bool arc=id.kind==PrimitiveKind::Arc;
-    const auto original=arc ? BoardText{} : state.document->texts[id.index];
+    const bool fill=id.kind==PrimitiveKind::Fill;
+    const auto rect=fill ? state.document->fills[id.index] : Fill{};
+    const auto original=arc || fill ? BoardText{} : state.document->texts[id.index];
     const auto circle=arc ? state.document->arcs[id.index] : Arc{};
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("silkDialog"));
-    dialog.setWindowTitle(arc ? QStringLiteral("编辑自由丝印圆弧 · 工作副本") : QStringLiteral("编辑自由丝印文字 · 工作副本"));
+    if (fill) dialog.setWindowTitle(moveOnly ? QStringLiteral("移动自由丝印填充") : QStringLiteral("编辑自由丝印填充"));
+    else dialog.setWindowTitle(arc ? QStringLiteral("编辑自由丝印圆弧 · 工作副本") : QStringLiteral("编辑自由丝印文字 · 工作副本"));
     auto* form=new QFormLayout(&dialog);
-    const auto title=arc ? QStringLiteral("原第 %1 行 · 层 %2 · 保持原图层。").arg(circle.source.line).arg(circle.layer)
+    const auto title=fill ? QStringLiteral("原第 %1 行 · 层 %2 · 保持图层和原角点顺序。").arg(rect.source.line).arg(rect.layer)
+        : arc ? QStringLiteral("原第 %1 行 · 层 %2 · 保持原图层。").arg(circle.source.line).arg(circle.layer)
         : QStringLiteral("原第 %1 行 · 层 %2 · %3 · 保持原图层与镜像。")
             .arg(original.source.line).arg(original.layer).arg(original.mirrored ? QStringLiteral("镜像") : QStringLiteral("非镜像"));
     form->addRow(new QLabel(title));
     auto* text=new QLineEdit(original.value,&dialog);
     text->setObjectName(QStringLiteral("silkValue"));
     form->addRow(QStringLiteral("正文（1–32 个 ASCII 字符）"),text);
-    form->setRowVisible(text,!arc);
+    form->setRowVisible(text,!arc && !fill);
     const auto field=[&](const char* name,const QString& title,int value,int lo,int hi) {
         auto* input=new QSpinBox(&dialog);
         input->setObjectName(QString::fromLatin1(name));
@@ -44,30 +48,36 @@ void MainWindow::editSilk(PrimitiveId id) {
         form->addRow(title,input);
         return input;
     };
-    const auto point=arc ? circle.center : original.position;
-    auto* x=field("silkX",arc ? QStringLiteral("圆心 X") : QStringLiteral("基准 X"),int(point.x()),-1000000,1000000);
-    auto* y=field("silkY",arc ? QStringLiteral("圆心 Y") : QStringLiteral("基准 Y"),int(point.y()),-1000000,1000000);
-    auto* height=field("silkHeight",arc ? QStringLiteral("半径") : QStringLiteral("字高"),arc ? circle.radius : original.height,1,arc ? 1000000 : 1000);
-    auto* stroke=field("silkStroke",arc ? QStringLiteral("线宽") : QStringLiteral("笔画宽度"),arc ? circle.width : original.stroke,1,arc ? 1000000 : 1000);
+    const auto point=fill ? rect.rectangle.topLeft() : arc ? circle.center : original.position;
+    auto* x=field("silkX",fill ? QStringLiteral("最小 X") : arc ? QStringLiteral("圆心 X") : QStringLiteral("基准 X"),int(point.x()),-1000000,1000000);
+    auto* y=field("silkY",fill ? QStringLiteral("最小 Y") : arc ? QStringLiteral("圆心 Y") : QStringLiteral("基准 Y"),int(point.y()),-1000000,1000000);
+    auto* height=field("silkHeight",fill ? QStringLiteral("高度") : arc ? QStringLiteral("半径") : QStringLiteral("字高"),
+        fill ? int(rect.rectangle.height()) : arc ? circle.radius : original.height,1,fill ? 2000000 : arc ? 1000000 : 1000);
+    auto* stroke=field("silkStroke",fill ? QStringLiteral("宽度") : arc ? QStringLiteral("线宽") : QStringLiteral("笔画宽度"),
+        fill ? int(rect.rectangle.width()) : arc ? circle.width : original.stroke,1,fill ? 2000000 : arc ? 1000000 : 1000);
+    height->setEnabled(!moveOnly);
+    stroke->setEnabled(!moveOnly);
     auto* direction=new QComboBox(&dialog);
     direction->setObjectName(QStringLiteral("silkDirection"));
     direction->addItems({QStringLiteral("0°"),QStringLiteral("90°"),QStringLiteral("180°"),QStringLiteral("270°")});
     direction->setCurrentIndex(original.direction);
     form->addRow(QStringLiteral("文字方向"),direction);
-    form->setRowVisible(direction,!arc);
+    form->setRowVisible(direction,!arc && !fill);
     auto* mask=new QSpinBox(&dialog);
     mask->setObjectName(QStringLiteral("silkQuadrants"));
     mask->setRange(1,15);
     mask->setValue(circle.quadrants);
     form->addRow(QStringLiteral("象限掩码"),mask);
     form->setRowVisible(mask,arc);
-    form->addRow(new QLabel(arc ? QStringLiteral("右上 1、左上 2、左下 4、右下 8，相加组合，整圆 15。")
+    form->addRow(new QLabel(fill ? QStringLiteral("以左下角定位。宽高须为正，两角均须在坐标范围内。")
+                                : arc ? QStringLiteral("右上 1、左上 2、左下 4、右下 8，相加组合，整圆 15。")
                                 : QStringLiteral("字形与边界为近似显示；另存重开后再编辑走线或元件。")));
     auto* notice=new QLabel(&dialog);
     notice->setObjectName(QStringLiteral("silkNotice"));
     notice->setWordWrap(true);
     notice->setTextFormat(Qt::PlainText);
     form->addRow(notice);
+    for (auto* spin : {x,y,height,stroke,mask}) connect(spin,&QSpinBox::valueChanged,notice,&QLabel::clear);
     auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
     auto* ok=buttons->button(QDialogButtonBox::Ok);
     ok->setObjectName(QStringLiteral("silkApply"));
@@ -84,7 +94,10 @@ void MainWindow::editSilk(PrimitiveId id) {
         if (QApplication::activeModalWidget()!=&dialog || !current()) { dialog.reject(); return; }
         const QPointF target(x->value(),y->value());
         QString error;
-        if (arc) {
+        if (fill) {
+            const auto size=moveOnly ? rect.rectangle.size() : QSizeF(stroke->value(),height->value());
+            committed=m_editSession.changeSilkFill(id,state.revision,QRectF(target,size),&error);
+        } else if (arc) {
             auto value=circle;
             value.center=target; value.radius=height->value(); value.width=stroke->value(); value.quadrants=mask->value();
             committed=m_editSession.changeSilkArc(id,state.revision,value,&error);
