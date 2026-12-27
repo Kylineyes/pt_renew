@@ -782,6 +782,55 @@ private slots:
         QVERIFY(!pt::externalPlanePlan(s,&net,opt).preview);
     }
 
+    void orderedRoutePasses() {
+        using P=pt::RoutePass;
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500})); QVERIFY(s.addPart({1800,500})); QVERIFY(s.addPart({500,1500}));
+        pt::Netlist net;
+        net.nets.append({"H",{{"R1-2"},{"R2-1"}}});
+        net.nets.append({"V",{{"R1-1"},{"R3-1"}}});
+        pt::RouterOptions options;
+        options.passes={P::Horizontal}; options.processPreRoutes=true;
+        const auto before=s.document().encode();
+        const auto partial=pt::routeStudio(s,net,options);
+        QVERIFY(!partial.preview && partial.tracks.isEmpty() && partial.vias.isEmpty());
+        QVERIFY(partial.passReport.last().contains("剩余 1"));
+        options.passes.append(P::Vertical);
+        const auto full=pt::routeStudio(s,net,options);
+        QVERIFY2(full.preview,qPrintable(full.error));
+        QCOMPARE(full.tracks.size(),2); QCOMPARE(full.connections,2);
+        QCOMPARE(full.passReport.size(),3); QVERIFY(full.passReport.last().contains("剩余 0"));
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.appendRouting(s.revision(),full.tracks,full.vias));
+        QVERIFY(pt::planAirwires(*s.snapshot(),net).edges.isEmpty());
+        QVERIFY(s.undo()); QCOMPARE(s.document().encode(),before);
+        options.passes.append(P::Horizontal);
+        QVERIFY(!pt::routeStudio(s,net,options).preview);
+        net.nets={{"D",{{"R2-1"},{"R3-2"}}}};
+        for (auto pass : {P::L,P::Z,P::C,P::AnyTwo,P::Maze,P::AnyThree}) {
+            options.passes={pass};
+            const auto path=pt::routeStudio(s,net,options);
+            QVERIFY2(path.preview,qPrintable(pt::routePassName(pass)+path.error));
+            if (pass==P::L) QCOMPARE(path.tracks.size(),2);
+            if (pass==P::Z || pass==P::C) QCOMPARE(path.tracks.size(),3);
+            QVERIFY(path.vias.isEmpty());
+        }
+        pt::StudioSession memory;
+        QVERIFY(memory.addPart({500,500})); QVERIFY(memory.addPart({1800,500}));
+        QVERIFY(memory.addPart({500,1500})); QVERIFY(memory.addPart({1800,1500}));
+        QVERIFY(memory.addTrack({800,500},{1800,500},12,1));
+        net.nets={{"A",{{"R1-2"},{"R2-1"}}},{"B",{{"R3-2"},{"R4-1"}}}};
+        options.passes={P::Memory};
+        const auto repeated=pt::routeStudio(memory,net,options);
+        QVERIFY2(repeated.preview,qPrintable(repeated.error));
+        QCOMPARE(repeated.tracks.first().start,QPoint(800,1500));
+        QVERIFY(memory.addZone({1200,1400},{1400,1600},12));
+        QVERIFY(!pt::routeStudio(memory,net,options).preview);
+        options.passes=pt::routingPasses();
+        const auto around=pt::routeStudio(memory,net,options);
+        QVERIFY2(around.preview,qPrintable(around.error));
+        QVERIFY(around.passReport.last().contains("C 形"));
+    }
     void customLayerRouting() {
         pt::StudioSession s;
         QVERIFY(s.addPart({400,500}));
