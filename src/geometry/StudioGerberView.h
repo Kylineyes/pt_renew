@@ -16,10 +16,22 @@ struct PlotMark {
     bool dark;
     QPainterPath area;
 };
+enum class PlotKind { Flash, Line, Arc };
+struct PlotOperation {
+    int aperture;
+    bool dark;
+    PlotKind kind;
+    // 坐标以源单位的百万分之一保存；闪光起终点重合，弧心偏移相对于起点。
+    qint64 x, y, endX, endY, i=0, j=0;
+    bool operator==(const PlotOperation& other) const;
+};
 struct GerberPlot {
     static constexpr int maxBytes = 4*1024*1024;
     QMap<int,PlotTool> tools;
     QList<PlotMark> marks;
+    QList<PlotOperation> operations;
+    QByteArray definitions;
+    GerberPlot rebuild(const QList<PlotOperation>& operations, QByteArray* output) const;
     QRectF bounds;
     bool metric = true;
     bool incremental = false, trailing = false;

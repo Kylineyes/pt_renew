@@ -440,6 +440,47 @@ private slots:
             QVERIFY(!rejected.error.isEmpty() && rejected.marks.isEmpty());
         }
     }
+    void rebuildGerberCopy() {
+        const QByteArray input="%FSTIX24Y24*%\n%MOIN*%\n%ADD10C,0.001*%\n%ADD11R,0.040X0.025*%\n"
+            "%LPD*%\nG54D11*\nX01Y02D03*\nD10*\nX01Y0D02*\nX01Y01D01*\n%LPC*%\n"
+            "G75*\nG03*\nX-01Y01I-01J0D01*\nM02*\n";
+        const auto plot=pt::GerberPlot::parse(input);
+        QVERIFY2(plot.error.isEmpty(),qPrintable(plot.error));
+        auto edits=plot.operations;
+        QCOMPARE(edits.size(),3);
+        QCOMPARE(edits[0].x,1000000);
+        QCOMPARE(edits[1].x,2000000);
+        QCOMPARE(edits[1].endX,3000000);
+        QCOMPARE(edits[2].i,-1000000);
+        QVERIFY(!edits[2].dark);
+        QByteArray bytes;
+        const auto copy=plot.rebuild(edits,&bytes);
+        QVERIFY2(copy.error.isEmpty(),qPrintable(copy.error));
+        QVERIFY(bytes.contains("%FSLAX46Y46*%\r\n%MOIN*%"));
+        QCOMPARE(copy.bounds,plot.bounds);
+        for (int i=0; i<3; ++i) QVERIFY(copy.marks[i].area==plot.marks[i].area);
+        edits.removeFirst();
+        edits[0].x=-250001;
+        edits[1].x+=500000; edits[1].endX+=500000;
+        edits.append({11,true,pt::PlotKind::Flash,1500000,1700000,1500000,1700000});
+        const auto moved=plot.rebuild(edits,&bytes);
+        QVERIFY2(moved.error.isEmpty(),qPrintable(moved.error));
+        QVERIFY(bytes.contains("X-250001Y2000000D02*"));
+        QVERIFY(bytes.contains("X3500000Y3000000D02*"));
+        QVERIFY(bytes.contains("%LPD*%\r\nD11*\r\nX1500000Y1700000D03*"));
+        QCOMPARE(plot.operations.first().aperture,11);
+        const auto reject=[&](QList<pt::PlotOperation> bad) {
+            bytes="old";
+            QVERIFY(!plot.rebuild(bad,&bytes).error.isEmpty());
+            QVERIFY(bytes.isEmpty());
+        };
+        reject({});
+        auto bad=edits; bad[0].aperture=11; reject(bad);
+        bad=edits; bad[1].i=0; reject(bad);
+        bad=edits; bad[0].x=10000000000LL; reject(bad);
+        bad=edits; bad[2].x++; reject(bad);
+        bad=edits; bad[2].aperture=999; reject(bad);
+    }
     void readGerberArtwork() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({300,600},{1200,600},24,1));
