@@ -590,6 +590,33 @@ private slots:
         QCOMPARE(n.encode(),saved);
     }
 
+    void legacyParameterDispatch() {
+        pt::LegacyKeyTable table;
+        const auto set=[&](const QStringList& tokens) {
+            const auto error=table.update(table.entries().isEmpty() ? -1 : 0,{"test","<F7>",tokens});
+            if (!error.isEmpty()) return QStringList{error};
+            return table.expand("<F7>").commands;
+        };
+        const QStringList esc={"<ESC>","<ESC>"};
+        auto menu=[&](QString seq,bool enter=true) {
+            auto keys=esc; for (const auto ch : seq) keys.append(QString(ch));
+            if (enter) keys.append("<ENTER>");
+            return keys;
+        };
+        QCOMPARE(set(menu("ct23")+menu("gs37")+menu("GV200")+menu("CLB",false)+menu("PT")),
+            QStringList({"trackWidth:23","snap:37","visible:200","copper:6","track"}));
+        QCOMPARE(set(menu("CA0")+menu("CV81")+menu("CS126")+menu("CL3")),
+            QStringList({"arcWidth:0","viaOuter:81","textHeight:126","copper:3"}));
+        QCOMPARE(set(menu("NSA",false)+menu("NHA",false)+menu("ND",false)),QStringList({"allWires","hideWires","drc"}));
+        QVERIFY(set(menu("CT23")+menu("GS0")).isEmpty());
+        QVERIFY(set(menu("CT10000")).isEmpty());
+        QVERIFY(set(menu("CT201")).isEmpty());
+        QVERIFY(set(menu("CL7")).isEmpty());
+        QVERIFY(set(menu("GS100",false)).isEmpty());
+        QVERIFY(set(menu("ND",false)+menu("CT8")).isEmpty());
+        QVERIFY(set(menu("FQ",false)).isEmpty());
+        QCOMPARE(set(menu("ZE",false)+menu("ZC",false)+menu("ZA",false)),QStringList({"in","out","fit"}));
+    }
     void manualLegacyKeyContexts() {
         pt::LegacyKeyTable table;
         QVERIFY(table.update(-1,{"move","<ALT-F4>",{"<ESC>","<ESC>","M","S","<ENTER>"}}).isEmpty());
