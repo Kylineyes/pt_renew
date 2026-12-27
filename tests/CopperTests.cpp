@@ -289,6 +289,26 @@ private slots:
         options.layers = {6};
         const auto old = s.document().encode();
         const auto rev = s.revision();
+        const auto removal = pt::previewNetRemoval(s,net,0);
+        QVERIFY2(removal.preview,qPrintable(removal.error));
+        QCOMPARE(removal.removedRows.size(),3);
+        QCOMPARE(removal.preview->tracks.size(),6);
+        const auto prior = s.snapshot();
+        QCOMPARE(prior->pads.size(),4);
+        QCOMPARE(removal.preview->pads.size(),prior->pads.size());
+        for (qsizetype i = 0; i < prior->pads.size(); ++i) {
+            const auto& a = prior->pads.at(i);
+            const auto& b = removal.preview->pads.at(i);
+            QCOMPARE(b.name,a.name);
+            QCOMPARE(b.source.component,a.source.component);
+            QCOMPARE(b.center,a.center);
+            QCOMPARE(b.drill,a.drill);
+        }
+        const auto remaining = pt::planAirwires(*removal.preview,net);
+        QCOMPARE(remaining.edges.size(),1);
+        QCOMPARE(remaining.edges.first().net,0);
+        QVERIFY(!pt::previewNetRemoval(s,net,-1).preview);
+        QCOMPARE(s.document().encode(),old);
         const auto result = pt::rerouteStudio(s,net,options);
         QVERIFY2(result.preview,qPrintable(result.error));
         QCOMPARE(result.removedRows.size(),3);

@@ -22,6 +22,7 @@ QString LegacyKey::action() const {
         {"<ESC>|<ESC>|P|S","text"}, {"<ESC>|<ESC>|P|C","part"},
         {"<ESC>|<ESC>|P|V","via"}, {"<ESC>|<ESC>|P|E","plane"},
         {"<ESC>|<ESC>|B","block"}, {"<ESC>|<ESC>","cancel"}, {"<ESC>","cancel"},
+        {"<ESC>|<ESC>|I|H","listHighlight"}, {"<ESC>|<ESC>|D|H","removeHighlight"},
         {"<ESC>|<ESC>|I|C","inspect"}, {"<ESC>|<ESC>|I|P","planes"},
         {"<ESC>|<ESC>|M|B|<ENTER>","split"},
         {"<ESC>|<ESC>|M|R|<ENTER>","reroute"}, {"<ESC>|<ESC>|M|C|<ENTER>","movePart"},
@@ -87,7 +88,7 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger) const {
             action = LegacyKey{entry.name,entry.trigger,result.keys.mid(i,count)}.action();
             if (!action.isEmpty()) break;
         }
-        const bool object = action.startsWith("item:");
+        const bool object = action.startsWith("item:") || action == "listHighlight" || action == "removeHighlight";
         if (action.isEmpty() || ((terminal.contains(action) || action == "library" || object) && i+count != result.keys.size())
             || (object && i != 0)) {
             result.reason = action.isEmpty() ? QStringLiteral("第 %1 键未适配").arg(i+1)

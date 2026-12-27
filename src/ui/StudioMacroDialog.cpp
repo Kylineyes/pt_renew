@@ -67,6 +67,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         else if (action == "grid") findChild<QComboBox*>("studioGrid")->setFocus();
         else if (action == "width") { m_trackWidth->setFocus(); m_trackWidth->selectAll(); }
         else if (action == "layer") m_layer->setCurrentIndex((m_layer->currentIndex()+1)%m_layer->count());
+        else if (action == "listHighlight" || action == "removeHighlight") inspectHighlight(action == "removeHighlight");
         else if (action == "inspect") inspectProject();
         else if (action == "planes") planeStack();
         else if (action == "library") manageLibrary();

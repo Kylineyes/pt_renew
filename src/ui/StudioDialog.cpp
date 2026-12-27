@@ -1068,6 +1068,10 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     auto* stack = new QPushButton(QStringLiteral("电源／地层…"),wireBar);
     stack->setObjectName(QStringLiteral("studioPlanes"));
     connect(stack,&QPushButton::clicked,this,&StudioDialog::planeStack);
+    auto* highlighted = new QPushButton(QStringLiteral("高亮引脚…"),wireBar);
+    highlighted->setObjectName(QStringLiteral("studioHighlighted"));
+    connect(highlighted,&QPushButton::clicked,this,[this] { inspectHighlight(false); });
+    display->addWidget(highlighted);
     display->addWidget(stack);
     display->addWidget(prune);
     display->addWidget(m_wireMode);
