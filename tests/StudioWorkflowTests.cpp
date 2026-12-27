@@ -250,6 +250,26 @@ private slots:
         QCOMPARE(n.encode(),saved);
     }
 
+    void legacyPadTable() {
+        const QByteArray sample = "PADMACROFILE\r\nTESTA\r\n     1     1    84    84    32\r\nEDGE\r\n     2     2   130  1000     0\r\nALIGN\r\n     5     1   510   510     0\r\n";
+        pt::LegacyPadTable table;
+        QVERIFY(table.read(sample+"\x1a",false).isEmpty());
+        QCOMPARE(table.entries().size(),3);
+        QCOMPARE(table.encode(),sample);
+        QVERIFY(table.entries().at(0).type == 1);
+        QVERIFY(!table.read(sample,true).isEmpty());
+        QVERIFY(!table.read("PADMACROFILE\nX\n1 1 60 60 30\nY\n2 2 50 100 1",false).isEmpty());
+        QVERIFY(!table.read("PADMACROFILE\nX\n1 1 50 50 50",false).isEmpty());
+        QVERIFY(!table.read("PADMACROFILE\nX\n6 1 500 500 0\nTRUNC",false).isEmpty());
+        QVERIFY(!table.read(sample+"\x1a\nNEW",false).isEmpty());
+        QCOMPARE(table.encode(),sample);
+        QVERIFY(table.add({"M",6,1,540,540,0}).isEmpty());
+        QVERIFY(!table.add({"m",1,1,80,80,30}).isEmpty());
+        pt::LegacyPadTable roundtrip;
+        QVERIFY(roundtrip.read(table.encode(),false).isEmpty());
+        QCOMPARE(roundtrip.encode(),table.encode());
+    }
+
     void padProfileSet() {
         pt::PadProfiles through,smd,profiles;
         QVERIFY(through.add("A",{{500,100},80,30,false,55,60,2,13,"3"}).isEmpty());
