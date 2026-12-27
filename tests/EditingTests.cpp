@@ -869,6 +869,43 @@ private slots:
         QVERIFY(s.undo()); QVERIFY(s.redo());
         QCOMPARE(s.document()->components.last().origin,QPointF(230,90));
     }
+    void checkedComponentWithOutline() {
+        const QByteArray outline="FT\n-100 -100 400 -100 8 11 0\nFT\n400 300 -100 300 8 11\n"
+            "FT\n400 -100 400 300 8 11\nFT\n-100 300 -100 -100 8 11\n";
+        const auto net=pt::LegacyNetlistReader::parse(componentPreflightNetBytes).netlist;
+        using Check=pt::ComponentMovePreflight;
+        pt::BoardEditSession session;
+        const auto load=[&](const QByteArray& border) {
+            const auto doc=pt::LegacyPcbReader::parse(componentPreflightBoardBytes(false).replace("ENDPCB",border+"ENDPCB"));
+            QVERIFY(doc.succeeded()); session.reset(doc.document);
+        };
+        load(outline);
+        const auto line=session.document()->components[1].sourceLine;
+        QVERIFY(Check::editingRestriction(session,net).isEmpty());
+        QVERIFY(!Check::check(session,net,line,{171,0}).ready());
+        QVERIFY(!Check::check(session,net,line,{230,0}).ready());
+        const auto exact=Check::check(session,net,line,{170,0});
+        QVERIFY2(exact.ready(),qPrintable(exact.error()));
+        QVERIFY(exact.apply(session,net));
+        QTemporaryDir dir;
+        const auto output=Check::saveCheckedCopy(dir.filePath("border.pcb"),session,session.revision(),net);
+        QVERIFY2(output.succeeded(),qPrintable(output.error));
+        QVERIFY(output.bytes.endsWith(outline+"ENDPCB\n"));
+        const auto concave=QByteArray(outline).replace("400 300 -100 300 8 11\n",
+            "400 300 230 300 8 11\nFT\n230 300 230 100 8 11\nFT\n230 100 160 100 8 11\nFT\n160 100 160 300 8 11\nFT\n160 300 -100 300 8 11\n");
+        load(concave);
+        QVERIFY(Check::editingRestriction(session,net).isEmpty());
+        QVERIFY(!Check::check(session,net,line,{0,180}).ready());
+        QVERIFY(Check::check(session,net,line,{0,70}).ready());
+        const QList<QByteArray> bad={outline.mid(outline.indexOf("FT",2)),outline+outline,
+            QByteArray(outline).replace("11 0","11 1"),QByteArray(outline).replace("400 -100 400 300","400 -100 400 301"),
+            outline+"FT\n-80 280 360 290 10 1\n",QByteArray(outline).replace("-100 -100","-100 50")};
+        for (const auto& frame : bad) {
+            load(frame);
+            QVERIFY2(!Check::editingRestriction(session,net).isEmpty(),frame.constData());
+            QVERIFY(!Check::check(session,net,line,{0,100}).ready());
+        }
+    }
     void publishOnlyCheckedComponentHistory() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

@@ -17,6 +17,9 @@ bool MainWindow::componentPadsVisible() const {
     const auto& board=m_editSession.document();
     const auto index=m_canvas->focusedComponent();
     if (!board || !index || !m_canvas->layerVisible(1)) return false;
+    if (!m_canvas->layerVisible(11)) {
+        for (const auto& track : board->tracks) if (track.layer==11) return false;
+    }
     if (m_canvas->layerVisible(13)) return true;
     for (const auto& pad : board->pads)
         if (pad.source.component==*index && pad.layer==13) return false;
@@ -49,6 +52,10 @@ void MainWindow::editFocusedComponent() {
     form->addRow(description);
     if (net && !net->components.isEmpty()) form->addRow(new QLabel(QStringLiteral("已核对外部 NET 的 %1 个元件声明：位号、封装、备注一致。")
         .arg(net->components.size()),&dialog));
+    for (const auto& track : before.document->tracks) if (track.layer==11) {
+        form->addRow(new QLabel(QStringLiteral("已识别闭合板框，焊盘外框和走线须距板框中心线至少 10 mil。"),&dialog));
+        break;
+    }
     int holes=0;
     for (const auto& pad : before.document->pads) if (pad.source.component==*index && pad.drill>0) ++holes;
     if (holes) form->addRow(new QLabel(QStringLiteral("含 %1 个多层通孔焊盘，按理想镀通建模；移动孔心，不改变孔径。").arg(holes),&dialog));
