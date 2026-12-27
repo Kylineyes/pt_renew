@@ -551,6 +551,30 @@ private slots:
         spec.integers=4; spec.decimals=1;
         QVERIFY(!source.rebuild(source.operations,&output,spec).error.isEmpty() && output.isEmpty());
     }
+    void gerberMatchingCodes() {
+        const QByteArray input="%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,1*%\n%ADD11R,1X2*%\n%ADD12C,2*%\n%LPD*%\nD10*\n"
+            "X10000Y10000D03*\nX20000Y20000D03*\nX30000Y20000D01*\nG75*\nG03*\nX20000Y30000I-10000J0D01*\n"
+            "D12*\nX90000Y20000D03*\n%LPC*%\nD10*\nX20000Y20000D03*\nG01*\nX30000Y20000D01*\nM02*\n";
+        const auto plot=pt::GerberPlot::parse(input);
+        QVERIFY2(plot.error.isEmpty(),qPrintable(plot.error));
+        QVERIFY(plot.matchingOperations(-1).isEmpty() && plot.matchingOperations(7).isEmpty());
+        QCOMPARE(plot.matchingOperations(0),QList<int>({0,1}));
+        QCOMPARE(plot.matchingOperations(3),QList<int>({2,3}));
+        QCOMPARE(plot.matchingOperations(4),QList<int>({4}));
+        QCOMPARE(plot.matchingOperations(5),QList<int>({5}));
+        QCOMPARE(plot.matchingOperations(6),QList<int>({6}));
+        auto edits=plot.operations;
+        for (auto i : plot.matchingOperations(0)) edits[i].aperture=11;
+        for (auto i : plot.matchingOperations(3)) edits[i].aperture=12;
+        QByteArray file;
+        const auto result=plot.rebuild(edits,&file);
+        QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+        QCOMPARE(result.tools.value(11).flashes,2);
+        QCOMPARE(result.tools.value(12).lines,1);
+        QCOMPARE(result.tools.value(12).arcs,1);
+        QCOMPARE(result.tools.value(10).lines,1);
+        QVERIFY(result.operations.sliced(4)==plot.operations.sliced(4));
+    }
     void readGerberArtwork() {
         pt::StudioSession s;
         QVERIFY(s.addTrack({300,600},{1200,600},24,1));
