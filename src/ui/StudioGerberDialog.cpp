@@ -82,6 +82,8 @@ void StudioDialog::viewGerber(QWidget* parent) {
         return b;
     };
     auto* open = button("plotOpen",QStringLiteral("打开 Gerber…"));
+    auto* table = button("plotApt",QStringLiteral("光圈表…"));
+    connect(table,&QPushButton::clicked,&dialog,[&] { manageApertures(&dialog); });
     auto* zoomIn = button("plotZoomIn",QStringLiteral("放大"));
     auto* zoomOut = button("plotZoomOut",QStringLiteral("缩小"));
     auto* fit = button("plotFit",QStringLiteral("适配全图"));
