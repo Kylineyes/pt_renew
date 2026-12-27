@@ -22,16 +22,21 @@ void MainWindow::editSilk(PrimitiveId id) {
             && m_editSession.silkEditable(id,state.revision) && m_canvas->layerVisible(primitiveLayer(*state.document,id));
     };
     if (!current() || QApplication::activeModalWidget()) return;
-    const auto original=state.document->texts[id.index];
+    const bool arc=id.kind==PrimitiveKind::Arc;
+    const auto original=arc ? BoardText{} : state.document->texts[id.index];
+    const auto circle=arc ? state.document->arcs[id.index] : Arc{};
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("silkDialog"));
-    dialog.setWindowTitle(QStringLiteral("编辑自由丝印文字 · 工作副本"));
+    dialog.setWindowTitle(arc ? QStringLiteral("编辑自由丝印圆弧 · 工作副本") : QStringLiteral("编辑自由丝印文字 · 工作副本"));
     auto* form=new QFormLayout(&dialog);
-    form->addRow(new QLabel(QStringLiteral("原第 %1 行 · 层 %2 · %3 · 保持原图层与镜像。")
-        .arg(original.source.line).arg(original.layer).arg(original.mirrored ? QStringLiteral("镜像") : QStringLiteral("非镜像"))));
+    const auto title=arc ? QStringLiteral("原第 %1 行 · 层 %2 · 保持原图层。").arg(circle.source.line).arg(circle.layer)
+        : QStringLiteral("原第 %1 行 · 层 %2 · %3 · 保持原图层与镜像。")
+            .arg(original.source.line).arg(original.layer).arg(original.mirrored ? QStringLiteral("镜像") : QStringLiteral("非镜像"));
+    form->addRow(new QLabel(title));
     auto* text=new QLineEdit(original.value,&dialog);
     text->setObjectName(QStringLiteral("silkValue"));
     form->addRow(QStringLiteral("正文（1–32 个 ASCII 字符）"),text);
+    form->setRowVisible(text,!arc);
     const auto field=[&](const char* name,const QString& title,int value,int lo,int hi) {
         auto* input=new QSpinBox(&dialog);
         input->setObjectName(QString::fromLatin1(name));
@@ -39,16 +44,25 @@ void MainWindow::editSilk(PrimitiveId id) {
         form->addRow(title,input);
         return input;
     };
-    auto* x=field("silkX",QStringLiteral("基准 X"),int(original.position.x()),-1000000,1000000);
-    auto* y=field("silkY",QStringLiteral("基准 Y"),int(original.position.y()),-1000000,1000000);
-    auto* height=field("silkHeight",QStringLiteral("字高"),original.height,1,1000);
-    auto* stroke=field("silkStroke",QStringLiteral("笔画宽度"),original.stroke,1,1000);
+    const auto point=arc ? circle.center : original.position;
+    auto* x=field("silkX",arc ? QStringLiteral("圆心 X") : QStringLiteral("基准 X"),int(point.x()),-1000000,1000000);
+    auto* y=field("silkY",arc ? QStringLiteral("圆心 Y") : QStringLiteral("基准 Y"),int(point.y()),-1000000,1000000);
+    auto* height=field("silkHeight",arc ? QStringLiteral("半径") : QStringLiteral("字高"),arc ? circle.radius : original.height,1,arc ? 1000000 : 1000);
+    auto* stroke=field("silkStroke",arc ? QStringLiteral("线宽") : QStringLiteral("笔画宽度"),arc ? circle.width : original.stroke,1,arc ? 1000000 : 1000);
     auto* direction=new QComboBox(&dialog);
     direction->setObjectName(QStringLiteral("silkDirection"));
     direction->addItems({QStringLiteral("0°"),QStringLiteral("90°"),QStringLiteral("180°"),QStringLiteral("270°")});
     direction->setCurrentIndex(original.direction);
     form->addRow(QStringLiteral("文字方向"),direction);
-    form->addRow(new QLabel(QStringLiteral("字形与边界为近似显示；另存重开后再编辑走线或元件。")));
+    form->setRowVisible(direction,!arc);
+    auto* mask=new QSpinBox(&dialog);
+    mask->setObjectName(QStringLiteral("silkQuadrants"));
+    mask->setRange(1,15);
+    mask->setValue(circle.quadrants);
+    form->addRow(QStringLiteral("象限掩码"),mask);
+    form->setRowVisible(mask,arc);
+    form->addRow(new QLabel(arc ? QStringLiteral("右上 1、左上 2、左下 4、右下 8，相加组合，整圆 15。")
+                                : QStringLiteral("字形与边界为近似显示；另存重开后再编辑走线或元件。")));
     auto* notice=new QLabel(&dialog);
     notice->setObjectName(QStringLiteral("silkNotice"));
     notice->setWordWrap(true);
@@ -68,12 +82,19 @@ void MainWindow::editSilk(PrimitiveId id) {
     bool committed=false;
     connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
         if (QApplication::activeModalWidget()!=&dialog || !current()) { dialog.reject(); return; }
-        auto value=original;
-        value.value=text->text(); value.position={qreal(x->value()),qreal(y->value())};
-        value.height=height->value(); value.stroke=stroke->value(); value.direction=direction->currentIndex();
+        const QPointF target(x->value(),y->value());
         QString error;
-        if (!m_editSession.changeSilkText(id,state.revision,value,&error)) { notice->setText(error); return; }
-        committed=true;
+        if (arc) {
+            auto value=circle;
+            value.center=target; value.radius=height->value(); value.width=stroke->value(); value.quadrants=mask->value();
+            committed=m_editSession.changeSilkArc(id,state.revision,value,&error);
+        } else {
+            auto value=original;
+            value.value=text->text(); value.position=target;
+            value.height=height->value(); value.stroke=stroke->value(); value.direction=direction->currentIndex();
+            committed=m_editSession.changeSilkText(id,state.revision,value,&error);
+        }
+        if (!committed) { notice->setText(error); return; }
         dialog.accept();
     });
     if (!current()) return;
