@@ -441,6 +441,25 @@ private slots:
             QVERIFY2(!result.error.isEmpty() && result.bytes.isEmpty(),bad.left(128).constData());
         }
     }
+    void netThreeEmptyRowsRoundTrip() {
+        const QByteArray bytes="[\r\nR1\r\nAXIAL\r\n10K\r\n\r\n\r\n\r\n]\r\n[\r\nJ2\r\nHDR\r\n\r\n]\r\n(\r\nA\r\nR1-1\r\nJ2-1\r\n)\r\n";
+        const auto parsed=pt::LegacyNetlistReader::parse(bytes);
+        QVERIFY(parsed.succeeded());
+        auto net=*parsed.netlist;
+        auto out=pt::netToEdif(net);
+        QVERIFY2(out.error.isEmpty(),qPrintable(out.error));
+        QCOMPARE(out.bytes.count("PT_EMPTY_ROWS"),1);
+        QCOMPARE(pt::edifToNet(out.bytes).bytes,bytes);
+        const QByteArray tag="(property PT_EMPTY_ROWS (string \"3\"))";
+        QVERIFY(pt::edifToNet(QByteArray(out.bytes).replace(tag,tag+tag)).bytes.isEmpty());
+        QVERIFY(pt::edifToNet(QByteArray(out.bytes).replace(tag,"(property PT_EMPTY_ROWS (string \"30\"))")).bytes.isEmpty());
+        net.components.first().additionalFields.last()=" ";
+        QVERIFY(pt::netToEdif(net).bytes.isEmpty());
+        net.components.first().additionalFields.removeLast();
+        QVERIFY(pt::netToEdif(net).bytes.isEmpty());
+        net.components.first().additionalFields.clear();
+        QVERIFY(!pt::netToEdif(net).bytes.contains("PT_EMPTY_ROWS"));
+    }
     void edifExplicitNodes() {
         const auto data = pt::LegacyNetlistReader::parse("[\nR1\nAXIAL\n4K7\n]\n[\nU-2\nDIP\nIC\n]\n(\nSIG/0\nR1-2\nU-2-A-1\n)\n");
         QVERIFY(data.succeeded());

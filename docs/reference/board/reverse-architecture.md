@@ -180,6 +180,8 @@ python -I -B tools/compare_drill.py --checker ./build/release/pt-pcb-check.exe '
 
 `85a` 板图 97 例，两配置各 30/30：82 份在列明的差异下匹配（仅补 ENDPCB、另外修复文字分隔与截断，或另外按明确候选校正盘尺寸），15 份拒绝，其中包括越界门脚。新增六个尺寸差异按手列期望分别校核，不把 90 或 70 mil 盘当成原版的 80 mil。五张真实离屏图，错误脚 9 在第 35 行拒绝，R1、R2 选择不同封装时提示复核；输出分别 80×80、90×90，孔径仍为 30 mil。
 
+`86a` 从 `ref4/8/14/17/18` 各取一份由原 2NET 隔离运行产生的合成 NET，开发版和 Alpha 两配置分别运行 NET → EDIF → NET，五份各自逐字节一致，修改保留行标记为 4 时拒绝且不生成文件。两配置各 30/30，窗口五图，`selectgaten.net` 的两个实例各有三个空附加行，EDIF 使用独立 `PT_EMPTY_ROWS` 属性，回读 96 字节相同。不是原 EDIF 工具读取新版 EDIF 的证明。
+
 ### Ghidra 静态结构探测
 
 对未修改的 `PT.EXE` 使用 Ghidra 12.1.4、`x86:LE:16:Real Mode:default` 自动分析：

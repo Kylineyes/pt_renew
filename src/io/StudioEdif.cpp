@@ -19,10 +19,16 @@ StudioOutput netToEdif(const Netlist& netlist) {
         return fail(QStringLiteral("需要有元件声明和网络的 NET，最多 4096 件、8192 网。"));
     QHash<QString,qsizetype> ids;
     QList<QMap<QString,int>> pins(netlist.components.size());
+    int padded=0;
     for (qsizetype i = 0; i < netlist.components.size(); ++i) {
         const auto& c = netlist.components.at(i);
+        if (!c.additionalFields.isEmpty()) {
+            if (c.additionalFields!=QStringList{QString(),QString(),QString()})
+                return fail(QStringLiteral("元件只接受原式三个空保留行：")+c.designator);
+            ++padded;
+        }
         if (c.designator.isEmpty() || c.designator.contains(' ') || ids.contains(c.designator) || !plain(c.designator)
-            || !plain(c.footprint) || !plain(c.comment) || !c.additionalFields.isEmpty())
+            || !plain(c.footprint) || !plain(c.comment))
             return fail(QStringLiteral("元件声明重复、字段过长或含未支持的字符和附加字段：") + c.designator);
         ids.insert(c.designator,i);
     }
@@ -66,13 +72,17 @@ StudioOutput netToEdif(const Netlist& netlist) {
             bytes += "   (port (rename P" + QByteArray::number(it.value()) + " \"" + it.key().toLatin1() + "\"))\r\n";
         bytes += "  )))\r\n";
         instances += "     (instance (rename I" + id + " \"" + c.designator.toLatin1() + "\") (viewRef V (cellRef C" + id + "))\r\n"
-            "      (property FOOTPRINT (string \"" + c.footprint.toLatin1() + "\")) (property COMMENT_TEXT (string \"" + c.comment.toLatin1() + "\")))\r\n";
+            "      (property FOOTPRINT (string \"" + c.footprint.toLatin1() + "\")) (property COMMENT_TEXT (string \"" + c.comment.toLatin1() + "\"))";
+        if (!c.additionalFields.isEmpty()) instances+=" (property PT_EMPTY_ROWS (string \"3\"))";
+        instances+=")\r\n";
     }
     bytes += "  (cell TOP (cellType GENERIC) (view MAIN (viewType NETLIST) (interface)\r\n    (contents\r\n";
     bytes += instances + connections + "    )))\r\n )\r\n (design BOARD (cellRef TOP (libraryRef PARTS)))\r\n)\r\n";
     if (bytes.size() > 8*1024*1024) return fail(QStringLiteral("EDIF 输出超过 8 MiB。"));
-    return {bytes,QStringLiteral("EDIF 2.0.0 · %1 个元件、%2 个网络、%3 个节点。仅转换显式声明和连接，不推断信号方向。")
-        .arg(ids.size()).arg(names.size()).arg(nodes.size()),{}};
+    auto summary=QStringLiteral("EDIF 2.0.0 · %1 个元件、%2 个网络、%3 个节点。仅转换显式声明和连接，不推断信号方向。")
+        .arg(ids.size()).arg(names.size()).arg(nodes.size());
+    if (padded) summary+=QStringLiteral(" 已标记 %1 个元件的 2NET 三空行格式。").arg(padded);
+    return {bytes,summary,{}};
 }
 
 namespace {
@@ -189,8 +199,11 @@ struct EdifReader {
         while (peek() == '(') {
             open("property");
             const auto field = id().toUpper();
-            if (fields.contains(field) || (field != "FOOTPRINT" && field != "COMMENT_TEXT")) fail();
-            open("string"); fields.insert(field,quoted()); close(); close();
+            if (fields.contains(field) || (field != "FOOTPRINT" && field != "COMMENT_TEXT" && field != "PT_EMPTY_ROWS")) fail();
+            open("string");
+            const auto value=quoted();
+            if (field=="PT_EMPTY_ROWS" && value!="3") fail();
+            fields.insert(field,value); close(); close();
         }
         close();
         instances.insert(item.id,{item.text,cell});
@@ -201,7 +214,9 @@ struct EdifReader {
             ++hits;
         }
         output += "[\r\n" + item.text.toLatin1() + "\r\n" + package.toLatin1() + "\r\n"
-            + fields.value("COMMENT_TEXT").toLatin1() + "\r\n]\r\n";
+            + fields.value("COMMENT_TEXT").toLatin1() + "\r\n";
+        if (fields.contains("PT_EMPTY_ROWS")) output+="\r\n\r\n\r\n";
+        output+="]\r\n";
     }
     void network() {
         const auto n = name();
