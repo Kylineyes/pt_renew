@@ -1,4 +1,5 @@
 #include "ui/StudioDialog.h"
+#include "application/BoardEditSession.h"
 #include "ui/StudioViewport.h"
 #include "geometry/BoardGeometry.h"
 #include "ui/BoardRenderer.h"
@@ -31,6 +32,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -189,6 +191,7 @@ public:
         m_view.centerOn(p);
         viewChanged();
     }
+    qsizetype selectedRow() const { return m_hits.isEmpty() ? -1 : m_hits.first(); }
     std::optional<StudioHole> selectedPad() const {
         if (m_hits.isEmpty()) return {};
         const auto obj = m_document.item(m_hits.first());
@@ -1145,6 +1148,17 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
         tool->setCurrentIndex(18);
         m_status->setText(QStringLiteral("当前模板：") + m_profileName);
     });
+    auto* splitTrack = new QPushButton(QStringLiteral("打断走线…"),this);
+    splitTrack->setObjectName(QStringLiteral("studioSplitTrack"));
+    splitTrack->setToolTip(QStringLiteral("选中信号层直线后按 Ctrl+B，在精确的共线整数点打断。"));
+    splitTrack->hide();
+    tools->insertWidget(6,splitTrack);
+    connect(tool,&QComboBox::currentIndexChanged,this,[splitTrack](int index) { splitTrack->setVisible(index == 7); });
+    connect(splitTrack,&QPushButton::clicked,this,&StudioDialog::splitSelectedTrack);
+    auto* splitKey = new QShortcut(QKeySequence(QStringLiteral("Ctrl+B")),m_canvas);
+    splitKey->setContext(Qt::WidgetShortcut);
+    splitKey->setAutoRepeat(false);
+    connect(splitKey,&QShortcut::activated,this,&StudioDialog::splitSelectedTrack);
     auto* radius = new QSpinBox(this);
     radius->setObjectName(QStringLiteral("routeRadius"));
     radius->setPrefix(QStringLiteral("半径 "));
@@ -1328,6 +1342,54 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(open, &QPushButton::clicked, this, &StudioDialog::openProject);
     connect(close, &QPushButton::clicked, this, &StudioDialog::reject);
     refresh();
+}
+
+void StudioDialog::splitSelectedTrack() {
+    const auto row = m_canvas->selectedRow();
+    const auto revision = m_session.revision();
+    const auto& doc = m_session.document();
+    if (row < 0 || row >= doc.tracks.size() || !signalLayer(doc.tracks.at(row).layer)) {
+        m_status->setText(QStringLiteral("请先在选择工具中点选一条信号层自由走线。"));
+        return;
+    }
+    const auto& t = doc.tracks.at(row);
+    const Track line{t.start,t.end,t.width,t.layer};
+    const auto suggestion = BoardEditSession::suggestedSplitPoint(line);
+    if (!suggestion) { m_status->setText(QStringLiteral("该段内部没有整数分点。")); return; }
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("studioSplitDialog"));
+    dialog.setWindowTitle(QStringLiteral("打断走线 · 绝对坐标 mil"));
+    auto* form = new QFormLayout(&dialog);
+    form->addRow(new QLabel(QStringLiteral("(%1, %2) 至 (%3, %4) · %5 · 宽 %6 mil")
+        .arg(t.start.x()).arg(t.start.y()).arg(t.end.x()).arg(t.end.y()).arg(layerName(t.layer)).arg(t.width),&dialog));
+    auto* x = new QSpinBox(&dialog);
+    auto* y = new QSpinBox(&dialog);
+    x->setObjectName(QStringLiteral("splitX"));
+    y->setObjectName(QStringLiteral("splitY"));
+    x->setRange(0,doc.width); y->setRange(0,doc.height);
+    x->setValue(suggestion->toPoint().x()); y->setValue(suggestion->toPoint().y());
+    form->addRow(QStringLiteral("分点 X"),x);
+    form->addRow(QStringLiteral("分点 Y"),y);
+    auto* note = new QLabel(&dialog);
+    form->addRow(note);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,&dialog);
+    auto* ok = buttons->button(QDialogButtonBox::Ok);
+    ok->setText(QStringLiteral("打断为两段"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    form->addRow(buttons);
+    const auto check = [&] {
+        const bool valid = BoardEditSession::isSplitPoint(line,QPoint(x->value(),y->value()));
+        ok->setEnabled(valid);
+        note->setText(valid ? QStringLiteral("将保留原层、线宽和方向，整笔可撤销。") : QStringLiteral("分点须在中心线上且严格位于两端之间。"));
+    };
+    for (auto* field : {x,y}) connect(field,&QSpinBox::valueChanged,&dialog,check);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    check();
+    if (dialog.exec() != QDialog::Accepted || m_canvas->selectedRow() != row) return;
+    QString error;
+    if (m_session.splitTrack(row,revision,{x->value(),y->value()},&error)) refresh();
+    else m_status->setText(error);
 }
 
 void StudioDialog::cancelCanvasPoints() { m_canvas->cancelOperation(); }

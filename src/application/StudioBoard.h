@@ -177,6 +177,7 @@ public:
     bool addRoundedRoute(QPoint start, QPoint end, int radius, int width, int layer, QString* error = nullptr);
     bool addRoute(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
     bool addZone(QPoint a, QPoint b, int layer, QString* error = nullptr);
+    bool splitTrack(qsizetype row, quint64 expectedRevision, QPoint point, QString* error = nullptr);
     bool moveItem(qsizetype row, quint64 expectedRevision, QPoint delta, QString* error = nullptr);
     bool changeSizes(qsizetype row, quint64 expectedRevision, const StudioObject& value, bool all, QString* error = nullptr);
     bool replaceItem(qsizetype row, quint64 expectedRevision, StudioObject value, QString* error = nullptr);

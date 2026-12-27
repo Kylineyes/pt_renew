@@ -1,4 +1,5 @@
 #include "application/StudioBoard.h"
+#include "application/BoardEditSession.h"
 
 #include "geometry/PrimitiveHit.h"
 #include <QHash>
@@ -226,6 +227,24 @@ QString StudioSession::followPins(StudioDocument& candidate) const {
         }
     }
     return candidate.validate();
+}
+
+bool StudioSession::splitTrack(qsizetype row, quint64 expectedRevision, QPoint point, QString* error) {
+    if (expectedRevision != revision() || row < 0 || row >= m_document.tracks.size()) {
+        if (error) *error = QStringLiteral("走线选择已失效。");
+        return false;
+    }
+    const auto t = m_document.tracks.at(row);
+    if (!signalLayer(t.layer) || !BoardEditSession::isSplitPoint({t.start,t.end,t.width,t.layer},point)) {
+        if (error) *error = QStringLiteral("分点须为信号层走线内部的整数点，不能是端点或偏离中心线。");
+        return false;
+    }
+    auto next = m_document;
+    next.tracks[row].end = point;
+    next.tracks.append({point,t.end,m_nextId,t.width,t.layer});
+    if (!commit(std::move(next),error,false,0,false)) return false;
+    ++m_nextId;
+    return true;
 }
 
 bool StudioSession::moveItem(qsizetype row, quint64 expectedRevision, QPoint delta, QString* error) {

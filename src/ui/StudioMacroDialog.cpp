@@ -69,6 +69,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         else if (action == "layer") m_layer->setCurrentIndex((m_layer->currentIndex()+1)%m_layer->count());
         else if (action == "inspect") inspectProject();
         else if (action == "planes") planeStack();
+        else if (action == "split") splitSelectedTrack();
         else if (action == "reroute") autoRoute(true);
         else if (action == "pads") findChild<QPushButton*>("studioProfiles")->click();
         else if (action == "netlist") generateNetlist();

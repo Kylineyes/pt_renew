@@ -578,6 +578,33 @@ private slots:
         QVERIFY(!s.lastPlacement());
     }
 
+    void exactTrackBreak() {
+        pt::StudioSession s;
+        QVERIFY(s.addTrack({101,200},{161,245},19,3));
+        const auto before = s.document().encode();
+        const auto rev = s.revision();
+        const auto id = s.document().tracks.first().id;
+        QVERIFY(!s.splitTrack(0,rev,{101,200}));
+        QVERIFY(!s.splitTrack(0,rev,{105,204}));
+        QVERIFY(!s.splitTrack(0,rev,{165,248}));
+        QVERIFY(s.splitTrack(0,rev,{105,203}));
+        QCOMPARE(s.document().tracks.first().id,id);
+        QCOMPARE(s.document().tracks.first().end,QPoint(105,203));
+        QCOMPARE(s.document().tracks.last().start,QPoint(105,203));
+        QCOMPARE(s.document().tracks.last().width,19);
+        QCOMPARE(s.document().tracks.last().layer,3);
+        const auto tail = s.document().tracks.last().id;
+        QVERIFY(tail != id && tail);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(!s.splitTrack(0,rev,{105,203}));
+        QVERIFY(s.redo());
+        QCOMPARE(s.document().tracks.last().id,tail);
+        QVERIFY(s.undo());
+        QVERIFY(s.splitTrack(0,s.revision(),{109,206}));
+        QVERIFY(s.document().tracks.last().id > tail);
+    }
+
     void pcbFileBlocks() {
         pt::StudioSession source;
         QVERIFY(source.addPart({500,500}));
