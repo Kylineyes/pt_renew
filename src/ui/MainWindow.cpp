@@ -14,6 +14,7 @@
 #include "ui/ComponentPreviewDialog.h"
 #include "ui/LibraryBrowser.h"
 #include "ui/StudioDialog.h"
+#include "ui/StudioDrcDialog.h"
 #include "ui/NetlistBrowser.h"
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
@@ -680,6 +681,15 @@ void MainWindow::executeCommand(const QString& id) {
         findNetTarget(id == QStringLiteral("jump.net"));
         return;
     }
+    if (id == QStringLiteral("netlist.drc")) {
+        if (!before.document || !isCurrent(before) || startedDuringLoad || m_loading || m_confirmingDiscard
+            || QApplication::activeModalWidget() || m_libraryBrowser->isActiveWindow()
+            || m_netlistBrowser->activeFor(before.document.get()) != network) return;
+        showDesignCheck(this,before.document,network,{},[&] {
+            return !m_loading && isCurrent(before) && network == m_netlistBrowser->activeFor(before.document.get());
+        });
+        return;
+    }
     if (id == QStringLiteral("info.board")) {
         if (startedDuringLoad || m_loading || !before.document || !isCurrent(before) || m_confirmingDiscard
             || m_libraryBrowser->isActiveWindow() || QApplication::activeModalWidget()) return;
@@ -1157,6 +1167,8 @@ void MainWindow::updateEditingActions() {
         m_actions.value(QString::fromLatin1(id))->setEnabled(netTargets);
         if (generation != m_editActionsGeneration) return;
     }
+    m_actions.value(QStringLiteral("netlist.drc"))->setEnabled(boardContext && !m_loading && !placing && m_editSession.document() != nullptr);
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("info.board"))->setEnabled(boardContext && !m_loading && m_editSession.document() != nullptr);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("file.new"))->setEnabled(trackPlacementUserEntryAvailable() && boardContext && !m_loading);

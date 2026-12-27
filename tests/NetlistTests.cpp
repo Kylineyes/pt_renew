@@ -347,7 +347,28 @@ private slots:
         canvas->setFocus();QTest::keyClick(canvas,Qt::Key_N);auto* menu=window.findChild<QMenu*>(QStringLiteral("menu.N"));QTRY_VERIFY(menu->isVisible());QTest::keyClick(menu,Qt::Key_N);QTRY_VERIFY(search->hasFocus());
         search->clear();canvas->setFocus();QTest::keyClick(canvas,Qt::Key_N,Qt::ControlModifier|Qt::AltModifier);
         QTRY_VERIFY(search->hasFocus());
-        QVERIFY(!window.findChild<QAction*>(QStringLiteral("netlist.drc"))->isEnabled());QVERIFY(!window.findChild<QAction*>(QStringLiteral("file.save"))->isEnabled());
+        auto* drc = window.findChild<QAction*>(QStringLiteral("netlist.drc"));
+        QVERIFY(drc && drc->isEnabled());
+        QVERIFY(!window.findChild<QAction*>(QStringLiteral("file.save"))->isEnabled());
+        const auto before = window.editSession().document();
+        bool checked = false;
+        QTimer::singleShot(20,&window,[&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto* run = dialog->findChild<QPushButton*>("runDrc");
+            auto* report = dialog->findChild<QPlainTextEdit*>("drcText");
+            QVERIFY(run && report && report->isReadOnly());
+            run->click();
+            QTRY_VERIFY(run->isEnabled());
+            QVERIFY(report->toPlainText().contains(QStringLiteral("未取得单一闭合")));
+            QVERIFY(report->toPlainText().contains(QStringLiteral("网络分离")));
+            checked = true;
+        });
+        drc->trigger();
+        QVERIFY(checked);
+        QCOMPARE(window.editSession().document(),before);
+        QVERIFY(!window.editSession().dirty());
         QVERIFY(netFile.open(QIODevice::ReadOnly));QCOMPARE(netFile.readAll(),net());netFile.close();
         window.findChild<QAction*>(QStringLiteral("file.close"))->trigger();QVERIFY(!browser->netlist());QVERIFY(canvas->netPads().isEmpty());
     }
