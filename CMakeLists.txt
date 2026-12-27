@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PtRenew VERSION 0.47.1 LANGUAGES CXX)
+project(PtRenew VERSION 0.48.0 LANGUAGES CXX)
 option(PT_RENEW_RELEASE_BUILD "构建固定能力范围的 Windows 发行候选" OFF)
 option(PT_RENEW_TRACK_CREATION "开放规范简单板的新建、单段与折线放置、端点编辑、换层、分段与框选编辑" ON)
 if(PT_RENEW_RELEASE_BUILD)
@@ -36,6 +36,8 @@ add_library(pt_core STATIC
     src/application/StudioInspection.cpp
     src/application/StudioOutline.cpp
     src/io/StudioOutput.cpp
+    src/io/StudioEdif.cpp
+    src/io/StudioEdif.h
     src/io/StudioApertures.h
     src/io/StudioApertures.cpp
     src/io/StudioGerber.cpp
@@ -178,7 +180,11 @@ add_executable(pt-pcb-check tools/InspectPcb.cpp)
 set_target_properties(pt-pcb-check PROPERTIES WIN32_EXECUTABLE FALSE)
 target_link_libraries(pt-pcb-check PRIVATE pt_core)
 
-foreach(target pt_core pt_geometry pt_ui pt-renew pt-library-check pt-netlist-check pt-copper-check pt-pcb-check)
+add_executable(pt-net-convert tools/StudioNetConvert.cpp)
+set_target_properties(pt-net-convert PROPERTIES WIN32_EXECUTABLE FALSE)
+target_link_libraries(pt-net-convert PRIVATE pt_core)
+
+foreach(target pt_core pt_geometry pt_ui pt-renew pt-library-check pt-netlist-check pt-copper-check pt-pcb-check pt-net-convert)
     if(MSVC)
         target_compile_options(${target} PRIVATE /utf-8 /W4 /permissive-)
     else()

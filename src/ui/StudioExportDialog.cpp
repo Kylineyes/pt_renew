@@ -2,6 +2,8 @@
 #include "io/NewFile.h"
 #include "io/StudioOutput.h"
 #include "io/StudioApertures.h"
+#include "io/StudioEdif.h"
+#include "ui/NetlistBrowser.h"
 #include <QFile>
 #include "ui/BoardRenderer.h"
 #include "ui/StudioPrint.h"
@@ -34,6 +36,8 @@ void StudioDialog::exportProject() {
     type->addItem(QStringLiteral("分层打印 PDF"),QStringLiteral("pdf"));
     type->addItem(QStringLiteral("DXF · 全板分层草图"),QStringLiteral("dxf"));
     type->addItem(QStringLiteral("TOL 刀具表 · 整数 mil"),QStringLiteral("tol"));
+    const auto network = m_network->activeFor(m_netBoard.get());
+    type->addItem(QStringLiteral("项目 NET 转 EDIF 2.0.0"),QStringLiteral("edf"));
     form->addRow(QStringLiteral("格式"),type);
     auto* layer = new QComboBox(&dialog);
     layer->setObjectName(QStringLiteral("exportLayer"));
@@ -111,7 +115,8 @@ void StudioDialog::exportProject() {
         const bool tol = type->currentData() == QStringLiteral("tol");
         drillOptions->setVisible(tol || type->currentIndex() < 2);
         autoTools->setEnabled(tools.has_value());
-        unit->setEnabled(!pdf && !tol);
+        const bool edif = type->currentData() == QStringLiteral("edf");
+        unit->setEnabled(!pdf && !tol && !edif);
         settings->setVisible(pdf);
         page->setVisible(pdf);
         text->setVisible(!pdf);
@@ -120,6 +125,10 @@ void StudioDialog::exportProject() {
             output = sheet.output;
             page->clear();
             if (!sheet.page.isNull()) page->setPixmap(QPixmap::fromImage(sheet.page.scaled(660,360,Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+        } else if (edif) {
+            output = network ? netToEdif(*network) : StudioOutput{{},{},QStringLiteral("请先载入含元件声明的项目 NET。")};
+            text->setPlainText(QString::fromLatin1(output.bytes.left(65536)));
+            if (output.bytes.size() > 65536) text->appendPlainText(QStringLiteral("…仅预览前 64 KiB"));
         } else {
             output = type->currentData() == QStringLiteral("dxf") ? dxfOutput(*board,unit->currentIndex()==0)
                      : gerber ? gerberOutput(*board,layer->currentData().toInt(),unit->currentIndex()==0,apt ? &*apt : nullptr)
@@ -173,7 +182,8 @@ void StudioDialog::exportProject() {
         const auto bytes=output.bytes;
         auto path=QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存工程输出"),{},QStringLiteral("工程文件 (*.%1)").arg(extension));
         if (path.isEmpty()) return;
-        if (board->workingRevision != m_session.revision() || bytes != output.bytes) { dialog.reject(); return; }
+        if (board->workingRevision != m_session.revision() || bytes != output.bytes || extension != type->currentData().toString()
+            || (extension == "edf" && network != m_network->activeFor(m_netBoard.get()))) { dialog.reject(); return; }
         if (QFileInfo(path).suffix().isEmpty()) path += '.'+extension;
         const auto error=writeNewFile(path,extension,bytes);
         summary->setText(error.isEmpty() ? QStringLiteral("已保存：") + path : error);
