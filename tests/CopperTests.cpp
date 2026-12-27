@@ -343,6 +343,50 @@ private slots:
         QVERIFY(!pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Loops).preview);
     }
 
+    void jointPlacementAndRouting() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500})); QVERIFY(s.addPart({500,1500}));
+        QVERIFY(s.addTrack({500,500},{500,1500},12,1));
+        QVERIFY(s.addTrack({800,500},{800,1500},12,1));
+        QVERIFY(s.setPartLocked(1,true));
+        pt::Netlist nets;
+        nets.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        nets.nets.append({"B",{{"R1-2"},{"R2-2"}}});
+        const auto original=s.document().encode();
+        const auto rev=s.revision();
+        using Plan=pt::RouteOptimization;
+        const auto plan=Plan::relayout(s,nets,50,100,{});
+        QVERIFY2(plan.preview(),qPrintable(plan.error()));
+        QCOMPARE(s.revision(),rev);
+        QCOMPARE(s.document().encode(),original);
+        QVERIFY(plan.report().first().contains("2000.00 → 400.00"));
+        QString reason;
+        auto changed=nets; changed.nets[1].name="C";
+        QVERIFY(!plan.apply(s,changed,&reason));
+        QVERIFY(s.setPartLocked(2,true));
+        QVERIFY(!plan.apply(s,nets,&reason));
+        QVERIFY(!Plan::relayout(s,nets,50,100,{}).preview());
+        QVERIFY(s.setPartLocked(2,false));
+        QVERIFY2(plan.apply(s,nets,&reason),qPrintable(reason));
+        QCOMPARE(s.document().encode(),plan.preview()->sourceBytes);
+        QCOMPARE(s.document().parts[0].origin,QPoint(500,500));
+        QCOMPARE(s.document().parts[1].origin,QPoint(500,300));
+        QCOMPARE(s.deletedCount(),0);
+        QCOMPARE(s.document().tracks.size(),2);
+        const auto report=pt::checkDesign(*s.snapshot(),&nets);
+        QVERIFY(!report.violations && !report.unresolved);
+        QVERIFY(!Plan::relayout(s,nets,50,100,{}).preview());
+        QVERIFY(s.undo()); QCOMPARE(s.document().encode(),original);
+        QVERIFY(!plan.apply(s,nets,&reason));
+        QVERIFY(s.redo()); QCOMPARE(s.document().encode(),plan.preview()->sourceBytes);
+        QVERIFY(s.undo());
+        QVERIFY(!Plan::relayout(s,nets,50,10,{}).preview());
+        QVERIFY(s.removeItem(1,s.revision()));
+        QVERIFY(!Plan::relayout(s,nets,50,100,{}).preview());
+        QVERIFY(s.addTrack({800,500},{800,1500},20,1));
+        QVERIFY(!Plan::relayout(s,nets,50,100,{}).preview());
+    }
+
     void ripupRouteTransaction() {
         pt::StudioSession s;
         QVERIFY(s.addPart({400,500}));

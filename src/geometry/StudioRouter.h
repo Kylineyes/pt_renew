@@ -41,6 +41,7 @@ struct FinishOptions {
 };
 class RouteOptimization {
 public:
+    static RouteOptimization relayout(StudioSession session,const Netlist& nets,int gap,int grid,const SpacingRules& spacing);
     static RouteOptimization calculate(StudioSession session,const Netlist& nets,const FinishOptions& options);
     const QString& error() const { return m_error; }
     const QStringList& report() const { return m_report; }

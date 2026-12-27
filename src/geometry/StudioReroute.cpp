@@ -1,4 +1,6 @@
 #include "geometry/StudioRouter.h"
+#include "geometry/StudioDrc.h"
+#include "application/StudioPlacement.h"
 #include <QSet>
 #include <QLineF>
 #include <vector>
@@ -303,7 +305,7 @@ static RouterResult rebuildNetwork(StudioSession session, const Netlist& nets, c
         }
         removed.removedRows = rows;
         removed.removedVias = viaCount;
-        removed.replacedNets.append(nets.nets.at(options.net).name);
+        for (qsizetype i=0;i<nets.nets.size();++i) if (affected.contains(i)) removed.replacedNets.append(nets.nets.at(i).name);
         return removed;
     }
     auto ordered = nets;
@@ -334,6 +336,90 @@ static RouterResult rebuildNetwork(StudioSession session, const Netlist& nets, c
     result.removedVias = viaCount;
     for (qsizetype i = 0; i < nets.nets.size(); ++i)
         if (affected.contains(i)) result.replacedNets.append(nets.nets.at(i).name);
+    return result;
+}
+
+RouteOptimization RouteOptimization::relayout(StudioSession session,const Netlist& nets,int gap,int grid,const SpacingRules& spacing) {
+    const auto fail=[](const QString& reason) { RouteOptimization plan; plan.m_error=reason; return plan; };
+    const auto before=session.snapshot();
+    if (!before || before->primitiveCount()>512 || nets.nets.isEmpty() || nets.nets.size()>64 || grid<25 || grid>500)
+        return fail(QStringLiteral("联合优化限 512 个图元、1–64 个网络、25–500 mil 网格。"));
+    DrcRules rules;
+    rules.clearance=spacing;
+    const auto initial=checkDesign(*before,&nets,rules);
+    if (initial.violations || initial.unresolved)
+        return fail(QStringLiteral("原板须通过六层全板检查：")+initial.status());
+    RouterOptions options;
+    options.spacing=spacing;
+    options.step=grid;
+    options.preferFewerVias=true;
+    options.layers.clear();
+    double originalLength=0;
+    for (const auto& line : session.document().tracks) {
+        if (!signalLayer(line.layer)) continue;
+        if (options.layers.isEmpty()) options.width=line.width;
+        if (line.width!=options.width) return fail(QStringLiteral("联合优化不合并不同线宽，请单独重布。"));
+        if (!options.layers.contains(line.layer)) options.layers.append(line.layer);
+        originalLength+=QLineF(line.start,line.end).length();
+    }
+    if (options.layers.isEmpty()) return fail(QStringLiteral("没有可重排的信号线。"));
+    if (!before->vias.isEmpty()) {
+        options.diameter=before->vias.first().diameter;
+        options.drill=before->vias.first().drill;
+        for (const auto& v : before->vias) if (v.diameter!=options.diameter || v.drill!=options.drill)
+            return fail(QStringLiteral("联合优化不替换不同规格的过孔。"));
+    }
+    const auto removal=rebuildNetwork(session,nets,options,true);
+    if (!removal.preview) return fail(removal.error);
+    if (removal.replacedNets.size()!=nets.nets.size() || removal.removedVias!=before->vias.size())
+        return fail(QStringLiteral("并非所有网络都有可拆路径，未改板。"));
+    RouteOptimization result;
+    result.m_revision=session.revision();
+    result.m_source=before->sourceBytes;
+    result.m_firstId=session.m_nextId;
+    result.m_nets=nets;
+    QString error;
+    if (!session.editBlock(removal.removedRows,session.revision(),BlockAction::Remove,{},1,&error)) return fail(error);
+    if (session.document().encode()!=removal.preview->sourceBytes) return fail(QStringLiteral("拆线候选不一致。"));
+    for (const auto& line : session.document().tracks) if (signalLayer(line.layer))
+        return fail(QStringLiteral("拆线后仍有未确认的信号线。"));
+    const auto placement=optimizePlacement(session,nets,gap,grid,true);
+    if (!placement.preview) return fail(placement.error);
+    QStringList moved;
+    for (qsizetype i=0;i<placement.targets.size();++i) {
+        const auto& part=session.document().parts.at(i);
+        if (part.origin==placement.targets.at(i) && part.turns==placement.turns.at(i)) continue;
+        moved.append(QStringLiteral("%1 (%2,%3) %4°").arg(part.designator()).arg(placement.targets.at(i).x())
+            .arg(placement.targets.at(i).y()).arg(placement.turns.at(i)*90));
+    }
+    if (!session.repositionParts(session.revision(),placement.targets,gap,&error,placement.turns)) return fail(error);
+    if (session.document().encode()!=placement.preview->sourceBytes) return fail(QStringLiteral("排件预览已改变。"));
+    const auto route=routeStudio(session,nets,options);
+    if (!route.preview) return fail(route.error);
+    if (route.vias.size()>removal.removedVias) return fail(QStringLiteral("重布会增加过孔，整批未提交。"));
+    double newLength=0;
+    for (const auto& line : route.tracks) newLength+=QLineF(line.start,line.end).length();
+    if (newLength+1e-6>=originalLength) return fail(QStringLiteral("排件估算虽有改善，重布后的实际线长未减少。"));
+    if (!session.appendRouting(session.revision(),route.tracks,route.vias,&error)) return fail(error);
+    if (session.document().encode()!=route.preview->sourceBytes) return fail(QStringLiteral("重布候选已改变。"));
+    const auto after=checkDesign(*route.preview,&nets,rules);
+    if (after.violations || after.unresolved) return fail(QStringLiteral("候选未通过六层全板检查：")+after.status());
+    const auto oldGroups=copperOwnership(*before,nets), newGroups=copperOwnership(*route.preview,nets);
+    if (!oldGroups.error.isEmpty() || !newGroups.error.isEmpty() || before->pads.size()!=route.preview->pads.size())
+        return fail(QStringLiteral("未能核对重布后的焊盘归属。"));
+    for (qsizetype i=0;i<before->pads.size();++i) {
+        const PrimitiveId id{PrimitiveKind::Pad,i};
+        const auto& a=before->pads.at(i);
+        const auto& b=route.preview->pads.at(i);
+        if (a.source.component!=b.source.component || a.name!=b.name || oldGroups.owner(id)!=newGroups.owner(id))
+            return fail(QStringLiteral("重布改变了引脚或网络归属。"));
+    }
+    result.m_report.append(QStringLiteral("全板 %1 网 · 实际走线 %2 → %3 mil · 过孔 %4 → %5 · 前后规则检查通过")
+        .arg(nets.nets.size()).arg(originalLength,0,'f',2).arg(newLength,0,'f',2).arg(removal.removedVias).arg(route.vias.size()));
+    result.m_report.append(QStringLiteral("新位置及方向：")+moved.join(QStringLiteral("、")));
+    result.m_candidate=session.document();
+    result.m_nextId=session.m_nextId;
+    result.m_preview=route.preview;
     return result;
 }
 
