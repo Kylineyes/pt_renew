@@ -56,6 +56,51 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void restoreDeletedTrackIdentities() {
+        const QByteArray head="PCB FILE 4\r\n", tail="ENDPCB\r\n", a="FT\r\n0 0 500 0 12 1 1\r\n",
+            b="FT\r\n0 100 500 100 12 6 1\r\n";
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(head+a+b+a+tail).document);
+        const auto first=s.document()->tracks.first().identity;
+        const auto third=s.document()->tracks.last().identity;
+        QVERIFY(!s.restoreTracks(s.revision(),1));
+        QVERIFY(s.deleteTracks({0,2},s.revision()));
+        QCOMPARE(s.deletedTrackCount(),2);
+        QCOMPARE(s.recentDeletedTracks(1).first().identity,third);
+        QVERIFY(s.addTrack({0,200},{500,200},12,1,s.revision()));
+        const auto created=s.document()->tracks.last().identity;
+        QVERIFY(s.deleteTrack({pt::PrimitiveKind::Track,1},s.revision()));
+        QVERIFY(s.addTrack({0,300},{500,300},12,1,s.revision()));
+        QVERIFY(s.setTrackLayer({pt::PrimitiveKind::Track,0},s.revision(),1));
+        const auto rev=s.revision();
+        QVERIFY(!s.restoreTracks(rev-1,2)); QVERIFY(!s.restoreTracks(rev,4));
+        QCOMPARE(s.deletedTrackCount(),3);
+        QVERIFY(s.restoreTracks(rev,2));
+        QCOMPARE(s.deletedTrackCount(),1);
+        QCOMPARE(s.document()->tracks[1].identity,third);
+        QCOMPARE(s.document()->tracks[2].identity,created);
+        QCOMPARE(s.recentDeletedTracks(1).first().identity,first);
+        QVERIFY(s.deleteTrack({pt::PrimitiveKind::Track,1},s.revision()));
+        QVERIFY(s.restoreTracks(s.revision(),2));
+        QCOMPARE(s.document()->tracks[0].identity,first);
+        QCOMPARE(s.document()->tracks[2].identity,third);
+        QCOMPARE(s.document()->tracks[3].identity,created);
+        QCOMPARE(s.deletedTrackCount(),0);
+        const auto result=pt::LegacyPcbWriter::prepareWithCreated(*s.original(),*s.document(),pt::TrackCreationPolicy::encoding(),s.trackEdits());
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        QCOMPARE(result.bytes,head+a+"FT\r\n0 100 500 100 12 1 1\r\n"+a+"FT\r\n0 200 500 200 12 1 1\r\nFT\r\n0 300 500 300 12 1 1\r\n"+tail);
+        QVERIFY(s.undo()); QCOMPARE(s.deletedTrackCount(),2);
+        QVERIFY(s.redo()); QCOMPARE(s.deletedTrackCount(),0);
+        QVERIFY(s.undo()); QVERIFY(s.undo()); QVERIFY(s.undo());
+        QCOMPARE(s.deletedTrackCount(),3);
+        QVERIFY(s.restoreTracks(s.revision(),1));
+        QVERIFY(!s.canRedo());
+        QCOMPARE(s.deletedTrackCount(),2);
+        QCOMPARE(s.recentDeletedTracks(1).first().identity,third);
+        s.reset(pt::LegacyPcbReader::parse(result.bytes).document);
+        QCOMPARE(s.deletedTrackCount(),0);
+    }
+
     void repeatNewTrackHistory() {
         pt::BoardEditSession s;
         s.reset(pt::TrackCreationPolicy::newBoard().read.document);
