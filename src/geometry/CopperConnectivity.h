@@ -66,10 +66,12 @@ CopperAnalysis analyzeCopper(const BoardDocument& board,const Netlist& netlist,
                             const CopperAnalysisLimits& limits={});
 struct CopperOwnership {
     QString error;
+    QMap<qsizetype,qsizetype> padGroups;
     QMap<std::pair<PrimitiveKind,qsizetype>,qsizetype> owners;
     qsizetype owner(PrimitiveId id) const { return owners.value({id.kind,id.index},-1); }
 };
-CopperOwnership copperOwnership(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits = {});
+CopperOwnership copperOwnership(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits = {},
+                                CopperAnalysis* report = nullptr);
 
 struct CopperNetlistDraft {
     QByteArray bytes;

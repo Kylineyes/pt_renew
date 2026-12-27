@@ -346,6 +346,7 @@ CopperAnalysis analyzeCopperImpl(const BoardDocument& board, const Netlist& netl
                 const auto net = nets.value(root,-1);
                 if (ownership->owners.value(key,net) != net) return QStringLiteral("同一图元各段归属不同，不能整件处理。");
                 ownership->owners.insert(key,net);
+                if (id.kind == PrimitiveKind::Pad) ownership->padGroups.insert(id.index,root);
             }
             return {};
         };
@@ -439,12 +440,14 @@ CopperNetState relation(const PinGroup& a, const PinGroup& b) {
 }
 }
 
-CopperOwnership copperOwnership(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits) {
+CopperOwnership copperOwnership(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits,
+                                CopperAnalysis* report) {
     CopperOwnership result;
     const auto analysis = analyzeCopperImpl(board, netlist, limits, nullptr, nullptr, &result);
+    if (report) *report = analysis;
     if (!analysis.coverageComplete || analysis.limitReached)
         result.error = QStringLiteral("铜分析不完整：") + analysis.coverageIssues.value(0).reason;
-    if (!result.error.isEmpty()) result.owners.clear();
+    if (!result.error.isEmpty()) { result.owners.clear(); result.padGroups.clear(); }
     return result;
 }
 
