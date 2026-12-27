@@ -70,6 +70,7 @@ private:
     void createMenus();
     bool confirmDiscard();
     bool selectedTrackEditable() const;
+    void findNetTarget(bool jump);
     void trackBlockFile(bool write);
     bool blockSelectionAvailable() const;
     enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };

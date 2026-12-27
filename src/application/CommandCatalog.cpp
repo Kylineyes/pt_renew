@@ -62,7 +62,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("grid.snap", "放置或拖动走线端点时吸附 25 mil 网格(&S)", {}, trackPlacementUserEntryAvailable(), true),
             command("grid.endpoint", "优先吸附同层走线端点(&E)", {}, trackPlacementUserEntryAvailable(), true)}},
         {QStringLiteral("H"), QStringLiteral("高亮(&H)"), {
-            command("highlight.connection", "高亮连接(&C)"), command("highlight.net", "高亮网络(&N)"),
+            command("highlight.connection", "高亮连接(&C)"), command("highlight.net", "按网名高亮焊盘(&N)…", {}, true),
             command("highlight.reset", "清除网络焊盘高亮(&R)", {}, true)}},
         {QStringLiteral("I"), QStringLiteral("信息(&I)"), {
             command("info.file", "板图信息面板(&S)", {}, true),
@@ -75,7 +75,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("app.about", "关于当前阶段(&A)", {}, true)}},
         {QStringLiteral("J"), QStringLiteral("跳转(&J)"), {
             command("jump.component", "检索并定位元件(&C)", {"Ctrl+F"}, true),
-            command("jump.net", "跳转到网络(&N)"),
+            command("jump.net", "按网络引脚跳转(&N)…", {}, true),
             command("jump.origin", "跳转到原点(&O)", {"Ctrl+Home"}, true)}},
         {QStringLiteral("L"), QStringLiteral("封装库(&L)"), {
             command("library.browse", "封装库只读浏览(&B)", {"Ctrl+L"}, true),
