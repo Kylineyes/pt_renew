@@ -97,6 +97,9 @@ private:
     bool blockSelectionAvailable() const;
     enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };
     void trackActionDialog(TrackAction action);
+    void repeatTrackDialog();
+    int m_repeatCount=1;
+    QPoint m_repeatOffset{100,0};
     void splitTrackDialog();
     bool selectedSimpleTrackEditable() const;
     void editTrackDialog(std::optional<TrackEndpoint> dragged = {}, QPointF point = {}, const QString& detail = {});

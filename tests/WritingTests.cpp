@@ -56,6 +56,42 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void repeatNewTrackHistory() {
+        pt::BoardEditSession s;
+        s.reset(pt::TrackCreationPolicy::newBoard().read.document);
+        QVERIFY(!s.lastPlacedTrack());
+        QVERIFY(!s.repeatTrack(s.revision(),1,{10,0}));
+        QVERIFY(s.addTrack({0,0},{100,0},12,6,s.revision()));
+        const auto rev=s.revision();
+        QVERIFY(!s.repeatTrack(rev-1,1,{10,0}));
+        QVERIFY(!s.repeatTrack(rev,1,{}));
+        QVERIFY(!s.repeatTrack(rev,101,{10000,0}));
+        QVERIFY(!s.repeatTrack(rev,1001,{0,1}));
+        QVERIFY(!s.repeatTrack(rev,1,{0,10001}));
+        QCOMPARE(s.revision(),rev);
+        QVERIFY(s.repeatTrack(rev,3,{-100,100}));
+        const auto id=s.lastPlacedTrack()->identity;
+        QCOMPARE(s.document()->tracks.size(),4);
+        QCOMPARE(s.lastPlacedTrack()->start,QPointF(-300,300));
+        QVERIFY(s.undo()); QCOMPARE(s.document()->tracks.size(),1);
+        QVERIFY(s.redo()); QCOMPARE(s.lastPlacedTrack()->identity,id);
+        QVERIFY(s.deleteTrack({pt::PrimitiveKind::Track,3},s.revision()));
+        QVERIFY(s.repeatTrack(s.revision(),1,{-100,100}));
+        QCOMPARE(s.document()->tracks.last().start,QPointF(-400,400));
+        const auto written=pt::LegacyPcbWriter::prepareWithCreated(*s.original(),*s.document(),pt::TrackCreationPolicy::encoding(),s.trackEdits());
+        QVERIFY2(written.succeeded(),qPrintable(written.error));
+        QVERIFY(written.bytes.contains("FT\r\n-400 400 -300 400 12 6 1\r\n"));
+        QVERIFY(s.undo()); QVERIFY(s.undo()); QVERIFY(s.undo());
+        QVERIFY(s.repeatTrack(s.revision(),1,{0,50}));
+        QVERIFY(!s.canRedo());
+        QVERIFY(s.lastPlacedTrack()->identity.value>id.value);
+        QCOMPARE(s.lastPlacedTrack()->start,QPointF(0,50));
+        s.reset(pt::LegacyPcbReader::parse(written.bytes).document);
+        QVERIFY(!s.lastPlacedTrack());
+        QVERIFY(s.addTrack({0,0},{100,0},13,1,s.revision()));
+        QVERIFY(!s.repeatTrack(s.revision(),1,{0,20}));
+    }
+
     void silkFillKeepsCornerPairing() {
         const QList<QPair<QByteArray,QByteArray>> cases{
             {"-50 -10 +0100 20","-60 -30 +0100 40"}, {"+0100 -10 -50 20","+0100 -30 -60 40"},
