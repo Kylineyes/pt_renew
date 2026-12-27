@@ -32,6 +32,7 @@ private:
     int m_textHeight = 100;
     int m_textStroke = 6;
     void selectSnapGrid(int mil);
+    void cancelCanvasPoints();
     void installMacros(QWidget* canvas, QPushButton* control);
     void setupBackup();
     void backupNow();

@@ -312,6 +312,12 @@ public:
         m_view.setRelative(relative->isChecked());
         centerOn(m_view.absolute({x->value(),y->value()}));
     }
+    void cancelOperation() {
+        m_path.clear();
+        m_corners.clear();
+        clearSelection();
+        emit cancelRequested();
+    }
     void fit() { m_view.fit(); viewChanged(); }
     void zoom(qreal factor) { m_view.zoomBy(factor); viewChanged(); }
 signals:
@@ -342,10 +348,7 @@ protected:
             }
         }
         if (event->key() == Qt::Key_Escape) {
-            m_path.clear();
-            m_corners.clear();
-            clearSelection();
-            emit cancelRequested();
+            cancelOperation();
             event->accept();
             return;
         }
@@ -1337,6 +1340,8 @@ StudioDialog::StudioDialog(QWidget* parent) : QDialog(parent) {
     connect(close, &QPushButton::clicked, this, &StudioDialog::reject);
     refresh();
 }
+
+void StudioDialog::cancelCanvasPoints() { m_canvas->cancelOperation(); }
 
 void StudioDialog::selectSnapGrid(int mil) {
     if (mil < 1 || mil > 1000) return;

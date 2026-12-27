@@ -2,8 +2,24 @@
 #include <QMap>
 #include <QString>
 #include <QList>
+#include <QStringList>
 
 namespace pt {
+struct LegacyKey {
+    QString name, trigger;
+    QStringList tokens;
+    QString shortcut() const;
+    QString action() const;
+};
+class LegacyKeyTable {
+public:
+    QString read(const QByteArray& bytes, bool merge);
+    QByteArray encode() const;
+    const QList<LegacyKey>& entries() const { return m_entries; }
+private:
+    QList<LegacyKey> m_entries;
+};
+
 struct MacroStep {
     QString key;
     int value;

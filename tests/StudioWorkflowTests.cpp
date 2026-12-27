@@ -250,6 +250,24 @@ private slots:
         QCOMPARE(n.encode(),saved);
     }
 
+    void legacyKeyTable() {
+        const QByteArray input = "KEYMACROFILE\r\n<DEF>\r\nEXAMPLE\r\n<F7>\r\n<ESC>\r\n<ESC>\r\nP\r\nT\r\n<ENTER>\r\n<ENDDEF>\r\n";
+        pt::LegacyKeyTable macros;
+        QVERIFY(macros.read(input+"\x1a",false).isEmpty());
+        QCOMPARE(macros.encode(),input);
+        QCOMPARE(macros.entries().first().action(),QStringLiteral("track"));
+        QCOMPARE(macros.entries().first().shortcut(),QStringLiteral("F7"));
+        QVERIFY(!macros.read(input,true).isEmpty());
+        QVERIFY(!macros.read(input.left(input.size()-10),false).isEmpty());
+        QVERIFY(!macros.read(QByteArray(input).replace("P\r\n",QByteArray("P\r\n").repeated(101)),false).isEmpty());
+        QCOMPARE(macros.encode(),input);
+        QVERIFY(macros.read("KEYMACROFILE\n<DEF>\nNEXT\n<^L>\n+\n<ENDDEF>\n<DEF>\nBAD\n<F8>\n<F8>\n<ENDDEF>\n",true).isEmpty());
+        QCOMPARE(macros.entries().at(1).shortcut(),QStringLiteral("Ctrl+L"));
+        QVERIFY(macros.entries().last().action().isEmpty());
+        QVERIFY(macros.read("KEYMACROFILE\n<DEF>\nQ\n<ALT-F4>\n<PGUP>\n<ENDDEF>\n",false).isEmpty());
+        QVERIFY(macros.entries().first().action().isEmpty());
+    }
+
     void legacyPadTable() {
         const QByteArray sample = "PADMACROFILE\r\nTESTA\r\n     1     1    84    84    32\r\nEDGE\r\n     2     2   130  1000     0\r\nALIGN\r\n     5     1   510   510     0\r\n";
         pt::LegacyPadTable table;
