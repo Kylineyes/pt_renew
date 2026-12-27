@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.99 [换层加孔策略](docs/usage.md#连续布线换层加孔) `99a`。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
+[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.100 [网格空位排件](docs/usage.md#按网表搜索网格空位) `100a`。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
 
 <a id="plan"></a>
 

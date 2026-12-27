@@ -90,6 +90,53 @@ private slots:
         QVERIFY(!pt::alignPlacement(s,100,50).preview);
     }
 
+    void searchPlacementGrid() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({2300,1500}));
+        QVERIFY(s.setPartLocked(1,true));
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-2"},{"R2-1"}}});
+        const auto before=s.document().encode();
+        QVERIFY(!pt::optimizePlacement(s,net,50).preview);
+        const auto plan=pt::optimizePlacement(s,net,50,100);
+        QVERIFY2(plan.preview,qPrintable(plan.error));
+        QCOMPARE(plan.beforeMil,2500);
+        QCOMPARE(plan.afterMil,200);
+        QCOMPARE(plan.relocations,1);
+        QCOMPARE(plan.targets.first(),QPoint(500,500));
+        QCOMPARE(plan.targets.last(),QPoint(800,300));
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(!pt::optimizePlacement(s,net,50,1001).preview);
+        QVERIFY(!pt::optimizePlacement(s,net,50,-1).preview);
+        for (int grid : {50,125,173,500}) {
+            const auto search=pt::optimizePlacement(s,net,90,grid);
+            QVERIFY2(search.preview,qPrintable(search.error));
+            int minimum=2500;
+            for (int x=grid;x<=2660;x+=grid) for (int y=grid;y<=1960;y+=grid) {
+                if (qAbs(x-500)<470 && qAbs(y-500)<170) continue;
+                minimum=qMin(minimum,qAbs(x-800)+qAbs(y-500));
+            }
+            QCOMPARE(search.afterMil,minimum);
+        }
+        QVERIFY(s.repositionParts(s.revision(),plan.targets,50));
+        QCOMPARE(s.document().encode(),plan.preview->sourceBytes);
+        QVERIFY(!pt::optimizePlacement(s,net,50,100).preview);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.setPartLocked(2,true));
+        QVERIFY(!pt::optimizePlacement(s,net,50,100).preview);
+        QVERIFY(s.setPartLocked(2,false));
+        QVERIFY(s.addPart({800,300}));
+        QVERIFY(s.setPartLocked(3,true));
+        const auto blocked=pt::optimizePlacement(s,net,50,100);
+        QVERIFY2(blocked.preview,qPrintable(blocked.error));
+        QCOMPARE(blocked.targets.at(1),QPoint(800,700));
+        QCOMPARE(blocked.targets.last(),QPoint(800,300));
+        net.nets[0].nodes[1].token="R7-1";
+        QVERIFY(!pt::optimizePlacement(s,net,50,100).preview);
+    }
+
     void optimizeUnroutedBoard() {
         pt::StudioSession s;
         for (int x : {300,2100,900,1500}) QVERIFY(s.addPart({x,500}));
