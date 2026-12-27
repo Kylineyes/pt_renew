@@ -4,6 +4,7 @@
 #include "io/StudioApertures.h"
 #include "io/StudioEdif.h"
 #include "io/StudioV3.h"
+#include "io/StudioPadsBoard.h"
 #include "ui/NetlistBrowser.h"
 #include <QFile>
 #include "ui/BoardRenderer.h"
@@ -18,6 +19,46 @@
 
 namespace pt {
 namespace {
+void convertPads(QWidget* parent) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle(QStringLiteral("PADS-PCB 转 PCB FILE 4 · 仅线段和板框"));
+    dialog.setObjectName(QStringLiteral("padsBoardDialog"));
+    dialog.resize(570,260);
+    auto* form=new QFormLayout(&dialog);
+    form->addRow(new QLabel(QStringLiteral("仅接受明确标注 MILS 的 *LINES* 子集与单独的 DAT 层对照。\n只读检查，不导入网络，不切换当前项目。")));
+    auto* status=new QLabel(&dialog);
+    status->setWordWrap(true);
+    status->setTextFormat(Qt::PlainText);
+    status->setObjectName(QStringLiteral("padsBoardStatus"));
+    auto* load=new QPushButton(QStringLiteral("选择板图和层对照…"),&dialog);
+    auto* save=new QPushButton(QStringLiteral("另存新 PCB…"),&dialog);
+    load->setObjectName(QStringLiteral("padsBoardLoad"));
+    save->setObjectName(QStringLiteral("padsBoardSave"));
+    save->setEnabled(false);
+    form->addRow(load,save);
+    form->addRow(status);
+    StudioOutput result;
+    QObject::connect(load,&QPushButton::clicked,&dialog,[&] {
+        const auto asc=QFileDialog::getOpenFileName(&dialog,QStringLiteral("打开 PADS 线图"),{},QStringLiteral("PADS-PCB (*.asc)"));
+        if (asc.isEmpty()) return;
+        result={};
+        save->setEnabled(false);
+        const auto dat=QFileDialog::getOpenFileName(&dialog,QStringLiteral("选择源层与目标层对照"),{},QStringLiteral("层对照 (*.dat)"));
+        if (dat.isEmpty()) { status->setText(QStringLiteral("未选择层对照，未生成 PCB。")); return; }
+        result=readPadsBoard(asc,dat);
+        status->setText(QFileInfo(asc).fileName()+QStringLiteral(" / ")+QFileInfo(dat).fileName()+'\n'
+            +(result.error.isEmpty() ? result.summary : result.error));
+        save->setEnabled(result.error.isEmpty());
+    });
+    QObject::connect(save,&QPushButton::clicked,&dialog,[&] {
+        auto path=QFileDialog::getSaveFileName(&dialog,QStringLiteral("另存线图"),{},QStringLiteral("PCB FILE 4 (*.pcb)"));
+        if (path.isEmpty()) return;
+        if (QFileInfo(path).suffix().isEmpty()) path+=QStringLiteral(".pcb");
+        const auto error=writeNewFile(path,QStringLiteral("pcb"),result.bytes);
+        status->setText(error.isEmpty() ? result.summary+QStringLiteral(" 已另存：%1").arg(path) : error);
+    });
+    dialog.exec();
+}
 void convertLegacy(QWidget* parent, bool library) {
     QDialog dialog(parent);
     const auto extension=library ? QStringLiteral("lib") : QStringLiteral("pcb");
@@ -103,6 +144,10 @@ void StudioDialog::exportProject() {
     lib3->setObjectName(QStringLiteral("convertLib3"));
     connect(lib3,&QPushButton::clicked,&dialog,[&] { convertLegacy(&dialog,true); });
     utilities->addWidget(lib3);
+    auto* pads=new QPushButton(QStringLiteral("PADS 线图…"),&dialog);
+    pads->setObjectName(QStringLiteral("convertPadsBoard"));
+    connect(pads,&QPushButton::clicked,&dialog,[&] { convertPads(&dialog); });
+    utilities->addWidget(pads);
     form->addRow(utilities);
     auto* dialect=new QComboBox(&dialog);
     dialect->setObjectName(QStringLiteral("netDialect"));

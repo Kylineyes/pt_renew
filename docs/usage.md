@@ -188,6 +188,13 @@ Gerber 采用 RS-274X 正片子集，分层另存 `.gbr`。支持 1–6 信号�
 
 每个 `*SIGNAL* 网名` 后逐行列两个端点，例如 `R1.1 U2.A`。同网重复引脚按首次出现顺序保留一次；跨网冲突、缺件、未知段、多个候选封装、附加门和物理路由行均拒绝，不能用于任意完整 ASC。仅验证合成样本。
 
+### PADS 线图转 PCB
+
+独立画板“工程输出 → PADS 线图…”选择 `.asc` 和 `.dat`，核对线段数与实际层映射，再另存新 `.pcb`。命令行 `pt-pads-convert 板图.asc 层对照.dat 新文件.pcb`。目标为 PCB FILE 4，供主窗重读，不切换独立项目。只转换几何，不生成 NETDEF，不从网表端点制造走线。
+
+- ASC 为可打印 ASCII，最多 4 MiB，显式 `!PADS-POWERPCB-V3.5-MILS!` 一类整数 mil 头、`*LINES*` 段、`*END*` 结束。对象行 `名称 BOARD或LINES 0 0 子段数 0`，子段 `OPEN或CLOSED 点数 线宽 源层`，每个点一行 `X Y`。闭合图形只支持 3–128 个顶点的简单轮廓，允许末尾重复首点，最多输出 20000 条线。未知段、圆弧、特殊铜区、文字、非零偏移、小数或其它单位整份拒绝。
+- DAT 最多 16 KiB，每行 `0至30源层号 目标层名`。例如 `20 BoardLayer`、`1 TopLayer`、`2 BottomLayer`。BOARD 只允许一个闭合框，必须指向 BoardLayer；LINES 允许 TopLayer、MidLayer1–4、BottomLayer、TopOverlay 或 BottomOverlay。未映射、重复源层或未知目标拒绝。要求显式提供对照，不使用安装目录默认值。仅验证[合成输入子集](reference/board/reverse-architecture.md#net-dialects)。
+
 ### 2NET 风格封装映射
 
 从 EDIF 生成 NET 时可勾选“另选 TRANS.TXT 映射封装名”，选好 EDIF 后再选映射表。命令行用 `pt-net-convert 输入.edf 新文件.net --trans 映射表.txt`。默认关闭，不搜索安装目录。表用 ASCII，每行一对 `源名,目标封装`；首个段名前为通用段，专用段名分别为 `EDIF`、`SCHEMA`、`PADS`，每段至多一次。可有末尾 DOS EOF。上限 256 KiB、8192 个换行符。重复段、段内重复源名及通用段与当前段同名均拒绝，不猜优先级。

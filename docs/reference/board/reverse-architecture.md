@@ -130,6 +130,8 @@ python -I -B tools/compare_drill.py --checker ./build/release/pt-pcb-check.exe '
 
 **PADS 网表验收。** `69a` 两配置全量、GUI 和生成均成功，但 CLI 组合断言误将 `.asc` 作为输出的参数错误预期为 1，整轮未通过。`69b` 分开核实目标后缀错误为 2，已有 `.net` 返回 1 并保持非空哨兵内容，SCHEMA 和 EDIF 回归及全量各 30/30。五张 GUI 图，`SIG1` 端点对共用 `R1-A` 只列一次，三件两网五节点，`J1-A` 跨网在第 15 行拒绝；映射前后都与手列 NET 字节一致。仅限[网表段](../../usage.md#pads-网表段转-net)。
 
+**PADS 板图几何验收。** 0.70 只接收[零偏移线图](../../usage.md#pads-线图转-pcb)，输入与输出以及所选层对照分离。`70a` 未映射源层 2 在 ASC 第 15 行阻止另存；显式指定 1→1、2→6、20→11 后，保留负坐标、线宽和顺序，首点已重复的闭合轮廓只写四段，另有两段顶层、一段底层。手列 PCB、两配置 CLI、六图离屏交互、`pt-pcb-check` 一致，检查器读出 7 FT、无 NETDEF，CTest 各 30/30。仍缺旧版实际 ASC、含器件及走线段的对照，未仿照原程序做有损圆弧舍入。
+
 ### Ghidra 静态结构探测
 
 对未修改的 `PT.EXE` 使用 Ghidra 12.1.4、`x86:LE:16:Real Mode:default` 自动分析：
