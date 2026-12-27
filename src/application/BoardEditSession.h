@@ -27,6 +27,9 @@ public:
     bool canRedo() const { return m_position < m_history.size(); }
     bool editable(PrimitiveId id, quint64 revision) const;
     bool hasComponentEdits() const { return m_componentMoves != 0; }
+    bool hasSilkEdits() const { return m_silkEdits!=0; }
+    bool silkEditable(PrimitiveId id, quint64 revision) const;
+    bool changeSilkText(PrimitiveId id, quint64 revision, const BoardText& value, QString* error=nullptr);
     bool componentNetworkMatches(const Netlist* active, bool forRedo = false) const;
     // 未经预检直接发起的元件事务不授予磁盘写出权限。
     bool moveComponent(qsizetype componentLine, quint64 revision, QPointF delta, QString* error = nullptr);
@@ -95,7 +98,12 @@ private:
         QList<Track> tracks;
         bool replay(const QList<Track>& current, QList<Track>& next, bool forward) const;
     };
-    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition>;
+    struct SilkEdit {
+        qsizetype index;
+        BoardText before, after;
+    };
+    size_t m_silkEdits=0;
+    using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition, SilkEdit>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     enum class HistoryAction { Commit, Undo, Redo };

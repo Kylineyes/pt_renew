@@ -443,6 +443,74 @@ BoardWriteResult LegacyPcbWriter::prepareWithCreated(const BoardDocument& origin
     return verifyOutput(output, current, expectedTracks, expectedCounts, plan.baseLayout, plan.baseBytes);
 }
 
+BoardWriteResult LegacyPcbWriter::prepareSilk(const BoardDocument& original,const BoardDocument& current) {
+    const auto fail=[](const QString& message) { return BoardWriteResult{{},{},{},message}; };
+    const auto& raw=original.sourceBytes;
+    if (raw.isEmpty() || raw.size()>2*1024*1024 || original.workingRevision || !original.sourceContext.isEmpty()
+        || !current.sourceContext.isEmpty() || raw!=current.sourceBytes || original.sha256!=current.sha256
+        || current.byteSize!=raw.size() || original.byteSize!=raw.size() || current.filePath!=original.filePath
+        || current.recordCounts!=original.recordCounts || original.texts.size()!=current.texts.size()
+        || !sameNetlist(original.embeddedNetlist,current.embeddedNetlist,true))
+        return fail(QStringLiteral("丝印编辑的来源、记录计数或网表改变。"));
+    const auto baseline=LegacyPcbReader::parseWithLayout(raw,original.filePath);
+    if (!matchesOriginal(original,baseline) || baseline.document->sha256!=original.sha256)
+        return fail(QStringLiteral("丝印编辑的原始字节核验失败。"));
+    QByteArray result;
+    qsizetype copied=0;
+    auto it=baseline.layout.topLevelRecords.cbegin();
+    for (qsizetype n=0; n<current.texts.size(); ++n) {
+        const auto& a=original.texts[n];
+        const auto& b=current.texts[n];
+        if (same(a,b,true)) continue;
+        if (a.source.component>=0 || !sameSource(a.source,b.source,true) || a.layer!=b.layer || a.mirrored!=b.mirrored
+            || (a.layer!=7 && a.layer!=8) || !coordinate(b.position.x()) || !coordinate(b.position.y())
+            || b.value.trimmed().isEmpty() || b.value.size()>32 || b.direction<0 || b.direction>3
+            || b.height<1 || b.height>1000 || b.stroke<1 || b.stroke>b.height)
+            return fail(QStringLiteral("不支持的丝印修改。"));
+        for (const auto& text : {a.value,b.value}) for (auto ch : text)
+            if (ch.unicode()<32 || ch.unicode()>126) return fail(QStringLiteral("原文或目标含未验证编码。"));
+        while (it!=baseline.layout.topLevelRecords.cend() && it->line<a.source.line) ++it;
+        if (it==baseline.layout.topLevelRecords.cend() || it->line!=a.source.line || it->tag!="FS" || it->beginOffset<copied)
+            return fail(QStringLiteral("找不到精确的自由文字区间。"));
+        qsizetype cursor=raw.indexOf('\n',it->beginOffset)+1;
+        const auto fieldEnd=raw.indexOf('\n',cursor);
+        if (cursor<=it->beginOffset || fieldEnd<cursor || fieldEnd+1>=it->endOffset)
+            return fail(QStringLiteral("自由文字记录不完整。"));
+        const int values[]={int(b.position.x()),int(b.position.y()),b.height,b.direction+(b.mirrored ? 16 : 0),b.stroke};
+        for (int value : values) {
+            const auto field=nextField(raw,cursor,fieldEnd);
+            bool ok=false;
+            const int old=field.toInt(&ok);
+            if (!ok) return fail(QStringLiteral("自由文字参数缺失。"));
+            if (value==old) continue;
+            result.append(raw.constData()+copied,cursor-field.size()-copied);
+            result+=QByteArray::number(value);
+            copied=cursor;
+        }
+        if (a.value!=b.value) {
+            const auto body=fieldEnd+1;
+            if (raw.mid(body,a.value.size())!=a.value.toLatin1()) return fail(QStringLiteral("原文字节不一致。"));
+            result.append(raw.constData()+copied,body-copied);
+            result+=b.value.toLatin1();
+            copied=body+a.value.size();
+        }
+    }
+    result.append(raw.constData()+copied,raw.size()-copied);
+    if (result.size()>2*1024*1024) return fail(QStringLiteral("编辑后板图超过 2 MiB。"));
+    const auto check=LegacyPcbReader::parse(result,original.filePath);
+    if (!check.succeeded() || !sameList(check.document->tracks,current.tracks,true) || !sameOtherGeometry(*check.document,current,true)
+        || check.document->recordCounts!=current.recordCounts || !sameNetlist(check.document->embeddedNetlist,current.embeddedNetlist,false))
+        return fail(QStringLiteral("重读丝印修改后对象、顺序或网表与工作副本不一致。"));
+    return {result,{},check.document->sha256,{}};
+}
+
+BoardWriteResult LegacyPcbWriter::saveSilkCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
+    if (!session.hasSilkEdits() || session.m_silkEdits!=session.m_position || session.revision()!=revision
+        || !session.document() || session.document()->workingRevision!=revision || !session.original())
+        return {{},{},{},QStringLiteral("没有有效的丝印编辑修订。")};
+    return publish(path,*session.original(),prepareSilk(*session.original(),*session.document()));
+}
+
 BoardWriteResult LegacyPcbWriter::publishComponentCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified) {
     return publish(path,original,std::move(verified));
 }

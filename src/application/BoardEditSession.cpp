@@ -55,6 +55,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     std::vector<HistoryEntry>().swap(m_history);
     m_position = 0; m_savedPosition = 0; ++m_revision;
     m_componentMoves = 0;
+    m_silkEdits=0;
     m_componentTurns = {};
     m_nextTrackSequence = 1;
     m_identitiesValid = m_original != nullptr;
@@ -74,8 +75,41 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_current = std::move(current);
 }
 
+bool BoardEditSession::silkEditable(PrimitiveId id,quint64 revision) const {
+    if (!m_current || revision!=m_revision || m_silkEdits!=m_position || !m_identitiesValid
+        || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
+        || m_original->sourceBytes.size()>2*1024*1024 || id.kind!=PrimitiveKind::Text
+        || id.index<0 || id.index>=m_current->texts.size()) return false;
+    const auto& t=m_current->texts[id.index];
+    if (t.source.component>=0 || t.source.line<=0 || (t.layer!=7 && t.layer!=8)
+        || t.height>1000 || t.stroke>t.height || t.value.isEmpty() || t.value.size()>32) return false;
+    for (auto c : t.value) if (c.unicode()<32 || c.unicode()>126) return false;
+    return true;
+}
+
+namespace {
+bool sameSilk(const BoardText& a,const BoardText& b) {
+    return a.value==b.value && a.height==b.height && a.stroke==b.stroke && a.direction==b.direction
+        && a.mirrored==b.mirrored && a.layer==b.layer && a.position.x()==b.position.x() && a.position.y()==b.position.y()
+        && a.source.line==b.source.line && a.source.component==b.source.component && a.source.byteOffset==b.source.byteOffset;
+}
+}
+bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const BoardText& t,QString* error) {
+    const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
+    if (!silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印文字，不能与其他编辑混用。"));
+    const auto& old=m_current->texts[id.index];
+    if (old.source.line!=t.source.line || old.source.component!=t.source.component || old.source.byteOffset!=t.source.byteOffset
+        || old.layer!=t.layer || old.mirrored!=t.mirrored || !coordinate(t.position.x()) || !coordinate(t.position.y())
+        || t.height<1 || t.height>1000 || t.stroke<1 || t.stroke>t.height || t.direction<0 || t.direction>3)
+        return fail(QStringLiteral("来源、层、镜像或文字参数不合法。笔画宽度不能大于字高。"));
+    if (t.value.trimmed().isEmpty() || t.value.size()>32) return fail(QStringLiteral("文字需要 1–32 个字符，不能全为空格。"));
+    for (auto ch : t.value) if (ch.unicode()<32 || ch.unicode()>126) return fail(QStringLiteral("只支持可打印 ASCII 文字。"));
+    if (sameSilk(old,t)) return fail(QStringLiteral("文字没有变化。"));
+    return record(SilkEdit{id.index,old,t},error);
+}
+
 bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
-    return revision == m_revision && m_current && m_identitiesValid && m_original->sourceContext.isEmpty()
+    return revision == m_revision && m_current && !hasSilkEdits() && m_identitiesValid && m_original->sourceContext.isEmpty()
         && id.kind == PrimitiveKind::Track && id.index >= 0 && id.index < m_current->tracks.size()
         && m_current->tracks[id.index].source.component < 0;
 }
@@ -522,6 +556,22 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     if (!m_current) return false;
     const bool forward = action != HistoryAction::Undo;
     const auto* component = std::get_if<ComponentMove>(&entry);
+    if (const auto* silk=std::get_if<SilkEdit>(&entry)) {
+        if (m_silkEdits!=m_position || silk->index<0 || silk->index>=m_current->texts.size()
+            || !sameSilk(m_current->texts[silk->index],forward ? silk->before : silk->after)) return false;
+        auto next=std::make_shared<BoardDocument>(*m_current);
+        next->texts[silk->index]=forward ? silk->after : silk->before;
+        const auto checked=LegacyPcbWriter::prepareSilk(*m_original,*next);
+        if (!checked.succeeded()) { if (error) *error=checked.error; return false; }
+        if (forward) ++m_silkEdits; else --m_silkEdits;
+        next->workingRevision=++m_revision;
+        m_current=std::move(next);
+        return true;
+    }
+    if (m_silkEdits) {
+        if (error) *error=QStringLiteral("请先另存并重开丝印修改，或撤销全部丝印修改。");
+        return false;
+    }
     auto publish = [&](std::shared_ptr<BoardDocument> next) {
         auto turns = m_componentTurns;
         if (component && component->quarterTurns) {
