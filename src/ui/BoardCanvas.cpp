@@ -402,6 +402,21 @@ void BoardCanvas::resizeEvent(QResizeEvent* event) {
     update();
 }
 
+QHash<int,QColor> BoardCanvas::defaultColors() {
+    QHash<int,QColor> result{{0,QColor(26,30,35)}, {14,QColor(65,72,81)},
+                             {15,QColor(255,187,91)}, {16,QColor(100,240,220)}};
+    for (int layer=1;layer<=13;++layer) result.insert(layer,layerColor(layer));
+    return result;
+}
+
+void BoardCanvas::setBoardColors(const QHash<int,QColor>& colors) {
+    if (m_colors==colors) return;
+    for (int i=0;i<=16;++i) if (!colors.value(i).isValid() || colors.value(i).alpha()!=255) return;
+    m_colors=colors;
+    m_background={};
+    update();
+}
+
 void BoardCanvas::setDraftKinds(const QSet<PrimitiveKind>& kinds) {
     if (m_draft==kinds) return;
     m_draft=kinds;
@@ -464,7 +479,7 @@ void BoardCanvas::applyBoardTransform(QPainter& painter) const {
 }
 
 void BoardCanvas::drawBackground(QPainter& painter) const {
-    painter.fillRect(rect(), QColor(26, 30, 35));
+    painter.fillRect(rect(),m_colors.value(0));
     const QPointF origin = QPointF(rect().center()) + m_pan;
     if (m_gridVisible) {
         const bool placementGrid = m_document && (m_trackPlacementMode || m_drag) && m_trackGridSnap;
@@ -474,7 +489,7 @@ void BoardCanvas::drawBackground(QPainter& painter) const {
         // 放置网格缩小时可以省略部分点，放大时不画出无法吸附的细分点。
         while (!placementGrid && spacing > 64.0) spacing /= 2.0;
         const QPointF gridOrigin = m_document ? boardToScreen(QPointF()) : origin;
-        painter.setPen(QColor(65, 72, 81));
+        painter.setPen(m_colors.value(14));
         for (qreal x = std::fmod(gridOrigin.x(), spacing); x < width(); x += spacing) {
             for (qreal y = std::fmod(gridOrigin.y(), spacing); y < height(); y += spacing) {
                 painter.drawPoint(QPointF(x, y));
@@ -487,7 +502,7 @@ void BoardCanvas::drawBackground(QPainter& painter) const {
     if (m_document) {
         painter.save();
         applyBoardTransform(painter);
-        m_renderIndex.draw(painter,m_visibleLayers,m_draft);
+        m_renderIndex.draw(painter,m_visibleLayers,m_draft,m_colors);
         painter.restore();
     }
 }
@@ -528,14 +543,14 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             const auto& a=m_document->pads[m_netPads.first()];
             const auto& b=m_document->pads[m_netPads.last()];
             if (layerVisible(a.layer) && layerVisible(b.layer)) {
-                QPen connection(QColor(255,187,91),2,Qt::DashLine);
+                QPen connection(m_colors.value(15),2,Qt::DashLine);
                 connection.setCosmetic(true);
                 painter.setPen(connection);
                 painter.drawLine(a.center,b.center);
             }
         }
         if (!m_netPads.isEmpty()) {
-            QPen netPen(QColor(100,240,220));netPen.setCosmetic(true);netPen.setWidthF(2);
+            QPen netPen(m_colors.value(16));netPen.setCosmetic(true);netPen.setWidthF(2);
             painter.setPen(netPen);painter.setBrush(Qt::NoBrush);
             for (const auto index:m_netPads) if (m_visibleLayers.contains(m_document->pads[index].layer)) painter.drawPath(padOutline(m_document->pads[index]));
         }
@@ -565,7 +580,7 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             painter.drawLine(m_drag->fixed, m_drag->preview);
         }
         if (m_trackPlacementMode && m_trackVertices.size() >= 2 && m_visibleLayers.contains(m_trackLayer)) {
-            QPen pen(layerColor(m_trackLayer));
+            QPen pen(m_colors.value(m_trackLayer,layerColor(m_trackLayer)));
             pen.setWidthF(m_trackWidth); pen.setCapStyle(Qt::RoundCap); pen.setJoinStyle(Qt::RoundJoin);
             painter.setPen(pen);
             painter.drawPolyline(m_trackVertices.constData(), int(m_trackVertices.size()));
@@ -575,7 +590,7 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             painter.drawPolyline(m_trackVertices.constData(), int(m_trackVertices.size()));
         }
         if (m_trackPlacementMode && m_trackStart && m_trackEnd && m_visibleLayers.contains(m_trackLayer)) {
-            QPen pen(layerColor(m_trackLayer)); pen.setWidthF(m_trackWidth); pen.setCapStyle(Qt::RoundCap);
+            QPen pen(m_colors.value(m_trackLayer,layerColor(m_trackLayer))); pen.setWidthF(m_trackWidth); pen.setCapStyle(Qt::RoundCap);
             painter.setOpacity(0.65); painter.setPen(pen); painter.drawLine(*m_trackStart, *m_trackEnd);
             painter.setOpacity(1);
         }

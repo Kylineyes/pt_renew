@@ -46,8 +46,9 @@ void BoardRenderIndex::setDocument(std::shared_ptr<const BoardDocument> document
     });
 }
 
-void BoardRenderIndex::draw(QPainter& painter, const QSet<int>& visible, const QSet<PrimitiveKind>& draft) const {
-    if (m_document) drawImpl(painter,*m_document,visible,{},draft);
+void BoardRenderIndex::draw(QPainter& painter, const QSet<int>& visible, const QSet<PrimitiveKind>& draft,
+                            const QHash<int,QColor>& colors) const {
+    if (m_document) drawImpl(painter,*m_document,visible,colors,draft);
 }
 
 void drawBoard(QPainter& painter, const BoardDocument& board, const QSet<int>& visible,
@@ -147,7 +148,7 @@ void BoardRenderIndex::drawImpl(QPainter& painter, const BoardDocument& board, c
             painter.restore();
         }
     }
-    painter.setPen(Qt::NoPen); painter.setBrush(QColor(26,30,35));
+    painter.setPen(Qt::NoPen); painter.setBrush(colors.value(0,QColor(26,30,35)));
     visit(board.pads,m_pads,0,[&](const Pad& pad) {
         const qreal r = pad.drill/2.0;
         if (visible.contains(pad.layer) && r > 0 && inView(QRectF(pad.center-QPointF(r,r),pad.center+QPointF(r,r)))) painter.drawEllipse(pad.center,r,r);

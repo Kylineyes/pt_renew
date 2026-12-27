@@ -1,4 +1,8 @@
 #include "ui/MainWindow.h"
+#include "ui/BoardCanvas.h"
+#include <QGridLayout>
+#include <QListWidget>
+#include <QSignalBlocker>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QDialogButtonBox>
@@ -17,6 +21,95 @@ double luminance(QColor color) {
     const auto linear=[](double c) { return c<=0.04045 ? c/12.92 : std::pow((c+0.055)/1.055,2.4); };
     return 0.2126*linear(color.redF())+0.7152*linear(color.greenF())+0.0722*linear(color.blueF());
 }
+}
+
+void MainWindow::boardPalette() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("主画布图层配色 · 仅本窗口"));
+    dialog.setObjectName(QStringLiteral("boardPaletteDialog"));
+    auto* grid=new QGridLayout(&dialog);
+    QStringList titles{QStringLiteral("背景")};
+    for (int i=1;i<=13;++i) titles.append(layerName(i));
+    titles.append({QStringLiteral("网格"),QStringLiteral("飞线"),QStringLiteral("网络高亮")});
+    QList<QLineEdit*> fields;
+    QList<QPushButton*> picks;
+    for (int i=0;i<titles.size();++i) {
+        auto* edit=new QLineEdit(m_canvas->boardColors().value(i).name(),&dialog);
+        edit->setObjectName(QStringLiteral("boardColor%1").arg(i));
+        auto* pick=new QPushButton(titles.at(i)+QStringLiteral("…"),&dialog);
+        pick->setAutoDefault(false);
+        grid->addWidget(pick,i%9,2*(i/9));
+        grid->addWidget(edit,i%9,2*(i/9)+1);
+        fields.append(edit);
+        picks.append(pick);
+        connect(pick,&QPushButton::clicked,&dialog,[&,edit,i] {
+            const auto chosen=QColorDialog::getColor(QColor(edit->text()),&dialog,titles.at(i),QColorDialog::DontUseNativeDialog);
+            if (chosen.isValid()) edit->setText(chosen.name());
+        });
+    }
+    auto* reset=new QPushButton(QStringLiteral("恢复默认配色"),&dialog);
+    reset->setObjectName(QStringLiteral("resetBoardColors"));
+    reset->setAutoDefault(false);
+    grid->addWidget(reset,8,2,1,2);
+    auto* info=new QLabel(&dialog);
+    info->setObjectName(QStringLiteral("boardColorStatus"));
+    grid->addWidget(info,9,0,1,4);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);
+    ok->setText(QStringLiteral("应用"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    grid->addWidget(buttons,10,0,1,4);
+    QHash<int,QColor> colors;
+    const auto preview=[&] {
+        colors.clear();
+        ok->setEnabled(false);
+        static const QRegularExpression hex(QStringLiteral("^#[0-9A-Fa-f]{6}$"));
+        for (int i=0;i<fields.size();++i) {
+            const auto value=fields.at(i)->text();
+            if (!hex.match(value).hasMatch()) {
+                info->setText(titles.at(i)+QStringLiteral("：请按 #RRGGBB 输入颜色。"));
+                picks.at(i)->setIcon({});
+                return;
+            }
+            const QColor color(value);
+            colors.insert(i,color);
+            QPixmap swatch(20,16);
+            swatch.fill(color);
+            picks.at(i)->setIcon(QIcon(swatch));
+        }
+        const auto bg=luminance(colors.value(0));
+        for (int i=1;i<fields.size();++i) {
+            const auto ink=luminance(colors.value(i));
+            if ((qMax(ink,bg)+0.05)/(qMin(ink,bg)+0.05)<1.5) {
+                info->setText(titles.at(i)+QStringLiteral("与背景的对比度不足 1.5:1。"));
+                return;
+            }
+        }
+        info->setText(QStringLiteral("仅修改主画布、图层色块和取点预览，不改图层显隐、板图或工程输出。"));
+        ok->setEnabled(true);
+    };
+    for (auto* field : std::as_const(fields)) connect(field,&QLineEdit::textChanged,&dialog,preview);
+    connect(reset,&QPushButton::clicked,&dialog,[&] {
+        const auto initial=BoardCanvas::defaultColors();
+        for (int i=0;i<fields.size();++i) {
+            const QSignalBlocker block(fields.at(i));
+            fields.at(i)->setText(initial.value(i).name());
+        }
+        preview();
+    });
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    preview();
+    if (dialog.exec()!=QDialog::Accepted || !ok->isEnabled()) return;
+    m_canvas->setBoardColors(colors);
+    auto* layers=findChild<QListWidget*>(QStringLiteral("layerList"));
+    const QSignalBlocker block(layers);
+    for (int i=0;i<layers->count();++i) {
+        auto* item=layers->item(i);
+        QPixmap swatch(16,16);
+        swatch.fill(colors.value(item->data(Qt::UserRole).toInt()));
+        item->setIcon(QIcon(swatch));
+    }
 }
 
 void MainWindow::menuColors() {

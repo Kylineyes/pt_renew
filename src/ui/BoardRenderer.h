@@ -14,7 +14,8 @@ QString layerName(int layer);
 class BoardRenderIndex {
 public:
     void setDocument(std::shared_ptr<const BoardDocument> document);
-    void draw(QPainter& painter, const QSet<int>& visibleLayers, const QSet<PrimitiveKind>& draft = {}) const;
+    void draw(QPainter& painter, const QSet<int>& visibleLayers, const QSet<PrimitiveKind>& draft = {},
+              const QHash<int,QColor>& colors = {}) const;
 private:
     friend void drawBoard(QPainter&, const BoardDocument&, const QSet<int>&, const QHash<int,QColor>&, const QSet<PrimitiveKind>&);
     void drawImpl(QPainter&, const BoardDocument&, const QSet<int>&, const QHash<int,QColor>& colors = {},

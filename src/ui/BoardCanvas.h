@@ -20,6 +20,9 @@ public:
     qreal zoom() const { return m_zoom; }
     void setGridVisible(bool visible);
     const QSet<PrimitiveKind>& draftKinds() const { return m_draft; }
+    static QHash<int,QColor> defaultColors();
+    const QHash<int,QColor>& boardColors() const { return m_colors; }
+    void setBoardColors(const QHash<int,QColor>& colors);
     void setDraftKinds(const QSet<PrimitiveKind>& kinds);
     void zoomIn();
     void zoomOut();
@@ -132,6 +135,7 @@ private:
     QSet<int> m_visibleLayers;
     QRectF m_boardBounds;
     BoardHitTester m_hitTester;
+    QHash<int,QColor> m_colors=defaultColors();
     QSet<PrimitiveKind> m_draft;
     BoardRenderIndex m_renderIndex;
     bool m_definingBlock = false;
