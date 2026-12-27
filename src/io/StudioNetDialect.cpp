@@ -1,6 +1,7 @@
 #include "io/StudioEdif.h"
 #include "io/DosText.h"
 #include "io/StudioPadsRoute.h"
+#include "io/StudioPadsType.h"
 #include "io/LegacyNetlistReader.h"
 #include <QSet>
 #include <algorithm>
@@ -122,7 +123,8 @@ struct Reader {
             network(name,pins);
         }
     }
-    int routes=0,geometrySections=0;
+    int routes=0,geometrySections=0,gateCount=0,alternatives=0,auxiliary=0;
+    QHash<QByteArray,int> terminalCounts;
     void skipPadsGraphics() {
         // NET 只描述声明的意图。非网表段里可能有外观像段名的一整行文字。
         int section=0;
@@ -143,8 +145,11 @@ struct Reader {
             else if (section==2) {
                 if (fields.size()!=7) fail(QStringLiteral("无法定位 PADS 文字的完整正文行。"));
                 take();
-            } else if (section==4 && fields.size()==10 && fields.last()!="0") {
-                fail(QStringLiteral("不支持带附加文字的封装段。"));
+            } else if (section==4 && fields.size()==10) {
+                int count=0;
+                if (fields.last()!="0" || !padsInteger(fields[7],1,512,count) || terminalCounts.contains(tag))
+                    fail(QStringLiteral("封装头重复、端子计数无效或包含附加文字。"));
+                terminalCounts.insert(tag,count);
             }
         }
         fail(QStringLiteral("PADS 输入缺少 *PARTTYPE* 段。"));
@@ -167,7 +172,8 @@ struct Reader {
         if (originalStyle) skipPadsGraphics();
         enum class Section { Start, Types, Instances, Routes, End };
         Section section=Section::Start;
-        QHash<QByteArray,QByteArray> types;
+        QHash<QByteArray,pt::pads::PartType> types;
+        QHash<QByteArray,int> limits;
         QByteArray signal;
         QList<QByteArray> pins;
         QSet<QByteArray> seen;
@@ -182,6 +188,9 @@ struct Reader {
                 fail(QStringLiteral("PADS 端点须为已声明的位号.引脚。"));
             const auto pin=token.mid(dot+1);
             identifier(pin,40);
+            const int limit=limits.value(token.left(dot),0);
+            int number=0;
+            if (limit && !padsInteger(pin,1,limit,number)) fail(QStringLiteral("路由端点不在已选封装的端子范围内。"));
             return token.left(dot)+'-'+pin;
         };
         while (pos<lines.size()) {
@@ -207,21 +216,39 @@ struct Reader {
             }
             if (tag.startsWith('*')) fail(QStringLiteral("未知段、段顺序错误或信号名无效。"));
             if (section==Section::Types) {
-                if (words.size()!=6 || words[3]!="0" || words[4]!="0" || words[5]!="0" || words[1].contains(':'))
-                    fail(QStringLiteral("仅支持单封装、无附加门与交换记录的类型行。"));
-                identifier(tag,32); identifier(words[1],10); identifier(words[2],32);
+                if (words.size()!=6 || (!originalStyle && (words[3]!="0" || words[4]!="0" || words[5]!="0" || words[1].contains(':'))))
+                    fail(QStringLiteral("需要六字段类型行，含门或多封装时请选原式。"));
+                identifier(tag,32); identifier(words[2],32);
                 if (types.contains(tag) || types.size()>=4096) fail(QStringLiteral("类型重名或超限。"));
-                types.insert(tag,words[1]);
+                pt::pads::PartType type;
+                const auto error=pt::pads::readPartType(words,[&] { return take().simplified(); },type);
+                if (!error.isEmpty()) fail(error);
+                for (const auto& decal : std::as_const(type.decals)) {
+                    identifier(decal,10);
+                    if (!terminalCounts.isEmpty() && !terminalCounts.contains(decal)) fail(QStringLiteral("未找到候选封装。"));
+                    const int limit=terminalCounts.value(decal,512);
+                    for (int pin : std::as_const(type.gatePins)) if (pin>limit) fail(QStringLiteral("门引脚超出候选封装的端子范围。"));
+                    for (int pin : std::as_const(type.auxPins)) if (pin>limit) fail(QStringLiteral("附加引脚超出候选封装的端子范围。"));
+                }
+                gateCount+=type.gates;
+                auxiliary+=type.power+type.extra;
+                types.insert(tag,type);
             } else if (section==Section::Instances) {
                 if (words.size()!=11 || tag.contains('.') || tag.contains('-') || !types.contains(words[1])
                     || (words[6]!="N" && words[6]!="M")) fail(QStringLiteral("未知类型、位号或元件行格式。"));
-                for (int i=2; i<11; ++i) {
+                for (int i=2; i<10; ++i) {
                     if (i==6 || (i==5 && originalStyle && words[i]=="G")) continue;
                     bool ok=false;
                     const auto value=words[i].toInt(&ok);
                     if (!ok || (i>=7 && value!=0)) fail(QStringLiteral("元件参数有误或含未支持的附加记录。"));
                 }
-                component(tag,types.value(words[1]),words[1]);
+                const auto& options=types.constFind(words[1])->decals;
+                int choice=0;
+                if (!padsInteger(words[10],0,int(options.size())-1,choice)) fail(QStringLiteral("元件封装索引越界。"));
+                const auto& decal=options.at(choice);
+                if (choice) ++alternatives;
+                if (terminalCounts.contains(decal)) limits.insert(tag,terminalCounts.value(decal));
+                component(tag,decal,words[1]);
             } else if (section==Section::Routes && !signal.isEmpty()) {
                 if (words.size()!=2 && !(originalStyle && words.size()==3 && (words[2]=="R" || words[2]=="P" || words[2]=="0")))
                     fail(QStringLiteral("端点对或路由类别无效。带点列时请明确选用 PADS 原式。"));
@@ -257,6 +284,7 @@ struct Reader {
             .arg(format).arg(parts.size()).arg(names.size()).arg(assigned.size());
         if (!table.isEmpty()) text+=QStringLiteral(" 封装映射命中 %1 个元件。").arg(hits);
         if (originalStyle && format==QStringLiteral("SCHEMA")) text+=QStringLiteral(" 无名网编号 %1 个，忽略非空保留字段 %2 行。").arg(generated).arg(ignored);
+        if (gateCount || auxiliary || alternatives) text+=QStringLiteral(" 门组 %1，附加脚记录 %2，非首选封装 %3 件。未推断隐式网络。").arg(gateCount).arg(auxiliary).arg(alternatives);
         if (geometrySections) text+=QStringLiteral(" 跳过 %1 个板图段，不检查焊盘几何。").arg(geometrySections);
         if (routes) text+=QStringLiteral(" 校验 %1 组路由点列，仅输出引脚关系。").arg(routes);
         return {output,text,{}};

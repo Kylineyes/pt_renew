@@ -329,7 +329,9 @@ private slots:
         QVERIFY(!pt::importNet(src,{},pt::NetSource::Pads).error.isEmpty());
         const QByteArray graphics="!PADS-POWERPCB-V3.5-MILS!\n*PCB*\nREFNAMESIZE 60 10\n*TEXT*\n50 60 0 7 10 1 N\n*PARTTYPE*\n"
             "*LINES*\nL LINES 0 0 1 0\nOPEN 2 10 0\n10 20\n10 90\n*PARTDECAL*\nRES 0 0 0 0 0 0 1 1 0\nT0 0 0 0\nPAD 1 1\n-2 60 R 0\n";
-        const auto full=convert(graphics+src);
+        QVERIFY(!convert(graphics+src).error.isEmpty());
+        const auto complete=QByteArray(graphics).replace("1 1 0\nT0", "2 2 0\nT0").replace("PAD 1 1\n-2 60 R 0", "T100 0 0 0\nPAD 1 1\n-2 60 R 0\nPAD 2 1\n-2 60 R 0");
+        const auto full=convert(complete+src);
         QCOMPARE(full.bytes,net.bytes);
         QVERIFY(full.summary.contains("跳过 4 个板图段"));
         QVERIFY(!pt::importNet(graphics+src,{},pt::NetSource::Pads).error.isEmpty());
@@ -337,6 +339,18 @@ private slots:
         QVERIFY(!convert(graphics+"*PCB*\n"+src).error.isEmpty());
         QVERIFY(!convert(graphics+"*UNKNOWN*\n"+src).error.isEmpty());
         QVERIFY(!convert(QByteArray(graphics).replace("1 1 0\nT0","1 1 1\nT0")+src).error.isEmpty());
+        const auto gates=QByteArray(src).replace("RES R 0 0 0","RES:ALT R 1 0 0\nG 0 2\n1.0.I\n2.0.O")
+            .replace("R1 R10K 50 100 0 0 N 0 0 0 0", "R1 R10K 50 100 0 0 M 0 0 0 1");
+        const auto selected=convert(gates);
+        QVERIFY2(selected.error.isEmpty(),qPrintable(selected.error));
+        QVERIFY(selected.bytes.contains("R1\r\nALT\r\nR10K"));
+        QVERIFY(selected.bytes.contains("R2\r\nRES\r\nR10K"));
+        QVERIFY(!convert(QByteArray(gates).replace("M 0 0 0 1", "M 0 0 0 2")).error.isEmpty());
+        QVERIFY(!convert(QByteArray(gates).replace("1.0.I", "2.0.I")).error.isEmpty());
+        QVERIFY(!convert(QByteArray(gates).replace("RES:ALT", "RES:res")).error.isEmpty());
+        QVERIFY(!convert(QByteArray(gates).replace("G 0 2", "G 0 3")).error.isEmpty());
+        QVERIFY(!convert(QByteArray(gates).replace("2.0.O", "2.0.X")).error.isEmpty());
+        QVERIFY(!convert(complete+QByteArray(src).replace("RES R 0 0 0","RES R 1 0 0\nG 0 2\n1 9")).error.isEmpty());
         const auto extended=QByteArray(src).replace("0 0 T1 12\n50 0\n50 100 T31","0 0 1 12 0 T1\n50 0 1 12 0\n50 100 1 12 0 T31");
         QCOMPARE(convert(extended).bytes,net.bytes);
         const QList<QByteArray> invalid={QByteArray(src).replace("50 100 T31\n",""),QByteArray(src).replace("A 12","A 0"),

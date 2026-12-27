@@ -176,6 +176,8 @@ python -I -B tools/compare_drill.py --checker ./build/release/pt-pcb-check.exe '
 
 2NET 将 `AXIAL:OTHER:SMALL` 按 `*PART*` 实例末词 0/1/2 选择，再应用映射；候选越界时出现空封装。PADS2PCB 在 `selectp`、`allp` 和反序 `orderedp` 上均输出第一份已定义盘组的 80 mil 方盘，未随实例选择切换到 90 mil 另一封装。因此板图转换不能据原程序成功退出选择任意一个候选；需要另外核实目标封装及各脚位置。实例类型词含逗号时两原工具解析不同，不能将后缀直接解释为封装索引。
 
+`84a` 的 Qt 测试对 N 行误替换 M，未真正选择索引 1，两配置各 29/30。改为精确指定 R1 行并同时核对另一件后，`84b` 各 30/30，CLI 网表 42 例中 40 份与原输出逐字节一致，拒绝自动网名冲突和越界门脚。实际界面五图，`selectgaten` 先按 0/1 索引选 AXIAL 与 OTHER，再映射 PKGA、PKGB，输出 96 字节匹配。附加 S 和脚号列表在模型对照中覆盖，不计入 GUI 样本。
+
 ### Ghidra 静态结构探测
 
 对未修改的 `PT.EXE` 使用 Ghidra 12.1.4、`x86:LE:16:Real Mode:default` 自动分析：
