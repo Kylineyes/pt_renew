@@ -56,6 +56,42 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void framedSignalTrack() {
+        const QByteArray head="PCB FILE 4\r\nFT\n0 0 2000 0 8 11 0\nFT\n2000 0 2000 1500 8 11 0\n"
+            "FT\n2000 1500 0 1500 8 11 0\nFT\n0 1500 0 0 8 11 0\nFP\n500 500 80 80 1 30 0 13\n1\nFV\n1500 500 60 20\n";
+        const QByteArray tail="ENDPCB\r\n\x1a";
+        pt::BoardEditSession s; s.reset(pt::LegacyPcbReader::parse(head+tail).document);
+        const auto rev=s.revision();
+        QVERIFY(!s.addBoardTrack(rev,{500,500},{1500,500},7,20));
+        QVERIFY(!s.addBoardTrack(rev,{500,500},{1500,500},3,61));
+        QVERIFY(!s.addBoardTrack(rev,{500,500},{1500,500},3,0));
+        QVERIFY(!s.addBoardTrack(rev,{100,500},{1800,500},3,20));
+        QVERIFY(!s.addBoardTrack(rev,{500,19},{1500,19},3,20));
+        QVERIFY(s.addBoardTrack(rev,{500,500},{1500,500},3,20));
+        QVERIFY(!s.addBoardTrack(rev,{1500,500},{1500,1200},3,20));
+        QVERIFY(!s.addBoardTrack(s.revision(),{500,500},{500,500},3,20));
+        QVERIFY(!s.addBoardTrack(s.revision(),{500,500},{700,500},3,20));
+        QVERIFY(!s.addBoardTrack(s.revision(),{1500,500},{500,500},3,20));
+        QVERIFY(!s.addBoardTrack(s.revision(),{1500,500},{1500,1200},6,20));
+        QVERIFY(s.addBoardTrack(s.revision(),{1500,500},{1500,1200},3,20));
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("out.pcb"),s,s.revision()).bytes,
+            head+"FT\r\n500 500 1500 500 20 3\r\nFT\r\n1500 500 1500 1200 20 3\r\n"+tail);
+        QVERIFY(s.undo()); QVERIFY(s.undo());
+        QCOMPARE(s.document()->tracks.size(),4);
+        QVERIFY(s.redo());
+        QVERIFY(!s.removeLand(s.revision(),{pt::PrimitiveKind::Via,0}));
+        QVERIFY(!s.removeLand(s.revision(),{pt::PrimitiveKind::Pad,0}));
+        s.reset(pt::LegacyPcbReader::parse(head+"FV\n500 500 60 20\n"+tail).document);
+        QVERIFY(!s.addBoardTrack(s.revision(),{500,500},{1500,500},3,20));
+        s.reset(pt::LegacyPcbReader::parse(head+"FF\n750 450 850 550 12\n"+tail).document);
+        QVERIFY(!s.addBoardTrack(s.revision(),{500,500},{1500,500},3,20));
+        s.reset(pt::LegacyPcbReader::parse(head+tail).document);
+        QVERIFY(s.addBoardTrack(s.revision(),{500,20},{1500,20},6,20));
+        s.reset(pt::TrackCreationPolicy::newBoard().read.document);
+        QVERIFY(!s.addBoardTrack(s.revision(),{100,100},{500,100},1,8));
+    }
+
     void landRecordSplice() {
         const QByteArray head="PCB FILE 4\r\nFT\n0 -100 500 -100 12 1 1\n", tail="ENDPCB\r\n\x1a";
         pt::BoardEditSession s; s.reset(pt::LegacyPcbReader::parse(head+tail).document);
