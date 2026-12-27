@@ -56,6 +56,54 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void isolatedWidthPatch() {
+        const QByteArray bytes="PCB FILE 4\r\nFT\n+0000  0\t1000 0 0012 1 01\r\nFT\r\n0 60 1000 60 12 1\nENDPCB\r\n\x1a";
+        const auto source=pt::LegacyPcbReader::parse(bytes);
+        QVERIFY2(source.succeeded(),qPrintable(source.error));
+        pt::BoardEditSession s;
+        s.reset(source.document);
+        const pt::PrimitiveId first{pt::PrimitiveKind::Track,0}, second{pt::PrimitiveKind::Track,1};
+        const auto rev=s.revision();
+        QString error;
+        for (int invalid : {-1,0,12,89,201}) QVERIFY(!s.changeTrackWidth(first,rev,invalid,&error));
+        QVERIFY(!s.dirty());
+        QCOMPARE(s.revision(),rev);
+        QVERIFY2(s.changeTrackWidth(first,rev,88,&error),qPrintable(error));
+        QVERIFY(!s.changeTrackWidth(first,rev,20));
+        QVERIFY(!s.moveTrack(first,s.revision(),{5,0}));
+        QVERIFY(!s.deleteTrack(second,s.revision()));
+        QVERIFY(!s.addTrack({0,200},{10,200},12,6,s.revision()));
+        QVERIFY(!pt::LegacyPcbWriter::prepare(*source.document,*s.document(),s.trackEdits()).succeeded());
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path=dir.filePath("width.pcb");
+        QVERIFY(!pt::LegacyPcbWriter::saveWidthCopy(path,s,rev).succeeded());
+        auto expected=bytes; expected.replace("0012","88");
+        const auto result=pt::LegacyPcbWriter::saveWidthCopy(path,s,s.revision());
+        QVERIFY2(result.succeeded(),qPrintable(result.error));
+        QCOMPARE(result.bytes,expected);
+        QVERIFY(!pt::LegacyPcbWriter::saveWidthCopy(path,s,s.revision()).succeeded());
+        s.markSaved();
+        QVERIFY(s.undo());
+        QVERIFY(!s.changeTrackWidth(first,s.revision(),90));
+        QVERIFY(s.redo());
+        QVERIFY(!s.dirty());
+        QVERIFY(!s.changeTrackWidth(second,s.revision(),14));
+        QVERIFY(s.changeTrackWidth(first,s.revision(),12));
+        QCOMPARE(pt::LegacyPcbWriter::saveWidthCopy(dir.filePath("restored.pcb"),s,s.revision()).bytes,bytes);
+        QVERIFY(s.undo()); QVERIFY(s.undo());
+        QVERIFY(s.moveTrack(first,s.revision(),{10,0}));
+        QVERIFY(!s.widthEditable(first,s.revision()));
+        for (const auto& record : QList<QByteArray>{"FT\n0 0 100 0 12 1 42\n","FT\n0 0 100 0 12 11 0\n",
+                "FT\n0 0 0 0 12 1\n","FT\n0 0 100 0 12 6\nFV\n500 500 60 20\n",
+                "FT\n0 0 100 0 12 1\nFT\n100 0 200 0 12 1\n"}) {
+            const auto read=pt::LegacyPcbReader::parse("PCB FILE 4\n"+record+"ENDPCB\n");
+            QVERIFY(read.succeeded());
+            s.reset(read.document);
+            QVERIFY(!s.changeTrackWidth(first,s.revision(),20));
+            QVERIFY(!s.dirty());
+        }
+    }
+
     void endpointEditsAreBoundToSnapshotAndPhysicalLine() {
         const QByteArray head = "PCB FILE 4\r\n", ft = "FT\r\n0 0 100 0 12 1 1\r\n", tail = "ENDPCB\r\n";
         const auto source = pt::LegacyPcbReader::parse(head + ft + ft + tail);
