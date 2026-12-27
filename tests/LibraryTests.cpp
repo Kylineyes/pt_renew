@@ -316,6 +316,28 @@ private slots:
         QCOMPARE(s.document().encode(),bytes);
     }
 
+    void createCatalogFootprint() {
+        QList<pt::CatalogItem> items;
+        for (const auto name : {"","A B","AXIAL300","0123456789abcdef"})
+            QVERIFY(!pt::addCatalogFootprint(items,name).isEmpty());
+        QVERIFY(items.isEmpty());
+        QVERIFY(pt::addCatalogFootprint(items,"PIN1").isEmpty());
+        auto p=record(13,3);
+        putWord(p,6,80); putWord(p,8,80); putWord(p,10,30); p[12]=1;
+        const auto body=p+stringRecord(4,"1");
+        QCOMPARE(pt::encodeCatalog(items).bytes,library({{0,"PIN1",1,body}}));
+        QVERIFY(!pt::addCatalogFootprint(items,"pin1").isEmpty());
+        QCOMPARE(items.size(),1);
+        auto pin=pt::catalogPreview(items.first())->pads.first();
+        pin.name="2"; pin.center={300,0};
+        QVERIFY(pt::changeCatalogPin(items.first(),-1,pin).isEmpty());
+        QVERIFY(pt::addCatalogFootprint(items,"PIN2").isEmpty());
+        const auto read=pt::LegacyLibraryReader::parse(pt::encodeCatalog(items).bytes);
+        QVERIFY(read.succeeded());
+        QCOMPARE(read.library->entries.last().firstRecord,405u);
+        QCOMPARE(read.library->entries.last().preview->pads.first().name,QStringLiteral("1"));
+    }
+
     void catalogPinChanges() {
         auto p=record(13,3);
         putWord(p,6,80); putWord(p,8,80); putWord(p,10,30); p[12]=1;

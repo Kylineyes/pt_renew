@@ -26,6 +26,20 @@ QString appendEntry(QList<CatalogItem>& items,const FootprintLibrary& source,con
 }
 }
 
+QString addCatalogFootprint(QList<CatalogItem>& items,const QString& name) {
+    QByteArray body(32,'\0');
+    body[0]=13; body[1]=3;
+    word(body,6,80); word(body,8,80); word(body,10,30);
+    body[12]=1;
+    body[17]=4; body[18]=1; body[19]='1';
+    auto candidate=items;
+    candidate.append({name,1,body});
+    const auto check=encodeCatalog(candidate);
+    if (!check.error.isEmpty()) return check.error;
+    items=std::move(candidate);
+    return {};
+}
+
 QString mergeFootprint(QList<CatalogItem>& items,const FootprintLibrary& source,const QString& name) {
     const LibraryEntry* match=nullptr;
     for (const auto& entry : source.entries) if (entry.name.compare(name,Qt::CaseInsensitive)==0) {

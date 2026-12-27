@@ -83,7 +83,8 @@ const QList<MenuSpec>& commandCatalog() {
         {QStringLiteral("L"), QStringLiteral("封装库(&L)"), {
             command("library.browse", "封装库只读浏览(&B)", {"Ctrl+L"}, true),
             command("library.file", "打开 LIB（只读）(&F)", {"Ctrl+Shift+L"}, true),
-            command("library.add", "添加封装(&A)"), command("library.merge", "合并封装库(&M)")}},
+            command("library.add", "添加封装到库副本(&A)…", {}, true),
+            command("library.merge", "合并与维护封装库副本(&M)…", {}, true)}},
         {QStringLiteral("M"), QStringLiteral("移动(&M)"), {
             command("move.preview", "预览元件位移与旋转（只读）(&V)", {"Ctrl+Alt+M"}, true),
             command("move.component", "移动或旋转已定位元件（受限）(&C)…", {}, true), command("move.pad", "移动隔离自由焊盘(&P)…", {}, true),

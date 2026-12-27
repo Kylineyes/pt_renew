@@ -125,7 +125,9 @@ bool editCatalogPin(QWidget* parent,CatalogItem& item) {
 }
 }
 
-void StudioDialog::manageLibrary() {
+void StudioDialog::manageLibrary() { manageCatalog(this); }
+
+void StudioDialog::manageCatalog(QWidget* parent,bool adding) {
     class Manager final : public QDialog {
     public:
         using QDialog::QDialog;
@@ -135,8 +137,8 @@ void StudioDialog::manageLibrary() {
                     QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
             QDialog::reject();
         }
-    } dialog(this);
-    dialog.setWindowTitle(QStringLiteral("库维护 · 只另存新 LIB"));
+    } dialog(parent);
+    dialog.setWindowTitle(adding ? QStringLiteral("添加封装 · 只另存新 LIB") : QStringLiteral("库维护 · 只另存新 LIB"));
     dialog.setObjectName(QStringLiteral("catalogManager"));
     dialog.resize(820,540);
     auto* form=new QFormLayout(&dialog);
@@ -149,6 +151,7 @@ void StudioDialog::manageLibrary() {
         line->addWidget(b);
         return b;
     };
+    auto* create=button(top,"catalogNew",QStringLiteral("添加新封装…"));
     auto* merge=button(top,"catalogMerge",QStringLiteral("打开 / 合并 LIB…"));
     auto* choose=button(top,"catalogPick",QStringLiteral("按名称合并…"));
     auto* undo=button(top,"catalogUndo",QStringLiteral("撤销"));
@@ -192,6 +195,7 @@ void StudioDialog::manageLibrary() {
         list->clear();
         for (const auto& item:std::as_const(items)) list->addItem(item.name+QStringLiteral(" · %1 项").arg(item.count));
         list->setCurrentRow(qMin(index,int(items.size())-1));
+        create->setEnabled(items.size()<LegacyLibraryReader::directorySlots);
         undo->setEnabled(!history.isEmpty()); save->setEnabled(snapshot!=nullptr);
         name->setEnabled(snapshot!=nullptr); rename->setEnabled(snapshot!=nullptr); remove->setEnabled(items.size()>1);
         info->setText(QStringLiteral("%1 个封装 · %2。另存时重新排列有效条目，不保留空槽残留和空隙。")
@@ -203,6 +207,37 @@ void StudioDialog::manageLibrary() {
         if (history.size()>=64) history.removeFirst();
         history.append(items); items=std::move(next); redraw(row);
     };
+    connect(create,&QPushButton::clicked,&dialog,[&] {
+        QDialog wizard(&dialog);
+        wizard.setObjectName(QStringLiteral("catalogNewDialog"));
+        wizard.setWindowTitle(QStringLiteral("添加新封装 · 建立首脚"));
+        auto* setup=new QFormLayout(&wizard);
+        auto* title=new QLineEdit(&wizard);
+        title->setObjectName(QStringLiteral("newFootprintName"));
+        title->setPlaceholderText(QStringLiteral("1–15 个非空格 ASCII 字符"));
+        setup->addRow(QStringLiteral("封装名称"),title);
+        setup->addRow(new QLabel(QStringLiteral("将在局部原点建立 1 脚，初始为 80/30 mil 圆形通孔。\n添加后可用“编辑引脚”调整首脚并继续添加。"),&wizard));
+        auto* message=new QLabel(&wizard);
+        message->setObjectName(QStringLiteral("newFootprintStatus"));
+        message->setMinimumSize(420,message->fontMetrics().lineSpacing()*3);
+        connect(title,&QLineEdit::textChanged,message,&QLabel::clear);
+        message->setTextFormat(Qt::PlainText);
+        message->setWordWrap(true);
+        setup->addRow(message);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&wizard);
+        buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("添加到副本"));
+        buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+        setup->addRow(buttons);
+        QList<CatalogItem> candidate;
+        connect(buttons,&QDialogButtonBox::rejected,&wizard,&QDialog::reject);
+        connect(buttons,&QDialogButtonBox::accepted,&wizard,[&] {
+            candidate=items;
+            const auto reason=addCatalogFootprint(candidate,title->text());
+            if (!reason.isEmpty()) { message->setText(reason); return; }
+            wizard.accept();
+        });
+        if (wizard.exec()==QDialog::Accepted) change(std::move(candidate),int(items.size()));
+    });
     connect(pins,&QPushButton::clicked,&dialog,[&] {
         const auto row=list->currentRow();
         if (row<0 || row>=items.size()) return;
@@ -297,6 +332,10 @@ void StudioDialog::manageLibrary() {
         info->setText(QStringLiteral("已紧凑另存：")+path);
     });
     redraw(0);
+    if (adding) {
+        create->setFocus();
+        info->setText(QStringLiteral("可直接添加首个封装建立新库，或先打开目标库再追加。只对副本操作，完成后请另存。"));
+    } else merge->setFocus();
     dialog.exec();
 }
 

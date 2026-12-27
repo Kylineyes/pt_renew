@@ -19,6 +19,7 @@ class StudioDialog final : public QDialog {
     Q_OBJECT
 public:
     explicit StudioDialog(QWidget* parent = nullptr);
+    static void manageCatalog(QWidget* parent,bool adding=false);
 public slots:
     void reject() override;
 protected:
