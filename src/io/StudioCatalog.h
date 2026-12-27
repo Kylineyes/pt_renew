@@ -9,6 +9,7 @@ struct CatalogItem {
     QByteArray body;
 };
 QString mergeCatalog(QList<CatalogItem>& items, const QByteArray& source);
+QString mergeFootprint(QList<CatalogItem>& items, const FootprintLibrary& source, const QString& name);
 StudioOutput encodeCatalog(const QList<CatalogItem>& items);
 StudioOutput footprintFromBlock(const StudioDocument& board, QRectF area, const QString& name, bool autoNumber);
 }

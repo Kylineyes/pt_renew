@@ -316,6 +316,26 @@ private slots:
         QCOMPARE(s.document().encode(),bytes);
     }
 
+    void mergeNamedFootprint() {
+        const auto input=library({{0,"OLD",1,track()},{77,"OTHER",1,record(7,99)},
+                                  {199,"CHOSEN",6,allPrimitives()+QByteArray(16,'x')}});
+        const auto source=pt::LegacyLibraryReader::parse(input);
+        QVERIFY(source.succeeded());
+        QList<pt::CatalogItem> items{{"OLD",1,track()}};
+        const auto before=pt::encodeCatalog(items).bytes;
+        QVERIFY(!pt::mergeCatalog(items,input).isEmpty());
+        for (const auto name : {"old","OTHER","CHO","", "chosen "})
+            QVERIFY(!pt::mergeFootprint(items,*source.library,name).isEmpty());
+        QCOMPARE(pt::encodeCatalog(items).bytes,before);
+        QVERIFY(pt::mergeFootprint(items,*source.library,"chosen").isEmpty());
+        QCOMPARE(pt::encodeCatalog(items).bytes,library({{0,"OLD",1,track()},{1,"CHOSEN",6,allPrimitives()}}));
+        QCOMPARE(source.library->sourceBytes,input);
+        const auto repeated=pt::LegacyLibraryReader::parse(library({{1,"X",1,track()},{2,"x",1,track()}}));
+        QVERIFY(repeated.succeeded());
+        QVERIFY(!pt::mergeFootprint(items,*repeated.library,"X").isEmpty());
+        QCOMPARE(items.size(),2);
+    }
+
     void catalogManagement() {
         const auto first=library({{3,"PART",1,track()}});
         const auto second=library({{7,"OTHER",6,allPrimitives()}});

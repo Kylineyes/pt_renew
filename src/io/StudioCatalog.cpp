@@ -14,6 +14,33 @@ bool printable(const QString& name, int max) {
     return true;
 }
 StudioOutput reject(const QString& error) { return {{},{},error}; }
+QString appendEntry(QList<CatalogItem>& items,const FootprintLibrary& source,const LibraryEntry& entry) {
+    if (!entry.preview || !entry.error.isEmpty() || entry.firstRecord<LegacyLibraryReader::firstDataRecord
+        || entry.firstRecord>=entry.endRecord || entry.endRecord>entry.limitRecord
+        || entry.limitRecord>source.sourceBytes.size()/LegacyLibraryReader::recordSize || entry.name.toLatin1()!=entry.nameBytes)
+        return QStringLiteral("封装 %1 不能完整解码，未导入。").arg(entry.name);
+    const auto start=qsizetype(entry.firstRecord)*LegacyLibraryReader::recordSize;
+    const auto size=qsizetype(entry.endRecord-entry.firstRecord)*LegacyLibraryReader::recordSize;
+    items.append({entry.name,entry.primitiveCount,source.sourceBytes.mid(start,size)});
+    return {};
+}
+}
+
+QString mergeFootprint(QList<CatalogItem>& items,const FootprintLibrary& source,const QString& name) {
+    const LibraryEntry* match=nullptr;
+    for (const auto& entry : source.entries) if (entry.name.compare(name,Qt::CaseInsensitive)==0) {
+        if (match) return QStringLiteral("源库存在多个同名封装，不能按名称选取。");
+        match=&entry;
+    }
+    if (!match) return QStringLiteral("源库没有完整匹配的封装名。");
+    for (const auto& item : std::as_const(items)) if (item.name.compare(name,Qt::CaseInsensitive)==0)
+        return QStringLiteral("当前库已有同名封装：")+item.name;
+    auto next=items;
+    if (const auto error=appendEntry(next,source,*match); !error.isEmpty()) return error;
+    const auto check=encodeCatalog(next);
+    if (!check.error.isEmpty()) return check.error;
+    items=std::move(next);
+    return {};
 }
 QString mergeCatalog(QList<CatalogItem>& items, const QByteArray& source) {
     const auto parsed=LegacyLibraryReader::parse(source);
@@ -21,12 +48,7 @@ QString mergeCatalog(QList<CatalogItem>& items, const QByteArray& source) {
     if (parsed.library->entries.isEmpty()) return QStringLiteral("库中没有可合并条目。");
     auto combined = items;
     for (const auto& entry : parsed.library->entries) {
-        if (!entry.preview || !entry.error.isEmpty() || entry.firstRecord >= entry.endRecord
-            || entry.endRecord > entry.limitRecord || entry.name.toLatin1() != entry.nameBytes)
-            return QStringLiteral("库中存在不可完整解码的目录项，整库保留未导入。");
-        const auto start = qsizetype(entry.firstRecord)*LegacyLibraryReader::recordSize;
-        const auto size = qsizetype(entry.endRecord-entry.firstRecord)*LegacyLibraryReader::recordSize;
-        combined.append({entry.name,entry.primitiveCount,source.mid(start,size)});
+        if (const auto error=appendEntry(combined,*parsed.library,entry); !error.isEmpty()) return error;
     }
     const auto check = encodeCatalog(combined);
     if (!check.error.isEmpty()) return check.error;
