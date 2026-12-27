@@ -9,16 +9,16 @@ struct LegacyKey {
     QString name, trigger;
     QStringList tokens;
     QString shortcut() const;
-    QString action() const;
+    QString action(bool manual = false) const;
 };
 struct KeyExpansion {
     QStringList keys, commands;
     bool depthLimit = false, queueFull = false;
-    QString reason;
+    QString reason, literal;
 };
 class LegacyKeyTable {
 public:
-    KeyExpansion expand(const QString& trigger) const;
+    KeyExpansion expand(const QString& trigger, bool manual = false) const;
     QString update(qsizetype index, const LegacyKey& macro);
     void erase(qsizetype index) { if (index >= 0 && index < m_entries.size()) m_entries.removeAt(index); }
     QString read(const QByteArray& bytes, bool merge);

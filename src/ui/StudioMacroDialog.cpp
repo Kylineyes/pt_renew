@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QShortcut>
 #include <QSpinBox>
@@ -167,6 +168,10 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         auto* newKey = button(author,"legacyKeyNew",QStringLiteral("新建／录制"));
         auto* editKey = button(author,"legacyKeyEdit",QStringLiteral("编辑／改键"));
         auto* deleteKey = button(author,"legacyKeyDelete",QStringLiteral("删除选中定义"));
+        auto* run = button(author,"legacyManual",QStringLiteral("手动执行"));
+        run->setAutoDefault(false);
+        run->setEnabled(false);
+        QStringList manualCommands;
         form->addRow(author);
         form->addRow(new QLabel(QStringLiteral("只启用已识别的画布操作，放置序列只选工具，不自动取点。\n未适配的定义仅保留，不能自动删除、退出、运行脚本或回放任意按键。"),&dialog));
         auto* diagnostics = new QLabel(&dialog);
@@ -178,10 +183,36 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         sequence->setReadOnly(true);
         sequence->setObjectName(QStringLiteral("keyExpansion"));
         form->addRow(QStringLiteral("展开队列"),sequence);
-        connect(legacyList,&QListWidget::currentRowChanged,&dialog,[&](int index) {
-            sequence->clear();
+        auto* sandbox = new QLineEdit(&dialog);
+        sandbox->setReadOnly(true);
+        sandbox->setObjectName(QStringLiteral("legacyTextPreview"));
+        sandbox->setPlaceholderText(QStringLiteral("文本试放只在此处显示，不输入板图或桌面"));
+        form->addRow(QStringLiteral("文本试放"),sandbox);
+        connect(run,&QPushButton::clicked,&dialog,[&] {
+            const auto index = legacyList->currentRow();
             if (index < 0 || index >= legacy.entries().size()) return;
-            const auto plan = legacy.expand(legacy.entries().at(index).trigger);
+            const auto plan = legacy.expand(legacy.entries().at(index).trigger,true);
+            if (!plan.literal.isEmpty()) {
+                sandbox->setText(plan.literal);
+                sandbox->setCursorPosition(0);
+                message->setText(QStringLiteral("已试放到只读文本区，不作为命令执行。"));
+                return;
+            }
+            if (!enabled->isChecked() || plan.commands.isEmpty()) {
+                message->setText(enabled->isChecked() ? plan.reason : QStringLiteral("请先启用画布快捷键。"));
+                return;
+            }
+            manualCommands = plan.commands;
+            dialog.accept();
+        });
+        connect(legacyList,&QListWidget::currentRowChanged,&dialog,[&](int index) {
+            sandbox->clear();
+            sequence->clear();
+            run->setEnabled(index >= 0);
+            if (index < 0 || index >= legacy.entries().size()) return;
+            const auto plan = legacy.expand(legacy.entries().at(index).trigger,true);
+            run->setText(plan.literal.isEmpty() ? QStringLiteral("应用并执行") : QStringLiteral("试放文本"));
+            run->setEnabled(!plan.literal.isEmpty() || !plan.commands.isEmpty());
             sequence->setText(plan.keys.join(' '));
             sequence->setCursorPosition(0);
         });
@@ -193,8 +224,12 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
                 if (!plan.commands.isEmpty()) ++ready;
                 if (entry.shortcut().isEmpty()) ++reserved;
                 if (plan.depthLimit || plan.queueFull) ++clipped;
-                const auto stateText = plan.commands.isEmpty() ? QStringLiteral("仅保留 · ") + plan.reason
-                    : QStringLiteral("画布可用 · %1 键 / %2 指令").arg(plan.keys.size()).arg(plan.commands.size());
+                QString stateText = QStringLiteral("画布可用 · %1 键 / %2 指令").arg(plan.keys.size()).arg(plan.commands.size());
+                if (plan.commands.isEmpty()) {
+                    const auto manual = legacy.expand(entry.trigger,true);
+                    stateText = !manual.literal.isEmpty() ? QStringLiteral("仅试放文本")
+                        : !manual.commands.isEmpty() ? QStringLiteral("仅手动运行") : QStringLiteral("仅保留 · ") + plan.reason;
+                }
                 auto* item = new QListWidgetItem(QStringLiteral("%1 · %2 · %3").arg(entry.trigger,entry.name,stateText),legacyList);
                 item->setToolTip(QStringLiteral("原文：%1\n展开：%2").arg(entry.tokens.join(' '),plan.keys.mid(0,100).join(' ')).toHtmlEscaped());
             }
@@ -315,6 +350,24 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         }
         if (state->recording) control->setText(QStringLiteral("结束录制"));
         canvas->setFocus();
+        if (manualCommands.isEmpty() || !state->enabled || state->recording || QApplication::activeModalWidget() != this) return;
+        if (manualCommands == QStringList{"closeRequest"}) {
+            QMessageBox question(QMessageBox::Question,QStringLiteral("原式宏请求退出"),QStringLiteral("是否关闭独立画板？此操作不会关闭主窗口。"),
+                                 QMessageBox::Yes|QMessageBox::Cancel,this);
+            question.setObjectName(QStringLiteral("legacyCloseRequest"));
+            question.setDefaultButton(QMessageBox::Cancel);
+            question.button(QMessageBox::Yes)->setText(QStringLiteral("关闭独立画板"));
+            question.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+            if (question.exec() == QMessageBox::Yes) reject();
+        } else if (manualCommands == QStringList{"defaults"}) {
+            placementDefaults();
+        } else if (manualCommands == QStringList{"item:moveText"}) {
+            dispatchSelected(QStringLiteral("moveText"));
+        } else {
+            state->pending = manualCommands;
+            state->revision = m_session.revision();
+            pump->start();
+        }
     });
 }
 }
