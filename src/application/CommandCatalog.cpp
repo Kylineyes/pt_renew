@@ -48,7 +48,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("edit.arc", "编辑圆弧(&A)"), command("edit.component", "编辑元件位置与转角（受限）(&O)…", {}, true),
             command("edit.pad", "编辑焊盘(&P)"),
             command("edit.track", "编辑自由走线端点或图层（受限）(&T)", {"Ctrl+E"}, trackPlacementUserEntryAvailable()),
-            command("edit.string", "编辑文字(&S)")}},
+            command("edit.string", "编辑自由丝印文字(&S)…", {}, true)}},
         {QStringLiteral("F"), QStringLiteral("文件(&F)"), {
             command("file.new", "新建空白板图(&N)", {"Ctrl+N"}, trackPlacementUserEntryAvailable()),
             command("file.studio", "新建独立画板项目(&I)…", {"Ctrl+Alt+B"}, true),

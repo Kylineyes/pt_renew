@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.73 [带板框的旧板通孔元件与完整 NET 声明](docs/topics/editing.md#受检旧板元件编辑) `71a/72a/73a`。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
+[进度](PROGRESS.md)：逐功能补原版差距，独立分支实现，每项 Pi 验证后推 dev、打新标签、清无用编译产物。已至 0.74 [旧板自由丝印编辑](docs/topics/editing.md#旧板自由丝印补丁) `74a`、[元件变换](docs/topics/editing.md#受检旧板元件编辑) `71a/72a/73a`。勿改 main 或发 Release。[043](docs/exploration-backlog.md#ex-043) 旧版往返仍待验证。
 
 <a id="plan"></a>
 

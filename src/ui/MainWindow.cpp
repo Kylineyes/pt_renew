@@ -727,6 +727,12 @@ void MainWindow::executeCommand(const QString& id) {
         if (isCurrent(before)) dialog.exec();
         return;
     }
+    if (id==QStringLiteral("edit.string")) {
+        if (startedDuringLoad || m_loading || m_confirmingDiscard || !selection || !isCurrent(before)
+            || m_canvas->selection()!=selection || QApplication::activeModalWidget() || !m_actions.value(id)->isEnabled()) return;
+        editSilk(*selection);
+        return;
+    }
     if (id == QStringLiteral("move.component") || id == QStringLiteral("edit.component")) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !component || !isCurrent(before)
             || QApplication::activeModalWidget() || m_libraryBrowser->isActiveWindow() || m_canvas->focusedComponent() != component
@@ -1141,7 +1147,13 @@ void MainWindow::updateEditingActions() {
     m_actions.value(QStringLiteral("move.preview"))->setEnabled(!m_loading && !placing && m_canvas->focusedComponent()
         && m_editSession.document() && m_canvas->document() == m_editSession.document().get());
     if (generation != m_editActionsGeneration) return;
-    const bool movePart = !m_loading && !placing && m_canvas->focusedComponent() && !m_libraryBrowser->isActiveWindow()
+    const auto selected=m_canvas->selection();
+    const bool silk=!m_loading && !placing && selected && !m_libraryBrowser->isActiveWindow()
+        && !m_canvas->measurementMode() && m_canvas->document()==m_editSession.document().get()
+        && m_editSession.silkEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(),*selected));
+    m_actions.value(QStringLiteral("edit.string"))->setEnabled(silk);
+    if (generation!=m_editActionsGeneration) return;
+    const bool movePart = !m_loading && !placing && !m_editSession.hasSilkEdits() && m_canvas->focusedComponent() && !m_libraryBrowser->isActiveWindow()
         && m_editSession.document() && !m_editSession.document()->embeddedNetlist && componentPadsVisible()
         && m_canvas->document() == m_editSession.document().get() && m_netlistBrowser->activeFor(m_canvas->document());
     for (const auto& id : {"move.component", "edit.component"}) {
@@ -1239,7 +1251,9 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
         options = &policyEncoding;
     }
     const auto edits = m_editSession.trackEdits();
-    const auto result = m_editSession.hasComponentEdits()
+    const auto result = m_editSession.hasSilkEdits()
+        ? LegacyPcbWriter::saveSilkCopy(path,m_editSession,m_editSession.revision())
+        : m_editSession.hasComponentEdits()
         ? ComponentMovePreflight::saveCheckedCopy(path,m_editSession,m_editSession.revision(),m_netlistBrowser->activeFor(&current))
         : options ? LegacyPcbWriter::saveAsWithCreated(path, *original, current, *options, edits)
                   : LegacyPcbWriter::saveAs(path, *original, current, edits);

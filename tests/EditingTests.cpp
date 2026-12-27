@@ -906,6 +906,54 @@ private slots:
             QVERIFY(!Check::check(session,net,line,{0,100}).ready());
         }
     }
+    void silkTextHistoryAndExactFields() {
+        const QByteArray original="PCB FILE 4\r\nFS\n0100  200 080 16 8 8\r\nFT\nFT\n0 0 40 40 12 1\n"
+            "FS\r\n100 200 80 0 8 7\r\nFT\r\nFS\n0 0 50 0 8 1\nNO\nFS\n10 10 80 0 5 7\n\x82\nENDPCB\r\n\x1a";
+        const auto parsed=pt::LegacyPcbReader::parse(original);
+        QVERIFY2(parsed.succeeded(),qPrintable(parsed.error));
+        const pt::PrimitiveId a{pt::PrimitiveKind::Text,0},b{pt::PrimitiveKind::Text,1};
+        pt::BoardEditSession session; session.reset(parsed.document);
+        const auto rev=session.revision();
+        QVERIFY(session.silkEditable(a,rev));
+        QVERIFY(!session.silkEditable({pt::PrimitiveKind::Text,2},rev));
+        QVERIFY(!session.silkEditable({pt::PrimitiveKind::Text,3},rev));
+        auto text=session.document()->texts[0];
+        text.value="ENDPCB"; text.position.setY(-350); text.direction=2;
+        QVERIFY(!session.changeSilkText(b,rev,text));
+        QString error;
+        QVERIFY2(session.changeSilkText(a,rev,text,&error),qPrintable(error));
+        QVERIFY(!session.changeSilkText(a,rev,text));
+        QVERIFY(!session.deleteTrack({pt::PrimitiveKind::Track,0},session.revision()));
+        QVERIFY(!pt::LegacyPcbWriter::prepare(*session.original(),*session.document()).succeeded());
+        auto second=session.document()->texts[1]; second.value="LINE 2";
+        QVERIFY(session.changeSilkText(b,session.revision(),second));
+        QTemporaryDir dir;
+        const auto path=dir.filePath("text.pcb");
+        QVERIFY(!pt::LegacyPcbWriter::saveSilkCopy(path,session,rev).succeeded());
+        auto saved=pt::LegacyPcbWriter::saveSilkCopy(path,session,session.revision());
+        QVERIFY2(saved.succeeded(),qPrintable(saved.error));
+        auto expected=original;
+        expected.replace("0100  200 080 16 8 8\r\nFT","0100  -350 080 18 8 8\r\nENDPCB");
+        expected.replace("7\r\nFT\r\nFS","7\r\nLINE 2\r\nFS");
+        QCOMPARE(saved.bytes,expected);
+        QVERIFY(!pt::LegacyPcbWriter::saveSilkCopy(path,session,session.revision()).succeeded());
+        session.markSaved();
+        QVERIFY(session.undo());
+        const auto revision=session.revision();
+        for (const auto& body : QStringList{"", "  ", "x\ny", "汉字", QString(33,'X')}) {
+            second.value=body;
+            QVERIFY(!session.changeSilkText(b,revision,second));
+            QVERIFY(session.canRedo() && session.revision()==revision);
+        }
+        second.value="AB"; second.layer=1;
+        QVERIFY(!session.changeSilkText(b,revision,second));
+        second.layer=7; second.position.setX(0.0001);
+        QVERIFY(!session.changeSilkText(b,revision,second));
+        QVERIFY(session.redo() && !session.dirty());
+        QVERIFY(session.undo() && session.undo() && !session.hasSilkEdits());
+        QVERIFY(session.deleteTrack({pt::PrimitiveKind::Track,0},session.revision()));
+        QVERIFY(!session.canRedo() && !session.silkEditable(a,session.revision()));
+    }
     void publishOnlyCheckedComponentHistory() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
