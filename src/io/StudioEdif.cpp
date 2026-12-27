@@ -291,27 +291,31 @@ StudioOutput edifToNet(const QByteArray& bytes, const QByteArray* translations) 
     return {reader.output,summary,{}};
 }
 
-StudioOutput translateEdif(const QByteArray& bytes, const QString& translationPath) {
-    if (translationPath.isEmpty()) return edifToNet(bytes);
+StudioOutput importNet(const QByteArray& bytes,const QString& translationPath,NetSource source) {
+    if (translationPath.isEmpty()) return source==NetSource::Edif ? edifToNet(bytes) : dialectToNet(bytes,source,{});
     QFile file(translationPath);
     if (!QFileInfo(translationPath).isFile()) return {{},{},QStringLiteral("请指定已有的封装映射表。")};
     if (!file.open(QIODevice::ReadOnly)) return {{},{},file.errorString()};
     const auto table=file.read(tableLimit+1);
     if (file.error()!=QFile::NoError) return {{},{},file.errorString()};
-    return edifToNet(bytes,&table);
+    if (source==NetSource::Edif) return edifToNet(bytes,&table);
+    QHash<QString,QString> entries;
+    const auto error=readTranslations(table,QStringLiteral("SCHEMA"),entries);
+    if (!error.isEmpty()) return {{},{},error};
+    return dialectToNet(bytes,source,entries);
 }
 
-QString convertNetworkFile(const QString& source, const QString& target, const QString& translationPath) {
+QString convertNetworkFile(const QString& source,const QString& target,const QString& translationPath,NetSource format) {
     if (QFileInfo(target).suffix().compare("net",Qt::CaseInsensitive) == 0) {
         QFile file(source);
         if (!file.open(QIODevice::ReadOnly)) return file.errorString();
         const auto bytes = file.read(8*1024*1024+1);
         if (file.error() != QFile::NoError) return file.errorString();
-        const auto out = translateEdif(bytes,translationPath);
+        const auto out = importNet(bytes,translationPath,format);
         if (!out.error.isEmpty()) return out.error;
         return writeNewFile(target,QStringLiteral("net"),out.bytes);
     }
-    if (!translationPath.isEmpty()) return QStringLiteral("封装映射仅适用于转换到 NET。");
+    if (!translationPath.isEmpty() || format!=NetSource::Edif) return QStringLiteral("旧网表来源和封装映射仅适用于转换到 NET。");
     const auto read = LegacyNetlistReader::readFile(source);
     if (!read.succeeded()) return read.error;
     const auto out = netToEdif(*read.netlist);

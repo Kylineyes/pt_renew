@@ -232,6 +232,24 @@ private slots:
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
     }
 
+    void schemaNetlistImport() {
+        const QByteArray input="[\nCHIP\nU1\n\nGate A\n\n\n]\n[\nRES\nR1\n\n10K\n\n\n]\n(\nU1-5\n$G-1\nR1-A\n)\n";
+        const auto convert=[](const QByteArray& bytes) {
+            return pt::dialectToNet(bytes,pt::NetSource::Schema,{{QStringLiteral("CHIP"),QStringLiteral("DIP14")}});
+        };
+        const auto result=convert(input+"\x1a");
+        QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+        QCOMPARE(result.bytes,QByteArray("[\r\nU1\r\nDIP14\r\nGate A\r\n]\r\n[\r\nR1\r\nRES\r\n10K\r\n]\r\n(\r\n$G-1\r\nU1-5\r\nR1-A\r\n)\r\n"));
+        const QList<QByteArray> bad={input.chopped(2),input+"\x1a!",input+"(\nB\nR1-A\n)\n",result.bytes,
+            QByteArray(input).replace("U1-5","U3-5"),QByteArray(input).replace("R1-A","U1-5"),
+            QByteArray(input).replace("$G-1","GND\nVCC"),QByteArray(input).replace("$G-1\n",""),
+            QByteArray(input).replace("U1\n\nGate","U1\n???\nGate"),QByteArray(input).replace("CHIP","ABCDEFGHIJK"),
+            QByteArray(input).replace("RES\nR1","RES\nU1"),QByteArray(input).replace("U1-5","U1-")};
+        for (const auto& bytes : bad) {
+            const auto denied=convert(bytes);
+            QVERIFY2(!denied.error.isEmpty() && denied.bytes.isEmpty(),bytes.constData());
+        }
+    }
     void edifFootprintTranslations() {
         const QByteArray input="[\r\nC1\r\nSmall\r\nSmall\r\n]\r\n[\r\nU1\r\n\r\nIC\r\n]\r\n(\r\nGATE\r\nC1-1\r\nU1-2\r\n)\r\n";
         const auto data=pt::LegacyNetlistReader::parse(input);

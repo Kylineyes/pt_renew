@@ -126,6 +126,8 @@ python -I -B tools/compare_drill.py --checker ./build/release/pt-pcb-check.exe '
 - **PADS 网表。** `2NET.DOC` 35–38 要求从 JOB 导出 ASC 的 `*PARTTYPE*`、`*PART*`、`*ROUTE*`。3ec3 起按这些前缀分派，2944 提取类型与封装词，冒号可引出多个候选；3311 起按位号和类型关联目录；390c 附近的 `*SIGNAL*`、`*REMARK*` 和 3c25、3d36 的点号拆分支持 `*SIGNAL* SIG` 后的 `U1.1 R1.A` 端点对。不能由相同网络里的重复端点推断第二块焊盘。多封装选择、门交换、实际走线数据及匿名网络尚未确定。网表提取和板图几何是两个独立任务。
 - **PADS 板图。** `PADS2PCB.DOC` 28–61 明列 DAT 的 0–30 层对照、13 种目标名、网络交 2NET、特殊盘和圆弧可能有损。4a86 附近有 `*PCB*`、文字、线、封装、类型、元件、路由前缀，0dfd 读取对象名、BOARD/COPPER/LINES 和四个整数字段，1470 路径按其中计数读子段。121e 附近的 OPEN/CLOSED/CIRCLE/OPNCOP/CLSCOP 子段含点数、尺寸和层，再按点行词数分派。源单位、坐标原点、弧和贴片变体需独立核对；`.DAT` 是层名表，不是几何样本。`2NET` 的 EDIF 入口还出现 `define`、`qualify` 和 `signal`，不能等同于现有扁平 EDIF 2.0.0 解析器。
 
+**SCHEMA 新版验收。** `68a` 两配置各 30/30、CLI 和真实窗口五张离屏图，两个元件、两个网络、四个节点；`U1-1` 重复在第二网时第 26 行拒绝。未映射保留 LOGIC 和 RES，启用通用段与 SCHEMA 段后为 DIP14、AXIAL300。两种结果均与手列 NET 逐字节匹配，源文件不变。现支持[明确子集](../../usage.md#schema-转-net)，不要求原程序或原映射表。
+
 ### Ghidra 静态结构探测
 
 对未修改的 `PT.EXE` 使用 Ghidra 12.1.4、`x86:LE:16:Real Mode:default` 自动分析：
