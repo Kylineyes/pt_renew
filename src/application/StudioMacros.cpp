@@ -65,6 +65,12 @@ QString LegacyKey::action(bool manual) const {
         {"<ESC>|<ESC>|C|P","pads"}, {"<ESC>|<ESC>|H|M","netlist"},
         {"<ESC>|<ESC>|E|C|<ENTER>","item:editPart"}, {"<ESC>|<ESC>|E|P","item:editPad"},
         {"<ESC>|<ESC>|E|P|N","item:namePad"}, {"<ESC>|<ESC>|E|P|P","planes"},
+        {"<ESC>|<ESC>|E|P|<ENTER>","item:editPad"}, {"<ESC>|<ESC>|E|P|<ENTER>|D","item:namePad"},
+        {"<ESC>|<ESC>|E|P|<ENTER>|X","item:widthPad"}, {"<ESC>|<ESC>|E|P|<ENTER>|Y","item:heightPad"},
+        {"<ESC>|<ESC>|E|P|<ENTER>|H","item:drillPad"}, {"<ESC>|<ESC>|E|V|<ENTER>|H","item:drillVia"},
+        {"<ESC>|<ESC>|E|V|<ENTER>|S","item:sizeVia"}, {"<ESC>|<ESC>|E|A|<ENTER>|R","item:radiusArc"},
+        {"<ESC>|<ESC>|E|A|<ENTER>|W","item:widthArc"}, {"<ESC>|<ESC>|E|S|<ENTER>|T","item:valueText"},
+        {"<ESC>|<ESC>|E|S|<ENTER>|S","item:heightText"}, {"<ESC>|<ESC>|E|S|<ENTER>|L","item:strokeText"},
         {"<ESC>|<ESC>|E|C|<ENTER>|C","item:commentPart"}, {"<ESC>|<ESC>|E|C|<ENTER>|D","item:namePart"},
         {"<ESC>|<ESC>|E|T|<ENTER>|W","item:widthTrack"}, {"<ESC>|<ESC>|E|T|<ENTER>|L","item:layerTrack"},
         {"<ESC>|<ESC>|E|T|<ENTER>","item:editTrack"}, {"<ESC>|<ESC>|E|S|<ENTER>","item:editText"},
@@ -164,6 +170,35 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
                 return result;
             }
             action=QStringLiteral("placeText:")+value;
+            count=result.keys.size()-i;
+        }
+        if (action.startsWith("item:") && i+count<result.keys.size()) {
+            static const QMap<QString,QPair<int,int>> ranges{
+                {"widthTrack",{1,200}}, {"layerTrack",{1,6}}, {"widthArc",{1,200}}, {"radiusArc",{1,50000}},
+                {"widthPad",{2,400}}, {"heightPad",{2,400}}, {"drillPad",{1,399}}, {"sizeVia",{2,400}},
+                {"drillVia",{1,399}}, {"heightText",{1,1000}}, {"strokeText",{1,200}}
+            };
+            static const QSet<QString> labels{"valueText","namePad","namePart","commentPart"};
+            const auto field=action.mid(5);
+            const auto tokens=result.keys.mid(i+count,result.keys.size()-i-count-1);
+            const auto value=tokens.join(QString());
+            bool valid=result.keys.last()=="<ENTER>" && !value.trimmed().isEmpty() && value.size()<=32 && value.size()==tokens.size();
+            if (ranges.contains(field)) {
+                const auto range=ranges.value(field);
+                valid=valid && value.size()<=5;
+                for (const auto ch : value) if (!ch.isDigit()) valid=false;
+                valid=valid && value.toInt()>=range.first && value.toInt()<=range.second;
+            } else {
+                valid=valid && labels.contains(field);
+                if (field=="namePad" || field=="namePart") valid=valid && !value.contains(' ');
+                if (field=="namePart") valid=valid && value.size()<=16 && !value.contains('-');
+            }
+            if (!valid) {
+                result.reason=QStringLiteral("该对象字段不接受此参数，请检查范围、按键及末尾 Enter。");
+                result.commands.clear();
+                return result;
+            }
+            action+=':'+value;
             count=result.keys.size()-i;
         }
         const bool object = action.startsWith("item:") || action == "listHighlight" || action == "removeHighlight"

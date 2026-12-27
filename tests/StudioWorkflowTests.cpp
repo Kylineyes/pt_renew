@@ -647,6 +647,39 @@ private slots:
         QVERIFY(table.expand("<F2>",true).commands.isEmpty());
     }
 
+    void legacyFieldInput() {
+        pt::LegacyKeyTable table;
+        const auto command=[&](QString type,QString field,QString value) {
+            QStringList keys{"<ESC>","<ESC>","E",type,"<ENTER>",field};
+            for (auto ch : value) keys.append(QString(ch));
+            keys.append("<ENTER>");
+            if (!table.update(table.entries().isEmpty() ? -1 : 0,{"edit","<F7>",keys}).isEmpty()) return QStringLiteral("定义失败");
+            return table.expand("<F7>").commands.join('|');
+        };
+        QCOMPARE(command("T","W","45"),QStringLiteral("item:widthTrack:45"));
+        QCOMPARE(command("T","L","6"),QStringLiteral("item:layerTrack:6"));
+        QCOMPARE(command("S","T","a +:b"),QStringLiteral("item:valueText:a +:b"));
+        QCOMPARE(command("S","S","1000"),QStringLiteral("item:heightText:1000"));
+        QCOMPARE(command("A","R","50000"),QStringLiteral("item:radiusArc:50000"));
+        QCOMPARE(command("V","H","25"),QStringLiteral("item:drillVia:25"));
+        QCOMPARE(command("P","D","P+1"),QStringLiteral("item:namePad:P+1"));
+        QCOMPARE(command("P","Y","90"),QStringLiteral("item:heightPad:90"));
+        QCOMPARE(command("C","D","R2"),QStringLiteral("item:namePart:R2"));
+        QCOMPARE(command("C","C","10 uF"),QStringLiteral("item:commentPart:10 uF"));
+        QVERIFY(command("T","W","201").isEmpty());
+        QVERIFY(command("T","W","+2").isEmpty());
+        QVERIFY(command("T","L","7").isEmpty());
+        QVERIFY(command("P","D","P 1").isEmpty());
+        QVERIFY(command("A","R","50001").isEmpty());
+        QVERIFY(command("C","D","R-3").isEmpty());
+        QVERIFY(command("S","T",QString(33,'a')).isEmpty());
+        QVERIFY(command("P","X","80").startsWith("item:"));
+        QVERIFY(table.update(-1,{"prefix","<F8>",{"+","<F7>"}}).isEmpty());
+        QVERIFY(table.update(-1,{"suffix","<F9>",{"<F7>","+"}}).isEmpty());
+        QVERIFY(table.expand("<F8>").commands.isEmpty());
+        QVERIFY(table.expand("<F9>").commands.isEmpty());
+    }
+
     void keySelectedContext() {
         pt::LegacyKeyTable table;
         QVERIFY(table.update(-1,{"width","<F7>",{"<ESC>","<ESC>","E","T","<ENTER>","W"}}).isEmpty());
