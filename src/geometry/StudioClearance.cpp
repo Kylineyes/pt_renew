@@ -4,6 +4,8 @@
 #include "application/StudioBoard.h"
 #include <QElapsedTimer>
 #include <QLineF>
+#include <QSet>
+#include <utility>
 #include <limits>
 
 namespace pt {
@@ -92,7 +94,63 @@ double copperGap(const CopperShape& a, const CopperShape& b) {
     return qMax(0.0,distance-a.radius-b.radius);
 }
 
-SpacingReport inspectSpacing(const BoardDocument& board, const SpacingRules& rules, int budget) {
+namespace {
+struct NetReview {
+    const Netlist& net;
+    const CopperOwnership& ownership;
+    int other = 0, same = 0, unknown = 0;
+    QStringList messages;
+    void compare(const CopperShape& a,const CopperShape& b,double gap,int limit) {
+        if (!ownership.error.isEmpty()) return;
+        const auto u = ownership.owner(a.id), v = ownership.owner(b.id);
+        if (u < 0 || v < 0 || a.envelope || b.envelope) { ++unknown; return; }
+        if (u == v) { ++same; return; }
+        if (++other <= 200) messages.append(QStringLiteral("异网净距：%1 / %2，%3 与 %4：%5 < %6 mil")
+            .arg(net.nets.at(u).name,net.nets.at(v).name,label(a),label(b),QString::number(gap,'f',3),QString::number(limit)));
+    }
+    QStringList report(const BoardDocument& board, const NetlistMapping& mapping, bool complete) const {
+        QStringList lines{QStringLiteral("逐网 DRC · 六信号层模型（不含独立地层和电源层）")};
+        if (!ownership.error.isEmpty()) {
+            lines << QStringLiteral("无法可靠划分子网及间距归属：") + ownership.error;
+            return lines;
+        }
+        QSet<qsizetype> declared;
+        int count = 0;
+        for (const auto& n : mapping.nets) {
+            QMap<qsizetype,QStringList> groups;
+            for (const auto& pin : n.nodes) {
+                const auto id = pin.pads.first();
+                declared.insert(id);
+                groups[ownership.padGroups.value(id)].append(pin.token);
+            }
+            if (groups.size() < 2) continue;
+            int index = 0;
+            for (const auto& group : std::as_const(groups)) {
+                if (++count > 200) continue;
+                lines << QStringLiteral("网络 %1 · 子网 %2/%3：%4").arg(n.name,QString::number(++index),QString::number(groups.size()),
+                    group.mid(0,30).join(QStringLiteral("、")) + (group.size() > 30 ? QStringLiteral("…") : QString()));
+            }
+        }
+        if (count > 200) lines << QStringLiteral("共 %1 个分离子网，仅显示前 200 个。").arg(count);
+        int extra = 0;
+        for (qsizetype i = 0; i < board.pads.size(); ++i) {
+            if (declared.contains(i)) continue;
+            const auto owner = ownership.owner({PrimitiveKind::Pad,i});
+            if (owner < 0 || ++extra > 200) continue;
+            const auto& p = board.pads.at(i);
+            const auto name = p.source.component < 0 ? QStringLiteral("自由焊盘 #%1").arg(i+1)
+                : board.components.at(p.source.component).designator + '-' + p.name;
+            lines << QStringLiteral("额外焊盘：%1 接入网络 %2，未在 NET 声明。").arg(name,net.nets.at(owner).name);
+        }
+        lines << QStringLiteral("未声明接入焊盘 %1 个；异网净距不足 %2 对，同网近距或接触 %3 对，归属或几何待核 %4 对。各类明细最多 200 项。")
+            .arg(extra).arg(other).arg(same).arg(unknown);
+        if (!complete) lines << QStringLiteral("间距比较未完成，以上仅为已检查部分。");
+        lines << messages;
+        return lines;
+    }
+};
+
+SpacingReport checkSpacing(const BoardDocument& board, const SpacingRules& rules, int budget, NetReview* review) {
     SpacingReport result;
     QElapsedTimer timer; timer.start();
     struct Entry { CopperShape shape; QRectF bounds; };
@@ -111,6 +169,7 @@ SpacingReport inspectSpacing(const BoardDocument& board, const SpacingRules& rul
             if (a.bounds.bottom()+limit < b.bounds.top() || b.bounds.bottom()+limit < a.bounds.top()) continue;
             const double gap = copperGap(a.shape,b.shape);
             if (gap >= limit) continue;
+            if (review) review->compare(a.shape,b.shape,gap,limit);
             auto* lines = &result.warnings;
             if (a.shape.envelope || b.shape.envelope) { ++result.uncertain; lines = &result.estimates; }
             else if (gap <= 0) { ++result.contacts; lines = &result.touches; }
@@ -121,6 +180,12 @@ SpacingReport inspectSpacing(const BoardDocument& board, const SpacingRules& rul
     }
     return result;
 }
+}
+
+SpacingReport inspectSpacing(const BoardDocument& board, const SpacingRules& rules, int budget) {
+    return checkSpacing(board,rules,budget,nullptr);
+}
+
 QString designReportText(const StudioDocument& doc, const BoardDocument& board, const Netlist* net, const SpacingRules& rules) {
     QStringList lines;
     lines << QStringLiteral("独立画板设计检查 · 修订 %1 · %2 × %3 mil").arg(board.workingRevision).arg(doc.width).arg(doc.height)
@@ -132,9 +197,17 @@ QString designReportText(const StudioDocument& doc, const BoardDocument& board, 
     QStringList settings;
     const auto labels = SpacingRules::labels();
     for (int i=0; i<6; ++i) settings << labels.at(i) + QString::number(rules.gaps[i]);
+    CopperAnalysis analysis;
+    CopperOwnership ownership;
+    std::optional<NetReview> review;
+    if (net) {
+        ownership = copperOwnership(board,*net,{},&analysis);
+        review.emplace(NetReview{*net,ownership});
+    }
+    const auto spacing = checkSpacing(board,rules,250000,review ? &*review : nullptr);
     lines << QStringLiteral("\n铜间距下限 (mil)：") + settings.join(QStringLiteral("、"))
           << QStringLiteral("孔为过孔铜外缘，盘为焊盘铜外缘。零距接触单列，不自动豁免同网。")
-          << inspectSpacing(board,rules).text();
+          << spacing.text();
     if (!net) {
         lines << QStringLiteral("\n未载入网表，未检查网络连通及跨网接触。");
     } else {
@@ -152,7 +225,8 @@ QString designReportText(const StudioDocument& doc, const BoardDocument& board, 
             }
         }
         if (issues > 200) lines << QStringLiteral("节点诊断只列前 200 项。");
-        lines << copperAnalysisText(analyzeCopper(board,*net));
+        lines << review->report(board,mapping,spacing.complete);
+        lines << copperAnalysisText(analysis);
     }
     return lines.join('\n') + '\n';
 }

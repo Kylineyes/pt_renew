@@ -160,6 +160,33 @@ private slots:
         QVERIFY2(uncertain.error.contains(QStringLiteral("不确定")),qPrintable(uncertain.error));
     }
 
+    void declaredNetRules() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        QVERIFY(s.addPart({1500,500}));
+        QVERIFY(s.addTrack({500,500},{500,1500},12,1));
+        QVERIFY(s.addTrack({800,500},{800,1200},12,1));
+        QVERIFY(s.addTrack({500,1000},{780,1000},12,1));
+        QVERIFY(s.addHole({500,1200},60,20,false));
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        net.nets.append({"B",{{"R1-2"},{"R2-2"}}});
+        const auto report = pt::designReportText(s.document(),*s.snapshot(),&net,{});
+        QVERIFY2(report.contains(QStringLiteral("异网净距不足 1 对")),qPrintable(report));
+        QVERIFY(report.contains("8.000 < 10 mil"));
+        QVERIFY(report.contains(QStringLiteral("网络 B · 子网 1/2：R1-2")));
+        QVERIFY(report.contains(QStringLiteral("网络 B · 子网 2/2：R2-2")));
+        QVERIFY(report.contains(QStringLiteral("未声明接入焊盘 1 个")));
+        QVERIFY(s.addTrack({800,500},{1500,500},12,1));
+        const auto extra = pt::designReportText(s.document(),*s.snapshot(),&net,{});
+        QVERIFY(extra.contains(QStringLiteral("额外焊盘：R3-1 接入网络 B")));
+        QVERIFY(s.addTrack({500,500},{800,500},12,1));
+        const auto conflict = pt::designReportText(s.document(),*s.snapshot(),&net,{});
+        QVERIFY(conflict.contains(QStringLiteral("无法可靠划分子网")));
+        QVERIFY(!conflict.contains(QStringLiteral("异网净距不足 0 对")));
+    }
+
     void removeTwoVias() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
