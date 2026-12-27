@@ -627,6 +627,9 @@ private slots:
         QVERIFY(set(menu("GS100",false)).isEmpty());
         QVERIFY(set(menu("ND",false)+menu("CT8")).isEmpty());
         QVERIFY(set(menu("FQ",false)).isEmpty());
+        QCOMPARE(set(menu("SOF",false)),QStringList({"viewSettings"}));
+        QCOMPARE(set(menu("SOC",false)),QStringList({"viewSettings"}));
+        QVERIFY(set(menu("SOF",false)+menu("CT8")).isEmpty());
         QCOMPARE(set(menu("SR",false)),QStringList({"viewSettings"}));
         QVERIFY(set(menu("SR",false)+menu("CL3")).isEmpty());
         QCOMPARE(set(menu("ZE",false)+menu("ZC",false)+menu("ZA",false)),QStringList({"in","out","fit"}));

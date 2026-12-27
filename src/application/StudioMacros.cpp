@@ -88,6 +88,7 @@ QString LegacyKey::action(bool manual) const {
         {"<ESC>|<ESC>|D|C|<ENTER>","item:deletePart"}, {"<ESC>|<ESC>|D|S|<ENTER>","item:deleteText"},
         {"<ESC>|<ESC>|D|A|<ENTER>","item:deleteArc"}, {"<ESC>|<ESC>|D|V|<ENTER>","item:deleteVia"},
         {"<ESC>|<ESC>|D|F|<ENTER>","item:deleteFill"},
+        {"<ESC>|<ESC>|S|O|F","viewSettings"}, {"<ESC>|<ESC>|S|O|C","viewSettings"},
         {"<ESC>|<ESC>|S|O|V","viewSettings"}, {"<ESC>|<ESC>|S|O|T","route"}, {"<ESC>|<ESC>|U|E","restore"},
         {"<END>","redraw"}, {"<HOME>","fit"}, {"<PGUP>","in"}, {"<PGDN>","out"}, {"+","layer"},
         {"<ESC>|<ESC>|G|S","grid"}, {"<ESC>|<ESC>|C|T","width"}, {"<ESC>|<ESC>|J|C","jump"},
