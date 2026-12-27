@@ -198,6 +198,47 @@ QString LegacyKeyTable::update(qsizetype index, const LegacyKey& macro) {
     return read(candidate.encode(),false);
 }
 
+QString LegacyKeyTable::mergeDefinition(const LegacyKeyTable& source, qsizetype index) {
+    if (index<0 || index>=source.entries().size()) return QStringLiteral("请选择源表定义。");
+    const auto& selected=source.entries().at(index);
+    const auto plan=source.expand(selected.trigger,true);
+    if (plan.queueFull || plan.depthLimit) return plan.reason;
+    QMap<QString,qsizetype> local, incoming;
+    for (qsizetype i=0; i<m_entries.size(); ++i) local.insert(m_entries.at(i).trigger,i);
+    for (qsizetype i=0; i<source.entries().size(); ++i) incoming.insert(source.entries().at(i).trigger,i);
+    QSet<QString> needed{selected.trigger};
+    QList<qsizetype> pending{index};
+    while (!pending.isEmpty()) {
+        const auto& definition=source.entries().at(pending.takeLast());
+        for (const auto& token : definition.tokens) {
+            const auto key=token.toUpper();
+            if (needed.contains(key)) continue;
+            if (incoming.contains(key)) {
+                needed.insert(key);
+                pending.append(incoming.value(key));
+            } else if (local.contains(key)) {
+                return QStringLiteral("本表的 %1 会改变源定义 %2 的展开。").arg(key,definition.name);
+            }
+        }
+    }
+    LegacyKeyTable additions;
+    for (const auto& definition : source.entries()) {
+        if (!needed.contains(definition.trigger)) continue;
+        const auto i=local.value(definition.trigger,-1);
+        if (i<0) additions.m_entries.append(definition);
+        else if (m_entries.at(i).name!=definition.name || m_entries.at(i).tokens!=definition.tokens)
+            return QStringLiteral("触发键 %1 已绑定不同定义，未合并。").arg(definition.trigger);
+    }
+    if (additions.entries().isEmpty()) return QStringLiteral("选中定义及依赖已全部存在。");
+    // 现有定义中未绑定的字符或键码不能因合并而变成宏调用。
+    for (const auto& entry : std::as_const(m_entries)) for (const auto& token : entry.tokens) {
+        const auto key=token.toUpper();
+        if (needed.contains(key) && !local.contains(key))
+            return QStringLiteral("新增键 %1 会改变现有定义 %2 的展开。").arg(key,entry.name);
+    }
+    return read(additions.encode(),true);
+}
+
 QString LegacyKeyTable::read(const QByteArray& bytes, bool merge) {
     if (bytes.size() > 128*1024 || dosTextEnd(bytes) < 0) return QStringLiteral("KEY 文件超出限制或文件尾无效。");
     auto lines = bytes.left(dosTextEnd(bytes)).split('\n');
