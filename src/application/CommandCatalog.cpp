@@ -46,6 +46,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("selection.clear", "取消当前工具 / 清除选择(&C)", {"Esc"}, true),
             command("selection.next", "切换重叠图元(&N)", {"Ctrl+Tab"}, true),
             command("edit.arc", "编辑自由丝印圆弧(&A)…", {}, true), command("edit.component", "编辑元件位置与转角（受限）(&O)…", {}, true),
+            command("edit.width", "修改隔离自由走线宽度(&W)…", {}, true),
             command("edit.pad", "编辑隔离自由焊盘(&P)…", {}, true),
             command("edit.track", "编辑自由走线端点或图层（受限）(&T)", {"Ctrl+E"}, trackPlacementUserEntryAvailable()),
             command("edit.string", "编辑自由丝印文字(&S)…", {}, true)}},

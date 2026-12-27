@@ -56,6 +56,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_position = 0; m_savedPosition = 0; ++m_revision;
     m_componentMoves = 0;
     m_silkEdits=0;
+    m_widthEdits=0;
     m_padEdits=0;
     m_componentTurns = {};
     m_nextTrackSequence = 1;
@@ -74,6 +75,24 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     auto current = m_original ? std::make_shared<BoardDocument>(*m_original) : nullptr;
     if (current) current->workingRevision = m_revision;
     m_current = std::move(current);
+}
+
+bool BoardEditSession::widthEditable(PrimitiveId id,quint64 revision) const {
+    if (!m_current || revision!=m_revision || m_widthEdits!=m_position || !m_identitiesValid
+        || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
+        || m_original->sourceBytes.size()>2*1024*1024 || m_current->embeddedNetlist || m_current->primitiveCount()>512
+        || id.kind!=PrimitiveKind::Track || id.index<0 || id.index>=m_current->tracks.size()) return false;
+    const auto& t=m_current->tracks[id.index];
+    return t.source.component<0 && t.source.line>0 && t.start!=t.end && t.width>0 && t.width<=200
+        && t.layer>=1 && t.layer<=6 && (!t.extra || *t.extra==0 || *t.extra==1);
+}
+
+bool BoardEditSession::changeTrackWidth(PrimitiveId id,quint64 revision,int width,QString* error) {
+    if (!widthEditable(id,revision) || width<1 || width>200 || m_current->tracks[id.index].width==width) {
+        if (error) *error=QStringLiteral("请选择当前修订的自由信号线，输入不同的 1–200 mil 线宽。线宽历史须单独使用。");
+        return false;
+    }
+    return record(WidthEdit{id.index,m_current->tracks[id.index],width},error);
 }
 
 bool BoardEditSession::padEditable(PrimitiveId id,quint64 revision) const {
@@ -153,7 +172,7 @@ bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const Boar
 }
 
 bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
-    return revision == m_revision && m_current && !hasSilkEdits() && !hasPadEdits() && m_identitiesValid && m_original->sourceContext.isEmpty()
+    return revision == m_revision && m_current && !hasWidthEdits() && !hasSilkEdits() && !hasPadEdits() && m_identitiesValid && m_original->sourceContext.isEmpty()
         && id.kind == PrimitiveKind::Track && id.index >= 0 && id.index < m_current->tracks.size()
         && m_current->tracks[id.index].source.component < 0;
 }
@@ -600,6 +619,24 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     if (!m_current) return false;
     const bool forward = action != HistoryAction::Undo;
     const auto* component = std::get_if<ComponentMove>(&entry);
+    if (const auto* width=std::get_if<WidthEdit>(&entry)) {
+        if (m_widthEdits!=m_position || width->index<0 || width->index>=m_current->tracks.size()) return false;
+        auto after=width->before;
+        after.width=width->width;
+        if (!sameTrack(m_current->tracks.at(width->index),forward ? width->before : after)) return false;
+        auto next=std::make_shared<BoardDocument>(*m_current);
+        next->tracks[width->index]=forward ? after : width->before;
+        const auto check=LegacyPcbWriter::prepareFields(*m_original,*next,LegacyPcbWriter::Fields::Width);
+        if (!check.succeeded()) { if (error) *error=check.error; return false; }
+        if (forward) ++m_widthEdits; else --m_widthEdits;
+        next->workingRevision=++m_revision;
+        m_current=std::move(next);
+        return true;
+    }
+    if (m_widthEdits) {
+        if (error) *error=QStringLiteral("请先另存并重开线宽修改，或撤销全部线宽修改。");
+        return false;
+    }
     if (const auto* pad=std::get_if<PadEdit>(&entry)) {
         if (m_padEdits!=m_position || pad->index<0 || pad->index>=m_current->pads.size()) return false;
         const auto& expected=forward ? pad->before : pad->after;
@@ -610,7 +647,7 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
             || actual.source.component!=expected.source.component || actual.source.byteOffset!=expected.source.byteOffset) return false;
         auto next=std::make_shared<BoardDocument>(*m_current);
         next->pads[pad->index]=forward ? pad->after : pad->before;
-        const auto checked=LegacyPcbWriter::prepareFields(*m_original,*next,true);
+        const auto checked=LegacyPcbWriter::prepareFields(*m_original,*next,LegacyPcbWriter::Fields::Pad);
         if (!checked.succeeded()) { if (error) *error=checked.error; return false; }
         if (forward) ++m_padEdits; else --m_padEdits;
         next->workingRevision=++m_revision;
@@ -629,7 +666,7 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
             return true;
         };
         if (silk ? !replay(next->texts,*silk) : !replay(next->arcs,*arc)) return false;
-        const auto checked=LegacyPcbWriter::prepareFields(*m_original,*next,false);
+        const auto checked=LegacyPcbWriter::prepareFields(*m_original,*next,LegacyPcbWriter::Fields::Silk);
         if (!checked.succeeded()) { if (error) *error=checked.error; return false; }
         if (forward) ++m_silkEdits; else --m_silkEdits;
         next->workingRevision=++m_revision;

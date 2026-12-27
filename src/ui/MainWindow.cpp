@@ -28,6 +28,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QSpinBox>
 #include <QStatusBar>
 #include <QStatusTipEvent>
 #include <QApplication>
@@ -507,6 +508,7 @@ bool MainWindow::pickTrackPlacementPoint(QPointF point, QString* error) {
 
 QString MainWindow::trackPlacementEntryRejection(bool requireNonModal) const {
     if (!trackPlacementUserEntryAvailable()) return QStringLiteral("当前版本未开放正式新增走线。");
+    if (m_editSession.hasWidthEdits()) return QStringLiteral("线宽修改须另存重开或全部撤销后才能新增走线。");
     if (m_loading) return QStringLiteral("板图正在读取，请等待读取结束再新增走线。");
     if (m_libraryBrowser->isActiveWindow()) return QStringLiteral("库预览不能新增板图走线，请返回主板窗口。");
     const auto& original = m_editSession.original();
@@ -725,6 +727,12 @@ void MainWindow::executeCommand(const QString& id) {
             info->setText(error.isEmpty() ? QStringLiteral("已另存尺寸报告：") + path : error);
         });
         if (isCurrent(before)) dialog.exec();
+        return;
+    }
+    if (id==QStringLiteral("edit.width")) {
+        if (startedDuringLoad || !selection || !isCurrent(before) || m_canvas->selection()!=selection
+            || !m_actions.value(id)->isEnabled()) return;
+        editTrackWidth(*selection);
         return;
     }
     if (id==QStringLiteral("edit.pad") || id==QStringLiteral("move.pad")) {
@@ -1100,7 +1108,7 @@ bool MainWindow::blockSelectionAvailable() const {
     const auto& board = m_editSession.document();
     return trackPlacementUserEntryAvailable() && !m_loading && !m_libraryBrowser->isActiveWindow()
         && !m_canvas->measurementMode() && trackPlacement().state() == TrackPlacementState::Idle
-        && board && m_canvas->document() == board.get() && !board->tracks.isEmpty()
+        && !m_editSession.hasWidthEdits() && board && m_canvas->document() == board.get() && !board->tracks.isEmpty()
         && m_trackPolicyOriginal.lock() == m_editSession.original() && m_trackPolicyRejection.isEmpty();
 }
 
@@ -1168,7 +1176,12 @@ void MainWindow::updateEditingActions() {
         m_actions.value(QString::fromLatin1(id))->setEnabled(pad);
         if (generation!=m_editActionsGeneration) return;
     }
-    const bool movePart = !m_loading && !placing && !m_editSession.hasSilkEdits() && !m_editSession.hasPadEdits()
+    const bool width=!m_loading && !placing && selected && !m_libraryBrowser->isActiveWindow()
+        && !m_canvas->measurementMode() && !m_canvas->definingBlock() && m_canvas->document()==m_editSession.document().get()
+        && m_editSession.widthEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(),*selected));
+    m_actions.value(QStringLiteral("edit.width"))->setEnabled(width);
+    if (generation!=m_editActionsGeneration) return;
+    const bool movePart = !m_loading && !placing && !m_editSession.hasSilkEdits() && !m_editSession.hasPadEdits() && !m_editSession.hasWidthEdits()
         && m_canvas->focusedComponent() && !m_libraryBrowser->isActiveWindow()
         && m_editSession.document() && !m_editSession.document()->embeddedNetlist && componentPadsVisible()
         && m_canvas->document() == m_editSession.document().get() && m_netlistBrowser->activeFor(m_canvas->document());
@@ -1267,7 +1280,9 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
         options = &policyEncoding;
     }
     const auto edits = m_editSession.trackEdits();
-    const auto result = m_editSession.hasPadEdits()
+    const auto result = m_editSession.hasWidthEdits()
+        ? LegacyPcbWriter::saveWidthCopy(path,m_editSession,m_editSession.revision())
+        : m_editSession.hasPadEdits()
         ? LegacyPcbWriter::savePadCopy(path,m_editSession,m_editSession.revision())
         : m_editSession.hasSilkEdits()
         ? LegacyPcbWriter::saveSilkCopy(path,m_editSession,m_editSession.revision())
@@ -1310,6 +1325,55 @@ void MainWindow::saveAsDialog() {
     }
     QString error;
     if (!saveAsFile(path, &error)) QMessageBox::warning(this, QStringLiteral("另存为失败"), error);
+}
+
+void MainWindow::editTrackWidth(PrimitiveId id) {
+    const auto state=fileState();
+    const auto current=[&] {
+        return isCurrent(state) && state.document && m_canvas->document()==state.document.get()
+            && m_canvas->selection()==id && !m_loading && !m_confirmingDiscard && !m_libraryBrowser->isActiveWindow()
+            && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
+            && m_editSession.widthEditable(id,state.revision) && m_canvas->layerVisible(primitiveLayer(*state.document,id));
+    };
+    if (!current() || QApplication::activeModalWidget()) return;
+    const auto& line=state.document->tracks.at(id.index);
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("freeWidthDialog"));
+    dialog.setWindowTitle(QStringLiteral("修改隔离自由走线宽度"));
+    auto* form=new QFormLayout(&dialog);
+    form->addRow(new QLabel(QStringLiteral("原第 %1 行 · %2 · 当前宽 %3 mil\n保持端点、层和附加字段。原线和改后外框须与其它线、焊盘及板边相距至少 10 mil。\n仅修改工作副本，另存重开后再做其它编辑。")
+        .arg(line.source.line).arg(layerName(line.layer)).arg(line.width),&dialog));
+    auto* input=new QSpinBox(&dialog);
+    input->setObjectName(QStringLiteral("freeWidthValue"));
+    input->setRange(1,200);
+    input->setValue(line.width);
+    form->addRow(QStringLiteral("新线宽 (mil)"),input);
+    auto* message=new QLabel(&dialog);
+    message->setObjectName(QStringLiteral("freeWidthNotice"));
+    message->setWordWrap(true);
+    message->setTextFormat(Qt::PlainText);
+    form->addRow(message);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("检查并提交到副本"));
+    buttons->button(QDialogButtonBox::Ok)->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    connect(input,&QSpinBox::valueChanged,message,&QLabel::clear);
+    connect(m_canvas,&BoardCanvas::selectionChanged,&dialog,&QDialog::reject);
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,&QDialog::reject);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    bool applied=false;
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
+        if (!current() || QApplication::activeModalWidget()!=&dialog) { dialog.reject(); return; }
+        QString error;
+        if (!m_editSession.changeTrackWidth(id,state.revision,input->value(),&error)) { message->setText(error); return; }
+        applied=true;
+        dialog.accept();
+    });
+    dialog.exec();
+    if (applied && m_editSession.original()==state.original && m_editSession.revision()==state.revision+1)
+        publishWorkingDocument(QStringLiteral("自由走线宽度已修改，可撤销或另存为新 PCB。"));
 }
 
 void MainWindow::editTrackDialog(std::optional<TrackEndpoint> dragged, QPointF point, const QString& detail) {
