@@ -35,6 +35,27 @@ private:
     }
 
 private slots:
+    void mainLibraryCommands() {
+        pt::MainWindow window;
+        expose(window);
+        const auto revision=window.editSession().revision();
+        for (const auto id : {"library.add","library.merge"}) {
+            auto* command=window.findChild<QAction*>(id);
+            QVERIFY(command && command->isEnabled());
+            bool shown=false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* manager=window.findChild<QDialog*>("catalogManager");
+                QVERIFY(manager);
+                shown=manager->isVisible() && manager->findChild<QPushButton*>("catalogNew")->isEnabled()
+                    && !manager->findChild<QPushButton*>("catalogSave")->isEnabled();
+                manager->reject();
+            });
+            command->trigger();
+            QVERIFY(shown);
+            QCOMPARE(window.editSession().revision(),revision);
+        }
+    }
+
     void boardColorScope() {
         pt::MainWindow window;
         expose(window);

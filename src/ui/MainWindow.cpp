@@ -685,6 +685,14 @@ void MainWindow::executeCommand(const QString& id) {
     const auto component = m_canvas->focusedComponent();
     const auto network = m_netlistBrowser->activeFor(before.document.get());
     emit commandInvoked(id);
+    if (id==QStringLiteral("library.add") || id==QStringLiteral("library.merge")) {
+        if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || m_libraryBrowser->isActiveWindow()
+            || QApplication::activeModalWidget()) return;
+        cancelTrackPlacement();
+        if (isCurrent(before) && !m_loading && !m_confirmingDiscard && !QApplication::activeModalWidget())
+            StudioDialog::manageCatalog(this,id==QStringLiteral("library.add"));
+        return;
+    }
     if (id == QStringLiteral("jump.net") || id == QStringLiteral("highlight.net") || id == QStringLiteral("highlight.connection")) {
         if (startedDuringLoad || !isCurrent(before) || !network || m_confirmingDiscard || QApplication::activeModalWidget()
             || network != m_netlistBrowser->activeFor(before.document.get()) || !m_actions.value(id)->isEnabled()) return;
