@@ -282,6 +282,39 @@ private slots:
         QCOMPARE(n.encode(),saved);
     }
 
+    void legacyQueueLimitsAndChaining() {
+        const auto def = [](QByteArray name,QByteArray trigger,QByteArray body) {
+            return "<DEF>\n" + name + '\n' + trigger + '\n' + body + "<ENDDEF>\n";
+        };
+        const QByteArray header = "KEYMACROFILE\n";
+        pt::LegacyKeyTable table;
+        const auto track = def("line","<F1>","<ESC>\n<ESC>\nP\nT\n<ENTER>\n");
+        const auto step = def("layer","<F2>","+\n");
+        const auto combined = def("chain","<F3>","<F1>\n<F2>\n<F2>\n<PGUP>\n");
+        QVERIFY(table.read(header+track+step+combined,false).isEmpty());
+        const auto expanded = table.expand("<F3>");
+        QCOMPARE(expanded.keys.size(),8);
+        QCOMPARE(expanded.commands,QStringList({"track","layer","layer","in"}));
+        QVERIFY(table.read(header+def("self","<F3>","+\n<F3>\n<PGUP>\n"),false).isEmpty());
+        const auto cycle = table.expand("<F3>");
+        QVERIFY(cycle.depthLimit);
+        QCOMPARE(cycle.keys.count("+"),10);
+        QCOMPARE(cycle.keys.count("<PGUP>"),10);
+        QVERIFY(cycle.commands.isEmpty());
+        const auto hundred = def("a","<F1>",QByteArray("+\n").repeated(100));
+        const auto twenty = def("b","<F2>",QByteArray("<F1>\n").repeated(20));
+        QVERIFY(table.read(header+hundred+twenty+def("c","<F3>","<F2>\n+\n"),false).isEmpty());
+        const auto full = table.expand("<F3>");
+        QVERIFY(full.queueFull);
+        QCOMPARE(full.keys.size(),2000);
+        QVERIFY(full.commands.isEmpty());
+        QCOMPARE(table.expand("<F2>").commands.size(),2000);
+        QVERIFY(table.read(header+step+def("unsafe","<F8>","<F2>\nF\nQ\n"),false).isEmpty());
+        QVERIFY(table.expand("<F8>").commands.isEmpty());
+        QVERIFY(table.read(header+def("entry","<F7>","<ESC>\n<ESC>\nG\nS\n+\n"),false).isEmpty());
+        QVERIFY(table.expand("<F7>").commands.isEmpty());
+    }
+
     void legacyKeyTable() {
         const QByteArray input = "KEYMACROFILE\r\n<DEF>\r\nEXAMPLE\r\n<F7>\r\n<ESC>\r\n<ESC>\r\nP\r\nT\r\n<ENTER>\r\n<ENDDEF>\r\n";
         pt::LegacyKeyTable macros;

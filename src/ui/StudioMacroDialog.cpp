@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QLabel>
@@ -12,6 +13,7 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QSpinBox>
+#include <QTimer>
 
 namespace pt {
 void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
@@ -19,12 +21,58 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         StudioMacros macros;
         LegacyKeyTable legacy;
         QList<QShortcut*> shortcuts;
+        QStringList pending;
+        quint64 revision = 0;
         StudioMacro draft;
         int recording = 0;
         bool enabled = true;
         bool overflow = false;
     };
     auto state=std::make_shared<State>();
+    class KeyPump final : public QTimer {
+    public:
+        using QTimer::QTimer;
+        bool eventFilter(QObject*,QEvent* event) override {
+            if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate
+                || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress) stop();
+            return false;
+        }
+    };
+    auto* pump = new KeyPump(canvas);
+    pump->setObjectName(QStringLiteral("legacyKeyPump"));
+    pump->setInterval(1);
+    canvas->installEventFilter(pump);
+    const auto active = [this,canvas,state] {
+        return state->enabled && !state->recording && canvas->hasFocus() && QApplication::activeModalWidget() == this;
+    };
+    connect(pump,&QTimer::timeout,this,[this,canvas,pump,state,active] {
+        if (!active() || state->revision != m_session.revision() || state->pending.isEmpty()) {
+            pump->stop();
+            return;
+        }
+        const auto action = state->pending.takeFirst();
+        if (state->pending.isEmpty()) pump->stop();
+        static const QMap<QString,int> tools{{"track",0},{"pad",1},{"via",2},{"movePart",4},{"fill",6},{"select",7},{"arc",9},
+                                             {"text",10},{"part",11},{"route",14},{"block",16},{"plane",19}};
+        if (tools.contains(action)) {
+            cancelCanvasPoints();
+            findChild<QComboBox*>("studioTool")->setCurrentIndex(tools.value(action));
+        } else if (action == "cancel") cancelCanvasPoints();
+        else if (action == "redraw") canvas->update();
+        else if (action == "in") findChild<QPushButton*>("studioZoomIn")->click();
+        else if (action == "out") findChild<QPushButton*>("studioZoomOut")->click();
+        else if (action == "fit") findChild<QPushButton*>("studioFit")->click();
+        else if (action == "jump") findChild<QPushButton*>("studioJumpButton")->click();
+        else if (action == "grid") findChild<QComboBox*>("studioGrid")->setFocus();
+        else if (action == "width") { m_trackWidth->setFocus(); m_trackWidth->selectAll(); }
+        else if (action == "layer") m_layer->setCurrentIndex((m_layer->currentIndex()+1)%m_layer->count());
+        else if (action == "inspect") inspectProject();
+        else if (action == "planes") planeStack();
+        else if (action == "reroute") autoRoute(true);
+        else if (action == "pads") findChild<QPushButton*>("studioProfiles")->click();
+        else if (action == "netlist") generateNetlist();
+        else if (action == "restore") findChild<QPushButton*>("studioRestore")->click();
+    });
     const auto record=[state,control](const QString& key,int value) {
         if (!state->recording || state->overflow) return;
         if (state->draft.steps.size()>=100) { state->overflow=true; control->setText(QStringLiteral("录制超限")); return; }
@@ -114,10 +162,11 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         const auto showLegacy = [&] {
             legacyList->clear();
             for (const auto& entry : legacy.entries()) {
-                const auto action = entry.action();
-                const auto stateText = action.isEmpty() ? QStringLiteral("仅保留") : QStringLiteral("画布可用");
+                const auto plan = legacy.expand(entry.trigger);
+                const auto stateText = plan.commands.isEmpty() ? QStringLiteral("仅保留 · ") + plan.reason
+                    : QStringLiteral("画布可用 · %1 键 / %2 指令").arg(plan.keys.size()).arg(plan.commands.size());
                 auto* item = new QListWidgetItem(QStringLiteral("%1 · %2 · %3").arg(entry.trigger,entry.name,stateText),legacyList);
-                item->setToolTip(entry.tokens.join(' ').toHtmlEscaped());
+                item->setToolTip(QStringLiteral("原文：%1\n展开：%2").arg(entry.tokens.join(' '),plan.keys.mid(0,100).join(' ')).toHtmlEscaped());
             }
             saveKey->setEnabled(legacyList->count() > 0);
             clearKey->setEnabled(legacyList->count() > 0);
@@ -203,27 +252,17 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         state->shortcuts.clear();
         state->legacy = legacy;
         if (state->enabled) for (const auto& entry : legacy.entries()) {
-            const auto action = entry.action();
-            if (action.isEmpty()) continue;
+            const auto plan = legacy.expand(entry.trigger);
+            if (plan.commands.isEmpty()) continue;
             auto* hotkey = new QShortcut(QKeySequence::fromString(entry.shortcut(),QKeySequence::PortableText),canvas);
             hotkey->setContext(Qt::WidgetShortcut);
             hotkey->setAutoRepeat(false);
             state->shortcuts.append(hotkey);
-            connect(hotkey,&QShortcut::activated,this,[this,canvas,state,action] {
-                if (state->recording || !state->enabled || QApplication::activeModalWidget() != this || !canvas->hasFocus()) return;
-                static const QMap<QString,int> tools{{"track",0},{"pad",1},{"fill",6},{"arc",9},{"text",10},{"part",11},{"block",16}};
-                if (tools.contains(action)) {
-                    cancelCanvasPoints();
-                    findChild<QComboBox*>("studioTool")->setCurrentIndex(tools.value(action));
-                } else if (action == "cancel") cancelCanvasPoints();
-                else if (action == "redraw") canvas->update();
-                else if (action == "in") findChild<QPushButton*>("studioZoomIn")->click();
-                else if (action == "out") findChild<QPushButton*>("studioZoomOut")->click();
-                else if (action == "fit") findChild<QPushButton*>("studioFit")->click();
-                else if (action == "jump") findChild<QPushButton*>("studioJumpButton")->click();
-                else if (action == "grid") findChild<QComboBox*>("studioGrid")->setFocus();
-                else if (action == "width") { m_trackWidth->setFocus(); m_trackWidth->selectAll(); }
-                else if (action == "layer") m_layer->setCurrentIndex((m_layer->currentIndex()+1)%m_layer->count());
+            connect(hotkey,&QShortcut::activated,this,[this,pump,state,active,commands=plan.commands] {
+                if (!active()) return;
+                state->pending = commands;
+                state->revision = m_session.revision();
+                pump->start();
             });
         }
         if (state->recording) control->setText(QStringLiteral("结束录制"));
