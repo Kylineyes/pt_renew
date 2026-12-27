@@ -1,6 +1,7 @@
 #include "ui/StudioDialog.h"
 #include "geometry/StudioGerberView.h"
 #include "io/NewFile.h"
+#include "ui/StudioGerberBlock.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -234,6 +235,10 @@ public:
         });
         undo=button("plotUndo",QStringLiteral("撤销"),[this] { apply(past.last(),qMax(0,rows->currentRow()),-1); });
         redo=button("plotRedo",QStringLiteral("重做"),[this] { apply(future.last(),qMax(0,rows->currentRow()),1); });
+        button("plotBlock",QStringLiteral("块操作…"),[this] {
+            const auto next=editPlotBlock(this,source,canvas->plot);
+            if (next) apply(*next,0);
+        });
         button("plotEditFit",QStringLiteral("适配全图"),[this] { canvas->fit(); });
         save=button("plotSave",QStringLiteral("另存副本…"),[this] {
             auto path=QFileDialog::getSaveFileName(this,QStringLiteral("另存复核副本"),{},QStringLiteral("Gerber (*.gbr)"));
