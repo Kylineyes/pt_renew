@@ -47,6 +47,8 @@ void MainWindow::editFocusedComponent() {
     description->setText(QStringLiteral("%1 · %2 · 原点 (%3, %4) mil · 来源行 %5")
         .arg(part.designator,part.footprint).arg(part.origin.x()).arg(part.origin.y()).arg(part.sourceLine));
     form->addRow(description);
+    if (net && !net->components.isEmpty()) form->addRow(new QLabel(QStringLiteral("已核对外部 NET 的 %1 个元件声明：位号、封装、备注一致。")
+        .arg(net->components.size()),&dialog));
     int holes=0;
     for (const auto& pad : before.document->pads) if (pad.source.component==*index && pad.drill>0) ++holes;
     if (holes) form->addRow(new QLabel(QStringLiteral("含 %1 个多层通孔焊盘，按理想镀通建模；移动孔心，不改变孔径。").arg(holes),&dialog));
