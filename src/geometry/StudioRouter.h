@@ -30,6 +30,31 @@ struct RouterResult {
     QStringList replacedNets;
     QStringList passReport;
 };
+enum class FinishPass { MinimizeVias, Loops, DoubleBack, Stubs, TwoVias, Corners };
+QList<FinishPass> finishPasses();
+QString finishPassName(FinishPass pass);
+struct FinishOptions {
+    QList<FinishPass> passes=finishPasses();
+    int radius=50;
+    qsizetype net=-1;
+    SpacingRules spacing;
+};
+class RouteOptimization {
+public:
+    static RouteOptimization calculate(StudioSession session,const Netlist& nets,const FinishOptions& options);
+    const QString& error() const { return m_error; }
+    const QStringList& report() const { return m_report; }
+    std::shared_ptr<const BoardDocument> preview() const { return m_preview; }
+    bool apply(StudioSession& session,const Netlist& nets,QString* error) const;
+private:
+    QString m_error;
+    QStringList m_report;
+    std::shared_ptr<const BoardDocument> m_preview;
+    StudioDocument m_candidate;
+    QByteArray m_source;
+    Netlist m_nets;
+    quint64 m_revision=0, m_firstId=0, m_nextId=0;
+};
 struct RoutePrunePlan {
     QString error;
     QList<qsizetype> rows;

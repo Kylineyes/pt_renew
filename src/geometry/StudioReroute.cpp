@@ -182,7 +182,11 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
             }
         }
     }
-    std::stable_sort(edges.begin(),edges.end(),[](const Edge& a,const Edge& b) { return a.length < b.length; });
+    // 等长候选优先保留直接连接引脚的边，避免输入次序使直连被绕行替代。
+    std::stable_sort(edges.begin(),edges.end(),[&](const Edge& a,const Edge& b) {
+        if (a.length!=b.length) return a.length<b.length;
+        return graph.pins.count(a.a)+graph.pins.count(a.b)>graph.pins.count(b.a)+graph.pins.count(b.b);
+    });
     const auto drop = [&](Edge& edge) {
         edge.remove = true;
         --graph.degree[edge.a];

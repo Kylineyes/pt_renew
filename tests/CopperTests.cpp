@@ -782,6 +782,77 @@ private slots:
         QVERIFY(!pt::externalPlanePlan(s,&net,opt).preview);
     }
 
+    void finishPassTransaction() {
+        using F=pt::FinishPass;
+        using Plan=pt::RouteOptimization;
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500})); QVERIFY(s.addPart({1500,1500}));
+        QVERIFY(s.addTrack({800,500},{1500,500},12,1));
+        QVERIFY(s.addTrack({1500,500},{1500,1500},12,1));
+        QVERIFY(s.addTrack({1500,500},{1800,500},12,1));
+        pt::Netlist nets;
+        nets.nets.append({"A",{{"R1-2"},{"R2-1"}}});
+        const auto before=s.document().encode();
+        pt::FinishOptions opt;
+        const auto plan=Plan::calculate(s,nets,opt);
+        QVERIFY2(plan.preview(),qPrintable(plan.error()));
+        QCOMPARE(plan.report().size(),6);
+        QVERIFY(plan.report()[3].contains("1 次")); QVERIFY(plan.report()[5].contains("1 次"));
+        QCOMPARE(s.document().encode(),before);
+        QString why;
+        auto other=nets; other.nets[0].nodes[0].token="R1-1";
+        QVERIFY(!plan.apply(s,other,&why));
+        QVERIFY2(plan.apply(s,nets,&why),qPrintable(why));
+        QCOMPARE(s.document().arcs.size(),1);
+        QCOMPARE(s.document().arcs.first().center,QPoint(1450,550));
+        QCOMPARE(s.document().tracks.size(),2);
+        QCOMPARE(s.document().encode(),plan.preview()->sourceBytes);
+        QCOMPARE(s.deletedCount(),0);
+        QVERIFY(s.undo()); QCOMPARE(s.document().encode(),before);
+        QVERIFY(!plan.apply(s,nets,&why)); QVERIFY(s.redo());
+        QCOMPARE(s.document().encode(),plan.preview()->sourceBytes);
+        opt.passes={F::Corners}; QVERIFY(!Plan::calculate(s,nets,opt).preview());
+        opt.passes={F::Loops,F::Loops}; QVERIFY(!Plan::calculate(s,nets,opt).preview());
+    }
+    void finishReductionPasses() {
+        using F=pt::FinishPass;
+        using Plan=pt::RouteOptimization;
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500})); QVERIFY(s.addPart({500,1500}));
+        pt::Netlist nets; nets.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        pt::FinishOptions opt;
+        auto via=s;
+        QVERIFY(via.addTrack({500,500},{500,1000},12,1));
+        QVERIFY(via.addTrack({500,1000},{500,1500},12,6));
+        QVERIFY(via.addHole({500,1000},60,30,true));
+        opt.passes={F::MinimizeVias};
+        const auto single=Plan::calculate(via,nets,opt);
+        QVERIFY2(single.preview(),qPrintable(single.error()));
+        QVERIFY(single.preview()->vias.isEmpty()); QCOMPARE(via.document().holes.size(),1);
+        auto two=s;
+        QVERIFY(two.addHole({500,800},80,30,true)); QVERIFY(two.addHole({500,1200},80,30,true));
+        QVERIFY(two.addTrack({500,500},{500,800},12,1));
+        QVERIFY(two.addTrack({500,1200},{500,800},12,6));
+        QVERIFY(two.addTrack({500,1200},{500,1500},12,1));
+        opt.passes={F::TwoVias};
+        const auto pair=Plan::calculate(two,nets,opt);
+        QVERIFY2(pair.preview(),qPrintable(pair.error())); QVERIFY(pair.preview()->vias.isEmpty());
+        QVERIFY(s.addTrack({500,500},{200,500},12,1));
+        QVERIFY(s.addTrack({200,500},{200,1500},12,1));
+        QVERIFY(s.addTrack({200,1500},{500,1500},12,1));
+        opt.passes={F::DoubleBack};
+        const auto direct=Plan::calculate(s,nets,opt);
+        QVERIFY2(direct.preview(),qPrintable(direct.error()));
+        QCOMPARE(direct.preview()->tracks.size(),5);
+        auto blocked=s; QVERIFY(blocked.addZone({450,800},{550,1200},12));
+        QVERIFY(!Plan::calculate(blocked,nets,opt).preview());
+        QVERIFY(s.addTrack({500,500},{500,1500},12,1));
+        opt.passes={F::Loops};
+        const auto loop=Plan::calculate(s,nets,opt);
+        QVERIFY2(loop.preview(),qPrintable(loop.error())); QCOMPARE(loop.preview()->tracks.size(),5);
+        QCOMPARE(loop.preview()->tracks.last().start,QPointF(500,500));
+        QCOMPARE(loop.preview()->tracks.last().end,QPointF(500,1500));
+    }
     void orderedRoutePasses() {
         using P=pt::RoutePass;
         pt::StudioSession s;

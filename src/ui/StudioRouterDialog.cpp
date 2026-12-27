@@ -15,6 +15,90 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace pt {
+void StudioDialog::optimizeRoutes() {
+    const auto board=m_netBoard;
+    const auto net=m_network->activeFor(board.get());
+    if (!board || !net || net->nets.isEmpty()) { m_status->setText(QStringLiteral("请先载入项目网表。")); return; }
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("finishDialog"));
+    dialog.setWindowTitle(QStringLiteral("布后分轮优化 · 仅处理已接通网络"));
+    auto* form=new QFormLayout(&dialog);
+    auto* target=new QComboBox(&dialog);
+    target->setObjectName(QStringLiteral("finishNet"));
+    target->addItem(QStringLiteral("全部网络"));
+    for (const auto& n : net->nets) target->addItem(n.name);
+    target->setCurrentIndex(m_network->findChild<QListWidget*>("netlistNets")->currentRow()+1);
+    form->addRow(QStringLiteral("范围"),target);
+    auto* grid=new QGridLayout;
+    const auto ordered=finishPasses();
+    QList<QCheckBox*> choices;
+    for (int i=0;i<ordered.size();++i) {
+        auto* box=new QCheckBox(finishPassName(ordered[i]),&dialog);
+        box->setObjectName(QStringLiteral("finishPass%1").arg(i));
+        choices.append(box);
+        grid->addWidget(box,i/3,i%3);
+    }
+    form->addRow(grid);
+    auto* radius=new QSpinBox(&dialog);
+    radius->setRange(1,50000); radius->setValue(50); radius->setObjectName(QStringLiteral("finishRadius"));
+    form->addRow(QStringLiteral("圆角半径 (mil)"),radius);
+    form->addRow(new QLabel(QStringLiteral("会改变路径或拓扑。不要用于刻意保留的并联、测试支路、调长线或散热孔。\n无候选或不适用的轮次记 0 次。内平面定义需重新核对。"),&dialog));
+    auto* canvas=new BoardCanvas(&dialog);
+    canvas->setMinimumSize(620,255); canvas->setDocument(board); form->addRow(canvas);
+    auto* report=new QListWidget(&dialog);
+    report->setObjectName(QStringLiteral("finishReport")); report->setMaximumHeight(145); form->addRow(report);
+    auto* note=new QLabel(&dialog);
+    note->setObjectName(QStringLiteral("finishStatus")); note->setWordWrap(true); note->setTextFormat(Qt::PlainText); form->addRow(note);
+    auto* actions=new QHBoxLayout;
+    auto* run=new QPushButton(QStringLiteral("预览优化"),&dialog);
+    auto* save=new QPushButton(QStringLiteral("确认整批替换"),&dialog);
+    auto* close=new QPushButton(QStringLiteral("取消"),&dialog);
+    run->setObjectName(QStringLiteral("finishRun")); save->setObjectName(QStringLiteral("finishApply"));
+    close->setDefault(true); save->setAutoDefault(false); save->setEnabled(false);
+    for (auto* b : {run,save,close}) actions->addWidget(b);
+    form->addRow(actions);
+    QFutureWatcher<RouteOptimization> watcher;
+    RouteOptimization result;
+    const auto spacing=m_spacing;
+    int generation=0,request=-1;
+    const auto current=[&] {
+        return board==m_netBoard && m_session.revision()==board->workingRevision && spacing.gaps==m_spacing.gaps
+            && net==m_network->activeFor(board.get()) && request==generation;
+    };
+    const auto clear=[&] {
+        ++generation; result={}; save->setEnabled(false); report->clear(); canvas->setDocument(board); note->clear();
+    };
+    for (auto* choice : choices) connect(choice,&QCheckBox::toggled,&dialog,clear);
+    connect(target,&QComboBox::currentIndexChanged,&dialog,clear);
+    connect(radius,&QSpinBox::valueChanged,&dialog,clear);
+    connect(run,&QPushButton::clicked,&dialog,[&] {
+        clear(); request=generation;
+        if (!current()) { dialog.reject(); return; }
+        FinishOptions options;
+        options.passes.clear(); options.radius=radius->value(); options.net=target->currentIndex()-1; options.spacing=spacing;
+        for (int i=0; i<ordered.size(); ++i) if (choices[i]->isChecked()) options.passes.append(ordered[i]);
+        if (options.passes.isEmpty()) { note->setText(QStringLiteral("请至少选择一个优化轮次。")); return; }
+        run->setEnabled(false); note->setText(QStringLiteral("正在副本中处理并逐步重读…"));
+        watcher.setFuture(QtConcurrent::run([session=m_session,net,options] { return RouteOptimization::calculate(session,*net,options); }));
+    });
+    connect(&watcher,&QFutureWatcher<RouteOptimization>::finished,&dialog,[&] {
+        run->setEnabled(true);
+        if (!current()) { clear(); note->setText(QStringLiteral("参数或来源变化，请重新计算。")); return; }
+        result=watcher.result();
+        report->addItems(result.report());
+        if (!result.preview()) { note->setText(result.error()); return; }
+        canvas->setDocument(result.preview());
+        note->setText(QStringLiteral("候选已重读，所选网络保持连通。请核对图形，确认后一次提交。"));
+        save->setEnabled(true);
+    });
+    connect(close,&QPushButton::clicked,&dialog,&QDialog::reject);
+    connect(save,&QPushButton::clicked,&dialog,&QDialog::accept);
+    if (dialog.exec()!=QDialog::Accepted || !current() || !result.preview()) return;
+    QString error;
+    if (result.apply(m_session,*net,&error)) { m_start.reset(); refresh(); }
+    else m_status->setText(error);
+}
+
 void StudioDialog::pruneNetwork() {
     const auto board = m_netBoard;
     const auto net = m_network->activeFor(board.get());
