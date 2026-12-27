@@ -625,7 +625,7 @@ void MainWindow::createMenus() {
                     || command.id == QStringLiteral("measure.toggle") || command.id == QStringLiteral("measure.snap")
                     || command.id == QStringLiteral("jump.origin") || command.id == QStringLiteral("delete.track")
                     || command.id == QStringLiteral("edit.undo") || command.id == QStringLiteral("edit.redo")
-                    || command.id == QStringLiteral("edit.track") || command.id == QStringLiteral("place.track")
+                    || command.id == QStringLiteral("place.pad") || command.id == QStringLiteral("edit.track") || command.id == QStringLiteral("place.track")
                     || command.id == QStringLiteral("move.preview") || command.id == QStringLiteral("move.break")
                     || command.id.startsWith(QStringLiteral("block."));
                 if (canvasShortcut) {
@@ -744,6 +744,14 @@ void MainWindow::executeCommand(const QString& id) {
             info->setText(error.isEmpty() ? QStringLiteral("已另存尺寸报告：") + path : error);
         });
         if (isCurrent(before)) dialog.exec();
+        return;
+    }
+    if (id=="current.pad" || id=="current.via" || id=="place.pad" || id=="place.via" || id=="delete.pad" || id=="delete.via") {
+        if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || QApplication::activeModalWidget()
+            || !m_actions.value(id)->isEnabled() || selection!=m_canvas->selection()) return;
+        const bool via=id.endsWith(".via");
+        if (!id.startsWith("delete.")) landDialog(via,id.startsWith("current."));
+        else if (selection && selection->kind==(via ? PrimitiveKind::Via : PrimitiveKind::Pad)) removeLand(*selection);
         return;
     }
     if (id=="place.arc" || id=="place.fill" || id=="place.string" || id=="delete.arc" || id=="delete.fill" || id=="delete.string") {
@@ -1234,6 +1242,24 @@ void MainWindow::updateEditingActions() {
         return item.source.component<0 && (item.layer==7 || item.layer==8) && m_canvas->layerVisible(item.layer);
     };
     const auto& doc=m_editSession.document();
+    const bool options=!m_loading && !placing && !m_libraryBrowser->isActiveWindow() && !m_canvas->measurementMode() && !m_canvas->definingBlock();
+    const bool addLand=records && doc->primitiveCount()<2048;
+    const bool dropPad=records && selected && selected->kind==PrimitiveKind::Pad && selected->index>=0 && selected->index<doc->pads.size()
+        && doc->pads.at(selected->index).source.component<0 && !doc->pads.at(selected->index).planeFlags && m_canvas->layerVisible(doc->pads.at(selected->index).layer);
+    const bool dropVia=records && selected && selected->kind==PrimitiveKind::Via && selected->index>=0 && selected->index<doc->vias.size()
+        && doc->vias.at(selected->index).source.component<0 && m_canvas->layerVisible(13);
+    for (const auto& id : {"current.pad","current.via"}) {
+        m_actions.value(QString::fromLatin1(id))->setEnabled(options);
+        if (generation!=m_editActionsGeneration) return;
+    }
+    m_actions.value("place.pad")->setEnabled(addLand && (m_canvas->layerVisible(1) || m_canvas->layerVisible(6) || m_canvas->layerVisible(13)));
+    if (generation!=m_editActionsGeneration) return;
+    m_actions.value("place.via")->setEnabled(addLand && m_canvas->layerVisible(13));
+    if (generation!=m_editActionsGeneration) return;
+    m_actions.value("delete.pad")->setEnabled(dropPad);
+    if (generation!=m_editActionsGeneration) return;
+    m_actions.value("delete.via")->setEnabled(dropVia);
+    if (generation!=m_editActionsGeneration) return;
     const bool dropArc=records && selected && selected->kind==PrimitiveKind::Arc && removable(doc->arcs);
     const bool dropFill=records && selected && selected->kind==PrimitiveKind::Fill && removable(doc->fills);
     const bool dropText=records && selected && selected->kind==PrimitiveKind::Text && removable(doc->texts);
