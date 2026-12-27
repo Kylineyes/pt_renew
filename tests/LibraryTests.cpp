@@ -316,6 +316,43 @@ private slots:
         QCOMPARE(s.document().encode(),bytes);
     }
 
+    void editCatalogArtwork() {
+        auto pad=record(13,3);
+        putWord(pad,6,60); putWord(pad,8,60); putWord(pad,10,25); pad[12]=1;
+        const auto fixed=pad+stringRecord(4,"1");
+        auto fill=record(8,2); putWord(fill,2,200); putWord(fill,4,-50); putWord(fill,6,-100); putWord(fill,8,30);
+        pt::CatalogItem item{"FRAME",3,fill+fixed+track()};
+        const auto art=pt::catalogArtwork(item);
+        QCOMPARE(art.size(),2);
+        QCOMPARE(art.first().start,QPoint(200,-50));
+        QCOMPARE(art.first().end,QPoint(-100,30));
+        auto rect=art.first(); rect.end.setY(-50);
+        QVERIFY(!pt::changeCatalogArtwork(item,0,rect).isEmpty());
+        rect.end.setY(90);
+        QVERIFY(pt::changeCatalogArtwork(item,0,rect).isEmpty());
+        putWord(fill,8,90);
+        QCOMPARE(item.body,fill+fixed+track());
+        auto line=art.last(); line.layer=1;
+        QVERIFY(!pt::changeCatalogArtwork(item,1,line).isEmpty());
+        line.layer=7; line.end={32768,0};
+        QVERIFY(!pt::changeCatalogArtwork(item,1,line).isEmpty());
+        line.end=line.start;
+        QVERIFY(!pt::changeCatalogArtwork(item,1,line).isEmpty());
+        pt::CatalogArtwork arc; arc.kind=pt::PrimitiveKind::Arc; arc.start={-4,100}; arc.radius=70; arc.width=140;
+        QVERIFY(!pt::changeCatalogArtwork(item,-1,arc).isEmpty());
+        arc.width=12; arc.quadrants=9;
+        QVERIFY(pt::changeCatalogArtwork(item,-1,arc).isEmpty());
+        auto recordArc=record(7,1); putWord(recordArc,2,-4); putWord(recordArc,4,100); putWord(recordArc,6,70);
+        recordArc[8]=9; recordArc[9]=12;
+        QCOMPARE(item.body,fill+fixed+track()+recordArc);
+        QCOMPARE(pt::catalogArtwork(item).last().quadrants,9);
+        QVERIFY(pt::changeCatalogArtwork(item,1,std::nullopt).isEmpty());
+        QCOMPARE(item.body,fill+fixed+recordArc);
+        QCOMPARE(item.count,3);
+        pt::CatalogItem single{"ONLY",1,track()};
+        QVERIFY(!pt::changeCatalogArtwork(single,0,std::nullopt).isEmpty());
+    }
+
     void createCatalogFootprint() {
         QList<pt::CatalogItem> items;
         for (const auto name : {"","A B","AXIAL300","0123456789abcdef"})
