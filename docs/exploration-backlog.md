@@ -290,10 +290,10 @@
 
 ### EX-026 打印、Gerber、钻孔与配套工具的生产语义
 
-- 状态：研究中；负责人：主会话（PADS 门和多封装）；分支：research/ex026-pads-gates；会话／证据：63348188-d2ec-41d8-8833-3738ae41b3c5，`.local-analysis/priority-one/parity/dialects/`。只用已有隔离工具和合成输入。
+- 状态：待领取；负责人：无；分支：无；会话／证据：无。
 - 类型：输出语义。依赖：[EX-011](#ex-011)、[EX-012](#ex-012)、[文字几何与铜覆盖契约](reference/board/copper-coverage.md#text-consumers)、[EX-022](#ex-022)。
 - 原文细节：[配套工具](history/legacy/initial-assessment.md#explore-ex-026)；[生产边界](history/legacy/initial-assessment.md#explore-ex-026-2)；[绘图输入](reference/board/reverse-architecture.md#plot-inputs)；[钻孔独立比对](reference/board/reverse-architecture.md#drill-compare)。
-- 已知：[2NET 与 PADS 方言](reference/board/reverse-architecture.md#net-dialects)已取得[原工具隔离合成对照](reference/board/reverse-architecture.md#translator-reference)及[PADS 封装实例对照](reference/board/reverse-architecture.md#pads-parts)，仍缺真实旧样本、门交换、任意封装和特殊盘对照。[旧板与库转换](reference/board/reverse-architecture.md#v3-converters)已有 PCB3CON 隔离仿真 19 例和 PLIB3CON 静态记录映射，仍缺第三方旧样本、特殊字段和合法设备环境下的旧库转换结果。TRAXPLOT、GVIEW 菜单、DFT 表名、APT 光圈与 TOL 样表已静态核对。显式十进制子集可与[孔位摘要](reference/board/pcb-check.md#hole-summary)比较，已核合成与实板派生对照；仍缺原程序实际刀具匹配、单位、输出与独立验收。
+- 已知：[2NET 与 PADS 方言](reference/board/reverse-architecture.md#net-dialects)已取得[原工具隔离合成对照](reference/board/reverse-architecture.md#translator-reference)及[PADS 实例](reference/board/reverse-architecture.md#pads-parts)、[门与封装索引](reference/board/reverse-architecture.md#pads-gates)对照，仍缺真实旧样本、实际门交换和特殊盘对照。[旧板与库转换](reference/board/reverse-architecture.md#v3-converters)已有 PCB3CON 隔离仿真 19 例和 PLIB3CON 静态记录映射，仍缺第三方旧样本、特殊字段和合法设备环境下的旧库转换结果。TRAXPLOT、GVIEW 菜单、DFT 表名、APT 光圈与 TOL 样表已静态核对。显式十进制子集可与[孔位摘要](reference/board/pcb-check.md#hole-summary)比较，已核合成与实板派生对照；仍缺原程序实际刀具匹配、单位、输出与独立验收。
 - 要回答：各工具处理哪些文件与规则；层、极性、单位、孔表、字体和输出设备参数怎样映射为可制造结果？
 - 完成条件：先恢复工具／文件／参数关系和最小输出样例，定义独立查看与几何／孔位比对判据；没有证据不宣称生产可用。
 
