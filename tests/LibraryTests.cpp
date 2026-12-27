@@ -90,6 +90,41 @@ private slots:
         QVERIFY(!pt::alignPlacement(s,100,50).preview);
     }
 
+    void searchGridWithRotation() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({2300,1500}));
+        QVERIFY(s.setPartLocked(1,true));
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-2"},{"R2-1"}}});
+        net.nets.append({"B",{{"R1-1"},{"R2-2"}}});
+        const auto before=s.document().encode();
+        const auto revision=s.revision();
+        QVERIFY(!pt::optimizePlacement(s,net,50,0,true).preview);
+        const auto fixed=pt::optimizePlacement(s,net,50,100);
+        const auto trial=pt::optimizePlacement(s,net,50,100,true);
+        QVERIFY2(trial.preview,qPrintable(trial.error));
+        QCOMPARE(trial.beforeMil,5600);
+        QCOMPARE(trial.afterMil,400);
+        QVERIFY(fixed.preview && fixed.afterMil>trial.afterMil && fixed.turns.isEmpty());
+        QCOMPARE(trial.turns,QList<int>({0,2}));
+        QCOMPARE(trial.targets,QList<QPoint>({{500,500},{800,300}}));
+        QVERIFY(!s.repositionParts(revision,trial.targets,50,nullptr,{0}));
+        QVERIFY(!s.repositionParts(revision,trial.targets,50,nullptr,{0,4}));
+        QVERIFY(!s.repositionParts(revision,trial.targets,50,nullptr,{2,2}));
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.repositionParts(revision,trial.targets,50,nullptr,trial.turns));
+        QCOMPARE(s.document().parts.at(1).second(),QPoint(500,300));
+        QCOMPARE(s.document().encode(),trial.preview->sourceBytes);
+        pt::StudioSession reopened;
+        QVERIFY(reopened.load(trial.preview->sourceBytes));
+        QCOMPARE(reopened.document().parts.at(1).turns,2);
+        QVERIFY(s.undo()); QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.addTrack({2300,1500},{2300,1000},12,1));
+        QVERIFY(!pt::optimizePlacement(s,net,50,100,true).preview);
+        QVERIFY(!s.repositionParts(s.revision(),{{500,500},{2300,1500}},50,nullptr,{0,2}));
+    }
+
     void avoidPlacedCopperAndOutline() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
