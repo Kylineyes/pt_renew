@@ -222,6 +222,8 @@ public:
         return m_document.snap(raw, m_layer, m_routing ? qBound(5, qRound(9 / m_view.scale()), 60) : -1, m_grid);
     }
     void resetOrigin() { m_view.setOrigin({}); m_view.setRelative(false); update(); }
+    void macroGrid(int mil) { m_visibleGrid=mil; m_showGrid=true; update(); }
+    void jumpOrigin() { centerOn(m_view.absolute({})); }
     void jump(NetlistBrowser* network, std::shared_ptr<const BoardDocument> board) {
         QDialog dialog(this);
         dialog.setObjectName(QStringLiteral("studioJump"));
@@ -1430,6 +1432,8 @@ void StudioDialog::splitSelectedTrack() {
     else m_status->setText(error);
 }
 
+void StudioDialog::setMacroGrid(int mil) { m_canvas->macroGrid(mil); }
+void StudioDialog::jumpToMacroOrigin() { m_canvas->jumpOrigin(); }
 void StudioDialog::cancelCanvasPoints() { m_canvas->cancelOperation(); }
 
 void StudioDialog::selectSnapGrid(int mil) {

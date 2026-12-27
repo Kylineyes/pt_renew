@@ -1,5 +1,7 @@
 #include "ui/StudioDialog.h"
 #include "ui/StudioKeyEditor.h"
+#include "ui/StudioDrcDialog.h"
+#include "ui/NetlistBrowser.h"
 #include "application/StudioMacros.h"
 #include "io/NewFile.h"
 #include <QApplication>
@@ -47,6 +49,19 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
     const auto active = [this,canvas,state] {
         return state->enabled && !state->recording && canvas->hasFocus() && QApplication::activeModalWidget() == this;
     };
+    const auto startQueue=[this,pump,state,active](const QStringList& commands) {
+        if (commands.isEmpty() || !active()) return;
+        if (pump->isActive()) { m_status->setText(QStringLiteral("上一个宏尚未结束，请稍后再触发。")); return; }
+        for (const auto& action : commands) {
+            if (action.startsWith("viaOuter:") && action.section(':',1).toInt()<=findChild<QSpinBox*>("studioHole")->value()) {
+                m_status->setText(QStringLiteral("宏中过孔外径不大于当前孔径，未执行任何步骤。"));
+                return;
+            }
+        }
+        state->pending=commands;
+        state->revision=m_session.revision();
+        pump->start();
+    };
     connect(pump,&QTimer::timeout,this,[this,canvas,pump,state,active] {
         if (!active() || state->revision != m_session.revision() || state->pending.isEmpty()) {
             pump->stop();
@@ -55,8 +70,39 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
         const auto action = state->pending.takeFirst();
         if (state->pending.isEmpty()) pump->stop();
         static const QMap<QString,int> tools{{"track",0},{"pad",1},{"via",2},{"movePart",4},{"fill",6},{"select",7},{"arc",9},
-                                             {"text",10},{"part",11},{"route",14},{"block",16},{"plane",19}};
-        if (tools.contains(action)) {
+                                             {"text",10},{"part",11},{"route",14},{"block",16},{"insertBlock",17},{"plane",19}};
+        const int parameter=action.section(':',1).toInt();
+        if (action.startsWith("trackWidth:")) m_trackWidth->setValue(parameter);
+        else if (action.startsWith("snap:")) selectSnapGrid(parameter);
+        else if (action.startsWith("visible:")) setMacroGrid(parameter);
+        else if (action.startsWith("copper:")) m_layer->setCurrentIndex(m_layer->findData(parameter));
+        else if (action.startsWith("arcWidth:")) m_arcWidth=parameter;
+        else if (action.startsWith("textHeight:")) m_textHeight=parameter;
+        else if (action.startsWith("viaOuter:")) findChild<QSpinBox*>("studioOuter")->setValue(parameter);
+        else if (action=="chooseLayer") m_layer->setFocus();
+        else if (action=="origin") jumpToMacroOrigin();
+        else if (action=="openDefaults") placementDefaults();
+        else if (action=="viewSettings") findChild<QPushButton*>("studioViewSettings")->click();
+        else if (action=="showNet") findChild<QPushButton*>("studioNet")->setChecked(true);
+        else if (action=="clearHighlight") m_network->clearHighlight();
+        else if (action=="allWires") m_wireMode->setCurrentIndex(0);
+        else if (action=="netWires") m_wireMode->setCurrentIndex(1);
+        else if (action=="partWires") m_wireMode->setCurrentIndex(2);
+        else if (action=="hideWires") m_wireMode->setCurrentIndex(3);
+        else if (action=="lengths") findChild<QPushButton*>("studioNetLengths")->click();
+        else if (action=="placement") improvePlacement();
+        else if (action=="drc") {
+            const auto board=m_session.snapshot();
+            const auto net=m_network->activeFor(m_netBoard.get());
+            DrcRules rules; rules.clearance=m_spacing; rules.planeProfile=m_stackProfile;
+            showDesignCheck(this,board,net,rules,[&] {
+                return board && m_session.revision()==board->workingRevision && m_network->activeFor(m_netBoard.get())==net;
+            });
+        } else if (action=="autoRoute") autoRoute();
+        else if (action=="spacing") inspectSpacingRules();
+        else if (action=="layers") reviewLayers();
+        else if (action=="repeat") repeatPlacement();
+        else if (tools.contains(action)) {
             cancelCanvasPoints();
             findChild<QComboBox*>("studioTool")->setCurrentIndex(tools.value(action));
         } else if (action == "cancel") cancelCanvasPoints();
@@ -341,12 +387,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
             hotkey->setContext(Qt::WidgetShortcut);
             hotkey->setAutoRepeat(false);
             state->shortcuts.append(hotkey);
-            connect(hotkey,&QShortcut::activated,this,[this,pump,state,active,commands=plan.commands] {
-                if (!active()) return;
-                state->pending = commands;
-                state->revision = m_session.revision();
-                pump->start();
-            });
+            connect(hotkey,&QShortcut::activated,this,[startQueue,commands=plan.commands] { startQueue(commands); });
         }
         if (state->recording) control->setText(QStringLiteral("结束录制"));
         canvas->setFocus();
@@ -363,11 +404,7 @@ void StudioDialog::installMacros(QWidget* canvas, QPushButton* control) {
             placementDefaults();
         } else if (manualCommands == QStringList{"item:moveText"}) {
             dispatchSelected(QStringLiteral("moveText"));
-        } else {
-            state->pending = manualCommands;
-            state->revision = m_session.revision();
-            pump->start();
-        }
+        } else startQueue(manualCommands);
     });
 }
 }

@@ -32,6 +32,8 @@ private:
     int m_textHeight = 100;
     int m_textStroke = 6;
     void selectSnapGrid(int mil);
+    void setMacroGrid(int mil);
+    void jumpToMacroOrigin();
     void splitSelectedTrack();
     void cancelCanvasPoints();
     void installMacros(QWidget* canvas, QPushButton* control);

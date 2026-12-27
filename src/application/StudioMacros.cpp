@@ -7,6 +7,38 @@
 #include <QJsonObject>
 
 namespace pt {
+namespace {
+struct ValueCommand {
+    const char* name;
+    int minimum,maximum;
+};
+// 参数占用至本次 Enter。命令字母不区分大小写，不能把参数内的键解释成下一条指令。
+QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used,QString& reason) {
+    if (index+4>=keys.size() || keys[index]!="<ESC>" || keys[index+1]!="<ESC>") return {};
+    static const QMap<QString,ValueCommand> parameters{
+        {"CT",{"trackWidth",1,200}}, {"CA",{"arcWidth",0,200}}, {"CS",{"textHeight",1,1000}},
+        {"CV",{"viaOuter",2,400}}, {"GS",{"snap",1,1000}}, {"CG",{"snap",1,1000}}, {"CL",{"copper",1,6}},
+        {"GV",{"visible",0,1000}}
+    };
+    const auto command=(keys[index+2]+keys[index+3]).toUpper();
+    const auto it=parameters.constFind(command);
+    if (it==parameters.cend()) return {};
+    qsizetype cursor=index+4;
+    QString digits;
+    while (cursor<keys.size() && keys.at(cursor).size()==1 && keys.at(cursor).at(0).isDigit()) {
+        if (digits.size()>=4) { reason=QStringLiteral("参数超过四位整数。"); return {}; }
+        digits+=keys.at(cursor++);
+    }
+    if (digits.isEmpty()) return {};
+    const int value=digits.toInt();
+    if (cursor==keys.size() || keys.at(cursor)!="<ENTER>" || value<it->minimum || value>it->maximum) {
+        reason=QStringLiteral("%1 需要 %2–%3 的整数并以 Enter 结束。").arg(command).arg(it->minimum).arg(it->maximum);
+        return {};
+    }
+    used=cursor-index+1;
+    return QString::fromLatin1(it->name)+':'+QString::number(value);
+}
+}
 QString LegacyKey::shortcut() const {
     static const QRegularExpression supported(QStringLiteral(R"(^<((?:SHIFT-|ALT-)?F(?:[1-9]|10)|\^[AEFGKLNOPTUWX])>$)"));
     const auto m = supported.match(trigger);
@@ -44,10 +76,26 @@ QString LegacyKey::action(bool manual) const {
         {"<ESC>|<ESC>|D|F|<ENTER>","item:deleteFill"},
         {"<ESC>|<ESC>|S|O|T","route"}, {"<ESC>|<ESC>|U|E","restore"},
         {"<END>","redraw"}, {"<HOME>","fit"}, {"<PGUP>","in"}, {"<PGDN>","out"}, {"+","layer"},
-        {"<ESC>|<ESC>|G|S","grid"}, {"<ESC>|<ESC>|C|T","width"}, {"<ESC>|<ESC>|J|C","jump"}
+        {"<ESC>|<ESC>|G|S","grid"}, {"<ESC>|<ESC>|C|T","width"}, {"<ESC>|<ESC>|J|C","jump"},
+        {"<ESC>|<ESC>|C|L|T","copper:1"}, {"<ESC>|<ESC>|C|L|B","copper:6"},
+        {"<ESC>|<ESC>|C|L","chooseLayer"}, {"<ESC>|<ESC>|C|A","openDefaults"}, {"<ESC>|<ESC>|C|V","openDefaults"},
+        {"<ESC>|<ESC>|G|V","viewSettings"}, {"<ESC>|<ESC>|C|G","grid"},
+        {"<ESC>|<ESC>|P|P","pad"}, {"<ESC>|<ESC>|P|T","track"}, {"<ESC>|<ESC>|P|A","arc"},
+        {"<ESC>|<ESC>|Z|A","fit"}, {"<ESC>|<ESC>|Z|E","in"}, {"<ESC>|<ESC>|Z|C","out"}, {"<ESC>|<ESC>|Z|R","redraw"},
+        {"<ESC>|<ESC>|J|L","jump"}, {"<ESC>|<ESC>|J|N","jump"}, {"<ESC>|<ESC>|J|P","jump"},
+        {"<ESC>|<ESC>|J|O","origin"}, {"<ESC>|<ESC>|I|B","inspect"}, {"<ESC>|<ESC>|I|N","showNet"},
+        {"<ESC>|<ESC>|H|R","clearHighlight"}, {"<ESC>|<ESC>|H|N","showNet"},
+        {"<ESC>|<ESC>|N|N","showNet"}, {"<ESC>|<ESC>|N|P","planes"}, {"<ESC>|<ESC>|N|L","lengths"},
+        {"<ESC>|<ESC>|N|S|A","allWires"}, {"<ESC>|<ESC>|N|H|A","hideWires"},
+        {"<ESC>|<ESC>|N|S|S","netWires"}, {"<ESC>|<ESC>|N|S|N","partWires"},
+        {"<ESC>|<ESC>|N|A","placement"}, {"<ESC>|<ESC>|N|D","drc"},
+        {"<ESC>|<ESC>|N|R|B","autoRoute"}, {"<ESC>|<ESC>|N|R|M","route"},
+        {"<ESC>|<ESC>|N|R|S","spacing"}, {"<ESC>|<ESC>|N|R|R","autoRoute"},
+        {"<ESC>|<ESC>|S|L","viewSettings"}, {"<ESC>|<ESC>|S|T","layers"}, {"<ESC>|<ESC>|S|P","pads"},
+        {"<ESC>|<ESC>|R|E","repeat"}, {"<ESC>|<ESC>|B|D","block"}, {"<ESC>|<ESC>|B|R","insertBlock"}
     };
     if (tokens.contains(QStringLiteral("|"))) return {};
-    return actions.value(tokens.join('|'));
+    return actions.value(tokens.join('|').toUpper());
 }
 
 KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
@@ -91,13 +139,18 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
             return result;
         }
     }
-    static const QSet<QString> terminal{"split","jump","grid","width","inspect","planes","reroute","pads","netlist","restore"};
+    static const QSet<QString> terminal{"split","jump","grid","width","inspect","planes","reroute","pads","netlist","restore",
+        "chooseLayer","openDefaults","viewSettings","lengths","placement","drc","autoRoute","spacing","layers","repeat"};
     for (qsizetype i = 0; i < result.keys.size();) {
-        QString action;
-        auto count = qMin<qsizetype>(7,result.keys.size()-i);
-        for (; count > 0; --count) {
-            action = LegacyKey{entry.name,entry.trigger,result.keys.mid(i,count)}.action(manual);
-            if (!action.isEmpty()) break;
+        qsizetype count=0;
+        auto action=parameterCommand(result.keys,i,count,result.reason);
+        if (!result.reason.isEmpty()) { result.commands.clear(); return result; }
+        if (action.isEmpty()) {
+            count=qMin<qsizetype>(7,result.keys.size()-i);
+            for (; count>0; --count) {
+                action=LegacyKey{entry.name,entry.trigger,result.keys.mid(i,count)}.action(manual);
+                if (!action.isEmpty()) break;
+            }
         }
         const bool object = action.startsWith("item:") || action == "listHighlight" || action == "removeHighlight"
             || action == "closeRequest" || action == "defaults";
