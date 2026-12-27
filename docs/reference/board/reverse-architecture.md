@@ -128,6 +128,8 @@ python -I -B tools/compare_drill.py --checker ./build/release/pt-pcb-check.exe '
 
 **SCHEMA 新版验收。** `68a` 两配置各 30/30、CLI 和真实窗口五张离屏图，两个元件、两个网络、四个节点；`U1-1` 重复在第二网时第 26 行拒绝。未映射保留 LOGIC 和 RES，启用通用段与 SCHEMA 段后为 DIP14、AXIAL300。两种结果均与手列 NET 逐字节匹配，源文件不变。现支持[明确子集](../../usage.md#schema-转-net)，不要求原程序或原映射表。
 
+**PADS 网表验收。** `69a` 两配置全量、GUI 和生成均成功，但 CLI 组合断言误将 `.asc` 作为输出的参数错误预期为 1，整轮未通过。`69b` 分开核实目标后缀错误为 2，已有 `.net` 返回 1 并保持非空哨兵内容，SCHEMA 和 EDIF 回归及全量各 30/30。五张 GUI 图，`SIG1` 端点对共用 `R1-A` 只列一次，三件两网五节点，`J1-A` 跨网在第 15 行拒绝；映射前后都与手列 NET 字节一致。仅限[网表段](../../usage.md#pads-网表段转-net)。
+
 ### Ghidra 静态结构探测
 
 对未修改的 `PT.EXE` 使用 Ghidra 12.1.4、`x86:LE:16:Real Mode:default` 自动分析：

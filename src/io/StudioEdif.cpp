@@ -300,7 +300,8 @@ StudioOutput importNet(const QByteArray& bytes,const QString& translationPath,Ne
     if (file.error()!=QFile::NoError) return {{},{},file.errorString()};
     if (source==NetSource::Edif) return edifToNet(bytes,&table);
     QHash<QString,QString> entries;
-    const auto error=readTranslations(table,QStringLiteral("SCHEMA"),entries);
+    const auto section=source==NetSource::Pads ? QStringLiteral("PADS") : QStringLiteral("SCHEMA");
+    const auto error=readTranslations(table,section,entries);
     if (!error.isEmpty()) return {{},{},error};
     return dialectToNet(bytes,source,entries);
 }

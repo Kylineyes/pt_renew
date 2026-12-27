@@ -106,7 +106,7 @@ void StudioDialog::exportProject() {
     form->addRow(utilities);
     auto* dialect=new QComboBox(&dialog);
     dialect->setObjectName(QStringLiteral("netDialect"));
-    dialect->addItems({QStringLiteral("EDIF"),QStringLiteral("SCHEMA")});
+    dialect->addItems({QStringLiteral("EDIF"),QStringLiteral("SCHEMA"),QStringLiteral("PADS")});
     auto* translate=new QCheckBox(QStringLiteral("另选 TRANS.TXT 映射封装（区分大小写）"),&dialog);
     translate->setObjectName(QStringLiteral("translateFootprint"));
     auto* netOptions=new QHBoxLayout;
@@ -126,7 +126,8 @@ void StudioDialog::exportProject() {
     connect(translate,&QCheckBox::toggled,conversion,&QWidget::hide);
     connect(convert,&QPushButton::clicked,&dialog,[&] {
         const auto format=static_cast<NetSource>(dialect->currentIndex());
-        const auto filter=format==NetSource::Schema ? QStringLiteral("SCHEMA (*.net *.txt);;所有文件 (*)") : QStringLiteral("EDIF (*.edf *.edif)");
+        const auto filter=format==NetSource::Pads ? QStringLiteral("PADS-PCB 网表段 (*.asc);;所有文件 (*)")
+            : format==NetSource::Schema ? QStringLiteral("SCHEMA (*.net *.txt);;所有文件 (*)") : QStringLiteral("EDIF (*.edf *.edif)");
         QFile file(QFileDialog::getOpenFileName(&dialog,QStringLiteral("只读打开源网表"),{},filter));
         if (file.fileName().isEmpty()) return;
         conversion->show();

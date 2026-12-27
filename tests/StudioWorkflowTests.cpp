@@ -232,6 +232,27 @@ private slots:
         QVERIFY(pt::StudioDefaults::decode(pt::StudioDefaults{}.encode()));
     }
 
+    void padsNetlistImport() {
+        const QByteArray input="!PADS-POWERPCB-V3.5-MILS!\n*PARTTYPE* ITEMS\nIC QFP U 0 0 0\n*PART* ITEMS\n"
+            "*REMARK* example\nU1 IC 100 300 90 0 N 0 0 0 0\nU2 IC 0 -300 0 0 M 0 0 0 0\n"
+            "*ROUTE*\n*SIGNAL* A\nU1.2 U2.3\nU2.3 U1.4\n*SIGNAL* B\nU1.A U2.A\n*END*\n";
+        const auto convert=[](const QByteArray& data) { return pt::dialectToNet(data,pt::NetSource::Pads,{}); };
+        const auto result=convert(input+"\x1a");
+        QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+        QCOMPARE(result.bytes,QByteArray("[\r\nU1\r\nQFP\r\nIC\r\n]\r\n[\r\nU2\r\nQFP\r\nIC\r\n]\r\n"
+            "(\r\nA\r\nU1-2\r\nU2-3\r\nU1-4\r\n)\r\n(\r\nB\r\nU1-A\r\nU2-A\r\n)\r\n"));
+        const QList<QByteArray> bad={input.chopped(6),input+"*PART*\n",input+"\x1a!",result.bytes,
+            QByteArray(input).replace("U1.2","U4.2"),QByteArray(input).replace("U1.A","U1.4"),
+            QByteArray(input).replace("U1.2","U2.3"),QByteArray(input).replace("U1.4","U1..4"),
+            QByteArray(input).replace("*SIGNAL* B","*SIGNAL* A"),QByteArray(input).replace("QFP","SOIC:QFP"),
+            QByteArray(input).replace("U2 IC","U2 BAD"),QByteArray(input).replace("U2 IC","U1 IC"),
+            QByteArray(input).replace("*END*","10 20 4 12 0\n*END*"),QByteArray(input).replace("*ROUTE*","*LINES*"),
+            QByteArray(input).replace("U1.A U2.A\n",""),QByteArray(input).replace("QFP U 0","QFP U 2")};
+        for (const auto& bytes : bad) {
+            const auto rejected=convert(bytes);
+            QVERIFY2(!rejected.error.isEmpty() && rejected.bytes.isEmpty(),bytes.constData());
+        }
+    }
     void schemaNetlistImport() {
         const QByteArray input="[\nCHIP\nU1\n\nGate A\n\n\n]\n[\nRES\nR1\n\n10K\n\n\n]\n(\nU1-5\n$G-1\nR1-A\n)\n";
         const auto convert=[](const QByteArray& bytes) {

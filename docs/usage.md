@@ -182,6 +182,12 @@ Gerber 采用 RS-274X 正片子集，分层另存 `.gbr`。支持 1–6 信号�
 
 [静态核对的 SCHEMA 子集](reference/board/reverse-architecture.md#net-dialects)按八行描述每个元件：`[`、元件名、位号、空行、描述、空行、空行、`]`，元件名作为默认封装。随后是以单行 `(` 和 `)` 围住的网络；每组一个网名和至少一个 `位号-引脚`，可先列引脚。形如 `$G-1` 的词按网名处理。只接受可打印 ASCII、LF 或 CRLF 和可选尾部 DOS EOF。未知附加行、重复或未声明位号、同脚重复或跨网等整份拒绝。8 MiB、最多 4096 件、8192 网、20000 节点。仅校验合成输入，不保证所有旧版变体。
 
+### PADS 网表段转 NET
+
+“工程输出 → 转 NET 来源”选择 PADS，点“PADS 转 NET…”，或 `pt-net-convert 源文件.asc 新文件.net --from pads [--trans 表.txt]`。只处理[明确的网表段](reference/board/reverse-architecture.md#net-dialects)，不会将走线转为铜。输入限制同 SCHEMA，按 `*PARTTYPE*`、`*PART*`、`*ROUTE*`、`*END*` 排列，允许首行 `!PADS-…!` 与 `*REMARK*` 注释。类型行为 `类型 单封装 类别 0 0 0`，元件行为 `位号 类型 X Y 角度 标志 N或M 0 0 0 0`。位置和姿态不进入网表。类型名作为注释，封装名可按通用段和 PADS 段映射。
+
+每个 `*SIGNAL* 网名` 后逐行列两个端点，例如 `R1.1 U2.A`。同网重复引脚按首次出现顺序保留一次；跨网冲突、缺件、未知段、多个候选封装、附加门和物理路由行均拒绝，不能用于任意完整 ASC。仅验证合成样本。
+
 ### 2NET 风格封装映射
 
 从 EDIF 生成 NET 时可勾选“另选 TRANS.TXT 映射封装名”，选好 EDIF 后再选映射表。命令行用 `pt-net-convert 输入.edf 新文件.net --trans 映射表.txt`。默认关闭，不搜索安装目录。表用 ASCII，每行一对 `源名,目标封装`；首个段名前为通用段，专用段名分别为 `EDIF`、`SCHEMA`、`PADS`，每段至多一次。可有末尾 DOS EOF。上限 256 KiB、8192 个换行符。重复段、段内重复源名及通用段与当前段同名均拒绝，不猜优先级。
