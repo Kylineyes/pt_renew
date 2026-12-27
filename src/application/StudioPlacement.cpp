@@ -1,6 +1,8 @@
 #include "application/StudioPlacement.h"
 #include "application/NetlistMapping.h"
 #include <algorithm>
+#include <cmath>
+#include <QSet>
 
 namespace pt {
 namespace {
@@ -63,10 +65,11 @@ PlacementPlan alignPlacement(const StudioSession& session, int grid, int gap) {
     return result;
 }
 
-PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& netlist, int gap) {
+PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& netlist, int gap, int searchGrid) {
     const auto fail = [](const QString& reason) { PlacementPlan result; result.error = reason; return result; };
     const auto& doc = session.document();
     if (const auto reason = checkBoard(doc,gap); !reason.isEmpty()) return fail(reason);
+    if (searchGrid<0 || searchGrid>1000) return fail(QStringLiteral("空位搜索网格须为 1–1000 mil。"));
     const auto board = session.snapshot();
     if (!board || netlist.nets.isEmpty() || netlist.nets.size() > 256) return fail(QStringLiteral("需要有效板图和 1–256 个网络。"));
     const auto mapping = mapNetlist(netlist, board.get());
@@ -113,7 +116,80 @@ PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& net
         for (auto index : {a,b}) boxes[index] = local.at(index).translated(result.targets.at(index));
     };
     result.beforeMil = result.afterMil = score();
-    for (int round = 0; round < 12; ++round) {
+    if (searchGrid) {
+        struct Choice { int position; qint64 delta; };
+        const auto axisChoices=[&](qsizetype index,bool horizontal) {
+            const auto original=result.targets.at(index);
+            const auto& shape=local.at(index);
+            const auto extent=horizontal ? doc.width : doc.height;
+            const auto low=horizontal ? shape.left() : shape.top();
+            const auto high=horizontal ? shape.right() : shape.bottom();
+            const int first=qMax(0,int(std::ceil(-low/searchGrid)));
+            const int last=qMin(extent/searchGrid,int(std::floor((extent-high)/searchGrid)));
+            QList<Choice> choices;
+            if (first>last) return choices;
+            const auto cost=[&](int step) {
+                auto point=original;
+                if (horizontal) point.setX(step*searchGrid);
+                else point.setY(step*searchGrid);
+                result.targets[index]=point;
+                return score()-result.afterMil;
+            };
+            // 固定其它元件后，网络包围框半周长是 X、Y 两个离散凸函数之和。
+            int a=first,b=last;
+            while (a<b) {
+                const int mid=(a+b)/2;
+                if (cost(mid)<=cost(mid+1)) b=mid;
+                else a=mid+1;
+            }
+            QSet<int> steps{a};
+            // 每个无碰撞区间的最优点在无约束极小值或某个避让边界上。
+            for (qsizetype i=0; i<boxes.size(); ++i) if (i!=index) {
+                const auto& obstacle=boxes.at(i);
+                const auto left=horizontal ? obstacle.left() : obstacle.top();
+                const auto right=horizontal ? obstacle.right() : obstacle.bottom();
+                steps.insert(int(std::floor((left-gap-high)/searchGrid)));
+                steps.insert(int(std::ceil((right+gap-low)/searchGrid)));
+            }
+            for (const auto step : std::as_const(steps)) if (step>=first && step<=last)
+                choices.append({step*searchGrid,cost(step)});
+            result.targets[index]=original;
+            std::sort(choices.begin(),choices.end(),[](const Choice& x,const Choice& y) {
+                return x.delta!=y.delta ? x.delta<y.delta : x.position<y.position;
+            });
+            return choices;
+        };
+        for (int pass=0; pass<8; ++pass) {
+            const auto start=result.afterMil;
+            for (const auto index : std::as_const(free)) {
+                const auto xs=axisChoices(index,true), ys=axisChoices(index,false);
+                if (xs.isEmpty() || ys.isEmpty()) continue;
+                qint64 best=0;
+                auto chosen=result.targets.at(index);
+                for (const auto& x : xs) {
+                    if (x.delta+ys.first().delta>=best) break;
+                    for (const auto& y : ys) {
+                        if (x.delta+y.delta>=best) break;
+                        const QPoint candidate(x.position,y.position);
+                        boxes[index]=local.at(index).translated(candidate);
+                        if (!fits(doc,boxes,index,gap)) continue;
+                        chosen=candidate;
+                        best=x.delta+y.delta;
+                        break;
+                    }
+                }
+                boxes[index]=local.at(index).translated(chosen);
+                if (!best) continue;
+                result.targets[index]=chosen;
+                result.afterMil+=best;
+                ++result.relocations;
+            }
+            if (result.afterMil==start) break;
+        }
+        if (!result.relocations) return fail(QStringLiteral("没有找到可缩短估算长度的网格空位。"));
+        if (score()!=result.afterMil) return fail(QStringLiteral("候选长度复核不一致。"));
+    }
+    for (int round = 0; !searchGrid && round < 12; ++round) {
         auto best = result.afterMil;
         qsizetype left = -1, right = -1;
         for (qsizetype i = 0; i < free.size(); ++i) for (qsizetype j = i+1; j < free.size(); ++j) {
@@ -130,7 +206,7 @@ PlacementPlan optimizePlacement(const StudioSession& session, const Netlist& net
         result.afterMil = best;
         ++result.swaps;
     }
-    if (!result.swaps) return fail(QStringLiteral("可交换位置中没有找到缩短估算长度的方案。"));
+    if (!searchGrid && !result.swaps) return fail(QStringLiteral("可交换位置中没有找到缩短估算长度的方案。"));
     auto copy = session;
     QString error;
     if (!copy.repositionParts(session.revision(),result.targets,gap,&error)) return fail(error);
