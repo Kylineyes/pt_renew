@@ -56,6 +56,46 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void isolatedViaPatch() {
+        const QByteArray bytes="PCB FILE 4\r\nFV\n+0000  000\t080 030\r\nFV\r\n500 0 80 30\nENDPCB\r\n\x1a";
+        const auto input=pt::LegacyPcbReader::parse(bytes);
+        QVERIFY2(input.succeeded(),qPrintable(input.error));
+        pt::BoardEditSession s;
+        s.reset(input.document);
+        const pt::PrimitiveId a{pt::PrimitiveKind::Via,0}, b{pt::PrimitiveKind::Via,1};
+        const auto rev=s.revision();
+        QVERIFY(!s.changeFreeVia(a,rev,{0,0},80,30));
+        QVERIFY(!s.changeFreeVia(a,rev,{401,0},100,30));
+        QVERIFY(!s.changeFreeVia(a,rev,{400,0},100,91));
+        QVERIFY(!s.changeFreeVia(a,rev,{400,0},100,0));
+        QVERIFY(!s.changeFreeVia(a,rev,{1000001,0},80,30));
+        QVERIFY(!s.changeFreeVia(a,rev,{0,0},1001,20));
+        QCOMPARE(s.revision(),rev);
+        QVERIFY(s.changeFreeVia(a,rev,{400,0},100,90));
+        QVERIFY(!s.changeFreeVia(b,rev,{600,0},80,30));
+        QVERIFY(!pt::LegacyPcbWriter::prepare(*s.original(),*s.document()).succeeded());
+        QVERIFY(!s.addTrack({0,100},{100,100},12,1,s.revision()));
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path=dir.filePath("via.pcb");
+        QVERIFY(!pt::LegacyPcbWriter::saveViaCopy(path,s,rev).succeeded());
+        auto expected=bytes; expected.replace("+0000  000\t080 030","400  000\t100 90");
+        QCOMPARE(pt::LegacyPcbWriter::saveViaCopy(path,s,s.revision()).bytes,expected);
+        s.markSaved();
+        QVERIFY(s.changeFreeVia(b,s.revision(),{600,-300},60,30));
+        QVERIFY(s.undo()); QVERIFY(!s.dirty());
+        QVERIFY(!s.changeFreeVia(b,s.revision(),{400,0},60,30));
+        QVERIFY(s.redo());
+        QVERIFY(s.undo()); QVERIFY(s.undo());
+        QVERIFY(!s.hasViaEdits());
+        for (const auto& body : QList<QByteArray>{"FT\n0 0 200 0 12 6\n","FT\n0 100 200 100 12 1 7\n",
+                 "FP\n0 0 80 80 2 30 1 13\nP\n","FF\n500 500 600 600 1\n"}) {
+            const auto read=pt::LegacyPcbReader::parse("PCB FILE 4\nFV\n0 0 80 30\n"+body+"ENDPCB\n");
+            QVERIFY(read.succeeded()); s.reset(read.document);
+            QVERIFY(!s.changeFreeVia(a,s.revision(),{800,0},100,30));
+            QVERIFY(!s.dirty());
+        }
+    }
+
     void isolatedWidthPatch() {
         const QByteArray bytes="PCB FILE 4\r\nFT\n+0000  0\t1000 0 0012 1 01\r\nFT\r\n0 60 1000 60 12 1\nENDPCB\r\n\x1a";
         const auto source=pt::LegacyPcbReader::parse(bytes);

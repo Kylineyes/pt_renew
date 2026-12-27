@@ -56,6 +56,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_position = 0; m_savedPosition = 0; ++m_revision;
     m_componentMoves = 0;
     m_silkEdits=0;
+    m_viaEdits=0;
     m_widthEdits=0;
     m_padEdits=0;
     m_componentTurns = {};
@@ -75,6 +76,25 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     auto current = m_original ? std::make_shared<BoardDocument>(*m_original) : nullptr;
     if (current) current->workingRevision = m_revision;
     m_current = std::move(current);
+}
+
+bool BoardEditSession::viaEditable(PrimitiveId id,quint64 revision) const {
+    if (!m_current || revision!=m_revision || m_viaEdits!=m_position || !m_identitiesValid
+        || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
+        || m_original->sourceBytes.size()>2*1024*1024 || m_current->embeddedNetlist || m_current->primitiveCount()>512
+        || id.kind!=PrimitiveKind::Via || id.index<0 || id.index>=m_current->vias.size()) return false;
+    const auto& v=m_current->vias.at(id.index);
+    return v.source.component<0 && v.source.line>0 && v.diameter<=1000 && v.drill>0 && v.diameter-v.drill>=10;
+}
+
+bool BoardEditSession::changeFreeVia(PrimitiveId id,quint64 revision,QPoint center,int diameter,int drill,QString* error) {
+    const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
+    if (!viaEditable(id,revision)) return fail(QStringLiteral("仅支持独立历史中的自由过孔。"));
+    if (!coordinate(center.x()) || !coordinate(center.y()) || diameter<11 || diameter>1000 || drill<1 || drill>diameter-10)
+        return fail(QStringLiteral("过孔中心须在坐标范围内，外径不超过 1000 mil、孔径为正，单侧孔环至少 5 mil。"));
+    const auto& old=m_current->vias.at(id.index);
+    if (old.center==center && old.diameter==diameter && old.drill==drill) return fail(QStringLiteral("过孔没有变化。"));
+    return record(ViaEdit{id.index,old,{center,diameter,drill,old.source}},error);
 }
 
 bool BoardEditSession::widthEditable(PrimitiveId id,quint64 revision) const {
@@ -172,7 +192,7 @@ bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const Boar
 }
 
 bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
-    return revision == m_revision && m_current && !hasWidthEdits() && !hasSilkEdits() && !hasPadEdits() && m_identitiesValid && m_original->sourceContext.isEmpty()
+    return revision == m_revision && m_current && !hasViaEdits() && !hasWidthEdits() && !hasSilkEdits() && !hasPadEdits() && m_identitiesValid && m_original->sourceContext.isEmpty()
         && id.kind == PrimitiveKind::Track && id.index >= 0 && id.index < m_current->tracks.size()
         && m_current->tracks[id.index].source.component < 0;
 }
@@ -619,6 +639,23 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     if (!m_current) return false;
     const bool forward = action != HistoryAction::Undo;
     const auto* component = std::get_if<ComponentMove>(&entry);
+    if (const auto* via=std::get_if<ViaEdit>(&entry)) {
+        if (m_viaEdits!=m_position || via->index<0 || via->index>=m_current->vias.size()) return false;
+        const auto& expected=forward ? via->before : via->after;
+        const auto& actual=m_current->vias.at(via->index);
+        if (actual.source.line!=expected.source.line || actual.source.component!=expected.source.component
+            || actual.source.byteOffset!=expected.source.byteOffset || actual.center!=expected.center
+            || actual.diameter!=expected.diameter || actual.drill!=expected.drill) return false;
+        auto next=std::make_shared<BoardDocument>(*m_current);
+        next->vias[via->index]=forward ? via->after : via->before;
+        const auto check=LegacyPcbWriter::prepareFields(*m_original,*next,LegacyPcbWriter::Fields::Via);
+        if (!check.succeeded()) { if (error) *error=check.error; return false; }
+        if (forward) ++m_viaEdits; else --m_viaEdits;
+        next->workingRevision=++m_revision;
+        m_current=std::move(next);
+        return true;
+    }
+    if (m_viaEdits) return false;
     if (const auto* width=std::get_if<WidthEdit>(&entry)) {
         if (m_widthEdits!=m_position || width->index<0 || width->index>=m_current->tracks.size()) return false;
         auto after=width->before;

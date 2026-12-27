@@ -735,10 +735,11 @@ void MainWindow::executeCommand(const QString& id) {
         editTrackWidth(*selection);
         return;
     }
-    if (id==QStringLiteral("edit.pad") || id==QStringLiteral("move.pad")) {
+    if (id==QStringLiteral("edit.pad") || id==QStringLiteral("move.pad") || id==QStringLiteral("edit.via") || id==QStringLiteral("move.via")) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !selection || !isCurrent(before)
             || m_canvas->selection()!=selection || QApplication::activeModalWidget() || !m_actions.value(id)->isEnabled()) return;
-        editFreePad(*selection,id==QStringLiteral("move.pad"));
+        if (selection->kind!=(id.endsWith(".via") ? PrimitiveKind::Via : PrimitiveKind::Pad)) return;
+        editFreePad(*selection,id.startsWith("move."));
         return;
     }
     if (id==QStringLiteral("edit.string") || id==QStringLiteral("edit.arc")) {
@@ -1176,12 +1177,20 @@ void MainWindow::updateEditingActions() {
         m_actions.value(QString::fromLatin1(id))->setEnabled(pad);
         if (generation!=m_editActionsGeneration) return;
     }
+    const bool via=!m_loading && !placing && selected && !m_libraryBrowser->isActiveWindow()
+        && !m_canvas->measurementMode() && m_canvas->document()==m_editSession.document().get()
+        && m_editSession.viaEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(13);
+    for (const auto& id : {"move.via","edit.via"}) {
+        m_actions.value(QString::fromLatin1(id))->setEnabled(via);
+        if (generation!=m_editActionsGeneration) return;
+    }
     const bool width=!m_loading && !placing && selected && !m_libraryBrowser->isActiveWindow()
         && !m_canvas->measurementMode() && !m_canvas->definingBlock() && m_canvas->document()==m_editSession.document().get()
         && m_editSession.widthEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(),*selected));
     m_actions.value(QStringLiteral("edit.width"))->setEnabled(width);
     if (generation!=m_editActionsGeneration) return;
-    const bool movePart = !m_loading && !placing && !m_editSession.hasSilkEdits() && !m_editSession.hasPadEdits() && !m_editSession.hasWidthEdits()
+    const bool movePart = !m_loading && !placing && !m_editSession.hasSilkEdits() && !m_editSession.hasPadEdits()
+        && !m_editSession.hasWidthEdits() && !m_editSession.hasViaEdits()
         && m_canvas->focusedComponent() && !m_libraryBrowser->isActiveWindow()
         && m_editSession.document() && !m_editSession.document()->embeddedNetlist && componentPadsVisible()
         && m_canvas->document() == m_editSession.document().get() && m_netlistBrowser->activeFor(m_canvas->document());
@@ -1280,7 +1289,9 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
         options = &policyEncoding;
     }
     const auto edits = m_editSession.trackEdits();
-    const auto result = m_editSession.hasWidthEdits()
+    const auto result = m_editSession.hasViaEdits()
+        ? LegacyPcbWriter::saveViaCopy(path,m_editSession,m_editSession.revision())
+        : m_editSession.hasWidthEdits()
         ? LegacyPcbWriter::saveWidthCopy(path,m_editSession,m_editSession.revision())
         : m_editSession.hasPadEdits()
         ? LegacyPcbWriter::savePadCopy(path,m_editSession,m_editSession.revision())
