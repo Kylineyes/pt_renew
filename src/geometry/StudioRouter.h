@@ -59,15 +59,15 @@ private:
 };
 struct RouteStubEnd {
     QPoint point;
-    int layer;
+    int layer = 0, width = 0;
 };
 struct RouteStub {
     // 从悬空端到第一个分叉、孔或引脚，坐标相对于当前输入板图。
     QPolygonF path;
-    int layer = 0;
+    int layer = 0, width = 0;
     double length = 0;
     bool endsAtVia = false;
-    RouteStubEnd tip() const { return {path.first().toPoint(),layer}; }
+    RouteStubEnd tip() const { return {path.first().toPoint(),layer,width}; }
     QString description() const;
 };
 struct RoutePrunePlan {

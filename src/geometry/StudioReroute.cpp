@@ -179,9 +179,9 @@ RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizety
 
 QString RouteStub::description() const {
     if (path.size()<2) return {};
-    auto text=QStringLiteral("第 %1 层悬空端 (%2, %3) → (%4, %5)，%6 段共 %7 mil")
+    auto text=QStringLiteral("第 %1 层悬空端 (%2, %3) → (%4, %5)，线宽 %6 mil，%7 段共 %8 mil")
         .arg(layer).arg(path.first().x()).arg(path.first().y()).arg(path.last().x()).arg(path.last().y())
-        .arg(path.size()-1).arg(length,0,'f',1);
+        .arg(width).arg(path.size()-1).arg(length,0,'f',1);
     if (endsAtVia) text+=QStringLiteral("，保留终点过孔及原接线层");
     return text;
 }
@@ -190,7 +190,7 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
                                  std::optional<RouteStubEnd> tip) {
     const auto fail = [](const QString& reason) { RoutePrunePlan result; result.error = reason; return result; };
     const bool single=mode==RoutePruneMode::SingleStub;
-    if (tip && (!single || !signalLayer(tip->layer))) return fail(QStringLiteral("请指定单支路和有效的信号层。"));
+    if (tip && (!single || !signalLayer(tip->layer) || tip->width<=0)) return fail(QStringLiteral("请指定单支路、有效的信号层和线宽。"));
     const auto board = session.snapshot();
     if (!board || net < 0 || net >= nets.nets.size()) return fail(QStringLiteral("请选择有效的网络。"));
     const auto ownership = copperOwnership(*board,nets);
@@ -233,13 +233,13 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
     for (qsizetype i = 0; i < doc.tracks.size(); ++i) {
         if (ownership.owner({PrimitiveKind::Track,first+i}) != net) continue;
         const auto& t = doc.tracks.at(i);
-        if (layer && ((!single && layer!=t.layer) || width!=t.width))
-            return fail(single ? QStringLiteral("逐支检查须使用等宽走线。") : QStringLiteral("候选必须同层且等宽。"));
+        if (!single && layer && (layer!=t.layer || width!=t.width))
+            return fail(QStringLiteral("候选必须同层且等宽。"));
         layer = t.layer;
         width = t.width;
         edges.push_back({i,graph.endpoint(net,t.start,layer),graph.endpoint(net,t.end,layer),QLineF(t.start,t.end).length()});
     }
-    if (edges.empty() || edges.size() > 512) return fail(QStringLiteral("需要 1–512 段等宽走线。"));
+    if (edges.empty() || edges.size() > 512) return fail(QStringLiteral("需要 1–512 段走线。"));
     for (const auto& via : graph.vias) {
         const auto mask=graph.layers[via];
         if (!(mask & (mask-1))) return fail(QStringLiteral("目标网含未按中心端点实际换层的过孔，不能逐支剪除。"));
@@ -248,7 +248,7 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
     // 中途搭接不属于端点图；即使去环后引脚仍通，也不能据此拆除搭接段。
     for (const auto& edge : edges) {
         const auto& t = doc.tracks.at(edge.row);
-        const CopperShape line{CopperKind::Track,{PrimitiveKind::Track,first+edge.row},t.layer,{t.start,t.end},width/2.0,false};
+        const CopperShape line{CopperKind::Track,{PrimitiveKind::Track,first+edge.row},t.layer,{t.start,t.end},t.width/2.0,false};
         for (const auto& other : shapes) {
             if (other.id==line.id || (other.layer!=t.layer && other.layer!=13) || ownership.owner(other.id)!=net) continue;
             if (other.kind==CopperKind::Pad) {
@@ -301,9 +301,9 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
         const auto position=[](const Node& n) { return QPoint(std::get<1>(n),std::get<2>(n)); };
         for (const auto& [node,arms] : adjacent) {
             if (!leaf(node)) continue;
-            const auto branchLayer=doc.tracks.at(arms.front()->row).layer;
-            if (tip && (position(node)!=tip->point || branchLayer!=tip->layer)) continue;
-            const CopperShape end{CopperKind::Track,{PrimitiveKind::Track,first+arms.front()->row},branchLayer,{position(node)},width/2.0,false};
+            const auto& outer=doc.tracks.at(arms.front()->row);
+            if (tip && (position(node)!=tip->point || outer.layer!=tip->layer || outer.width!=tip->width)) continue;
+            const CopperShape end{CopperKind::Track,{PrimitiveKind::Track,first+arms.front()->row},outer.layer,{position(node)},outer.width/2.0,false};
             bool exposed=true;
             for (const auto& shape : shapes) {
                 if (--budget<0) return fail(QStringLiteral("支路端点检查超限，未剪除。"));
@@ -311,12 +311,15 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
             }
             if (!exposed) continue;
             RouteStub stub;
-            stub.layer=branchLayer;
+            stub.layer=outer.layer;
+            stub.width=outer.width;
             stub.path.append(position(node));
             auto current=node;
             const Edge* edge=arms.front();
             QList<qsizetype> rows;
+            bool changesWidth=false;
             for (;;) {
+                if (doc.tracks.at(edge->row).width!=stub.width) changesWidth=true;
                 rows.append(edge->row);
                 stub.length+=edge->length;
                 current=current==edge->a ? edge->b : edge->a;
@@ -325,14 +328,15 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
                 if (graph.vias.count(current) || graph.pins.count(current) || next.size()!=2) break;
                 edge=next.front()==edge ? next.back() : next.front();
             }
-            if (graph.vias.count(current)) {
-                // 即使所有引脚仍通，也不把某一层唯一接入过孔的线当作可剪支路。
-                const auto& attached=adjacent.at(current);
-                if (std::none_of(attached.begin(),attached.end(),[&](const Edge* other) {
-                    return other!=edge && doc.tracks.at(other->row).layer==branchLayer;
-                })) continue;
-                stub.endsAtVia=true;
+            // 变宽可能是刻意保留的接触区；既不截取末段，也不移除宽于同层接入线的支路。
+            if (changesWidth) continue;
+            int narrowest=0;
+            for (const auto* other : adjacent.at(current)) {
+                const auto& t=doc.tracks.at(other->row);
+                if (other!=edge && t.layer==stub.layer && (!narrowest || t.width<narrowest)) narrowest=t.width;
             }
+            stub.endsAtVia=graph.vias.count(current)!=0;
+            if ((stub.endsAtVia && !narrowest) || (narrowest && stub.width>narrowest)) continue;
             if (tip) result.rows=rows;
             result.stubs.append(stub);
         }

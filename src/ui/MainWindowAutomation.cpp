@@ -256,13 +256,13 @@ void MainWindow::boardAutomationDialog(bool routing) {
             apply->setText(inspecting() ? QStringLiteral("确认剪除一支…") : QStringLiteral("确认整理线路…"));
             const auto pass=static_cast<FinishPass>(cleanup->currentData().toInt());
             if (inspecting())
-                report->setPlainText(QStringLiteral("查找已接通网络的等宽支路。请按层和坐标选择，只剪到首个分叉、引脚或过孔，保留过孔原有接线层。\n请保留测试点、天线、调长和预留引线。"));
+                report->setPlainText(QStringLiteral("同网可有多种线宽。只剪到首个分叉、引脚或过孔，保留中途变宽或比同层接入线更宽的支路。\n请保留测试点、天线、调长和预留引线。"));
             else if (pass==FinishPass::MinimizeVias)
                 report->setPlainText(QStringLiteral("仅移除两段同层等宽直线接点上的一个过孔，不移动走线。请核实测试与散热用途。"));
             else if (pass==FinishPass::Loops)
                 report->setPlainText(QStringLiteral("仅整理已接通、同层等宽且无过孔的端点回路。请检查是否为有意并联或调长。"));
             else report->setPlainText(QStringLiteral("只尝试移除一对无分支的往返过孔，将孔间段移回相邻线所在层。请核实测试与散热用途。"));
-            report->appendPlainText(QStringLiteral("不重新寻路，忽略网格、线宽和允许层。"));
+            report->appendPlainText(QStringLiteral("不重新寻路，忽略新增线路的网格、线宽和允许层设置。"));
         } else if (replace->isChecked()) {
             apply->setText(QStringLiteral("确认替换线路…"));
             report->setPlainText(QStringLiteral("将在计算副本中拆除所选网络所有层的受支持线孔。请先检查预览。"));
@@ -354,7 +354,8 @@ void MainWindow::boardAutomationDialog(bool routing) {
             branches->setPlaceholderText(QStringLiteral("请选择一条支路（共 %1 条）").arg(stubs.size()));
             for (const auto& branch : plan.stubChoices()) {
                 const auto tip=branch.tip();
-                branches->addItem(QStringLiteral("第 %1 层 · (%2, %3)").arg(tip.layer).arg(tip.point.x()).arg(tip.point.y()));
+                branches->addItem(QStringLiteral("第 %1 层 · (%2, %3) · %4 mil")
+                    .arg(tip.layer).arg(tip.point.x()).arg(tip.point.y()).arg(branch.width));
                 branches->setItemData(branches->count()-1,branch.description(),Qt::ToolTipRole);
             }
             branches->setCurrentIndex(-1);

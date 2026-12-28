@@ -340,7 +340,7 @@ private slots:
         QCOMPARE(list.stubs.at(2).path,QPolygonF({{1300,700},{1300,1000},{1100,1000}}));
         QCOMPARE(list.stubs.at(2).length,500.0);
         for (auto p : {QPoint(500,500),QPoint(1100,1000),QPoint(1300,1000),QPoint(1300,701)})
-            QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,pt::RouteStubEnd{p,1}).preview);
+            QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,pt::RouteStubEnd{p,1,12}).preview);
         const auto one=pt::pruneSimpleRoutes(s,net,0,mode,list.stubs.last().tip());
         QVERIFY2(one.preview,qPrintable(one.error));
         QCOMPARE(one.rows,QList<qsizetype>({4,5}));
@@ -354,6 +354,56 @@ private slots:
         QCOMPARE(next.stubs.last().path,QPolygonF({{1100,1200},{1100,1000},{500,1000}}));
         QVERIFY(s.undo());
         QCOMPARE(s.document().encode(),before);
+    }
+
+    void mixedWidthStubGuards() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        pt::Netlist net;
+        net.nets.append({"SIG",{{"R1-1"},{"R2-1"}}});
+        constexpr auto mode=pt::RoutePruneMode::SingleStub;
+        QVERIFY(s.addTrack({500,500},{500,1000},24,1));
+        QVERIFY(s.addTrack({500,1000},{500,1500},16,1));
+        QVERIFY(s.addTrack({500,1000},{200,1000},20,1));
+        QVERIFY(s.addTrack({500,1000},{1000,1000},10,1));
+        QVERIFY(s.addTrack({1000,1200},{1000,1000},10,1));
+        const auto list=pt::pruneSimpleRoutes(s,net,0,mode);
+        QVERIFY2(list.stubs.size()==1,qPrintable(list.error));
+        const auto tip=list.stubs.first().tip();
+        QCOMPARE(tip.point,QPoint(1000,1200));
+        QCOMPARE(tip.width,10);
+        QCOMPARE(list.stubs.first().length,700.0);
+        const auto one=pt::pruneSimpleRoutes(s,net,0,mode,tip);
+        QVERIFY2(one.preview,qPrintable(one.error));
+        QCOMPARE(one.rows,QList<qsizetype>({3,4}));
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,pt::RouteStubEnd{{200,1000},1,20}).preview);
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,pt::RouteStubEnd{tip.point,1,12}).preview);
+        for (const auto old : {pt::RoutePruneMode::Loops,pt::RoutePruneMode::Stubs})
+            QVERIFY(pt::pruneSimpleRoutes(s,net,0,old).error.contains("同层且等宽"));
+        QVERIFY(s.undo());
+        for (int w : {8,12}) {
+            QVERIFY(s.addTrack({1000,1200},{1000,1000},w,1));
+            const auto mixed=pt::pruneSimpleRoutes(s,net,0,mode);
+            QVERIFY(mixed.stubs.isEmpty() && mixed.rows.isEmpty() && !mixed.preview);
+            QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,pt::RouteStubEnd{tip.point,1,w}).preview);
+            QVERIFY(s.undo());
+        }
+    }
+
+    void mixedWidthStubCap() {
+        pt::Netlist net;
+        net.nets.append({"SIG",{{"R1-1"},{"R2-1"}}});
+        for (int length : {17,18,19}) {
+            pt::StudioSession s;
+            QVERIFY(s.addPart({500,500}));
+            QVERIFY(s.addPart({500,1500}));
+            QVERIFY(s.addTrack({500,1000},{500-length,1000},12,1));
+            QVERIFY(s.addTrack({500,500},{500,1000},24,1));
+            QVERIFY(s.addTrack({500,1000},{500,1500},14,1));
+            const auto list=pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::SingleStub);
+            QCOMPARE(list.stubs.size(),length>18 ? 1 : 0);
+        }
     }
 
     void layerSpecificStub() {
@@ -376,7 +426,7 @@ private slots:
         QCOMPARE(list.stubs.first().path,list.stubs.last().path);
         QVERIFY(list.stubs.first().endsAtVia && list.stubs.last().endsAtVia);
         for (const auto layer : {0,2,3,7,13})
-            QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,pt::RouteStubEnd{{200,1000},layer}).preview);
+            QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,pt::RouteStubEnd{{200,1000},layer,12}).preview);
         for (const auto& stub : list.stubs) {
             const auto plan=pt::pruneSimpleRoutes(s,net,0,mode,stub.tip());
             QVERIFY2(plan.preview,qPrintable(plan.error));

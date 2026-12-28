@@ -277,8 +277,9 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
             return result;
         }
         if (plan.stubs.size()!=1 || plan.stubs.first().path.size()!=plan.rows.size()+1
-            || plan.stubs.first().path.first()!=stubTip->point || plan.stubs.first().layer!=stubTip->layer)
-            return fail(QStringLiteral("支路与所选层或端点不符。"));
+            || plan.stubs.first().path.first()!=stubTip->point || plan.stubs.first().layer!=stubTip->layer
+            || plan.stubs.first().width!=stubTip->width)
+            return fail(QStringLiteral("支路与所选层、端点或线宽不符。"));
     }
     if (!plan.preview || plan.rows.isEmpty() || (single && plan.rows.size()!=1) || (pair && plan.rows.size()!=3)
         || plan.replacements.size()!=(pair ? 1 : 0))
@@ -313,7 +314,9 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
         const auto i=tracks.at(row);
         const auto& t=m_base->tracks.at(i);
         const auto& projected=doc.tracks.at(row);
-        if (!signalLayer(t.layer) || (stubTip && t.layer!=stubTip->layer) || t.extra || owners.owner({PrimitiveKind::Track,i})!=net
+        if (stubTip && (t.layer!=stubTip->layer || t.width!=stubTip->width))
+            return fail(QStringLiteral("待剪走线的层或线宽与支路不符。"));
+        if (!signalLayer(t.layer) || t.extra || owners.owner({PrimitiveKind::Track,i})!=net
             || t.start!=projected.start+frame.origin || t.end!=projected.end+frame.origin
             || t.layer!=projected.layer || t.width!=projected.width) return fail(QStringLiteral("目标走线的几何或归属不符。"));
         if (pair) {
