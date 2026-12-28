@@ -26,20 +26,32 @@ QString BoardAutomation::project(BoardBorder& frame,StudioSession& studio) const
     if (!mapping.diagnostics.isEmpty() || mapping.missing || mapping.ambiguous || mapping.duplicates || mapping.conflicting
         || mapping.resolved!=board.pads.size() || mapping.resolved>512 || m_network->nets.isEmpty())
         return QStringLiteral("外部 NET 必须唯一覆盖所有引脚，最多 512 个节点。");
-    if (!board.texts.isEmpty()) return QStringLiteral("不支持文字或可见标签。");
+    const auto silk=[](int layer) { return layer==7 || layer==8; };
     for (const auto& p : board.pads) if (p.source.component<0 || p.planeFlags) return QStringLiteral("不支持自由焊盘或平面标志。");
-    for (const auto& f : board.fills) if (f.source.component<0) return QStringLiteral("不支持自由填充或禁布区。");
-    for (const auto& a : board.arcs) if (a.source.component<0) return QStringLiteral("不支持自由圆弧。");
     for (const auto& t : board.tracks) {
         if (t.source.component>=0) continue;
         if (t.layer==11 && t.extra.value_or(0)==0) continue;
-        if (!signalLayer(t.layer) || t.extra) return QStringLiteral("仅支持普通板框和六字段信号线。");
+        if (!artworkLayer(t.layer) || t.extra) return QStringLiteral("仅支持普通板框和六字段信号线或丝印线。");
         frame.shape.tracks.append({t.start.toPoint()-frame.origin,t.end.toPoint()-frame.origin,quint64(frame.shape.tracks.size()+1),t.width,t.layer});
     }
     for (const auto& v : board.vias) {
         if (v.source.component>=0 || v.drill<12 || v.diameter>400 || v.diameter-v.drill<10)
             return QStringLiteral("仅支持外径不超过 400 mil、孔径至少 12 mil、单侧孔环至少 5 mil 的自由过孔。");
         frame.shape.holes.append({v.center.toPoint()-frame.origin,v.diameter,v.drill,true,quint64(frame.shape.itemCount()+1)});
+    }
+    for (const auto& f : board.fills) if (f.source.component<0) {
+        if (!silk(f.layer)) return QStringLiteral("不支持自由铜填充或禁布区。");
+        frame.shape.zones.append({f.rectangle.topLeft().toPoint()-frame.origin,f.rectangle.bottomRight().toPoint()-frame.origin,
+                                  f.layer,quint64(frame.shape.itemCount()+1)});
+    }
+    for (const auto& a : board.arcs) if (a.source.component<0) {
+        if (!silk(a.layer)) return QStringLiteral("仅支持自由丝印圆弧。");
+        frame.shape.arcs.append({a.center.toPoint()-frame.origin,a.radius,a.quadrants,a.width,a.layer,quint64(frame.shape.itemCount()+1)});
+    }
+    for (const auto& text : board.texts) {
+        if (text.source.component>=0 || !silk(text.layer)) return QStringLiteral("仅支持自由丝印文字，不支持可见元件标签。");
+        frame.shape.texts.append({text.position.toPoint()-frame.origin,text.value,text.height,text.direction,text.stroke,text.layer,
+                                  text.mirrored,quint64(frame.shape.itemCount()+1)});
     }
     // 只在求解副本中归零板框、整理记录顺序；旧板输出从不取用该副本的编码。
     auto normalized=board;
@@ -56,7 +68,13 @@ QString BoardAutomation::project(BoardBorder& frame,StudioSession& studio) const
     for (const auto& block : layout.layout.topLevelRecords) if (block.tag=="COMP")
         parts+=translated.bytes.mid(block.beginOffset,block.endOffset-block.beginOffset);
     parts.replace("\r\n","\n").replace("\n","\r\n");
-    bytes.insert(bytes.lastIndexOf("ENDPCB\r\n"),parts);
+    const auto skeleton=LegacyPcbReader::parseWithLayout(bytes);
+    if (!skeleton.succeeded()) return skeleton.error;
+    auto insertion=skeleton.layout.endPcbOffset;
+    for (const auto& record : skeleton.layout.topLevelRecords) {
+        if (record.tag=="FA" || record.tag=="FF" || record.tag=="FS") { insertion=record.beginOffset; break; }
+    }
+    bytes.insert(insertion,parts);
     if (!studio.load(bytes,{}) || studio.document().parts.size()!=board.components.size())
         return QStringLiteral("元件不能无损投影到独立画板，请检查封装、隐藏标签及引脚锚点。");
     const auto drc=checkDesign(board,m_network.get());
