@@ -1,0 +1,20 @@
+#pragma once
+#include "application/BoardEditSession.h"
+#include <QSet>
+
+namespace pt {
+class BoardAutomation final {
+public:
+    BoardAutomation() = default;
+    BoardAutomation(const BoardEditSession& session,std::shared_ptr<const Netlist> network);
+    BoardAutomation place(const QSet<QString>& locked,int grid,int gap) const;
+    const QString& report() const { return m_report; }
+    const std::shared_ptr<const BoardDocument>& preview() const { return m_preview; }
+    bool apply(BoardEditSession& session,const std::shared_ptr<const Netlist>& network,QString* error=nullptr) const;
+private:
+    QString project(struct BoardBorder& frame,class StudioSession& studio) const;
+    std::shared_ptr<const BoardDocument> m_opening,m_base,m_preview;
+    std::shared_ptr<const Netlist> m_network;
+    QString m_digest,m_report;
+};
+}

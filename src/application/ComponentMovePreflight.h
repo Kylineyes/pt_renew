@@ -9,6 +9,7 @@ struct BoardWriteResult;
 
 class ComponentMovePreflight final {
 public:
+    static bool frozenNetwork(const Netlist& network,const BoardDocument& board);
     static QString editingRestriction(const BoardEditSession& session, const std::shared_ptr<const Netlist>& network);
     static BoardWriteResult saveCheckedCopy(const QString& path, const BoardEditSession& session, quint64 revision,
                                             const std::shared_ptr<const Netlist>& network);

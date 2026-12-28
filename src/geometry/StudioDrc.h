@@ -14,7 +14,7 @@ struct DrcFinding {
     PrimitiveId first, second;
 };
 struct DrcReport {
-    int violations = 0, unresolved = 0;
+    int violations = 0, unresolved = 0, separatedNets = 0;
     qsizetype compared = 0;
     QList<DrcFinding> findings;
     QString scope;

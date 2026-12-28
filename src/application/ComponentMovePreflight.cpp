@@ -7,9 +7,8 @@
 #include <QSet>
 
 namespace pt {
-namespace {
 // 外部声明既要匹配冻结字节，也要与本次受检的板上实例一致。
-bool frozenNetwork(const Netlist& network,const BoardDocument& board) {
+bool ComponentMovePreflight::frozenNetwork(const Netlist& network,const BoardDocument& board) {
     if (network.embedded) return false;
     const auto read = LegacyNetlistReader::parse(network.sourceBytes, network.filePath);
     if (!read.succeeded() || read.netlist->components.size()!=network.components.size() || read.netlist->sha256 != network.sha256
@@ -44,6 +43,7 @@ bool frozenNetwork(const Netlist& network,const BoardDocument& board) {
     return true;
 }
 
+namespace {
 QString copperRestriction(const ComponentCopperImpact& impact, qsizetype padCount) {
     if (!impact.error.isEmpty()) return impact.error;
     if (impact.declaredPads != padCount) return QStringLiteral("外部 NET 未逐一覆盖全部焊盘。");

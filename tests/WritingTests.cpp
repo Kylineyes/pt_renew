@@ -1,5 +1,7 @@
 #include "FileDialogTestEnvironment.h"
 #include "application/BoardEditSession.h"
+#include "application/BoardAutomation.h"
+#include "application/StudioBoard.h"
 #include "application/ComponentMovePreflight.h"
 #include "io/LegacyNetlistReader.h"
 #include "application/TrackCreationPolicy.h"
@@ -56,6 +58,43 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void automaticLayout() {
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{2200,1500},0}};
+        auto bytes=board.encode();
+        bytes.replace("FT\r\n0 0 3000 0 8 11 0\r\n","FT\n  0 0 3000 0  8 11\n");
+        bytes+='\x1a';
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        const auto partial=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        QVERIFY(net && partial && s.document());
+        const auto start=s.document();
+        const pt::BoardAutomation source(s,net);
+        QVERIFY(!pt::BoardAutomation(s,partial).place({},50,50).preview());
+        QVERIFY(!source.place({"R1","R2"},50,50).preview());
+        QVERIFY(!source.place({"R3"},50,50).preview());
+        const auto plan=source.place({"R1"},50,50);
+        QVERIFY2(plan.preview(),qPrintable(plan.report()));
+        QCOMPARE(start,s.document());
+        QVERIFY(!plan.apply(s,partial));
+        QVERIFY(plan.apply(s,net));
+        QCOMPARE(s.document()->components.first().origin,QPointF(500,500));
+        QVERIFY(s.document()->components.last().origin!=QPointF(2200,1500));
+        QVERIFY(!s.componentNetworkMatches(partial.get()));
+        QTemporaryDir dir;
+        const auto path=dir.filePath("placed.pcb");
+        QVERIFY(!pt::LegacyPcbWriter::saveRecordCopy(path,s,s.revision()).succeeded());
+        QVERIFY(pt::LegacyPcbWriter::saveRecordCopy(path,s,s.revision(),net.get()).succeeded());
+        QCOMPARE(read(path),plan.preview()->sourceBytes);
+        QVERIFY(read(path).startsWith(bytes.left(bytes.indexOf("COMP\r\nR2"))) && read(path).endsWith("ENDPCB\r\n\x1a"));
+        QVERIFY(s.undo() && !s.dirty() && !s.canUndo() && !s.componentNetworkMatches(partial.get(),true));
+        QVERIFY(!plan.apply(s,net));
+        QVERIFY(s.redo() && s.dirty());
+        bytes.replace("0 2000 0 0 8 11 0","0 2000 0 1 8 11 0");
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        QVERIFY(!pt::BoardAutomation(s,net).place({},50,50).preview());
+    }
     void framedSignalTrack() {
         const QByteArray head="PCB FILE 4\r\nFT\n0 0 2000 0 8 11 0\nFT\n2000 0 2000 1500 8 11 0\n"
             "FT\n2000 1500 0 1500 8 11 0\nFT\n0 1500 0 0 8 11 0\nFP\n500 500 80 80 1 30 0 13\n1\nFV\n1500 500 60 20\n";

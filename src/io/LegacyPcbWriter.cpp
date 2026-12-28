@@ -676,7 +676,8 @@ BoardWriteResult LegacyPcbWriter::saveSilkCopy(const QString& path,const BoardEd
     return publish(path,*session.original(),prepareFields(*session.original(),*session.document(),Fields::Silk));
 }
 
-BoardWriteResult LegacyPcbWriter::saveRecordCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
+BoardWriteResult LegacyPcbWriter::saveRecordCopy(const QString& path,const BoardEditSession& session,quint64 revision,const Netlist* active) {
+    if (!session.componentNetworkMatches(active)) return {{},{},{},QStringLiteral("请恢复自动编辑时的外部 NET 再另存。")};
     const auto fail=[] { return BoardWriteResult{{},{},{},QStringLiteral("图元增删来源、修订或字节核对失败。")}; };
     if (!session.hasRecordEdits() || !session.canEditRecords(revision)) return fail();
     const auto& original=*session.original();

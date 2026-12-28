@@ -293,7 +293,8 @@ bool BoardEditSession::spliceRecord(quint64 revision,const QByteArray& tag,qsize
         || records.at(records.size()-2).tag!=tag || records.at(records.size()-2).beginOffset!=offset
         || records.at(records.size()-2).endOffset!=offset+addition.size())))
         return fail(QStringLiteral("增删后顶层记录区间复核失败。"));
-    return record(RecordEdit{offset,removed,addition,input.document->sha256,result.document->sha256},error);
+    const auto network=hasRecordEdits() ? std::get<RecordEdit>(m_history.at(m_position-1)).networkDigest : QString{};
+    return record(RecordEdit{offset,removed,addition,input.document->sha256,result.document->sha256,network},error);
 }
 
 bool BoardEditSession::replayRecord(const RecordEdit& edit,bool forward,QString* error) {
