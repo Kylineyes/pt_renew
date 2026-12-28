@@ -180,6 +180,70 @@ BoardAutomation BoardAutomation::verifyPlacement(const BoardDocument& candidate,
     return result;
 }
 
+BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int width,qsizetype net) const {
+    auto result=*this;
+    result.m_preview.reset();
+    const auto fail=[&](const QString& why) { result.m_report=why; return result; };
+    BoardBorder frame;
+    StudioSession studio;
+    if (const auto reason=project(frame,studio); !reason.isEmpty()) return fail(reason);
+    if (net<0 || net>=m_network->nets.size()) return fail(QStringLiteral("重布须指定一个网络。"));
+    const auto removal=previewNetRemoval(studio,*m_network,net);
+    if (!removal.preview) return fail(removal.error);
+    const auto owners=copperOwnership(*m_base,*m_network);
+    if (!owners.error.isEmpty()) return fail(owners.error);
+    QSet<qsizetype> rows;
+    QMap<qsizetype,QByteArray> erase;
+    qsizetype freeTrack=0;
+    for (qsizetype i=0;i<m_base->tracks.size();++i) {
+        const auto& line=m_base->tracks.at(i);
+        if (line.source.component>=0 || line.layer==11) continue;
+        if (owners.owner({PrimitiveKind::Track,i})==net) {
+            if (!signalLayer(line.layer) || line.extra) return fail(QStringLiteral("不支持拆除特殊走线。"));
+            rows.insert(freeTrack);
+            erase.insert(line.source.line,"FT");
+        }
+        ++freeTrack;
+    }
+    for (qsizetype i=0;i<m_base->vias.size();++i) if (owners.owner({PrimitiveKind::Via,i})==net) {
+        rows.insert(freeTrack+i);
+        erase.insert(m_base->vias.at(i).source.line,"FV");
+    }
+    if (rows.isEmpty() || rows.size()!=erase.size() || rows.size()!=removal.removedRows.size()
+        || rows!=QSet<qsizetype>(removal.removedRows.cbegin(),removal.removedRows.cend()))
+        return fail(QStringLiteral("原板与求解副本的拆线范围不符。"));
+    // 求解副本按类别排序，不能以其行号或字节位置删除旧板记录。
+    const auto layout=LegacyPcbReader::parseWithLayout(m_base->sourceBytes);
+    if (!layout.succeeded()) return fail(layout.error);
+    QByteArray kept;
+    qsizetype copied=0;
+    for (const auto& block : layout.layout.topLevelRecords) if (erase.contains(block.line)) {
+        if (block.tag!=erase.take(block.line) || block.beginOffset<copied || block.endOffset<=block.beginOffset)
+            return fail(QStringLiteral("拆线记录边界不符。"));
+        kept.append(m_base->sourceBytes.constData()+copied,block.beginOffset-copied);
+        copied=block.endOffset;
+    }
+    if (!erase.isEmpty()) return fail(QStringLiteral("缺少目标线路的完整记录。"));
+    kept+=m_base->sourceBytes.mid(copied);
+    const auto stripped=LegacyPcbReader::parse(kept,m_base->filePath);
+    if (!stripped.succeeded()) return fail(stripped.error);
+    auto trial=result;
+    trial.m_base=stripped.document;
+    const auto next=trial.route(layers,grid,width,net);
+    if (!next.preview()) return fail(QStringLiteral("未替换原线路：")+next.report());
+    const auto after=copperOwnership(*next.preview(),*m_network);
+    if (!after.error.isEmpty()) return fail(after.error);
+    for (auto i=0;i<m_base->pads.size();++i) {
+        const PrimitiveId pin{PrimitiveKind::Pad,i};
+        if (owners.owner(pin)!=after.owner(pin)) return fail(QStringLiteral("重布改变了引脚归属。"));
+    }
+    if (next.preview()->sourceBytes==m_base->sourceBytes) return fail(QStringLiteral("重布与当前记录完全一致，无需替换。"));
+    result.m_report=QStringLiteral("将拆除 %1 段、%2 孔并替换所选网络线路。\n")
+        .arg(rows.size()-removal.removedVias).arg(removal.removedVias)+next.report();
+    result.m_preview=next.preview();
+    return result;
+}
+
 BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int width,qsizetype net,
                                        const QList<qsizetype>& connection) const {
     auto result=*this;
