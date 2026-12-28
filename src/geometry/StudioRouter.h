@@ -67,6 +67,8 @@ struct RouteStub {
     int layer = 0, width = 0;
     double length = 0;
     bool endsAtVia = false;
+    QStringList protection;
+    bool readOnly() const { return !protection.isEmpty(); }
     RouteStubEnd tip() const { return {path.first().toPoint(),layer,width}; }
     QString description() const;
 };
@@ -76,7 +78,7 @@ struct RoutePrunePlan {
     double removedMil = 0;
     QList<StudioItem> replacements;
     std::shared_ptr<const BoardDocument> preview;
-    QList<RouteStub> stubs;
+    QList<RouteStub> stubs, protectedStubs;
 };
 RoutePrunePlan removeInlineVia(StudioSession session, const Netlist& nets, qsizetype net);
 RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules);

@@ -179,10 +179,11 @@ RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizety
 
 QString RouteStub::description() const {
     if (path.size()<2) return {};
-    auto text=QStringLiteral("第 %1 层悬空端 (%2, %3) → (%4, %5)，线宽 %6 mil，%7 段共 %8 mil")
+    auto text=QStringLiteral("第 %1 层悬空端 (%2, %3) → (%4, %5)，%6 %7 mil，%8 段共 %9 mil")
         .arg(layer).arg(path.first().x()).arg(path.first().y()).arg(path.last().x()).arg(path.last().y())
-        .arg(width).arg(path.size()-1).arg(length,0,'f',1);
-    if (endsAtVia) text+=QStringLiteral("，保留终点过孔及原接线层");
+        .arg(readOnly() ? QStringLiteral("末段线宽") : QStringLiteral("线宽")).arg(width).arg(path.size()-1).arg(length,0,'f',1);
+    if (endsAtVia && !readOnly()) text+=QStringLiteral("，保留终点过孔及原接线层");
+    if (readOnly()) text=QStringLiteral("仅供查看：")+text+QStringLiteral("。\n保护原因：")+protection.join(QStringLiteral("；"));
     return text;
 }
 
@@ -309,17 +310,18 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
                 if (--budget<0) return fail(QStringLiteral("支路端点检查超限，未剪除。"));
                 if (shape.id!=end.id && copperGap(end,shape)<=0) { exposed=false; break; }
             }
-            if (!exposed) continue;
             RouteStub stub;
+            if (!exposed) stub.protection<<QStringLiteral("悬空端含线宽的外缘碰到其他铜");
             stub.layer=outer.layer;
             stub.width=outer.width;
             stub.path.append(position(node));
             auto current=node;
             const Edge* edge=arms.front();
             QList<qsizetype> rows;
-            bool changesWidth=false;
+            int changedWidth=0;
             for (;;) {
-                if (doc.tracks.at(edge->row).width!=stub.width) changesWidth=true;
+                const auto segmentWidth=doc.tracks.at(edge->row).width;
+                if (!changedWidth && segmentWidth!=stub.width) changedWidth=segmentWidth;
                 rows.append(edge->row);
                 stub.length+=edge->length;
                 current=current==edge->a ? edge->b : edge->a;
@@ -329,18 +331,27 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
                 edge=next.front()==edge ? next.back() : next.front();
             }
             // 变宽可能是刻意保留的接触区；既不截取末段，也不移除宽于同层接入线的支路。
-            if (changesWidth) continue;
+            if (changedWidth) stub.protection<<QStringLiteral("从悬空端向内，线宽由 %1 变为 %2 mil，不能截取末段")
+                .arg(stub.width).arg(changedWidth);
             int narrowest=0;
             for (const auto* other : adjacent.at(current)) {
                 const auto& t=doc.tracks.at(other->row);
                 if (other!=edge && t.layer==stub.layer && (!narrowest || t.width<narrowest)) narrowest=t.width;
             }
             stub.endsAtVia=graph.vias.count(current)!=0;
-            if ((stub.endsAtVia && !narrowest) || (narrowest && stub.width>narrowest)) continue;
+            if (stub.endsAtVia && !narrowest)
+                stub.protection<<QStringLiteral("这是第 %1 层接入终点过孔的唯一走线").arg(stub.layer);
+            if (!changedWidth && narrowest && stub.width>narrowest)
+                stub.protection<<QStringLiteral("该支路比终点同层最窄的接入线（%1 mil）更宽").arg(narrowest);
+            if (stub.readOnly()) {
+                if (tip) return fail(QStringLiteral("该支路只读。保护原因：")+stub.protection.join(QStringLiteral("；")));
+                result.protectedStubs.append(stub);
+                continue;
+            }
             if (tip) result.rows=rows;
             result.stubs.append(stub);
         }
-        if (result.stubs.isEmpty()) return fail(tip ? QStringLiteral("所选端点不是可剪除的悬空支路，请重新查找。")
+        if (result.stubs.isEmpty() && result.protectedStubs.isEmpty()) return fail(tip ? QStringLiteral("所选端点不是可剪除的悬空支路，请重新查找。")
                                                       : QStringLiteral("没有可确认的悬空支路。"));
         if (!tip) return result;
         result.removedMil=result.stubs.first().length;

@@ -19,6 +19,7 @@
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QtConcurrent/QtConcurrentRun>
+#include <utility>
 
 namespace pt {
 namespace {
@@ -164,6 +165,10 @@ void MainWindow::boardAutomationDialog(bool routing) {
         const auto i=branches->currentIndex();
         return inspecting() && i>=0 && i<stubs.size() ? &stubs.at(i) : nullptr;
     };
+    const auto mayPrune=[&] {
+        const auto* branch=selectedStub();
+        return branch && !branch->readOnly();
+    };
     auto* grid=new QSpinBox(&dialog);
     grid->setRange(routing ? 25 : 1,routing ? 500 : 1000); grid->setValue(50);
     form->addRow(QStringLiteral("网格 (mil)"),grid);
@@ -219,7 +224,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         cleanup->setEnabled(!running && allowReplacement() && !replace->isChecked());
         scope->setEnabled(!running);
         branches->setEnabled(!running && !stubs.isEmpty());
-        compute->setEnabled(!running && (stubs.isEmpty() || selectedStub()));
+        compute->setEnabled(!running && (stubs.isEmpty() || mayPrune()));
         for (QWidget* field : QList<QWidget*>{grid,gap,locks}) field->setEnabled(!running && !cleaning());
     };
     const auto showOriginal=[&](bool preserveView) {
@@ -231,8 +236,9 @@ void MainWindow::boardAutomationDialog(bool routing) {
         plan={}; apply->setEnabled(false);
         compare->setEnabled(false);
         compare->setChecked(false);
-        compute->setText(inspecting() ? (selectedStub() ? QStringLiteral("预览剪除") : QStringLiteral("查找支路"))
-                                      : QStringLiteral("计算预览"));
+        if (!inspecting()) compute->setText(QStringLiteral("计算预览"));
+        else if (stubs.isEmpty()) compute->setText(QStringLiteral("查找支路"));
+        else compute->setText(selectedStub() && !mayPrune() ? QStringLiteral("只读保护") : QStringLiteral("预览剪除"));
         busy(watcher.isRunning());
         showOriginal(false);
     };
@@ -292,12 +298,14 @@ void MainWindow::boardAutomationDialog(bool routing) {
     connect(cleanup,&QComboBox::currentIndexChanged,&dialog,reset);
     connect(branches,&QComboBox::currentIndexChanged,&dialog,[&] {
         invalidate();
-        if (const auto* branch=selectedStub())
-            report->setPlainText(branch->description()+QStringLiteral("。\n原板高亮，圆圈标记悬空端。不同层可能重叠，请核对层号及用途。"));
-        else report->setPlainText(QStringLiteral("请选择一条悬空支路。"));
+        if (const auto* branch=selectedStub()) {
+            const auto hint=branch->readOnly() ? QStringLiteral("。\n原板高亮，仅可查看，不可剪除。")
+                                              : QStringLiteral("。\n原板高亮，圆圈标记悬空端。不同层可能重叠，请核对层号及用途。");
+            report->setPlainText(branch->description()+hint);
+        } else report->setPlainText(QStringLiteral("请选择一条悬空支路。"));
     });
     connect(compare,&QCheckBox::toggled,&dialog,[&](bool before) {
-        if (!selectedStub() || !plan.preview() || calculated!=parameters) return;
+        if (!mayPrune() || !plan.preview() || calculated!=parameters) return;
         apply->setEnabled(!before);
         if (before) showOriginal(true);
         else view->setDocument(plan.preview(),true);
@@ -311,6 +319,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
     QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
     connect(compute,&QPushButton::clicked,&dialog,[&] {
         if (!current() || (cleaning() && (!allowReplacement() || replace->isChecked()))) { dialog.reject(); return; }
+        if (inspecting() && !stubs.isEmpty() && !mayPrune()) return;
         if (inspecting()) invalidate();
         else reset();
         busy(true);
@@ -347,28 +356,31 @@ void MainWindow::boardAutomationDialog(bool routing) {
         if (!current()) { dialog.reject(); return; }
         if (parameters!=calculated) { reset(); return; }
         plan=watcher.result(); report->setPlainText(plan.report());
-        if (inspecting() && !plan.stubChoices().isEmpty()) {
+        if (inspecting() && (!plan.stubChoices().isEmpty() || !plan.protectedStubs().isEmpty())) {
             const QSignalBlocker blocked(branches);
             stubs=plan.stubChoices();
+            stubs.append(plan.protectedStubs());
             branches->clear();
             branches->setPlaceholderText(QStringLiteral("请选择一条支路（共 %1 条）").arg(stubs.size()));
-            for (const auto& branch : plan.stubChoices()) {
+            for (const auto& branch : std::as_const(stubs)) {
                 const auto tip=branch.tip();
-                branches->addItem(QStringLiteral("第 %1 层 · (%2, %3) · %4 mil")
-                    .arg(tip.layer).arg(tip.point.x()).arg(tip.point.y()).arg(branch.width));
+                const auto label=QStringLiteral("第 %1 层 · (%2, %3) · %4 mil")
+                    .arg(tip.layer).arg(tip.point.x()).arg(tip.point.y()).arg(tip.width);
+                branches->addItem(branch.readOnly() ? QStringLiteral("只读 · ")+label : label);
                 branches->setItemData(branches->count()-1,branch.description(),Qt::ToolTipRole);
             }
             branches->setCurrentIndex(-1);
+            compute->setText(QStringLiteral("预览剪除"));
         }
         busy(false);
-        if (plan.preview() && (!inspecting() || selectedStub())) {
+        if (plan.preview() && (!inspecting() || mayPrune())) {
             view->setDocument(plan.preview(),inspecting());
             compare->setEnabled(inspecting());
             apply->setEnabled(true);
         }
     });
     if (dialog.exec()!=QDialog::Accepted || !current() || !apply->isEnabled() || calculated!=parameters) return;
-    if (inspecting() && (!selectedStub() || compare->isChecked())) return;
+    if (inspecting() && (!mayPrune() || compare->isChecked())) return;
     if (scope->currentData().toBool() && (!m_canvas->hasConnection() || m_canvas->netPads()!=connection)) return;
     if (replace->isChecked() || cleaning()) {
         QMessageBox confirm(QMessageBox::Warning,cleaning() ? QStringLiteral("确认整理所选网络线路") : QStringLiteral("确认替换所选网络线路"),

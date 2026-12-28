@@ -20,6 +20,7 @@ public:
     BoardAutomation reroute(const QList<int>& layers,int grid,int width,qsizetype net,const BoardRoutingRules& rules={}) const;
     BoardAutomation cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing={},std::optional<RouteStubEnd> stubTip={}) const;
     const QList<RouteStub>& stubChoices() const { return m_stubs; }
+    const QList<RouteStub>& protectedStubs() const { return m_protectedStubs; }
     BoardAutomation movePart(qsizetype index,QPoint target,int turns) const;
     BoardAutomation place(const QSet<QString>& locked,int grid,int gap) const;
     const QString& report() const { return m_report; }
@@ -27,7 +28,7 @@ public:
     bool apply(BoardEditSession& session,const std::shared_ptr<const Netlist>& network,QString* error=nullptr) const;
 private:
     BoardAutomation newPlan() const;
-    QList<RouteStub> m_stubs;
+    QList<RouteStub> m_stubs,m_protectedStubs;
     BoardAutomation verifyPlacement(const BoardDocument& candidate,const QList<int>& rotation,int* separated=nullptr) const;
     QString project(struct BoardBorder& frame,class StudioSession& studio) const;
     std::shared_ptr<const BoardDocument> m_opening,m_base,m_preview;

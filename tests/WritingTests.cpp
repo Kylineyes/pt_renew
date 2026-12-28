@@ -491,7 +491,27 @@ private slots:
         const pt::BoardAutomation source(s,net);
         const auto scan=source.cleanup(0,pass);
         QVERIFY2(scan.stubChoices().size()==1,qPrintable(scan.report()));
+        QCOMPARE(scan.protectedStubs().size(),3);
+        QVERIFY(scan.report().contains("可预览剪除 1 条，受保护 3 条"));
+        for (const auto& item : scan.protectedStubs()) {
+            QVERIFY(item.readOnly());
+            const auto denied=scan.cleanup(0,pass,{},item.tip());
+            QVERIFY(!denied.preview() && !denied.apply(s,net));
+            QVERIFY(denied.stubChoices().isEmpty() && denied.protectedStubs().isEmpty());
+            QVERIFY(denied.report().contains("保护原因"));
+            if (item.layer==1) {
+                QCOMPARE(item.path,QPolygonF({{-200,750},{100,750},{500,750}}));
+                QVERIFY(item.description().contains("12 变为 14 mil"));
+            } else if (item.layer==3) {
+                QCOMPARE(item.path.first(),QPointF(-200,1000));
+                QVERIFY(item.endsAtVia && item.description().contains("唯一"));
+            } else {
+                QCOMPARE(item.layer,6);
+                QVERIFY(item.endsAtVia && item.description().contains("16 mil"));
+            }
+        }
         const auto& branch=scan.stubChoices().first();
+        QVERIFY(!branch.readOnly());
         QCOMPARE(branch.path,QPolygonF({{-200,1000},{100,1000},{500,1000}}));
         QCOMPARE(branch.width,10);
         QVERIFY(branch.endsAtVia && !scan.apply(s,net));
@@ -504,10 +524,16 @@ private slots:
         const auto plan=source.cleanup(0,pass,{},branch.tip());
         QVERIFY2(plan.preview(),qPrintable(plan.report()));
         QVERIFY(plan.report().contains("线宽 10 mil") && plan.report().contains("700.0 mil"));
+        QVERIFY(plan.stubChoices().isEmpty() && plan.protectedStubs().isEmpty());
+        const auto blockedAfterPreview=plan.cleanup(0,pass,{},scan.protectedStubs().first().tip());
+        QVERIFY(!blockedAfterPreview.preview() && !blockedAfterPreview.apply(s,net) && !s.dirty());
         const auto expected=frame+wide+via+inner+parts+stepped+other+trunk+silk+tail;
         QCOMPARE(plan.preview()->sourceBytes,expected);
         QVERIFY(!s.dirty() && plan.apply(s,net));
-        QVERIFY(pt::BoardAutomation(s,net).cleanup(0,pass).stubChoices().isEmpty());
+        const auto protectedOnly=pt::BoardAutomation(s,net).cleanup(0,pass);
+        QVERIFY(protectedOnly.stubChoices().isEmpty() && protectedOnly.protectedStubs().size()==3);
+        QVERIFY(!protectedOnly.preview() && !protectedOnly.apply(s,net));
+        QVERIFY(protectedOnly.report().contains("可预览剪除 0 条，受保护 3 条"));
         QVERIFY(s.undo() && !s.dirty() && !plan.apply(s,net));
         QTemporaryDir dir;
         QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("undo.pcb"),s,s.revision(),net.get()).bytes,

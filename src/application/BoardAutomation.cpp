@@ -96,6 +96,7 @@ BoardAutomation BoardAutomation::newPlan() const {
     auto result=*this;
     result.m_preview.reset();
     result.m_stubs.clear();
+    result.m_protectedStubs.clear();
     result.m_report.clear();
     return result;
 }
@@ -271,12 +272,14 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     if (stub) {
         for (auto& branch : plan.stubs) branch.path.translate(frame.origin);
         if (!stubTip) {
+            for (auto& branch : plan.protectedStubs) branch.path.translate(frame.origin);
             result.m_stubs=plan.stubs;
-            result.m_report=QStringLiteral("网络 %1：找到 %2 条悬空支路。请按层和端点选择，圆圈标记悬空端。\n尚未剪除。测试点、天线、调长或预留引线请保留。")
-                .arg(m_network->nets.at(net).name,QString::number(plan.stubs.size()));
+            result.m_protectedStubs=plan.protectedStubs;
+            result.m_report=QStringLiteral("网络 %1：可预览剪除 %2 条，受保护 %3 条。\n按层、坐标和线宽选择。标为“只读”的支路只能定位和查看原因。\n尚未剪除。测试点、天线、调长和预留引线请保留。")
+                .arg(m_network->nets.at(net).name,QString::number(plan.stubs.size()),QString::number(plan.protectedStubs.size()));
             return result;
         }
-        if (plan.stubs.size()!=1 || plan.stubs.first().path.size()!=plan.rows.size()+1
+        if (plan.stubs.size()!=1 || plan.stubs.first().readOnly() || plan.stubs.first().path.size()!=plan.rows.size()+1
             || plan.stubs.first().path.first()!=stubTip->point || plan.stubs.first().layer!=stubTip->layer
             || plan.stubs.first().width!=stubTip->width)
             return fail(QStringLiteral("支路与所选层、端点或线宽不符。"));

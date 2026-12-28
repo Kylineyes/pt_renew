@@ -377,7 +377,19 @@ private slots:
         const auto one=pt::pruneSimpleRoutes(s,net,0,mode,tip);
         QVERIFY2(one.preview,qPrintable(one.error));
         QCOMPARE(one.rows,QList<qsizetype>({3,4}));
-        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,pt::RouteStubEnd{{200,1000},1,20}).preview);
+        QCOMPARE(list.protectedStubs.size(),1);
+        const auto& wide=list.protectedStubs.first();
+        QVERIFY2(wide.readOnly() && wide.description().contains("10 mil"),qPrintable(wide.description()));
+        QCOMPARE(wide.tip().point,QPoint(200,1000));
+        const auto denied=pt::pruneSimpleRoutes(s,net,0,mode,wide.tip());
+        QVERIFY(!denied.preview && denied.rows.isEmpty() && denied.error.contains("同层"));
+        auto after=s;
+        QVERIFY(after.editBlock(one.rows,after.revision(),pt::BlockAction::Remove,{},1));
+        const auto retained=pt::pruneSimpleRoutes(after,net,0,mode);
+        QVERIFY(retained.stubs.isEmpty() && retained.protectedStubs.size()==1);
+        const auto& recomputed=retained.protectedStubs.first();
+        QCOMPARE(recomputed.tip().point,wide.tip().point);
+        QVERIFY2(recomputed.readOnly() && recomputed.description().contains("16 mil"),qPrintable(recomputed.description()));
         QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,pt::RouteStubEnd{tip.point,1,12}).preview);
         for (const auto old : {pt::RoutePruneMode::Loops,pt::RoutePruneMode::Stubs})
             QVERIFY(pt::pruneSimpleRoutes(s,net,0,old).error.contains("同层且等宽"));
@@ -386,6 +398,10 @@ private slots:
             QVERIFY(s.addTrack({1000,1200},{1000,1000},w,1));
             const auto mixed=pt::pruneSimpleRoutes(s,net,0,mode);
             QVERIFY(mixed.stubs.isEmpty() && mixed.rows.isEmpty() && !mixed.preview);
+            QCOMPARE(mixed.protectedStubs.size(),2);
+            const auto& blocked=mixed.protectedStubs.last();
+            QVERIFY(blocked.readOnly() && blocked.protection.join(' ').contains(QStringLiteral("%1 变为 10 mil").arg(w)));
+            QCOMPARE(blocked.path,QPolygonF({{1000,1200},{1000,1000},{500,1000}}));
             QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,pt::RouteStubEnd{tip.point,1,w}).preview);
             QVERIFY(s.undo());
         }
@@ -403,6 +419,13 @@ private slots:
             QVERIFY(s.addTrack({500,1000},{500,1500},14,1));
             const auto list=pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::SingleStub);
             QCOMPARE(list.stubs.size(),length>18 ? 1 : 0);
+            QCOMPARE(list.protectedStubs.size(),length<=18 ? 1 : 0);
+            if (length<=18) {
+                const auto& covered=list.protectedStubs.first();
+                QVERIFY(covered.description().contains("外缘"));
+                const auto blocked=pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::SingleStub,covered.tip());
+                QVERIFY(!blocked.preview && blocked.rows.isEmpty() && blocked.error.contains("外缘"));
+            }
         }
     }
 
@@ -438,7 +461,7 @@ private slots:
             QVERIFY(!pt::pruneSimpleRoutes(s,net,0,other).preview);
         QVERIFY(s.addTrack({300,1010},{700,1010},12,4));
         const auto offCenter=pt::pruneSimpleRoutes(s,net,0,mode);
-        QVERIFY(offCenter.stubs.isEmpty() && offCenter.error.contains("非端点"));
+        QVERIFY(offCenter.stubs.isEmpty() && offCenter.protectedStubs.isEmpty() && offCenter.error.contains("非端点"));
     }
 
     void pruneEndpointLoop() {
