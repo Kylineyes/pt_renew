@@ -26,7 +26,7 @@ QString BoardAutomation::project(BoardBorder& frame,StudioSession& studio) const
     if (!mapping.diagnostics.isEmpty() || mapping.missing || mapping.ambiguous || mapping.duplicates || mapping.conflicting
         || mapping.resolved!=board.pads.size() || mapping.resolved>512 || m_network->nets.isEmpty())
         return QStringLiteral("外部 NET 必须唯一覆盖所有引脚，最多 512 个节点。");
-    if (!board.vias.isEmpty() || !board.texts.isEmpty()) return QStringLiteral("不支持过孔、文字或可见标签。");
+    if (!board.texts.isEmpty()) return QStringLiteral("不支持文字或可见标签。");
     for (const auto& p : board.pads) if (p.source.component<0 || p.planeFlags) return QStringLiteral("不支持自由焊盘或平面标志。");
     for (const auto& f : board.fills) if (f.source.component<0) return QStringLiteral("不支持自由填充或禁布区。");
     for (const auto& a : board.arcs) if (a.source.component<0) return QStringLiteral("不支持自由圆弧。");
@@ -35,6 +35,11 @@ QString BoardAutomation::project(BoardBorder& frame,StudioSession& studio) const
         if (t.layer==11 && t.extra.value_or(0)==0) continue;
         if (!signalLayer(t.layer) || t.extra) return QStringLiteral("仅支持普通板框和六字段信号线。");
         frame.shape.tracks.append({t.start.toPoint()-frame.origin,t.end.toPoint()-frame.origin,quint64(frame.shape.tracks.size()+1),t.width,t.layer});
+    }
+    for (const auto& v : board.vias) {
+        if (v.source.component>=0 || v.drill<12 || v.diameter>400 || v.diameter-v.drill<10)
+            return QStringLiteral("仅支持外径不超过 400 mil、孔径至少 12 mil、单侧孔环至少 5 mil 的自由过孔。");
+        frame.shape.holes.append({v.center.toPoint()-frame.origin,v.diameter,v.drill,true,quint64(frame.shape.itemCount()+1)});
     }
     // 只在求解副本中归零板框、整理记录顺序；旧板输出从不取用该副本的编码。
     auto normalized=board;
@@ -137,7 +142,7 @@ BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int wid
     bytes.insert(source.layout.endPcbOffset,addition);
     const auto read=LegacyPcbReader::parseWithLayout(bytes,m_base->filePath);
     if (bytes.size()>2*1024*1024 || !read.succeeded() || read.layout.topLevelRecords.size()!=source.layout.topLevelRecords.size()+count
-        || read.document->tracks.size()!=m_base->tracks.size()+plan.tracks.size() || read.document->vias.size()!=plan.vias.size())
+        || read.document->tracks.size()!=m_base->tracks.size()+plan.tracks.size() || read.document->vias.size()!=m_base->vias.size()+plan.vias.size())
         return fail(QStringLiteral("追加线路重读不符或超过 2 MiB。"));
     for (qsizetype i=0;i<plan.tracks.size();++i) {
         const auto& actual=read.document->tracks.at(m_base->tracks.size()+i);
@@ -146,7 +151,7 @@ BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int wid
             || actual.layer!=target.layer || actual.extra || actual.source.component>=0) return fail(QStringLiteral("走线重读不符。"));
     }
     for (qsizetype i=0;i<plan.vias.size();++i) {
-        const auto& actual=read.document->vias.at(i);
+        const auto& actual=read.document->vias.at(m_base->vias.size()+i);
         const auto& target=plan.vias.at(i);
         if (actual.center!=target.center+frame.origin || actual.diameter!=target.diameter || actual.drill!=target.drill
             || actual.source.component>=0) return fail(QStringLiteral("过孔重读不符。"));

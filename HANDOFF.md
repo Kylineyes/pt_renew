@@ -1,12 +1,12 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：v0.130.0-alpha [走线混合编辑](docs/usage.md#旧板走线混合编辑) `130a` 双配置各 30/30、离屏 7 图通过。接手核远端 dev 与注解标签。
+[进度](PROGRESS.md)：v0.131.0-alpha [已有过孔续布](docs/usage.md#旧板自动布线) `131a` 双配置各 30/30、离屏 6 图通过。接手核远端 dev 与注解标签。
 
 <a id="plan"></a>
 
 ## 当前任务
 
-1. 主窗布局、布线、受保护保存及两编辑器历史事务已接入。继续补齐 AUTOTRAX 1.57 差距：带板框单线可与[混合历史](docs/topics/editing.md#旧板记录增删)交替；手动元件变换仍独立，自动布线输入不含过孔。旧板不整板重编码；只更新本会话自建副本，须备份及冲突保护。
+1. 主窗布局、布线、受保护保存及两编辑器历史事务已接入。继续补齐 AUTOTRAX 1.57 差距：带板框单线可与[混合历史](docs/topics/editing.md#旧板记录增删)交替；手动元件变换仍独立，优先打通受检变换与记录历史。旧板不整板重编码；只更新本会话自建副本，须备份及冲突保护。
 2. P→W 无 NET，仅几何检查。原机往返见 [EX-043](docs/exploration-backlog.md#ex-043)。生产实测需设备与授权，PLIB3CON 缺安全设备，不重试。
 3. [H2](docs/verification/product/parallel-save-hardening-live.md#h2-renew-readiness) 未启动：冻结 3df5a7d0、签发候选 6100ef8。签发 Pi 01a27d90-4424-71d4-9a97-50d19823e1d9、唯一操作者 01a27d2f-33f5-725b-ab59-ef7c4cd33792。须当批原行双批准及 inspect 原回执，首守卫前 <500 ms 双读并发出。仅一次新槽 25 分钟，前 5 分钟未就绪停、末 7 分钟收尾；移动后自动请求 B。禁重发、回落、手开 B、重跑 control/H1、强激活、改策略。
 

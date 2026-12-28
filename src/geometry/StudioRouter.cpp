@@ -256,7 +256,16 @@ bool runPasses(Search& search,const BoardDocument& board,const Netlist& netlist,
                 templates.insert(delta,{{{},delta,0,track.width,track.layer}});
         }
     }
-    if (options.processPreRoutes) result.passReport.append(QStringLiteral("预布处理：纳入 %1 段已有同网线的端点").arg(pre));
+    if (options.processPreRoutes) {
+        int vias=0;
+        for (auto it=owner.viaGroups.cbegin();it!=owner.viaGroups.cend();++it) {
+            if (owner.owner({PrimitiveKind::Via,it.key()})<0) continue;
+            const auto count=nodes[it.value()].size();
+            addNode(nodes,it.value(),board.vias.at(it.key()).center,13);
+            if (nodes[it.value()].size()!=count) ++vias;
+        }
+        result.passReport.append(QStringLiteral("预布处理：纳入 %1 段已有同网线的端点、%2 个已有同网过孔中心").arg(pre).arg(vias));
+    }
     for (const auto pass : options.passes) {
         QList<Airwire> remaining;
         int done=0;
