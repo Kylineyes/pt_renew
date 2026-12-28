@@ -191,6 +191,10 @@ void MainWindow::boardAutomationDialog(bool routing) {
     auto* lockLabel=new QLabel(routing ? QStringLiteral("允许层（多层可新增过孔）") : QStringLiteral("本次锁定（勾选保持原位）"),&dialog);
     form->addRow(lockLabel);
     form->addRow(locks);
+    auto* isolate=new QCheckBox(&dialog);
+    isolate->setObjectName("boardStubLayerOnly");
+    isolate->setToolTip(QStringLiteral("仅在预览中隐藏其他信号层，保留板框、通孔和丝印。连通性与间距仍检查全板。"));
+    form->addRow(isolate);
     auto* compare=new QCheckBox(QStringLiteral("对照剪除前的高亮支路"),&dialog);
     compare->setObjectName("boardStubCompare");
     form->addRow(compare);
@@ -202,7 +206,13 @@ void MainWindow::boardAutomationDialog(bool routing) {
     else strategy->hide();
     auto* view=new BoardCanvas(&dialog);
     view->setMinimumSize(460,320);
-    view->setDocument(state.document);
+    connect(isolate,&QCheckBox::toggled,&dialog,[&](bool checked) {
+        const auto* branch=selectedStub();
+        for (int layer=1;layer<=6;++layer) {
+            const bool visible=!checked || !branch || layer==branch->layer;
+            if (view->layerVisible(layer)!=visible) view->setLayerVisible(layer,visible);
+        }
+    });
     layout->addWidget(view,1);
     auto* report=new QPlainTextEdit(&dialog);
     report->setReadOnly(true);
@@ -224,14 +234,21 @@ void MainWindow::boardAutomationDialog(bool routing) {
         cleanup->setEnabled(!running && allowReplacement() && !replace->isChecked());
         scope->setEnabled(!running);
         branches->setEnabled(!running && !stubs.isEmpty());
+        isolate->setEnabled(!running && selectedStub());
         compute->setEnabled(!running && (stubs.isEmpty() || mayPrune()));
         for (QWidget* field : QList<QWidget*>{grid,gap,locks}) field->setEnabled(!running && !cleaning());
     };
     const auto showOriginal=[&](bool preserveView) {
-        view->setDocument(state.document,preserveView);
+        view->setDocument(state.document,preserveView,BoardCanvas::Preview::Original);
         if (const auto* branch=selectedStub()) view->setHighlightedPath(branch->layer,branch->path);
     };
-    const auto invalidate=[&] {
+    const auto invalidate=[&](bool keepView=false) {
+        if (!keepView) {
+            isolate->setChecked(false);
+            const auto* branch=selectedStub();
+            isolate->setText(branch ? QStringLiteral("信号层只看第 %1 层（仍检查全板）").arg(branch->layer)
+                                    : QStringLiteral("信号层只看所选支路所在层"));
+        }
         ++parameters;
         plan={}; apply->setEnabled(false);
         compare->setEnabled(false);
@@ -240,7 +257,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         else if (stubs.isEmpty()) compute->setText(QStringLiteral("查找支路"));
         else compute->setText(selectedStub() && !mayPrune() ? QStringLiteral("只读保护") : QStringLiteral("预览剪除"));
         busy(watcher.isRunning());
-        showOriginal(false);
+        showOriginal(keepView);
     };
     const auto reset=[&] {
         const QSignalBlocker blocked(branches);
@@ -248,6 +265,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         branches->clear();
         branches->setPlaceholderText(QStringLiteral("请先查找支路"));
         form->setRowVisible(branches,inspecting());
+        form->setRowVisible(isolate,inspecting());
         form->setRowVisible(compare,inspecting());
         for (QWidget* field : QList<QWidget*>{grid,gap,lockLabel,locks}) form->setRowVisible(field,!inspecting());
         invalidate();
@@ -308,7 +326,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         if (!mayPrune() || !plan.preview() || calculated!=parameters) return;
         apply->setEnabled(!before);
         if (before) showOriginal(true);
-        else view->setDocument(plan.preview(),true);
+        else view->setDocument(plan.preview(),true,BoardCanvas::Preview::Candidate);
     });
     connect(locks,&QListWidget::itemChanged,&dialog,reset);
     connect(grid,&QSpinBox::valueChanged,&dialog,reset);
@@ -320,7 +338,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
     connect(compute,&QPushButton::clicked,&dialog,[&] {
         if (!current() || (cleaning() && (!allowReplacement() || replace->isChecked()))) { dialog.reject(); return; }
         if (inspecting() && !stubs.isEmpty() && !mayPrune()) return;
-        if (inspecting()) invalidate();
+        if (inspecting()) invalidate(selectedStub()!=nullptr);
         else reset();
         busy(true);
         std::optional<RouteStubEnd> stubTip;
@@ -374,7 +392,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         }
         busy(false);
         if (plan.preview() && (!inspecting() || mayPrune())) {
-            view->setDocument(plan.preview(),inspecting());
+            view->setDocument(plan.preview(),inspecting(),BoardCanvas::Preview::Candidate);
             compare->setEnabled(inspecting());
             apply->setEnabled(true);
         }

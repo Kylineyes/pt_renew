@@ -3,6 +3,9 @@
 #include "io/LegacyPcbWriter.h"
 #include "io/LegacyPcbInspector.h"
 #include "application/NetlistMapping.h"
+#include "application/CommandCatalog.h"
+#include "application/StudioBoard.h"
+#include <QCheckBox>
 #include "ui/MainWindow.h"
 #include "ui/NetlistBrowser.h"
 #include "ui/BoardCanvas.h"
@@ -277,6 +280,98 @@ private slots:
         QCOMPARE(pt::mapNetlist(*input.netlist,board.get()).ambiguous,1);
     }
 
+    void isolateStubPreview() {
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0}};
+        auto bytes=board.encode();
+        const QByteArray branch="FT\n500 1000 200 1000 12 1\n";
+        bytes.insert(bytes.indexOf("ENDPCB"),branch+"FT\n500 1000 200 1000 12 3\nFT\n500 1000 200 1000 12 6\n"
+            "FV\n500 1000 60 20\nFT\n500 500 500 1000 12 1\nFT\n500 1000 500 1500 12 6\nFT\n800 500 800 1500 12 6\n");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile input(dir.filePath("layer.pcb")),file(dir.filePath("layer.net"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        QCOMPARE(input.write(bytes),bytes.size()); input.close();
+        QVERIFY(file.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        file.write("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n"); file.close();
+        pt::MainWindow window;
+        auto* action=window.findChild<QAction*>("netlist.route");
+        auto* browser=window.findChild<pt::NetlistBrowser*>();
+        auto* main=window.findChild<pt::BoardCanvas*>();
+        QVERIFY(action && browser && main && window.inspectFile(input.fileName()));
+        QVERIFY(browser->loadFile(file.fileName()));
+        QCOMPARE(action->isEnabled(),pt::trackPlacementUserEntryAvailable());
+        if (!action->isEnabled()) return;
+        main->setLayerVisible(2,false);
+        const auto revision=window.editSession().revision();
+        QSignalSpy changed(main,&pt::BoardCanvas::trackPlacementContextChanged);
+        bool seen=false;
+        QTimer::singleShot(0,&window,[&] {
+            auto* dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close=qScopeGuard([&] { dlg->reject(); });
+            auto* view=dlg->findChild<pt::BoardCanvas*>();
+            auto* scope=dlg->findChild<QComboBox*>("boardRouteScope");
+            auto* clean=dlg->findChild<QComboBox*>("boardRouteCleanup");
+            auto* stubs=dlg->findChild<QComboBox*>("boardRouteStubs");
+            auto* isolate=dlg->findChild<QCheckBox*>("boardStubLayerOnly");
+            auto* compare=dlg->findChild<QCheckBox*>("boardStubCompare");
+            auto* compute=dlg->findChild<QPushButton*>("automationPreview");
+            auto* apply=dlg->findChild<QPushButton*>("automationApply");
+            QVERIFY(view && scope && clean && stubs && isolate && compare && compute && apply);
+            QVERIFY(!isolate->isVisible());
+            scope->setCurrentIndex(1);
+            clean->setCurrentText(QStringLiteral("逐条检查悬空支路"));
+            compute->click();
+            QVERIFY(QTest::qWaitFor([&] { return scope->isEnabled(); }));
+            QCOMPARE(stubs->count(),3);
+            QVERIFY(isolate->isVisible() && !isolate->isEnabled() && !isolate->isChecked());
+            const auto layersMatch=[&](int only) {
+                for (int i=1;i<=13;++i) if (view->layerVisible(i)!=(!only || i>6 || i==only)) return false;
+                return true;
+            };
+            stubs->setCurrentIndex(0);
+            QVERIFY(isolate->isEnabled() && isolate->text().contains("第 1 层"));
+            view->zoomIn();
+            view->centerOn({350,1000});
+            const auto tip=view->boardToScreen({200,1000});
+            isolate->click();
+            QVERIFY(layersMatch(1) && view->document()==main->document());
+            compute->click();
+            QVERIFY(QTest::qWaitFor([&] { return scope->isEnabled(); }));
+            QVERIFY(apply->isEnabled() && layersMatch(1));
+            QCOMPARE(view->boardToScreen({200,1000}),tip);
+            QVERIFY(view->documentNotice().contains("尚未提交"));
+            auto expected=bytes;
+            expected.replace(branch,"");
+            QCOMPARE(view->document()->sourceBytes,expected);
+            compare->click();
+            QVERIFY(layersMatch(1) && !apply->isEnabled() && view->documentNotice().contains("改动前"));
+            isolate->click();
+            QVERIFY(layersMatch(0) && !apply->isEnabled() && view->document()==main->document());
+            compare->click();
+            QVERIFY(apply->isEnabled() && layersMatch(0));
+            isolate->click();
+            QCOMPARE(view->document()->sourceBytes,expected);
+            QCOMPARE(view->boardToScreen({200,1000}),tip);
+            stubs->setCurrentIndex(2);
+            QVERIFY(layersMatch(0) && !isolate->isChecked() && !apply->isEnabled() && !compare->isEnabled());
+            isolate->click();
+            QVERIFY(layersMatch(3) && !compute->isEnabled() && !apply->isEnabled());
+            stubs->setCurrentIndex(1);
+            QVERIFY(layersMatch(0) && !apply->isEnabled() && compute->isEnabled());
+            isolate->click();
+            QVERIFY(layersMatch(6));
+            scope->setCurrentIndex(2);
+            QVERIFY(layersMatch(0) && !isolate->isVisible() && !isolate->isChecked());
+            seen=true;
+        });
+        action->trigger();
+        QVERIFY(seen && changed.isEmpty() && !main->layerVisible(2));
+        QCOMPARE(window.editSession().revision(),revision);
+        QVERIFY(!window.editSession().canUndo() && !window.editSession().dirty());
+        QCOMPARE(main->document()->sourceBytes,bytes);
+    }
     void highlightSinglePendingConnection() {
         QTemporaryDir dir;
         QFile board(dir.filePath("pins.pcb")), file(dir.filePath("pins.net"));

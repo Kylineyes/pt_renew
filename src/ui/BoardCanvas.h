@@ -29,7 +29,9 @@ public:
     void zoomOut();
     void centerView();
     void resetView();
-    void setDocument(std::shared_ptr<const BoardDocument> document, bool preserveView = false);
+    enum class Preview { None, Original, Candidate };
+    void setDocument(std::shared_ptr<const BoardDocument> document, bool preserveView = false,
+                     Preview preview = Preview::None);
     const BoardDocument* document() const { return m_document.get(); }
     void setNetPads(const QList<qsizetype>& pads);
     void setConnection(qsizetype first, qsizetype second);
@@ -134,6 +136,7 @@ private:
     QPointF m_lastMouse;
     quint64 m_documentGeneration = 0;
     std::shared_ptr<const BoardDocument> m_document;
+    Preview m_preview = Preview::None;
     QSet<int> m_visibleLayers;
     QRectF m_boardBounds;
     BoardHitTester m_hitTester;

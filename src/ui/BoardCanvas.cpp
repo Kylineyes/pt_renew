@@ -64,10 +64,15 @@ struct Notice {
     QString text() const { return summary+QStringLiteral(" · ")+limit; }
 };
 
-Notice noticeFor(const BoardDocument& document) {
+Notice noticeFor(const BoardDocument& document,BoardCanvas::Preview preview) {
     if (!document.sourceContext.isEmpty()) {
         return {QStringLiteral("LIB 只读预览 · %1 个图元").arg(document.primitiveCount()),
                 QStringLiteral("未放置到板图，不支持编辑或保存")};
+    }
+    if (preview!=BoardCanvas::Preview::None) {
+        const auto label=preview==BoardCanvas::Preview::Original ? QStringLiteral("改动前") : QStringLiteral("候选预览，尚未提交");
+        return {QStringLiteral("%1 · %2 个图元").arg(label).arg(document.primitiveCount()),
+                QStringLiteral("轮廓近似，不可用于生产输出")};
     }
     return {QStringLiteral("当前工作副本 · %1 个图元 · 可另存为新 PCB").arg(document.primitiveCount()),
             QStringLiteral("轮廓近似，不可用于生产输出")};
@@ -83,7 +88,7 @@ BoardCanvas::BoardCanvas(QWidget* parent) : QWidget(parent) {
     for (int layer = 1; layer <= 13; ++layer) m_visibleLayers.insert(layer);
 }
 
-void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, bool preserveView) {
+void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, bool preserveView, Preview preview) {
     // 取消交互、清空选择或测量的同步槽可能已递归安装另一块板（包括空板）。
     const auto generation = ++m_documentGeneration;
     emit interactionCancelRequested();
@@ -92,6 +97,7 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     const bool snap = m_measurementSnap;
     m_selectedTracks.clear();
     m_document = std::move(document);
+    m_preview = preview;
     m_highlightPath.clear();
     m_netPads.clear();
     m_connection=false;
@@ -101,7 +107,7 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     m_hitTester.setDocument(m_document);
     m_renderIndex.setDocument(m_document);
     // 同步槽也能读到新文档的完整说明；视觉换行不改变无障碍文本。
-    setAccessibleDescription(m_document ? noticeFor(*m_document).text() : QString());
+    setAccessibleDescription(m_document ? noticeFor(*m_document,m_preview).text() : QString());
     if (generation != m_documentGeneration) return;
     m_measurementSnap = preserveView && snap;
     clearSnapPreview();
@@ -473,7 +479,7 @@ void BoardCanvas::zoomAt(qreal factor, const QPointF& anchor) {
 
 QString BoardCanvas::documentNotice() const {
     if (!m_document) return {};
-    const auto notice=noticeFor(*m_document);
+    const auto notice=noticeFor(*m_document,m_preview);
     const auto line=notice.text();
     // 优先将完整限制语移到下一行，避免裁掉“不可”或只露出半句。
     return fontMetrics().horizontalAdvance(line)<=width()-32 ? line : notice.summary+QLatin1Char('\n')+notice.limit;
