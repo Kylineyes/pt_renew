@@ -27,6 +27,7 @@ public:
     bool canUndo() const { return m_history.canUndo(); }
     bool canRedo() const { return m_history.canRedo(); }
     bool editable(PrimitiveId id, quint64 revision) const;
+    bool mixedTrackEditable(PrimitiveId id,quint64 revision) const;
     bool hasComponentEdits() const { return m_componentMoves != 0; }
     bool hasRecordEdits() const { return m_recordEdits!=0; }
     bool canEditRecords(quint64 revision) const;
@@ -73,7 +74,7 @@ public:
     std::optional<Track> previewJoin(const QList<qsizetype>& indices, quint64 revision, QString* error = nullptr);
     bool joinTracks(const QList<qsizetype>& indices, quint64 revision, QString* error = nullptr);
     TrackEdits trackEdits() const;
-    bool deleteTrack(PrimitiveId id, quint64 revision);
+    bool deleteTrack(PrimitiveId id, quint64 revision,QString* error=nullptr);
     // 核心编辑不承诺可写出；正式入口另按原输入、编码和全板记录数限制新增。
     bool addTrack(QPointF start, QPointF end, int width, int layer, quint64 revision, QString* error = nullptr);
     qsizetype deletedTrackCount() const { return m_deletedTracks; }
@@ -90,6 +91,7 @@ private:
         std::optional<Track> before, after;
         // 分段的后段几何可由前后值还原；仅保留追加身份，重做不能重新分配。
         quint64 splitSequence = 0;
+        bool plainSignal=false;
     };
     enum class BlockAction { Move, Copy, Delete, Join, Restore };
     struct BlockEdit {
@@ -163,7 +165,10 @@ private:
         QString beforeDigest,afterDigest,networkDigest;
     };
     friend class BoardAutomation;
-    size_t m_recordEdits=0;
+    size_t m_recordEdits=0,m_plainTracks=0;
+    bool m_framedInput=false;
+    QList<Track> m_prefixTracks;
+    bool changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error);
     QByteArray m_recordBytes;
     bool spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error);
     bool replayRecord(const RecordEdit& edit,bool forward,QString* error);
