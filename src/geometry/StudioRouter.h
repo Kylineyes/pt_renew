@@ -3,6 +3,7 @@
 #include "application/StudioBoard.h"
 #include "geometry/StudioClearance.h"
 #include "geometry/CopperConnectivity.h"
+#include <optional>
 
 namespace pt {
 enum class RoutePass { Memory, Horizontal, Vertical, L, Z, C, AnyTwo, Maze, AnyThree };
@@ -56,17 +57,26 @@ private:
     Netlist m_nets;
     quint64 m_revision=0, m_firstId=0, m_nextId=0;
 };
+struct RouteStub {
+    // 从悬空端到第一个分叉或引脚，坐标相对于当前输入板图。
+    QPolygonF path;
+    int layer = 0;
+    double length = 0;
+    QString description() const;
+};
 struct RoutePrunePlan {
     QString error;
     QList<qsizetype> rows;
     double removedMil = 0;
     QList<StudioItem> replacements;
     std::shared_ptr<const BoardDocument> preview;
+    QList<RouteStub> stubs;
 };
 RoutePrunePlan removeInlineVia(StudioSession session, const Netlist& nets, qsizetype net);
 RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules);
-enum class RoutePruneMode { Loops, Stubs };
-RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode);
+enum class RoutePruneMode { Loops, Stubs, SingleStub };
+RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode,
+                                 std::optional<QPoint> tip = {});
 RouterResult previewNetRemoval(StudioSession session, const Netlist& nets, qsizetype net);
 RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
 RouterResult routeStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);

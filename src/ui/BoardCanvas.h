@@ -6,6 +6,7 @@
 #include "ui/BoardRenderer.h"
 #include <QImage>
 #include <QPointF>
+#include <QPolygonF>
 #include <QSet>
 #include <QWidget>
 
@@ -32,6 +33,7 @@ public:
     const BoardDocument* document() const { return m_document.get(); }
     void setNetPads(const QList<qsizetype>& pads);
     void setConnection(qsizetype first, qsizetype second);
+    void setHighlightedPath(int layer, const QPolygonF& path);
     bool hasConnection() const { return m_connection; }
     const QList<qsizetype>& netPads() const { return m_netPads; }
     bool focusPrimitive(PrimitiveId id);
@@ -155,6 +157,8 @@ private:
     std::optional<SnapPoint> m_snapPreview;
     std::optional<PrimitiveId> m_startAnchor;
     QList<qsizetype> m_netPads;
+    QPolygonF m_highlightPath;
+    int m_highlightLayer=0;
     bool m_connection=false;
 };
 

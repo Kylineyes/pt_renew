@@ -177,8 +177,17 @@ RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizety
     return pruneVias(session,nets,net,rules,false);
 }
 
-RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode) {
+QString RouteStub::description() const {
+    if (path.size()<2) return {};
+    return QStringLiteral("悬空端 (%1, %2) → (%3, %4)，第 %5 层，%6 段共 %7 mil")
+        .arg(path.first().x()).arg(path.first().y()).arg(path.last().x()).arg(path.last().y())
+        .arg(layer).arg(path.size()-1).arg(length,0,'f',1);
+}
+
+RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode,
+                                 std::optional<QPoint> tip) {
     const auto fail = [](const QString& reason) { RoutePrunePlan result; result.error = reason; return result; };
+    if (tip && mode!=RoutePruneMode::SingleStub) return fail(QStringLiteral("指定支路时禁止整网剪除。"));
     const auto board = session.snapshot();
     if (!board || net < 0 || net >= nets.nets.size()) return fail(QStringLiteral("请选择有效的网络。"));
     const auto ownership = copperOwnership(*board,nets);
@@ -227,8 +236,8 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
                 } else if (other.kind == CopperKind::Track) {
                     const auto& line2 = board->tracks.at(other.id.index);
                     if (line2.start == t.start || line2.end == t.start || line2.start == t.end || line2.end == t.end) {
-                        if (mode==RoutePruneMode::Loops && doublesBack(t,{line2.start.toPoint(),line2.end.toPoint()}))
-                            return fail(QStringLiteral("端点处存在重叠线段，不按回路拆除。"));
+                        if (mode!=RoutePruneMode::Stubs && doublesBack(t,{line2.start.toPoint(),line2.end.toPoint()}))
+                            return fail(QStringLiteral("端点处存在重叠线段，不自动拆除。"));
                         continue;
                     }
                 }
@@ -258,18 +267,59 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
     for (const auto& edge : edges)
         if (graph.root(edge.a) != root) return fail(QStringLiteral("存在仅通过线段中部接入的线路，不清理。"));
     const auto leaf = [&](const Node& p) { return !graph.pins.count(p) && graph.degree.at(p) == 1; };
-    bool changed;
-    do {
-        changed = false;
-        for (auto& edge : edges) if (!edge.remove && (leaf(edge.a) || leaf(edge.b))) {
-            drop(edge);
-            changed = true;
-        }
-    } while (changed);
     RoutePrunePlan result;
-    for (const auto& edge : edges) if (edge.remove) {
-        result.rows.append(edge.row);
-        result.removedMil += edge.length;
+    if (mode==RoutePruneMode::SingleStub) {
+        // 选定一支时只看原图的度数，不把本次剪除产生的新叶端继续纳入。
+        std::map<Node,std::vector<const Edge*>> adjacent;
+        for (const auto& edge : edges) {
+            adjacent[edge.a].push_back(&edge);
+            adjacent[edge.b].push_back(&edge);
+        }
+        const auto position=[](const Node& n) { return QPoint(std::get<1>(n),std::get<2>(n)); };
+        const auto shapes=copperShapes(*board);
+        int budget=250000;
+        for (const auto& [node,arms] : adjacent) {
+            if (!leaf(node) || (tip && position(node)!=*tip)) continue;
+            const CopperShape end{CopperKind::Track,{PrimitiveKind::Track,first+arms.front()->row},layer,{position(node)},width/2.0,false};
+            bool exposed=true;
+            for (const auto& shape : shapes) {
+                if (--budget<0) return fail(QStringLiteral("支路端点检查超限，未剪除。"));
+                if (shape.id!=end.id && copperGap(end,shape)<=0) { exposed=false; break; }
+            }
+            if (!exposed) continue;
+            RouteStub stub;
+            stub.layer=layer;
+            stub.path.append(position(node));
+            auto current=node;
+            const Edge* edge=arms.front();
+            for (;;) {
+                if (tip) result.rows.append(edge->row);
+                stub.length+=edge->length;
+                current=current==edge->a ? edge->b : edge->a;
+                stub.path.append(position(current));
+                const auto& next=adjacent.at(current);
+                if (graph.pins.count(current) || next.size()!=2) break;
+                edge=next.front()==edge ? next.back() : next.front();
+            }
+            result.stubs.append(stub);
+        }
+        if (result.stubs.isEmpty()) return fail(tip ? QStringLiteral("所选端点不是可剪除的悬空支路，请重新查找。")
+                                                      : QStringLiteral("没有可确认的悬空支路。"));
+        if (!tip) return result;
+        result.removedMil=result.stubs.first().length;
+    } else {
+        bool changed;
+        do {
+            changed = false;
+            for (auto& edge : edges) if (!edge.remove && (leaf(edge.a) || leaf(edge.b))) {
+                drop(edge);
+                changed = true;
+            }
+        } while (changed);
+        for (const auto& edge : edges) if (edge.remove) {
+            result.rows.append(edge.row);
+            result.removedMil += edge.length;
+        }
     }
     if (result.rows.isEmpty()) return fail(mode == RoutePruneMode::Loops ? QStringLiteral("未找到可去除的回路。")
         : QStringLiteral("没有可剪除的悬空支路。"));

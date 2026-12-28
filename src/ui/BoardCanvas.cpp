@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace pt {
 
@@ -91,6 +92,7 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     const bool snap = m_measurementSnap;
     m_selectedTracks.clear();
     m_document = std::move(document);
+    m_highlightPath.clear();
     m_netPads.clear();
     m_connection=false;
     m_panning=false;
@@ -115,6 +117,12 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
         m_boardBounds = m_document ? m_document->bounds() : QRectF();
         resetView();
     } else { update(); emit viewChanged(); }
+}
+
+void BoardCanvas::setHighlightedPath(int layer, const QPolygonF& path) {
+    m_highlightLayer=layer;
+    m_highlightPath=path;
+    update();
 }
 
 void BoardCanvas::setConnection(qsizetype first, qsizetype second) {
@@ -595,6 +603,16 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             painter.setOpacity(1);
         }
         painter.restore();
+        if (m_highlightPath.size()>=2 && layerVisible(m_highlightLayer)) {
+            QPolygonF path;
+            for (const auto& point : std::as_const(m_highlightPath)) path.append(boardToScreen(point));
+            painter.save();
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(m_colors.value(16),3));
+            painter.drawPolyline(path);
+            painter.drawEllipse(path.first(),6,6);
+            painter.restore();
+        }
         if (m_trackPlacementMode && m_trackStart) {
             painter.setPen(QPen(QColor(255,218,90),2)); painter.setBrush(Qt::NoBrush);
             painter.drawEllipse(boardToScreen(*m_trackStart),5,5);

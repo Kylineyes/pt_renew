@@ -394,6 +394,80 @@ private slots:
         QVERIFY(!plan("FT\n500 500 500 1000 12 1\n",Pass::Loops).preview());
         QVERIFY(!s.dirty() && !s.canUndo());
     }
+    void reviewBoardStubs() {
+        constexpr auto pass=pt::FinishPass::Stubs;
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0}};
+        const auto base=board.encode();
+        const auto parts=base.mid(base.indexOf("COMP"),base.indexOf("ENDPCB")-base.indexOf("COMP"));
+        const QByteArray edge="PCB FILE 4\nFT\n-100 -100 3000 -100 8 11 0\nFT\n3000 -100 3000 2000 8 11 0\n"
+            "FT\n3000 2000 -100 2000 8 11 0\nFT\n-100 2000 -100 -100 8 11 0\n";
+        const QByteArray main="FT\n500 500 500 1000 12 1\nFT\n500 1000 500 1500 12 1\n";
+        const QByteArray test=" FT \r\n+0200\t1000  500 1000 012 1\r\n",other="FT\n800 500 800 1500 12 6\n";
+        const QByteArray first="FT\n500 1000 1100 1000 12 1\n",end="FT\r\n1100 1200 1100 1000 12 1\r\n";
+        const QByteArray silk="FT\n100 1800 400 1800 8 7\n",tail="ENDPCB\n\x1a",added="FS\r\n200 1600 80 0 6 7\r\nTP1\r\n";
+        const auto input=edge+silk+end+parts+test+main+other+first+tail;
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(input).document);
+        QVERIFY(s.addArtwork(s.revision(),pt::BoardText{{200,1600},80,0,6,7,false,"TP1"}));
+        s.markSaved();
+        const pt::BoardAutomation source(s,net);
+        const auto list=source.cleanup(0,pass);
+        QVERIFY2(list.stubChoices().size()==2,qPrintable(list.report()));
+        QVERIFY(!list.preview() && !list.apply(s,net));
+        QCOMPARE(list.stubChoices().at(0).path,QPolygonF({{200,1000},{500,1000}}));
+        QCOMPARE(list.stubChoices().at(1).path,QPolygonF({{1100,1200},{1100,1000},{500,1000}}));
+        const QPoint tip(1100,1200);
+        for (const auto p : {QPoint(500,500),QPoint(500,1000),QPoint(1100,1000),QPoint(1101,1200),QPoint(1000001,0)})
+            QVERIFY(!source.cleanup(0,pass,{},p).preview());
+        QVERIFY(!source.cleanup(1,pass,{},tip).preview());
+        QVERIFY(!source.cleanup(-1,pass,{},tip).preview());
+        QVERIFY(!source.cleanup(0,pt::FinishPass::Loops,{},tip).preview());
+        pt::SpacingRules strict;
+        strict.gaps[5]=221;
+        const auto denied=list.cleanup(0,pass,strict,tip);
+        QVERIFY(!denied.preview() && denied.stubChoices().isEmpty() && denied.report().contains("异网净距"));
+        const auto plan=list.cleanup(0,pass,{},tip);
+        QVERIFY2(plan.preview(),qPrintable(plan.report()));
+        QCOMPARE(plan.preview()->sourceBytes,edge+silk+parts+test+main+other+added+tail);
+        QVERIFY(plan.report().contains("800.0 mil") && plan.report().contains("(1100, 1200)"));
+        QVERIFY(!s.dirty() && !plan.apply(s,{}) && plan.apply(s,net));
+        const auto next=pt::BoardAutomation(s,net).cleanup(0,pass);
+        QCOMPARE(next.stubChoices().size(),1);
+        QCOMPARE(next.stubChoices().first().path,list.stubChoices().first().path);
+        QVERIFY(!next.cleanup(0,pass,{},tip).preview());
+        QVERIFY(s.undo() && !s.dirty() && !plan.apply(s,net));
+        QTemporaryDir dir;
+        const auto kept=edge+silk+end+parts+test+main+other+first+added+tail;
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("undo.pcb"),s,s.revision(),net.get()).bytes,kept);
+        QVERIFY(s.redo());
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("cut.pcb"),s,s.revision(),net.get()).bytes,plan.preview()->sourceBytes);
+        QCOMPARE(s.original()->sourceBytes,input);
+    }
+    void protectedStubEndpoints() {
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0}};
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        const auto base=board.encode();
+        const QByteArray trunk="FT\n500 500 500 1000 12 1\nFT\n500 1000 500 1500 12 1\n";
+        const QByteArray branch="FT\n500 1000 200 1000 12 1\n";
+        const QList<QByteArray> lines={trunk, trunk+"FT\n500 900 200 900 12 1\n",trunk+"FT\n500 1000 500 800 12 1\n",
+            trunk+branch+"FV\n200 1000 60 20\n",trunk+"FT\n500 1000 200 1000 12 1 0\n",trunk+"FT\n500 1000 200 1000 14 1\n",
+            trunk+"FT\n500 1000 489 1000 12 1\n",trunk+"FT\n500 500 470 500 12 1\n",branch+"FT\n500 500 500 1000 12 1\n"};
+        for (const auto& tracks : lines) {
+            auto data=base;
+            data.insert(data.indexOf("ENDPCB"),tracks);
+            pt::BoardEditSession s;
+            s.reset(pt::LegacyPcbReader::parse(data).document);
+            QVERIFY(s.document());
+            const pt::BoardAutomation source(s,net);
+            const auto choices=source.cleanup(0,pt::FinishPass::Stubs);
+            QVERIFY2(choices.stubChoices().isEmpty() && !choices.preview(),tracks.constData());
+            QVERIFY(!source.cleanup(0,pt::FinishPass::Stubs,{},QPoint(200,1000)).apply(s,net));
+            QVERIFY(!s.dirty() && !s.canUndo());
+        }
+    }
     void cleanupOneInlineVia() {
         constexpr auto pass=pt::FinishPass::MinimizeVias;
         pt::StudioDocument board;

@@ -92,9 +92,16 @@ QString BoardAutomation::project(BoardBorder& frame,StudioSession& studio) const
     return {};
 }
 
-BoardAutomation BoardAutomation::movePart(qsizetype index,QPoint target,int turns) const {
-    BoardAutomation result=*this;
+BoardAutomation BoardAutomation::newPlan() const {
+    auto result=*this;
     result.m_preview.reset();
+    result.m_stubs.clear();
+    result.m_report.clear();
+    return result;
+}
+
+BoardAutomation BoardAutomation::movePart(qsizetype index,QPoint target,int turns) const {
+    auto result=newPlan();
     const auto fail=[&](const QString& reason) { result.m_preview.reset(); result.m_report=reason; return result; };
     BoardBorder frame;
     StudioSession studio;
@@ -136,8 +143,7 @@ BoardAutomation BoardAutomation::movePart(qsizetype index,QPoint target,int turn
 }
 
 BoardAutomation BoardAutomation::place(const QSet<QString>& locked,int grid,int gap) const {
-    auto result=*this;
-    result.m_preview.reset();
+    auto result=newPlan();
     const auto fail=[&](const QString& reason) { result.m_report=reason; return result; };
     BoardBorder frame;
     StudioSession studio;
@@ -170,8 +176,7 @@ BoardAutomation BoardAutomation::place(const QSet<QString>& locked,int grid,int 
 }
 
 BoardAutomation BoardAutomation::verifyPlacement(const BoardDocument& candidate,const QList<int>& rotation,int* separated) const {
-    auto result=*this;
-    result.m_preview.reset();
+    auto result=newPlan();
     const auto fail=[&](const QString& reason) { result.m_report=reason; return result; };
     const auto output=LegacyPcbWriter::prepareComponentState(*m_base,candidate,rotation);
     if (!output.succeeded()) return fail(output.error);
@@ -187,8 +192,7 @@ BoardAutomation BoardAutomation::verifyPlacement(const BoardDocument& candidate,
 }
 
 BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int width,qsizetype net,const BoardRoutingRules& rules) const {
-    auto result=*this;
-    result.m_preview.reset();
+    auto result=newPlan();
     const auto fail=[&](const QString& why) { result.m_report=why; return result; };
     BoardBorder frame;
     StudioSession studio;
@@ -237,16 +241,18 @@ BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int w
     return result;
 }
 
-BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing) const {
-    auto result=*this;
-    result.m_preview.reset();
+BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing,std::optional<QPoint> stubTip) const {
+    auto result=newPlan();
     const auto fail=[&](const QString& why) { result.m_report=why; return result; };
+    const bool stub=pass==FinishPass::Stubs;
+    if (stubTip && (!stub || stubTip->x() < -1000000 || stubTip->x()>1000000 || stubTip->y() < -1000000 || stubTip->y()>1000000))
+        return fail(QStringLiteral("所选支路端点无效。"));
     BoardBorder frame;
     StudioSession studio;
     if (const auto reason=project(frame,studio); !reason.isEmpty()) return fail(reason);
     const bool single=pass==FinishPass::MinimizeVias;
     const bool pair=pass==FinishPass::TwoVias;
-    if (net<0 || net>=m_network->nets.size() || (!single && !pair && pass!=FinishPass::Loops))
+    if (net<0 || net>=m_network->nets.size() || (!stub && !single && !pair && pass!=FinishPass::Loops))
         return fail(QStringLiteral("请指定一个网络和受支持的整理方式。"));
     for (const int gap : spacing.gaps) if (gap<10 || gap>500) return fail(QStringLiteral("六类间距须在 10–500 mil 范围内。"));
     CopperAnalysis analysis;
@@ -254,11 +260,25 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     if (!owners.error.isEmpty()) return fail(owners.error);
     if (analysis.nets.at(net).state!=CopperNetState::Connected || analysis.nets.at(net).padCount<2)
         return fail(QStringLiteral("布后整理需要至少两个已明确接通的引脚。"));
-    const auto plan=single ? removeInlineVia(studio,*m_network,net)
-                   : pair ? removeViaPair(studio,*m_network,net,spacing)
-                          : pruneSimpleRoutes(studio,*m_network,net,RoutePruneMode::Loops);
-    if (!plan.preview) return fail(plan.error);
-    if (plan.rows.isEmpty() || (single && plan.rows.size()!=1) || (pair && plan.rows.size()!=3)
+    const auto mode=stub ? RoutePruneMode::SingleStub : RoutePruneMode::Loops;
+    auto tip=stubTip;
+    if (tip) *tip-=frame.origin;
+    auto plan=single ? removeInlineVia(studio,*m_network,net)
+              : pair ? removeViaPair(studio,*m_network,net,spacing)
+                     : pruneSimpleRoutes(studio,*m_network,net,mode,tip);
+    if (!plan.error.isEmpty()) return fail(plan.error);
+    if (stub) {
+        for (auto& branch : plan.stubs) branch.path.translate(frame.origin);
+        if (!stubTip) {
+            result.m_stubs=plan.stubs;
+            result.m_report=QStringLiteral("网络 %1：找到 %2 条悬空支路。请选择一条核对，圆圈标记悬空端。\n尚未剪除。测试点、天线、调长或预留引线请保留。")
+                .arg(m_network->nets.at(net).name,QString::number(plan.stubs.size()));
+            return result;
+        }
+        if (plan.stubs.size()!=1 || plan.stubs.first().path.size()!=plan.rows.size()+1
+            || plan.stubs.first().path.first()!=*stubTip) return fail(QStringLiteral("支路与所选端点不符。"));
+    }
+    if (!plan.preview || plan.rows.isEmpty() || (single && plan.rows.size()!=1) || (pair && plan.rows.size()!=3)
         || plan.replacements.size()!=(pair ? 1 : 0))
         return fail(QStringLiteral("整理候选范围不符。"));
 
@@ -331,7 +351,8 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     const auto drc=checkDesign(candidate,m_network.get(),checks);
     if (drc.unresolved || drc.violations!=drc.separatedNets)
         return fail(QStringLiteral("整理候选有违规或未判定项，未修改。\n")+drc.text());
-    const auto change=single ? details.takeFirst()+QStringLiteral("，不改走线")
+    const auto change=stub ? QStringLiteral("剪除一条支路，")+plan.stubs.first().description()
+                  : single ? details.takeFirst()+QStringLiteral("，不改走线")
                     : pair ? QStringLiteral("移除 2 孔，孔间段改到第 %1 层").arg(newLayer)
                            : QStringLiteral("清除回路，移除 %1 段（%2 mil）").arg(erase.size()).arg(plan.removedMil,0,'f',1);
     result.m_report=QStringLiteral("仅整理 %1：%2。\n全部引脚连接不变，仍分离 %3 网。请核实并联、调长、测试或散热用途。")
@@ -343,8 +364,7 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
 
 BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int width,qsizetype net,
                                        const QList<qsizetype>& connection,const BoardRoutingRules& rules) const {
-    auto result=*this;
-    result.m_preview.reset();
+    auto result=newPlan();
     const auto fail=[&](const QString& reason) { result.m_report=reason; return result; };
     BoardBorder frame;
     StudioSession studio;

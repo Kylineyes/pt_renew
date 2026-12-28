@@ -316,6 +316,46 @@ private slots:
         QVERIFY(!pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Stubs).preview);
     }
 
+    void reviewSingleStub() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        pt::Netlist net;
+        net.nets.append({"SIG",{{"R1-1"},{"R2-1"}}});
+        QVERIFY(s.addTrack({500,500},{500,1000},12,1));
+        QVERIFY(s.addTrack({500,1000},{500,1500},12,1));
+        QVERIFY(s.addTrack({500,1000},{1100,1000},12,1));
+        QVERIFY(s.addTrack({1100,1000},{1100,1200},12,1));
+        QVERIFY(s.addTrack({1300,1000},{1100,1000},12,1));
+        QVERIFY(s.addTrack({1300,1000},{1300,700},12,1));
+        QVERIFY(s.addTrack({200,500},{500,500},12,1));
+        const auto before=s.document().encode();
+        constexpr auto mode=pt::RoutePruneMode::SingleStub;
+        const auto list=pt::pruneSimpleRoutes(s,net,0,mode);
+        QVERIFY2(list.error.isEmpty(),qPrintable(list.error));
+        QVERIFY(!list.preview && list.rows.isEmpty());
+        QCOMPARE(list.stubs.size(),3);
+        QCOMPARE(list.stubs.at(0).path,QPolygonF({{200,500},{500,500}}));
+        QCOMPARE(list.stubs.at(1).path,QPolygonF({{1100,1200},{1100,1000}}));
+        QCOMPARE(list.stubs.at(2).path,QPolygonF({{1300,700},{1300,1000},{1100,1000}}));
+        QCOMPARE(list.stubs.at(2).length,500.0);
+        for (auto p : {QPoint(500,500),QPoint(1100,1000),QPoint(1300,1000),QPoint(1300,701)})
+            QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,p).preview);
+        const auto one=pt::pruneSimpleRoutes(s,net,0,mode,QPoint(1300,700));
+        QVERIFY2(one.preview,qPrintable(one.error));
+        QCOMPARE(one.rows,QList<qsizetype>({4,5}));
+        QCOMPARE(one.removedMil,500.0);
+        QCOMPARE(one.stubs.size(),1);
+        QCOMPARE(s.document().encode(),before);
+        QVERIFY(s.editBlock(one.rows,s.revision(),pt::BlockAction::Remove,{},1));
+        QCOMPARE(s.document().encode(),one.preview->sourceBytes);
+        const auto next=pt::pruneSimpleRoutes(s,net,0,mode);
+        QCOMPARE(next.stubs.size(),2);
+        QCOMPARE(next.stubs.last().path,QPolygonF({{1100,1200},{1100,1000},{500,1000}}));
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),before);
+    }
+
     void pruneEndpointLoop() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));
