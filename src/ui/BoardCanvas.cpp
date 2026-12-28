@@ -99,6 +99,7 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     m_document = std::move(document);
     m_preview = preview;
     m_highlightPath.clear();
+    m_highlightSegments.clear();
     m_netPads.clear();
     m_connection=false;
     m_panning=false;
@@ -129,6 +130,14 @@ void BoardCanvas::setHighlightedPath(int layer, const QPolygonF& path, bool mark
     m_markHighlightEnd=markEnd;
     m_highlightLayer=layer;
     m_highlightPath=path;
+    m_highlightSegments.clear();
+    update();
+}
+
+void BoardCanvas::setHighlightedSegments(int layer, const QList<QLineF>& segments) {
+    m_highlightLayer=layer;
+    m_highlightPath.clear();
+    m_highlightSegments=segments;
     update();
 }
 
@@ -610,6 +619,13 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             painter.setOpacity(1);
         }
         painter.restore();
+        if (!m_highlightSegments.isEmpty() && layerVisible(m_highlightLayer)) {
+            painter.save();
+            painter.setPen(QPen(m_colors.value(16),3));
+            for (const auto& segment : std::as_const(m_highlightSegments))
+                painter.drawLine(boardToScreen(segment.p1()),boardToScreen(segment.p2()));
+            painter.restore();
+        }
         if (!m_highlightPath.isEmpty() && layerVisible(m_highlightLayer)) {
             QPolygonF path;
             for (const auto& point : std::as_const(m_highlightPath)) path.append(boardToScreen(point));

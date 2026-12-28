@@ -332,6 +332,25 @@ private slots:
         QVERIFY2(prune.preview(),qPrintable(prune.report()));
         const auto kept=start+last+silk+mid+parts+leg+first+direct+added+tail;
         QCOMPARE(prune.preview()->sourceBytes,kept);
+        const auto& lines=prune.loopLines();
+        QCOMPARE(lines.size(),3);
+        const auto firstRow=input.left(input.indexOf(loop)).count('\n')+1;
+        const QList<QLineF> expected{{500,500,200,500},{200,500,200,1500},{200,1500,500,1500}};
+        for (int i=0;i<3;++i) {
+            const auto& item=lines.at(i);
+            QCOMPARE(item.line,firstRow+2*i);
+            QCOMPARE(item.segment,expected.at(i));
+            QCOMPARE(item.layer,1);
+            QCOMPARE(item.width,12);
+            QCOMPARE(item.breaksLoop,i==1);
+            QVERIFY(prune.report().contains(item.description()));
+        }
+        QVERIFY(prune.report().contains("断环 1 段") && prune.report().contains("断环后悬空 2 段"));
+        pt::SpacingRules strict;
+        strict.gaps[5]=221;
+        const auto blocked=prune.cleanup(0,Pass::Loops,strict);
+        QVERIFY(!blocked.preview() && blocked.loopLines().isEmpty() && !blocked.apply(s,net));
+        QVERIFY(prune.cleanup(1,Pass::TwoVias).loopLines().isEmpty());
         QVERIFY(!s.dirty() && !prune.apply(s,{}) && prune.apply(s,net) && !stale.apply(s,net));
         QVERIFY(!pt::BoardAutomation(s,net).cleanup(0,Pass::Loops).preview());
         const auto current=pt::BoardAutomation(s,net).cleanup(1,Pass::TwoVias);

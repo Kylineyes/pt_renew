@@ -3,6 +3,7 @@
 #include "application/StudioBoard.h"
 #include "geometry/StudioClearance.h"
 #include "geometry/CopperConnectivity.h"
+#include <QSet>
 #include <optional>
 
 namespace pt {
@@ -84,6 +85,7 @@ struct ViaPair {
 struct RoutePrunePlan {
     QString error;
     QList<qsizetype> rows;
+    QSet<qsizetype> loopBreaks;
     double removedMil = 0;
     QList<StudioItem> replacements;
     std::shared_ptr<const BoardDocument> preview;

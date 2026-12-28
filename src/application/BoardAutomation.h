@@ -1,6 +1,7 @@
 #pragma once
 #include "application/BoardEditSession.h"
 #include "geometry/StudioRouter.h"
+#include <QLineF>
 #include <QSet>
 
 namespace pt {
@@ -10,6 +11,13 @@ struct BoardRoutingRules {
     SpacingRules spacing;
     bool useExisting=true;
     int diameter=50,drill=20;
+};
+struct BoardLoopLine {
+    qsizetype line;
+    QLineF segment;
+    int layer, width;
+    bool breaksLoop;
+    QString description() const;
 };
 struct BoardViaEnd {
     qsizetype index=-1, line=0;
@@ -41,6 +49,7 @@ public:
     BoardAutomation reroute(const QList<int>& layers,int grid,int width,qsizetype net,const BoardRoutingRules& rules={}) const;
     BoardAutomation cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing={},
                             std::optional<RouteStubEnd> stubTip={},std::optional<BoardViaChoice> via={}) const;
+    const QList<BoardLoopLine>& loopLines() const { return m_loopLines; }
     const QList<BoardViaChoice>& viaChoices() const { return m_vias; }
     const QList<RouteStub>& stubChoices() const { return m_stubs; }
     const QList<RouteStub>& protectedStubs() const { return m_protectedStubs; }
@@ -53,6 +62,7 @@ private:
     BoardAutomation newPlan() const;
     QList<RouteStub> m_stubs,m_protectedStubs;
     QList<BoardViaChoice> m_vias;
+    QList<BoardLoopLine> m_loopLines;
     BoardAutomation verifyPlacement(const BoardDocument& candidate,const QList<int>& rotation,int* separated=nullptr) const;
     QString project(struct BoardBorder& frame,class StudioSession& studio) const;
     std::shared_ptr<const BoardDocument> m_opening,m_base,m_preview;

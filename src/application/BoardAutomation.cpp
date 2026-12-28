@@ -100,6 +100,7 @@ BoardAutomation BoardAutomation::newPlan() const {
     result.m_stubs.clear();
     result.m_protectedStubs.clear();
     result.m_vias.clear();
+    result.m_loopLines.clear();
     result.m_report.clear();
     return result;
 }
@@ -243,6 +244,13 @@ BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int w
         .arg(rows.size()-removal.removedVias).arg(removal.removedVias)+next.report();
     result.m_preview=next.preview();
     return result;
+}
+
+QString BoardLoopLine::description() const {
+    return QStringLiteral("第 %1 行：%2，第 %3 层 (%4, %5) → (%6, %7)，线宽 %8 mil，长 %9 mil")
+        .arg(line).arg(breaksLoop ? QStringLiteral("断环") : QStringLiteral("断环后悬空"))
+        .arg(layer).arg(segment.x1()).arg(segment.y1()).arg(segment.x2()).arg(segment.y2())
+        .arg(width).arg(segment.length(),0,'f',1);
 }
 
 bool BoardViaEnd::operator==(const BoardViaEnd& other) const {
@@ -396,6 +404,7 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     QMap<qsizetype,QByteArray> erase;
     QSet<qsizetype> layerLines;
     const int newLayer=pair ? via->bridge->targetLayer : 0;
+    QList<BoardLoopLine> loopLines;
     QStringList details;
     for (const auto row : plan.rows) {
         if (row<0 || row>=tracks.size()+doc.holes.size()) return fail(QStringLiteral("整理行号越界。"));
@@ -420,7 +429,10 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
             layerLines.insert(t.source.line);
         } else {
             erase.insert(t.source.line,"FT");
-            details<<QStringLiteral("第 %1 行：移除第 %2 层线 (%3, %4) → (%5, %6)")
+            if (pass==FinishPass::Loops) {
+                loopLines.append({t.source.line,QLineF(t.start,t.end),t.layer,t.width,plan.loopBreaks.contains(row)});
+                details<<loopLines.last().description();
+            } else details<<QStringLiteral("第 %1 行：移除第 %2 层线 (%3, %4) → (%5, %6)")
                 .arg(t.source.line).arg(t.layer).arg(t.start.x()).arg(t.start.y()).arg(t.end.x()).arg(t.end.y());
         }
     }
@@ -448,10 +460,18 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     const auto drc=checkDesign(candidate,m_network.get(),checks);
     if (drc.unresolved || drc.violations!=drc.separatedNets)
         return fail(QStringLiteral("整理候选有违规或未判定项，未修改。\n")+drc.text());
+    if (pass==FinishPass::Loops) {
+        const auto breaks=std::count_if(loopLines.cbegin(),loopLines.cend(),[](const auto& line){ return line.breaksLoop; });
+        if (!breaks || breaks!=plan.loopBreaks.size() || loopLines.size()!=erase.size())
+            return fail(QStringLiteral("去环明细与待删除记录不符。"));
+        result.m_loopLines=loopLines;
+    }
     const auto change=stub ? QStringLiteral("剪除一条支路，")+plan.stubs.first().description()
                   : single ? via->description()+QStringLiteral("，仅移除此孔，不改走线")
                     : pair ? via->description()
-                           : QStringLiteral("清除回路，移除 %1 段（%2 mil）").arg(erase.size()).arg(plan.removedMil,0,'f',1);
+                           : QStringLiteral("清除回路，移除 %1 段（%2 mil），第 %3 层，线宽 %4 mil。断环 %5 段，断环后悬空 %6 段")
+                                 .arg(erase.size()).arg(plan.removedMil,0,'f',1).arg(loopLines.first().layer).arg(loopLines.first().width)
+                                 .arg(plan.loopBreaks.size()).arg(erase.size()-plan.loopBreaks.size());
     result.m_report=QStringLiteral("仅整理 %1：%2。\n全部引脚连接不变，仍分离 %3 网。请核实并联、调长、测试或散热用途。")
         .arg(m_network->nets.at(net).name,change,QString::number(drc.separatedNets));
     if (!details.isEmpty()) result.m_report+='\n'+details.join('\n');

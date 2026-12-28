@@ -5,6 +5,7 @@
 #include "domain/Measurement.h"
 #include "ui/BoardRenderer.h"
 #include <QImage>
+#include <QLineF>
 #include <QPointF>
 #include <QPolygonF>
 #include <QSet>
@@ -36,6 +37,7 @@ public:
     void setNetPads(const QList<qsizetype>& pads);
     void setConnection(qsizetype first, qsizetype second);
     void setHighlightedPath(int layer, const QPolygonF& path, bool markEnd = false);
+    void setHighlightedSegments(int layer, const QList<QLineF>& segments);
     bool hasConnection() const { return m_connection; }
     const QList<qsizetype>& netPads() const { return m_netPads; }
     bool focusPrimitive(PrimitiveId id);
@@ -161,6 +163,7 @@ private:
     std::optional<PrimitiveId> m_startAnchor;
     QList<qsizetype> m_netPads;
     QPolygonF m_highlightPath;
+    QList<QLineF> m_highlightSegments;
     int m_highlightLayer=0;
     bool m_markHighlightEnd=false;
     bool m_connection=false;

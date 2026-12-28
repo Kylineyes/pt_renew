@@ -422,6 +422,8 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
         if (!tip) return result;
         result.removedMil=result.stubs.first().length;
     } else {
+        if (mode==RoutePruneMode::Loops)
+            for (const auto& edge : edges) if (edge.remove) result.loopBreaks.insert(edge.row);
         bool changed;
         do {
             changed = false;

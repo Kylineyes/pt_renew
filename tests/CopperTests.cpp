@@ -630,6 +630,7 @@ private slots:
         QVERIFY2(result.preview,qPrintable(result.error));
         QCOMPARE(result.removedMil,1600.0);
         QCOMPARE(result.rows,QList<qsizetype>({1,2,3}));
+        QCOMPARE(result.loopBreaks,QSet<qsizetype>{2});
         QVERIFY(s.editBlock(result.rows,s.revision(),pt::BlockAction::Remove,{},1));
         QCOMPARE(s.document().encode(),result.preview->sourceBytes);
         QVERIFY(s.undo());
