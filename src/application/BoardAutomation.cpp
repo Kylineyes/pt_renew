@@ -180,7 +180,8 @@ BoardAutomation BoardAutomation::verifyPlacement(const BoardDocument& candidate,
     return result;
 }
 
-BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int width,qsizetype net) const {
+BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int width,qsizetype net,
+                                       const QList<qsizetype>& connection) const {
     auto result=*this;
     result.m_preview.reset();
     const auto fail=[&](const QString& reason) { result.m_report=reason; return result; };
@@ -189,6 +190,22 @@ BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int wid
     if (const auto reason=project(frame,studio); !reason.isEmpty()) return fail(reason);
     if (net < -1 || net>=m_network->nets.size()) return fail(QStringLiteral("布线范围已失效。"));
     RouterOptions options;
+    if (!connection.isEmpty()) {
+        if (connection.size()!=2 || net!=-1) return fail(QStringLiteral("单连接范围须指定两个引脚，不能同时选择整网。"));
+        const auto board=studio.snapshot();
+        if (!board) return fail(QStringLiteral("无法重建待布连接。"));
+        const auto wires=planAirwires(*board,*m_network);
+        if (!wires.error.isEmpty() || wires.skipped) return fail(QStringLiteral("存在无法核实的待布连接。"));
+        for (qsizetype i=0;i<wires.edges.size();++i) {
+            const auto& edge=wires.edges.at(i);
+            if ((edge.a==connection.first() && edge.b==connection.last()) || (edge.b==connection.first() && edge.a==connection.last())) {
+                options.wire=i;
+                net=edge.net;
+                break;
+            }
+        }
+        if (options.wire<0) return fail(QStringLiteral("高亮的两个引脚已不是当前待布连接，请重新选择。"));
+    }
     options.net=net;
     options.layers=layers;
     options.width=width;
@@ -241,14 +258,20 @@ BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int wid
         const auto after=copperOwnership(*read.document,*m_network);
         if (!before.error.isEmpty() || !after.error.isEmpty()) return fail(QStringLiteral("无法核对分网布线的铜组归属。"));
         QMap<qsizetype,qsizetype> forward,reverse;
+        const auto left=connection.isEmpty() ? -1 : before.padGroups.value(connection.first(),-1);
+        const auto right=connection.isEmpty() ? -1 : before.padGroups.value(connection.last(),-1);
+        if (!connection.isEmpty() && (left<0 || right<0 || left==right || plan.connections!=1))
+            return fail(QStringLiteral("所选连接已失效或已接通。"));
+        QSet<qsizetype> groups;
         qsizetype target=-1;
         for (qsizetype i=0;i<m_base->pads.size();++i) {
             const PrimitiveId pin{PrimitiveKind::Pad,i};
             const auto a=before.padGroups.value(i,-1),b=after.padGroups.value(i,-1);
             if (a<0 || b<0 || before.owner(pin)<0 || before.owner(pin)!=after.owner(pin))
                 return fail(QStringLiteral("分网布线后引脚归属不一致。"));
-            if (after.owner(pin)==net) {
-                if (target>=0 && target!=b) return fail(QStringLiteral("目标网络仍未全部连通。"));
+            if (after.owner(pin)==net) groups.insert(b);
+            if (after.owner(pin)==net && (connection.isEmpty() || a==left || a==right)) {
+                if (target>=0 && target!=b) return fail(QStringLiteral("目标连接仍未接通。"));
                 target=b;
             } else {
                 // 重读可能更换组号；双向映射同时排除未选网络被合并或拆分。
@@ -256,12 +279,20 @@ BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int wid
                 forward.insert(a,b); reverse.insert(b,a);
             }
         }
-        if (target<0) return fail(QStringLiteral("未找到目标网络的引脚。"));
+        if (target<0 || reverse.contains(target)) return fail(QStringLiteral("目标铜组未找到，或接入了未选引脚组。"));
         for (auto i=m_base->tracks.size();i<read.document->tracks.size();++i)
             if (after.owner({PrimitiveKind::Track,i})!=net) return fail(QStringLiteral("新增走线未归入目标网络。"));
         for (auto i=m_base->vias.size();i<read.document->vias.size();++i)
             if (after.owner({PrimitiveKind::Via,i})!=net) return fail(QStringLiteral("新增过孔未归入目标网络。"));
-        summary=QStringLiteral("仅布 %1；其他网络连接不变。全板剩余 %2 网未连通。\n").arg(m_network->nets.at(net).name).arg(drc.separatedNets);
+        if (!connection.isEmpty()) {
+            const auto pinName=[&](qsizetype i) {
+                const auto& p=m_base->pads.at(i);
+                return m_base->components.at(p.source.component).designator+'-'+p.name;
+            };
+            summary=QStringLiteral("仅布 %1：%2 ↔ %3。本网络剩余 %4 条待布连接；全板剩余 %5 网未连通。\n")
+                .arg(m_network->nets.at(net).name,pinName(connection.first()),pinName(connection.last()))
+                .arg(groups.size()-1).arg(drc.separatedNets);
+        } else summary=QStringLiteral("仅布 %1；其他网络连接不变。全板剩余 %2 网未连通。\n").arg(m_network->nets.at(net).name).arg(drc.separatedNets);
     }
     result.m_report=summary+QStringLiteral("已连接 %1 条，新增 %2 段、%3 孔。除上述分离外，默认 DRC 无其他违规或未判定项，不作生产放行。\n")
         .arg(plan.connections).arg(plan.tracks.size()).arg(plan.vias.size())+plan.passReport.join('\n');
