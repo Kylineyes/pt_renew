@@ -1010,7 +1010,12 @@ private slots:
         QVERIFY(session.changeFreePad(a,rev,{100,334},100,100));
         QVERIFY(!session.changeFreePad(b,rev,{900,400},50,60));
         QVERIFY(session.changeFreePad(b,session.revision(),{900,400},50,60));
-        QVERIFY(!session.silkEditable({pt::PrimitiveKind::Text,0},session.revision()));
+        const pt::PrimitiveId label{pt::PrimitiveKind::Text,0};
+        QVERIFY(session.silkEditable(label,session.revision()));
+        auto text=session.document()->texts.first(); text.value="AFTER PAD";
+        QVERIFY(session.changeSilkText(label,session.revision(),text));
+        QVERIFY(session.undo() && !session.hasRecordEdits());
+        QCOMPARE(session.document()->texts.first().source.byteOffset,parsed.document->texts.first().source.byteOffset);
         QVERIFY(!session.deleteTrack({pt::PrimitiveKind::Track,0},session.revision()));
         QVERIFY(!pt::LegacyPcbWriter::prepare(*session.original(),*session.document()).succeeded());
         QTemporaryDir dir;

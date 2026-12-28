@@ -58,6 +58,39 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void mixedPropertyAndRecordHistory() {
+        const QByteArray head="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1000 8 11\n"
+            "FT\n2000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\n";
+        const QByteArray tail="ENDPCB\r\n\x1a",first="FS\n100 300 80 0 6 7\nA\n";
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(head+first+tail).document);
+        const pt::PrimitiveId textId{pt::PrimitiveKind::Text,0},line{pt::PrimitiveKind::Track,4};
+        auto text=s.document()->texts.first(); text.value="LONG";
+        QVERIFY(s.changeSilkText(textId,s.revision(),text));
+        s.markSaved();
+        QVERIFY(s.addBoardTrack(s.revision(),{300,500},{1400,500},1,12));
+        QVERIFY(s.changeTrackWidth(line,s.revision(),20));
+        text=s.document()->texts.first(); text.value="B";
+        QVERIFY(s.changeSilkText(textId,s.revision(),text));
+        QVERIFY(s.removeArtwork(s.revision(),textId));
+        QVERIFY(s.changeTrackWidth(line,s.revision(),18));
+        QTemporaryDir dir;
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("edited.pcb"),s,s.revision()).bytes,
+                 head+"FT\r\n300 500 1400 500 18 1\r\n"+tail);
+        QVERIFY(s.addLand(s.revision(),pt::Pad{{600,800},50,50,1,20,0,13,{}},true));
+        QVERIFY(s.changeFreeVia({pt::PrimitiveKind::Via,0},s.revision(),{700,800},60,20));
+        for (int i=0;i<7;++i) QVERIFY(s.undo());
+        QVERIFY(!s.dirty() && s.hasSilkEdits() && !s.hasRecordEdits());
+        QCOMPARE(s.document()->texts.first().value,QStringLiteral("LONG"));
+        QVERIFY(s.undo() && !s.canUndo());
+        for (int i=0;i<8;++i) QVERIFY(s.redo());
+        QCOMPARE(s.document()->vias.first().center,QPointF(700,800));
+        QVERIFY(s.undo());
+        QVERIFY(!s.changeFreeVia({pt::PrimitiveKind::Via,0},s.revision(),{700,500},60,20));
+        QVERIFY(s.canRedo());
+        QVERIFY(s.removeLand(s.revision(),{pt::PrimitiveKind::Via,0}));
+        QVERIFY(!s.canRedo());
+    }
     void guardedMainCopy() {
         QTemporaryDir dir;
         const auto source=dir.filePath("source.pcb"),out=dir.filePath("out.pcb");

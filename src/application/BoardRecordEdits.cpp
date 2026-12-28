@@ -29,7 +29,58 @@ QString digest(const QByteArray& bytes) {
 bool BoardEditSession::canEditRecords(quint64 revision) const {
     return m_current && m_original && m_revision==revision && m_current->workingRevision==revision && m_identitiesValid
         && !m_original->workingRevision && m_original->sourceContext.isEmpty() && !m_original->embeddedNetlist
-        && !m_original->sourceBytes.isEmpty() && m_original->sourceBytes.size()<=recordLimit && m_recordEdits==m_history.position();
+        && !m_original->sourceBytes.isEmpty() && m_original->sourceBytes.size()<=recordLimit
+        && m_recordEdits+m_silkEdits+m_widthEdits+m_viaEdits+m_padEdits==m_history.position();
+}
+
+QByteArray BoardEditSession::recordInput() const {
+    if (!canEditRecords(m_revision)) return {};
+    if (hasRecordEdits()) return m_recordBytes;
+    if (!m_history.position()) return LegacyPcbWriter::prepare(*m_original,*m_current).succeeded() ? m_original->sourceBytes : QByteArray{};
+    const auto fields=LegacyPcbWriter::prepareProperties(*this,m_revision);
+    return fields.succeeded() && fields.bytes.size()<=recordLimit ? fields.bytes : QByteArray{};
+}
+
+bool BoardEditSession::recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error) {
+    if (before.isEmpty() || after.isEmpty() || before==after || after.size()>recordLimit) {
+        if (error) *error=QStringLiteral("图元候选无变化或超过 2 MiB。");
+        return false;
+    }
+    qsizetype first=0,last=0;
+    const auto length=qMin(before.size(),after.size());
+    while (first<length && before.at(first)==after.at(first)) ++first;
+    while (last<length-first && before.at(before.size()-1-last)==after.at(after.size()-1-last)) ++last;
+    return record(RecordEdit{first,before.mid(first,before.size()-first-last),after.mid(first,after.size()-first-last),
+                             digest(before),digest(after),networkDigest},error);
+}
+
+bool BoardEditSession::recordProperty(HistoryEntry entry,QString* error) {
+    using Fields=LegacyPcbWriter::Fields;
+    const auto kind=std::holds_alternative<ViaEdit>(entry) ? Fields::Via : std::holds_alternative<PadEdit>(entry) ? Fields::Pad
+        : std::holds_alternative<WidthEdit>(entry) ? Fields::Width : Fields::Silk;
+    const auto count=kind==Fields::Via ? m_viaEdits : kind==Fields::Pad ? m_padEdits : kind==Fields::Width ? m_widthEdits : m_silkEdits;
+    // 单类修改始终相对原词编码，数值改回时可保留原有正号和前导零。
+    if (count==m_history.position()) return record(std::move(entry),error);
+    const auto input=LegacyPcbReader::parse(recordInput(),m_original->filePath);
+    if (!input.succeeded()) { if (error) *error=input.error; return false; }
+    auto candidate=*input.document;
+    const auto replace=[&](auto& items,const auto& step) {
+        auto& item=items[step.index];
+        const auto source=item.source;
+        item=step.after;
+        item.source=source;
+    };
+    if (const auto* width=std::get_if<WidthEdit>(&entry)) candidate.tracks[width->index].width=width->width;
+    else if (const auto* pad=std::get_if<PadEdit>(&entry)) replace(candidate.pads,*pad);
+    else if (const auto* via=std::get_if<ViaEdit>(&entry)) replace(candidate.vias,*via);
+    else if (const auto* text=std::get_if<SilkEdit>(&entry)) replace(candidate.texts,*text);
+    else if (const auto* arc=std::get_if<ArcEdit>(&entry)) replace(candidate.arcs,*arc);
+    else if (const auto* fill=std::get_if<FillEdit>(&entry)) replace(candidate.fills,*fill);
+    else return false;
+    const auto output=LegacyPcbWriter::prepareFields(*input.document,candidate,kind);
+    if (!output.succeeded()) { if (error) *error=output.error; return false; }
+    const auto net=hasRecordEdits() ? std::get<RecordEdit>(m_history.previous()).networkDigest : QString{};
+    return recordCandidate(input.document->sourceBytes,output.bytes,net,error);
 }
 
 namespace {
@@ -265,10 +316,8 @@ bool BoardEditSession::removeArtwork(quint64 revision,PrimitiveId id,QString* er
 
 bool BoardEditSession::spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error) {
     const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
-    if (!canEditRecords(revision)) return fail(QStringLiteral("增删限 2 MiB 以内、无 NETDEF 的独立历史。请检查板图和修订。"));
-    if (!hasRecordEdits() && !LegacyPcbWriter::prepare(*m_original,*m_current).succeeded())
-        return fail(QStringLiteral("原始板图与当前对象不符。"));
-    const auto& raw=hasRecordEdits() ? m_recordBytes : m_original->sourceBytes;
+    if (!canEditRecords(revision)) return fail(QStringLiteral("增删限 2 MiB 以内、无 NETDEF 的记录或属性历史。请检查板图和修订。"));
+    const auto raw=recordInput();
     const auto input=LegacyPcbReader::parseWithLayout(raw);
     if (!input.succeeded() || input.layout.insertion.kind!=LegacyPcbInsertionKind::BeforeEndPcb || input.layout.netdefCount)
         return fail(QStringLiteral("无法定位完整的板图记录。"));
@@ -301,7 +350,7 @@ bool BoardEditSession::replayRecord(const RecordEdit& edit,bool forward,QString*
     if (!canEditRecords(m_revision) || (!forward && !m_recordEdits)) return false;
     const auto& prior=forward ? edit.before : edit.after;
     const auto& next=forward ? edit.after : edit.before;
-    auto bytes=hasRecordEdits() ? m_recordBytes : m_original->sourceBytes;
+    auto bytes=recordInput();
     if (digest(bytes)!=(forward ? edit.beforeDigest : edit.afterDigest) || edit.offset<0 || edit.offset>bytes.size()
         || bytes.mid(edit.offset,prior.size())!=prior) return false;
     bytes.replace(edit.offset,prior.size(),next);
@@ -316,6 +365,20 @@ bool BoardEditSession::replayRecord(const RecordEdit& edit,bool forward,QString*
     document->sha256=m_original->sha256;
     document->byteSize=m_original->byteSize;
     document->recordCounts=m_original->recordCounts;
+    if (!forward && m_recordEdits==1 && m_history.position()>1) {
+        // 单类属性前缀以冻结输入为基准；变长数字会使重读后的字节偏移与历史中记录的原偏移不同。
+        const auto restore=[](auto& items,const auto& original) {
+            if (items.size()!=original.size()) return false;
+            for (qsizetype i=0;i<items.size();++i) {
+                if (items.at(i).source.line!=original.at(i).source.line) return false;
+                items[i].source=original.at(i).source;
+            }
+            return true;
+        };
+        if (!restore(document->tracks,m_original->tracks) || !restore(document->vias,m_original->vias)
+            || !restore(document->pads,m_original->pads) || !restore(document->texts,m_original->texts)
+            || !restore(document->arcs,m_original->arcs) || !restore(document->fills,m_original->fills)) return false;
+    }
     if (forward) ++m_recordEdits; else --m_recordEdits;
     m_recordBytes=m_recordEdits ? std::move(bytes) : QByteArray{};
     document->workingRevision=++m_revision;

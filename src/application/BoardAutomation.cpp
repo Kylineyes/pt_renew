@@ -12,8 +12,7 @@ BoardAutomation::BoardAutomation(const BoardEditSession& session,std::shared_ptr
     : m_opening(session.document()),m_network(std::move(network)) {
     if (!session.canEditRecords(session.revision()) || !m_network || !session.componentNetworkMatches(m_network.get())) return;
     m_digest=m_network->sha256;
-    if (session.hasRecordEdits()) m_base=LegacyPcbReader::parse(session.m_recordBytes,m_opening->filePath).document;
-    else if (LegacyPcbWriter::prepare(*session.original(),*m_opening).succeeded()) m_base=session.original();
+    m_base=LegacyPcbReader::parse(session.recordInput(),m_opening->filePath).document;
 }
 
 QString BoardAutomation::project(BoardBorder& frame,StudioSession& studio) const {
@@ -166,13 +165,6 @@ bool BoardAutomation::apply(BoardEditSession& session,const std::shared_ptr<cons
         if (error) *error=QStringLiteral("板图、网表或预览已失效。请重新计算。");
         return false;
     }
-    const auto& before=m_base->sourceBytes;
-    const auto& after=m_preview->sourceBytes;
-    qsizetype first=0,last=0;
-    const auto length=qMin(before.size(),after.size());
-    while (first<length && before.at(first)==after.at(first)) ++first;
-    while (last<length-first && before.at(before.size()-1-last)==after.at(after.size()-1-last)) ++last;
-    return session.record(BoardEditSession::RecordEdit{first,before.mid(first,before.size()-first-last),
-        after.mid(first,after.size()-first-last),m_base->sha256,m_preview->sha256,m_digest},error);
+    return session.recordCandidate(m_base->sourceBytes,m_preview->sourceBytes,m_digest,error);
 }
 }

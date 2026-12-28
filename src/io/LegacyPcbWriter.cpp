@@ -466,7 +466,7 @@ QString clearanceRestriction(const BoardDocument& board, const QList<qsizetype>&
     if (framed && !border.collect(board)) return QStringLiteral("需要单个完整的直线板框。");
     QList<QRectF> boxes;
     for (const auto& p : board.pads) {
-        if (p.planeFlags!=1 || (p.shape!=1 && p.shape!=2) || (!signalLayer(p.layer) && p.layer!=13)
+        if ((p.planeFlags!=1 && p.planeFlags!=0) || (p.shape!=1 && p.shape!=2) || (!signalLayer(p.layer) && p.layer!=13)
             || (p.layer==13)!=(p.drill>0) || p.drill>=qMin(p.width,p.height))
             return QStringLiteral("板上存在未知焊盘形状、层、孔或平面标志。");
         boxes.append(QRectF(p.center-QPointF(p.width/2.0,p.height/2.0),QSizeF(p.width,p.height)));

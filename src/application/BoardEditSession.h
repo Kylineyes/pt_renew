@@ -172,6 +172,9 @@ private:
     bool checkSimpleTrack(PrimitiveId id, quint64 revision, QString* error);
     enum class HistoryAction { Commit, Undo, Redo };
     bool apply(const HistoryEntry& entry, HistoryAction action, QString* error = nullptr);
+    QByteArray recordInput() const;
+    bool recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error);
+    bool recordProperty(HistoryEntry entry,QString* error);
     bool record(HistoryEntry entry, QString* error = nullptr);
     // 仅记录当前历史前缀相对冻结原件的净转数，不从对称轮廓或 placement 猜角度。
     QList<int> m_componentTurns;
