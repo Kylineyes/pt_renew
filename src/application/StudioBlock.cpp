@@ -116,7 +116,7 @@ QByteArray StudioDocument::pcbBlockBytes(QRectF area, int layer) const {
 }
 
 std::optional<StudioObject> StudioSession::lastPlacement() const {
-    return m_position ? m_history.at(m_position - 1).placement : std::nullopt;
+    return m_history.canUndo() ? m_history.previous().placement : std::nullopt;
 }
 
 bool StudioSession::repeatPlacement(int count, QPoint offset, QString* error) {

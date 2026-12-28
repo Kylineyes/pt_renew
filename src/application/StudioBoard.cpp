@@ -362,12 +362,12 @@ std::shared_ptr<const BoardDocument> StudioSession::snapshot() const {
     return board;
 }
 
-bool StudioSession::dirty() const { return m_stateId != m_savedState; }
+bool StudioSession::dirty() const { return m_history.dirty(); }
 void StudioSession::advance() { ++m_revision; }
 
 StudioSession::DeletedObjects StudioSession::deleted() const {
-    if (m_position) return m_history.at(m_position-1).deletedAfter;
-    return m_history.isEmpty() ? DeletedObjects{} : m_history.first().deletedBefore;
+    if (m_history.canUndo()) return m_history.previous().deletedAfter;
+    return m_history.canRedo() ? m_history.next().deletedBefore : DeletedObjects{};
 }
 
 bool StudioSession::undelete(int count, QString* error) {
@@ -462,15 +462,8 @@ bool StudioSession::commit(StudioDocument candidate, QString* error, bool follow
         remember(m_document.arcs, candidate.arcs);
         remember(m_document.texts, candidate.texts);
     }
-    m_history.resize(m_position);
-    if (m_history.size() == maximumHistory) {
-        m_history.removeFirst();
-        --m_position;
-    }
-    m_history.append({m_document, std::move(candidate), m_stateId, m_nextState, placement, before, after});
-    m_document = m_history.last().after;
-    m_stateId = m_nextState++;
-    ++m_position;
+    m_history.commit({m_document,std::move(candidate),placement,before,after},maximumHistory);
+    m_document=m_history.previous().after;
     advance();
     return true;
 }
@@ -705,21 +698,21 @@ bool StudioSession::removeItem(qsizetype row, quint64 expectedRevision) {
 }
 
 bool StudioSession::undo() {
-    if (!canUndo()) return false;
-    m_document = m_history.at(m_position - 1).before;
-    m_stateId = m_history.at(m_position - 1).beforeState;
-    --m_position;
-    advance();
-    return true;
+    return m_history.undo([&](const Change& step) {
+        if (!respectsLocks(step.before)) return false;
+        m_document=step.before;
+        advance();
+        return true;
+    });
 }
 
 bool StudioSession::redo() {
-    if (!canRedo()) return false;
-    m_document = m_history.at(m_position).after;
-    m_stateId = m_history.at(m_position).afterState;
-    ++m_position;
-    advance();
-    return true;
+    return m_history.redo([&](const Change& step) {
+        if (!respectsLocks(step.after)) return false;
+        m_document=step.after;
+        advance();
+        return true;
+    });
 }
 
 bool StudioSession::load(const QByteArray& bytes, const QString& path, QString* error) {
@@ -729,11 +722,8 @@ bool StudioSession::load(const QByteArray& bytes, const QString& path, QString* 
     m_nextPart = 1;
     for (const auto& p : candidate->parts) m_nextPart = qMax(m_nextPart, p.number + 1);
     m_locked.clear();
-    m_history.clear();
-    m_position = 0;
+    m_history.reset();
     m_nextId = quint64(m_document.tracks.size() + m_document.holes.size() + m_document.zones.size() + m_document.arcs.size() + m_document.texts.size() + 1);
-    m_stateId = m_nextState++;
-    m_savedState = m_stateId;
     m_owned={};
     m_path = path;
     advance();
@@ -770,7 +760,7 @@ QString StudioSession::saveAs(const QString& path) {
     file.close();
     m_path = QFileInfo(path).absoluteFilePath();
     m_owned.remember(m_path,bytes);
-    m_savedState = m_stateId;
+    markSaved();
     return {};
 }
 
@@ -788,7 +778,7 @@ QString StudioSession::saveOwned(quint64 expectedRevision, const QString& expect
     const auto bytes=m_document.encode();
     if (!StudioDocument::decode(bytes)) return QStringLiteral("待保存数据重读失败。");
     if (const auto reason=m_owned.update(m_path,bytes,backupPath); !reason.isEmpty()) return reason;
-    m_savedState=m_stateId;
+    markSaved();
     return {};
 }
 

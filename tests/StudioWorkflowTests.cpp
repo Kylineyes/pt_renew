@@ -985,6 +985,28 @@ private slots:
         QVERIFY(s.undo());
     }
 
+    void sharedTransactionCursor() {
+        pt::StudioSession studio;
+        for (int i=1;i<=257;++i) {
+            QVERIFY(studio.resizeBoard(3000+i,2000));
+            if (i==1) studio.markSaved();
+        }
+        for (int i=0;i<256;++i) QVERIFY(studio.undo());
+        QVERIFY(!studio.canUndo() && !studio.dirty() && studio.canRedo());
+        QCOMPARE(studio.document().width,3001);
+        QVERIFY(!studio.resizeBoard(0,2000));
+        QVERIFY(!studio.dirty() && studio.redo());
+        studio.markSaved();
+        QVERIFY(studio.undo() && studio.resizeBoard(4000,2000));
+        QVERIFY(!studio.canRedo() && studio.dirty());
+        QVERIFY(studio.undo() && studio.dirty());
+        studio.markSaved();
+        for (int i=1;i<=257;++i) QVERIFY(studio.resizeBoard(4000+i,2000));
+        while (studio.canUndo()) QVERIFY(studio.undo());
+        QVERIFY(studio.dirty());
+        QVERIFY(studio.load(studio.document().encode()));
+        QVERIFY(!studio.dirty() && !studio.canUndo() && !studio.canRedo());
+    }
     void guardedSave() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

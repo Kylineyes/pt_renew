@@ -29,7 +29,7 @@ QString digest(const QByteArray& bytes) {
 bool BoardEditSession::canEditRecords(quint64 revision) const {
     return m_current && m_original && m_revision==revision && m_current->workingRevision==revision && m_identitiesValid
         && !m_original->workingRevision && m_original->sourceContext.isEmpty() && !m_original->embeddedNetlist
-        && !m_original->sourceBytes.isEmpty() && m_original->sourceBytes.size()<=recordLimit && m_recordEdits==m_position;
+        && !m_original->sourceBytes.isEmpty() && m_original->sourceBytes.size()<=recordLimit && m_recordEdits==m_history.position();
 }
 
 namespace {
@@ -293,7 +293,7 @@ bool BoardEditSession::spliceRecord(quint64 revision,const QByteArray& tag,qsize
         || records.at(records.size()-2).tag!=tag || records.at(records.size()-2).beginOffset!=offset
         || records.at(records.size()-2).endOffset!=offset+addition.size())))
         return fail(QStringLiteral("增删后顶层记录区间复核失败。"));
-    const auto network=hasRecordEdits() ? std::get<RecordEdit>(m_history.at(m_position-1)).networkDigest : QString{};
+    const auto network=hasRecordEdits() ? std::get<RecordEdit>(m_history.at(m_history.position()-1)).networkDigest : QString{};
     return record(RecordEdit{offset,removed,addition,input.document->sha256,result.document->sha256,network},error);
 }
 
