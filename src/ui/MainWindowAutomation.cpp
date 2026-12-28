@@ -10,6 +10,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QFutureWatcher>
+#include <QGridLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QPlainTextEdit>
@@ -19,6 +20,77 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace pt {
+namespace {
+bool editRoutingRules(QWidget* parent,BoardRoutingRules& rules) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle(QStringLiteral("本次布线策略 · 间距和孔尺寸单位为 mil"));
+    dialog.setObjectName("boardRoutingRules");
+    auto* form=new QFormLayout(&dialog);
+    auto* pre=new QCheckBox(QStringLiteral("利用已有同网线端点及过孔中心"),&dialog);
+    pre->setChecked(rules.useExisting);
+    form->addRow(pre);
+    auto* stages=new QGridLayout;
+    QList<QCheckBox*> choices;
+    const auto passes=routingPasses();
+    for (int i=0;i<passes.size();++i) {
+        auto* field=new QCheckBox(routePassName(passes.at(i)),&dialog);
+        field->setObjectName(QStringLiteral("boardPass%1").arg(i));
+        field->setChecked(rules.passes.contains(passes.at(i)));
+        choices.append(field);
+        stages->addWidget(field,i/3,i%3);
+    }
+    form->addRow(new QLabel(QStringLiteral("寻路轮次（按行依次处理未完成连接）"),&dialog));
+    form->addRow(stages);
+    QList<QComboBox*> directions;
+    QList<QSpinBox*> gaps;
+    auto* fields=new QGridLayout;
+    const auto labels=SpacingRules::labels();
+    for (int i=0;i<6;++i) {
+        auto* direction=new QComboBox(&dialog);
+        direction->setObjectName(QStringLiteral("boardDirection%1").arg(i+1));
+        direction->addItems({QStringLiteral("不限方向"),QStringLiteral("偏水平"),QStringLiteral("偏垂直")});
+        direction->setCurrentIndex(int(rules.directions.value(i+1,WireBias::Shortest)));
+        directions.append(direction);
+        auto* gap=new QSpinBox(&dialog);
+        gap->setObjectName(QStringLiteral("boardGap%1").arg(i));
+        gap->setRange(10,500); gap->setValue(rules.spacing.gaps[i]);
+        gaps.append(gap);
+        fields->addWidget(new QLabel(QStringLiteral("第 %1 层").arg(i+1),&dialog),i,0);
+        fields->addWidget(direction,i,1);
+        fields->addWidget(new QLabel(labels.at(i)+QStringLiteral("间距"),&dialog),i,2);
+        fields->addWidget(gap,i,3);
+    }
+    form->addRow(fields);
+    auto* outer=new QSpinBox(&dialog);
+    auto* drill=new QSpinBox(&dialog);
+    outer->setRange(22,400); outer->setValue(rules.diameter);
+    drill->setRange(12,390); drill->setValue(rules.drill);
+    form->addRow(QStringLiteral("新增过孔外径"),outer);
+    form->addRow(QStringLiteral("新增过孔孔径"),drill);
+    auto* hint=new QLabel(QStringLiteral("方向仅为偏好，启用层由主对话框决定。间距下限为 10 mil。"),&dialog);
+    form->addRow(hint);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("采用策略"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    form->addRow(buttons);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
+        auto next=rules;
+        next.passes.clear();
+        for (int i=0;i<passes.size();++i) if (choices.at(i)->isChecked()) next.passes.append(passes.at(i));
+        if (next.passes.isEmpty()) { hint->setText(QStringLiteral("至少选择一轮寻路。")); return; }
+        if (outer->value()-drill->value()<10) { hint->setText(QStringLiteral("新增过孔单侧孔环至少 5 mil。")); return; }
+        next.diameter=outer->value(); next.drill=drill->value(); next.useExisting=pre->isChecked();
+        for (int i=0;i<6;++i) {
+            next.directions.insert(i+1,static_cast<WireBias>(directions.at(i)->currentIndex()));
+            next.spacing.gaps[i]=gaps.at(i)->value();
+        }
+        rules=next;
+        dialog.accept();
+    });
+    return dialog.exec()==QDialog::Accepted;
+}
+}
 void MainWindow::boardAutomationDialog(bool routing) {
     const auto state=fileState();
     const auto net=m_netlistBrowser->activeFor(state.document.get());
@@ -75,8 +147,13 @@ void MainWindow::boardAutomationDialog(bool routing) {
         auto* item=new QListWidgetItem(part.designator,locks);
         item->setCheckState(Qt::Unchecked);
     }
-    form->addRow(new QLabel(routing ? QStringLiteral("允许层（多层可新增 50/20 mil 孔）") : QStringLiteral("本次锁定（勾选保持原位）"),&dialog));
+    form->addRow(new QLabel(routing ? QStringLiteral("允许层（多层可新增过孔）") : QStringLiteral("本次锁定（勾选保持原位）"),&dialog));
     form->addRow(locks);
+    BoardRoutingRules rules;
+    auto* strategy=new QPushButton(QStringLiteral("轮次、层方向与间距…（默认 50/20 mil 孔）"),&dialog);
+    strategy->setObjectName("boardRules");
+    if (routing) form->addRow(strategy);
+    else strategy->hide();
     auto* view=new BoardCanvas(&dialog);
     view->setMinimumSize(460,320);
     view->setDocument(state.document);
@@ -114,6 +191,13 @@ void MainWindow::boardAutomationDialog(bool routing) {
         }
     };
     reset();
+    connect(strategy,&QPushButton::clicked,&dialog,[&] {
+        if (!editRoutingRules(&dialog,rules)) return;
+        if (!current()) { dialog.reject(); return; }
+        reset();
+        strategy->setText(QStringLiteral("策略：%1 轮 · 新孔 %2/%3 mil · 查看间距…")
+            .arg(rules.passes.size()).arg(rules.diameter).arg(rules.drill));
+    });
     replace->setEnabled(false);
     connect(scope,&QComboBox::currentIndexChanged,&dialog,[&] {
         replace->setChecked(false);
@@ -129,9 +213,10 @@ void MainWindow::boardAutomationDialog(bool routing) {
     connect(gap,&QSpinBox::valueChanged,&dialog,reset);
     connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,&dialog,&QDialog::reject);
     connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,&QDialog::reject);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
     const auto busy=[&](bool running) {
+        strategy->setEnabled(!running);
         replace->setEnabled(!running && allowReplacement());
         scope->setEnabled(!running);
         compute->setEnabled(!running); grid->setEnabled(!running); gap->setEnabled(!running); locks->setEnabled(!running);
@@ -159,9 +244,9 @@ void MainWindow::boardAutomationDialog(bool routing) {
         calculated=parameters;
         watcher.setFuture(QtConcurrent::run([source=BoardAutomation(m_editSession,net),routing,layers,locked,step=grid->value(),
                                              space=gap->value(),selection=single ? -1 : scope->currentIndex()-1,
-                                             pins=single ? connection : QList<qsizetype>{},rebuild=replace->isChecked()] {
-            if (rebuild) return source.reroute(layers,step,space,selection);
-            return routing ? source.route(layers,step,space,selection,pins) : source.place(locked,step,space);
+                                             pins=single ? connection : QList<qsizetype>{},rebuild=replace->isChecked(),rules] {
+            if (rebuild) return source.reroute(layers,step,space,selection,rules);
+            return routing ? source.route(layers,step,space,selection,pins,rules) : source.place(locked,step,space);
         }));
     });
     connect(&watcher,&QFutureWatcherBase::finished,&dialog,[&] {
