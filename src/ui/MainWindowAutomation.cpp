@@ -4,6 +4,8 @@
 #include "ui/NetlistBrowser.h"
 #include <QAction>
 #include <QComboBox>
+#include <QCheckBox>
+#include <QMessageBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -49,6 +51,11 @@ void MainWindow::boardAutomationDialog(bool routing) {
         scope->setMaximumWidth(275);
         form->addRow(QStringLiteral("范围"),scope);
     } else scope->hide();
+    auto* replace=new QCheckBox(QStringLiteral("拆除所选网的原线孔后重布"),&dialog);
+    replace->setObjectName("boardReroute");
+    if (routing) form->addRow(replace);
+    else replace->hide();
+    const auto allowReplacement=[&] { return routing && scope->currentIndex()>0 && !scope->currentData().toBool(); };
     auto* grid=new QSpinBox(&dialog);
     grid->setRange(routing ? 25 : 1,routing ? 500 : 1000); grid->setValue(50);
     form->addRow(QStringLiteral("网格 (mil)"),grid);
@@ -94,7 +101,10 @@ void MainWindow::boardAutomationDialog(bool routing) {
         view->setDocument(state.document);
         report->setPlainText(routing ? QStringLiteral("原板。选定范围后请计算预览；单网提交可能留下其他未连通网络。")
                                     : QStringLiteral("原板。请计算预览，核对位移后再提交。\n仅检查默认规则，不作生产放行。"));
-        if (routing && scope->currentData().toBool()) {
+        if (replace->isChecked()) {
+            apply->setText(QStringLiteral("确认替换线路…"));
+            report->setPlainText(QStringLiteral("将在计算副本中拆除所选网络所有层的受支持线孔。请先检查预览。"));
+        } else if (routing && scope->currentData().toBool()) {
             apply->setText(QStringLiteral("提交单条连接"));
             view->setConnection(connection.first(),connection.last());
             report->setPlainText(scope->currentText()+QStringLiteral("\n仅连接两端的铜组，同网可能还有其他待布连接。"));
@@ -104,7 +114,16 @@ void MainWindow::boardAutomationDialog(bool routing) {
         }
     };
     reset();
-    connect(scope,&QComboBox::currentIndexChanged,&dialog,reset);
+    replace->setEnabled(false);
+    connect(scope,&QComboBox::currentIndexChanged,&dialog,[&] {
+        replace->setChecked(false);
+        replace->setEnabled(allowReplacement());
+        reset();
+    });
+    connect(replace,&QCheckBox::toggled,&dialog,[&](bool on) {
+        dialog.setWindowTitle(on ? QStringLiteral("旧板按网重布 · 预览后替换原线路") : QStringLiteral("旧板自动布线 · 保留已有线路"));
+        reset();
+    });
     connect(locks,&QListWidget::itemChanged,&dialog,reset);
     connect(grid,&QSpinBox::valueChanged,&dialog,reset);
     connect(gap,&QSpinBox::valueChanged,&dialog,reset);
@@ -113,6 +132,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
     const auto busy=[&](bool running) {
+        replace->setEnabled(!running && allowReplacement());
         scope->setEnabled(!running);
         compute->setEnabled(!running); grid->setEnabled(!running); gap->setEnabled(!running); locks->setEnabled(!running);
     };
@@ -129,12 +149,18 @@ void MainWindow::boardAutomationDialog(bool routing) {
         if (layers.size()>1 && !m_canvas->layerVisible(13)) {
             busy(false); report->setPlainText(QStringLiteral("多层布线请先显示第 13 层过孔。")); return;
         }
+        if (replace->isChecked()) {
+            for (const auto& line : state.document->tracks) if (line.layer>=1 && line.layer<=6 && !m_canvas->layerVisible(line.layer)) {
+                busy(false); report->setPlainText(QStringLiteral("重布前请显示已有走线的全部信号层。")); return;
+            }
+        }
         const bool single=scope->currentData().toBool();
         if (single && (!m_canvas->hasConnection() || m_canvas->netPads()!=connection)) { dialog.reject(); return; }
         calculated=parameters;
         watcher.setFuture(QtConcurrent::run([source=BoardAutomation(m_editSession,net),routing,layers,locked,step=grid->value(),
                                              space=gap->value(),selection=single ? -1 : scope->currentIndex()-1,
-                                             pins=single ? connection : QList<qsizetype>{}] {
+                                             pins=single ? connection : QList<qsizetype>{},rebuild=replace->isChecked()] {
+            if (rebuild) return source.reroute(layers,step,space,selection);
             return routing ? source.route(layers,step,space,selection,pins) : source.place(locked,step,space);
         }));
     });
@@ -147,6 +173,17 @@ void MainWindow::boardAutomationDialog(bool routing) {
     });
     if (dialog.exec()!=QDialog::Accepted || !current() || !apply->isEnabled() || calculated!=parameters) return;
     if (scope->currentData().toBool() && (!m_canvas->hasConnection() || m_canvas->netPads()!=connection)) return;
+    if (replace->isChecked()) {
+        QMessageBox confirm(QMessageBox::Warning,QStringLiteral("确认替换所选网络线路"),{},QMessageBox::Yes|QMessageBox::Cancel,this);
+        confirm.setTextFormat(Qt::PlainText);
+        confirm.setText(scope->currentText()+"\n"+plan.report().section('\n',0,2)+QStringLiteral("\n仅修改工作副本，可一次撤销。"));
+        confirm.button(QMessageBox::Yes)->setText(QStringLiteral("替换所选网线路"));
+        confirm.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+        confirm.setDefaultButton(QMessageBox::Cancel);
+        connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,&confirm,&QDialog::reject);
+        connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&confirm,&QDialog::reject);
+        if (confirm.exec()!=QMessageBox::Yes || !current() || calculated!=parameters || !allowReplacement()) return;
+    }
     QString error;
     if (plan.apply(m_editSession,net,&error)) publishWorkingDocument();
     else statusBar()->showMessage(error,10000);

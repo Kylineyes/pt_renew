@@ -291,6 +291,37 @@ private slots:
             QVERIFY(!pt::BoardAutomation(s,net).place({},50,50).preview());
         }
     }
+    void rebuildOneBoardNet() {
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0}};
+        auto base=board.encode();
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        const QByteArray first="FT\n500 500 500 1000 12 1\n",last="FT\n500 1000 500 1500 12 6\n";
+        const QByteArray via="FV\n500 1000 60 20\n",other="FT\n+0800  500 800 1500 012 1\n";
+        base.insert(base.indexOf("COMP"),other);
+        auto bytes=base;
+        bytes.insert(bytes.indexOf(other),via+last);
+        bytes.insert(bytes.indexOf("ENDPCB"),first);
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        const pt::BoardAutomation source(s,net);
+        QVERIFY(!source.reroute({6},50,18,-1).preview());
+        QVERIFY(!source.reroute({},50,18,0).preview());
+        QVERIFY(!s.dirty());
+        const auto plan=source.reroute({6},50,18,0);
+        QVERIFY2(plan.preview(),qPrintable(plan.report()));
+        base.insert(base.indexOf("ENDPCB"),"FT\r\n500 500 500 1500 18 6\r\n");
+        QCOMPARE(plan.preview()->sourceBytes,base);
+        QVERIFY(plan.apply(s,net));
+        QVERIFY(!s.document()->vias.size());
+        QVERIFY(!pt::BoardAutomation(s,net).reroute({6},50,18,0).preview());
+        QVERIFY(s.undo() && !s.dirty() && !plan.apply(s,net));
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*s.original(),*s.document()).bytes,bytes);
+        bytes.insert(bytes.indexOf("ENDPCB"),"FT\n500 1500 300 1500 12 6\n");
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        QVERIFY(!pt::BoardAutomation(s,net).reroute({6},50,18,0).preview());
+        QVERIFY(!s.canUndo());
+    }
     void oneAirwireAtATime() {
         pt::StudioDocument board;
         board.parts={{1,{500,500},0},{2,{1500,500},0}};
