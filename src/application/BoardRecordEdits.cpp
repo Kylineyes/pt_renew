@@ -30,14 +30,15 @@ bool BoardEditSession::canEditRecords(quint64 revision) const {
     return m_current && m_original && m_revision==revision && m_current->workingRevision==revision && m_identitiesValid
         && !m_original->workingRevision && m_original->sourceContext.isEmpty() && !m_original->embeddedNetlist
         && !m_original->sourceBytes.isEmpty() && m_original->sourceBytes.size()<=recordLimit
-        && m_recordEdits+m_silkEdits+m_widthEdits+m_viaEdits+m_padEdits==m_history.position();
+        && m_plainTracks+m_recordEdits+m_silkEdits+m_widthEdits+m_viaEdits+m_padEdits==m_history.position();
 }
 
 QByteArray BoardEditSession::recordInput() const {
     if (!canEditRecords(m_revision)) return {};
     if (hasRecordEdits()) return m_recordBytes;
     if (!m_history.position()) return LegacyPcbWriter::prepare(*m_original,*m_current).succeeded() ? m_original->sourceBytes : QByteArray{};
-    const auto fields=LegacyPcbWriter::prepareProperties(*this,m_revision);
+    const auto fields=m_plainTracks ? LegacyPcbWriter::prepare(*m_original,*m_current)
+                                    : LegacyPcbWriter::prepareProperties(*this,m_revision);
     return fields.succeeded() && fields.bytes.size()<=recordLimit ? fields.bytes : QByteArray{};
 }
 
@@ -91,7 +92,9 @@ QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={},
     if (board.primitiveCount()>2048) return QStringLiteral("隔离检查限 2048 个图元。");
     const auto keep=area.adjusted(-10,-10,10,10);
     bool framed=false;
-    for (const auto& t : board.tracks) {
+    for (qsizetype i=0;i<board.tracks.size();++i) {
+        if (skip==PrimitiveId{PrimitiveKind::Track,i}) continue;
+        const auto& t=board.tracks.at(i);
         if (t.layer==7 || t.layer==8) continue;
         if (t.layer==11 && !t.extra.value_or(0)) { framed=true; continue; }
         if (!signalLayer(t.layer) || (t.extra && *t.extra!=0 && *t.extra!=1)) return QStringLiteral("存在未支持的走线层或附加值。");
@@ -140,6 +143,36 @@ QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={},
     }
     return {};
 }
+}
+
+bool BoardEditSession::mixedTrackEditable(PrimitiveId id,quint64 revision) const {
+    if (!canEditRecords(revision) || !m_framedInput || m_current->primitiveCount()>2048 || editable(id,revision)
+        || !componentNetworkMatches(nullptr) || id.kind!=PrimitiveKind::Track || id.index<0 || id.index>=m_current->tracks.size()) return false;
+    const auto& t=m_current->tracks.at(id.index);
+    return t.source.component<0 && signalLayer(t.layer) && t.start!=t.end && t.width>=1 && t.width<=200
+        && (!t.extra || *t.extra==0 || *t.extra==1);
+}
+
+bool BoardEditSession::changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error) {
+    const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
+    const auto input=LegacyPcbReader::parse(recordInput(),m_original->filePath);
+    BoardBorder border;
+    if (!input.succeeded() || !border.collect(*input.document)) return fail(QStringLiteral("混合编辑走线需要完整的单环直线板框。"));
+    auto candidate=*input.document;
+    auto& line=candidate.tracks[id.index];
+    const auto gap=[&] {
+        const auto r=line.width/2.0;
+        return isolatedArea(candidate,QRectF(line.start,line.end).normalized().adjusted(-r,-r,r,r),id);
+    };
+    if (const auto reason=gap(); !reason.isEmpty()) return fail(QStringLiteral("原位：")+reason);
+    if (delta) {
+        line.start+=*delta;
+        line.end+=*delta;
+        if (const auto reason=gap(); !reason.isEmpty()) return fail(QStringLiteral("目标：")+reason);
+    } else candidate.tracks.removeAt(id.index);
+    const auto output=LegacyPcbWriter::prepare(*input.document,candidate);
+    if (!output.succeeded()) return fail(output.error);
+    return recordCandidate(input.document->sourceBytes,output.bytes,{},error);
 }
 
 QString BoardEditSession::validateLand(const Pad& p,bool via) {
@@ -321,6 +354,24 @@ bool BoardEditSession::spliceRecord(quint64 revision,const QByteArray& tag,qsize
     const auto input=LegacyPcbReader::parseWithLayout(raw);
     if (!input.succeeded() || input.layout.insertion.kind!=LegacyPcbInsertionKind::BeforeEndPcb || input.layout.netdefCount)
         return fail(QStringLiteral("无法定位完整的板图记录。"));
+    if (line && !m_recordEdits && m_plainTracks && m_deletedTracks) {
+        // 删除 FT 后同一物理行可能已是另一个同类对象；按未删类别中的下标映射，不能直接套用原行号。
+        const auto mapped=[&](const auto& items,const auto& parsed,auto sourceLine) -> qsizetype {
+            if (items.size()==parsed.size()) for (qsizetype i=0;i<items.size();++i)
+                if (sourceLine(items.at(i))==line) return sourceLine(parsed.at(i));
+            return -1;
+        };
+        const auto source=[](const auto& item) { return item.source.line; };
+        const auto& parsed=*input.document;
+        if (tag=="COMP") line=mapped(m_current->components,parsed.components,[](const Component& c){return c.sourceLine;});
+        else if (tag=="FP") line=mapped(m_current->pads,parsed.pads,source);
+        else if (tag=="FV") line=mapped(m_current->vias,parsed.vias,source);
+        else if (tag=="FS") line=mapped(m_current->texts,parsed.texts,source);
+        else if (tag=="FA") line=mapped(m_current->arcs,parsed.arcs,source);
+        else if (tag=="FF") line=mapped(m_current->fills,parsed.fills,source);
+        else return fail(QStringLiteral("不支持跨历史映射该记录。"));
+        if (line<=0) return fail(QStringLiteral("无法复核删线后的记录位置。"));
+    }
     auto offset=input.layout.endPcbOffset;
     QByteArray removed;
     if (line) {
@@ -365,7 +416,16 @@ bool BoardEditSession::replayRecord(const RecordEdit& edit,bool forward,QString*
     document->sha256=m_original->sha256;
     document->byteSize=m_original->byteSize;
     document->recordCounts=m_original->recordCounts;
-    if (!forward && m_recordEdits==1 && m_history.position()>1) {
+    if (!forward && m_recordEdits==1 && m_plainTracks) {
+        // 原走线前缀按冻结行号标识。删行后的重读身份只在记录事务中有效。
+        *document=*m_original;
+        document->tracks=m_prefixTracks;
+        const auto restored=LegacyPcbWriter::prepare(*m_original,*document);
+        if (!restored.succeeded() || restored.bytes!=bytes) return false;
+        m_prefixTracks.clear();
+    } else if (forward && !m_recordEdits && m_plainTracks) {
+        m_prefixTracks=m_current->tracks;
+    } else if (!forward && m_recordEdits==1 && m_history.position()>1) {
         // 单类属性前缀以冻结输入为基准；变长数字会使重读后的字节偏移与历史中记录的原偏移不同。
         const auto restore=[](auto& items,const auto& original) {
             if (items.size()!=original.size()) return false;

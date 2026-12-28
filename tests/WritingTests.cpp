@@ -58,6 +58,44 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void trackAndRecordTransitions() {
+        const QByteArray frame="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1000 8 11\n"
+            "FT\n2000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\n";
+        const QByteArray a="FT\n+0300  500 1400 500 012 1 01\n",b="FT\n300 700 1400 700 12 1\n";
+        const QByteArray via1="FV\n300 200 60 20\n",via2="FV\n600 200 60 20\n",tail="ENDPCB\r\n\x1a";
+        const pt::PrimitiveId id{pt::PrimitiveKind::Track,4};
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(frame+a+b+via1+via2+tail).document);
+        const auto second=s.document()->tracks.last().identity;
+        QVERIFY(s.deleteTrack(id,s.revision()));
+        QVERIFY(s.moveTrack(id,s.revision(),{0,50}));
+        s.markSaved();
+        QVERIFY(s.removeLand(s.revision(),{pt::PrimitiveKind::Via,0}));
+        QCOMPARE(s.document()->vias.first().center,QPointF(600,200));
+        QVERIFY(s.undo() && !s.dirty());
+        QCOMPARE(s.document()->tracks.last().identity,second);
+        QVERIFY(s.undo() && s.undo());
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*s.original(),*s.document()).bytes,frame+a+b+via1+via2+tail);
+        QVERIFY(s.redo() && s.redo() && s.redo());
+        QVERIFY(s.deleteTrack(id,s.revision()));
+        QTemporaryDir dir;
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("via.pcb"),s,s.revision()).bytes,frame+via2+tail);
+        QVERIFY(s.undo() && s.undo());
+        QVERIFY(s.restoreTracks(s.revision(),1));
+        QVERIFY(!s.canRedo());
+        s.reset(pt::LegacyPcbReader::parse(frame+a+b+tail).document);
+        QVERIFY(s.moveTrack(id,s.revision(),{0,-100}));
+        QVERIFY(s.changeTrackWidth(id,s.revision(),24));
+        QVERIFY(!s.moveTrack(id,s.revision(),{-285,0}));
+        QVERIFY(!s.moveTrack(id,s.revision(),{0,300}));
+        QVERIFY(!s.deleteTrack({pt::PrimitiveKind::Track,0},s.revision()));
+        QVERIFY(s.moveTrack(id,s.revision(),{100,0}));
+        QVERIFY(s.deleteTrack(id,s.revision()));
+        QVERIFY(s.undo() && s.undo() && s.undo() && s.undo() && !s.dirty());
+        QVERIFY(s.addBoardTrack(s.revision(),{500,250},{700,250},1,12));
+        QVERIFY(s.addBoardTrack(s.revision(),{700,250},{850,250},1,12));
+        QVERIFY(!s.deleteTrack({pt::PrimitiveKind::Track,6},s.revision()));
+    }
     void mixedPropertyAndRecordHistory() {
         const QByteArray head="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1000 8 11\n"
             "FT\n2000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\n";

@@ -1,4 +1,5 @@
 #include "application/BoardEditSession.h"
+#include "application/BoardBorder.h"
 #include "application/TrackCreationPolicy.h"
 #include "io/LegacyPcbWriter.h"
 #include "io/LegacyPcbReader.h"
@@ -55,6 +56,10 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_history.reset();
     m_recordBytes.clear();
     m_recordEdits=0;
+    m_plainTracks=0;
+    m_prefixTracks.clear();
+    m_framedInput=m_original && m_original->primitiveCount()<=2048 && m_original->sourceBytes.size()<=2*1024*1024
+        && BoardBorder{}.collect(*m_original);
     m_deletedTracks=0;
     std::vector<size_t>().swap(m_placementIndices);
     ++m_revision;
@@ -274,14 +279,16 @@ bool BoardEditSession::ComponentMove::replay(BoardDocument& next, bool forward) 
 
 bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error) {
     if (error) error->clear();
-    if (!editable(id, revision)) return false;
+    const bool mixed=mixedTrackEditable(id,revision);
+    if (!mixed && !editable(id,revision)) return false;
     auto fail = [&] { if (error) *error = QStringLiteral("位移须为 ±2000000 mil 内的整数，移动后的端点须在 ±1000000 mil 内。"); return false; };
     if (!validDelta(delta)) return fail();
     if (delta.isNull()) return false;
     const auto& before = m_current->tracks[id.index];
     const auto after = translated(before, delta);
     if (!validEndpoints(after)) return fail();
-    return record(Operation{id.index, before, after}, error);
+    if (mixed) return changeMixedTrack(id,delta.toPoint(),error);
+    return record(Operation{id.index,before,after,0,m_framedInput && before.layer>=1 && before.layer<=6},error);
 }
 
 bool BoardEditSession::moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error) {
@@ -450,9 +457,12 @@ TrackEdits BoardEditSession::trackEdits() const {
     return edits;
 }
 
-bool BoardEditSession::deleteTrack(PrimitiveId id, quint64 revision) {
-    if (!editable(id, revision)) return false;
-    return record(Operation{id.index, m_current->tracks[id.index], {}});
+bool BoardEditSession::deleteTrack(PrimitiveId id,quint64 revision,QString* error) {
+    if (error) error->clear();
+    if (mixedTrackEditable(id,revision)) return changeMixedTrack(id,std::nullopt,error);
+    if (!editable(id,revision)) return false;
+    const auto& line=m_current->tracks.at(id.index);
+    return record(Operation{id.index,line,{},0,m_framedInput && line.layer>=1 && line.layer<=6},error);
 }
 
 bool BoardEditSession::addTrack(QPointF start, QPointF end, int width, int layer, quint64 revision, QString* error) {
@@ -863,6 +873,9 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
             }
         } else if (const auto* single=std::get_if<Operation>(&entry); single && single->before && !single->after) deleted=1;
         m_deletedTracks+=forward ? deleted : -deleted;
+        if (const auto* single=std::get_if<Operation>(&entry); single && single->plainSignal) {
+            if (forward) ++m_plainTracks; else --m_plainTracks;
+        }
         if (component) {
             m_componentTurns = std::move(turns);
             if (forward) ++m_componentMoves;

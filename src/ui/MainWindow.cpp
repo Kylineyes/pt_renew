@@ -1177,13 +1177,16 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 bool MainWindow::selectedTrackEditable() const {
     const auto id = m_canvas->selection();
     return !m_libraryBrowser->isActiveWindow() && !m_editSession.hasComponentEdits() && id && m_canvas->document()==m_editSession.document().get()
-        && m_editSession.editable(*id, m_editSession.revision())
+        && (m_editSession.editable(*id,m_editSession.revision()) || (!m_loading && !m_confirmingDiscard
+            && !m_canvas->measurementMode() && !m_canvas->definingBlock()
+            && m_editSession.mixedTrackEditable(*id,m_editSession.revision())))
         && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(), *id));
 }
 
 bool MainWindow::selectedSimpleTrackEditable() const {
     return trackPlacementUserEntryAvailable() && !m_loading
         && trackPlacement().state() == TrackPlacementState::Idle && selectedTrackEditable()
+        && m_editSession.editable(*m_canvas->selection(),m_editSession.revision())
         && m_trackPolicyOriginal.lock() == m_editSession.original() && m_trackPolicyRejection.isEmpty();
 }
 
@@ -1215,7 +1218,7 @@ void MainWindow::updateEditingActions() {
     if (m_trackAvailability->text() != availability)
         m_trackAvailability->setText(availability);
     if (generation != m_editActionsGeneration) return;
-    m_actions.value(QStringLiteral("edit.undelete"))->setEnabled(m_editSession.deletedTrackCount()>0
+    m_actions.value(QStringLiteral("edit.undelete"))->setEnabled(!m_editSession.hasRecordEdits() && m_editSession.deletedTrackCount()>0
         && !m_libraryBrowser->isActiveWindow() && !placing && !m_loading && !m_editSession.hasComponentEdits()
         && m_editSession.original() && m_editSession.original()->sourceBytes.size()<=2*1024*1024
         && m_canvas->document()==m_editSession.document().get() && !m_canvas->measurementMode() && !m_canvas->definingBlock());
@@ -1457,7 +1460,11 @@ bool MainWindow::deleteSelectedTrack() {
         if (prompt.exec()!=QMessageBox::Yes || !isCurrent(state) || m_loading || m_confirmingDiscard
             || m_canvas->selection()!=id || !selectedTrackEditable()) return false;
     }
-    if (!m_editSession.deleteTrack(id,state.revision)) return false;
+    QString error;
+    if (!m_editSession.deleteTrack(id,state.revision,&error)) {
+        if (!error.isEmpty()) statusBar()->showMessage(error,10000);
+        return false;
+    }
     publishWorkingDocument(); return true;
 }
 
@@ -2085,6 +2092,8 @@ void MainWindow::trackActionDialog(TrackAction action) {
                                   : QStringLiteral("\n未选走线不跟随，请核对连接。");
         layout->addRow(new QLabel(counts + note, &dialog));
     }
+    if (!block && m_editSession.mixedTrackEditable(*selection,before.revision))
+        layout->addRow(new QLabel(QStringLiteral("混合编辑：只移动隔离信号线，原位和目标均须留出 10 mil 间距。"),&dialog));
     auto* dx = new QLineEdit(QStringLiteral("0"), &dialog); dx->setObjectName(QStringLiteral("moveDeltaX"));
     auto* dy = new QLineEdit(QStringLiteral("0"), &dialog); dy->setObjectName(QStringLiteral("moveDeltaY"));
     layout->addRow(QStringLiteral("ΔX（整数 mil，向右为正）："), dx);
