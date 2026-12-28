@@ -237,6 +237,32 @@ private slots:
             QVERIFY(!s.dirty());
         }
     }
+    void boardRoutingKeepout() {
+        const QByteArray edge="PCB FILE 4\nFT\n-1000 -1000 2000 -1000 8 11\nFT\n2000 -1000 2000 1000 8 11\n"
+            "FT\n2000 1000 -1000 1000 8 11\nFT\n-1000 1000 -1000 -1000 8 11\n";
+        const QByteArray parts="COMP\nU1\nSMD\nC\n-500 0 11 0 1 7\n-500 0 11 0 1 7\n-500 0 2 2 2\nCP\n-500 0 80 80 2 0 0 1\n1\nENDCOMP\n"
+            "COMP\nU2\nSMD\nC\n1200 0 11 0 1 7\n1200 0 11 0 1 7\n1200 0 2 2 2\nCP\n1200 0 80 80 2 0 0 1\n1\nENDCOMP\n";
+        const auto net=pt::LegacyNetlistReader::parse("(\nSIG\nU1-1\nU2-1\n)\n").netlist;
+        const QByteArray tail="ENDPCB\r\n\x1a",zone="FF\n+0700  200 100 -200 12\n";
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(edge+zone+parts+tail).document);
+        const pt::BoardAutomation source(s,net);
+        QVERIFY(!source.movePart(1,{200,0},0).preview());
+        const auto plan=source.route({1},50,12);
+        QVERIFY2(plan.preview(),qPrintable(plan.report()));
+        QVERIFY(plan.preview()->sourceBytes.startsWith(edge+zone+parts));
+        QVERIFY(plan.apply(s,net));
+        const auto& tracks=s.document()->tracks;
+        QCOMPARE(tracks.size(),7);
+        QVERIFY(qAbs(tracks.at(5).start.y())>=216);
+        QVERIFY(s.undo() && !s.dirty());
+        for (const auto& ff : {"100 -995 700 995 12","100 -1200 700 995 12","-520 -100 -300 200 12","100 -200 700 200 1"}) {
+            s.reset(pt::LegacyPcbReader::parse(edge+"FF\n"+ff+"\n"+parts+tail).document);
+            QVERIFY(s.document());
+            QVERIFY(!pt::BoardAutomation(s,net).route({1,6},50,12).preview());
+            QVERIFY(!s.canUndo());
+        }
+    }
     void automationPreservesSilk() {
         pt::StudioDocument board;
         board.parts={{1,{500,500},0},{2,{2200,1500},0}};

@@ -40,7 +40,9 @@ QString BoardAutomation::project(BoardBorder& frame,StudioSession& studio) const
         frame.shape.holes.append({v.center.toPoint()-frame.origin,v.diameter,v.drill,true,quint64(frame.shape.itemCount()+1)});
     }
     for (const auto& f : board.fills) if (f.source.component<0) {
-        if (!silk(f.layer)) return QStringLiteral("不支持自由铜填充或禁布区。");
+        if (!silk(f.layer) && f.layer!=12) return QStringLiteral("仅支持自由丝印填充和第 12 层矩形禁布区。");
+        if (f.layer==12 && (!f.rectangle.isValid() || frame.shape.edgeClearance(f.rectangle.translated(-frame.origin))<=0))
+            return QStringLiteral("矩形禁布区必须有正面积并位于单环板框内部。");
         frame.shape.zones.append({f.rectangle.topLeft().toPoint()-frame.origin,f.rectangle.bottomRight().toPoint()-frame.origin,
                                   f.layer,quint64(frame.shape.itemCount()+1)});
     }
