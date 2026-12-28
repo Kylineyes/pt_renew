@@ -323,8 +323,10 @@ private slots:
         QVERIFY(!source.cleanup(2,Pass::Loops).preview());
         QVERIFY(!source.cleanup(0,Pass::Stubs).preview());
         QVERIFY(!source.cleanup(1,Pass::Loops).preview());
-        QVERIFY(!source.cleanup(0,Pass::TwoVias).preview());
-        const auto stale=source.cleanup(1,Pass::TwoVias);
+        QVERIFY(source.cleanup(0,Pass::TwoVias).viaChoices().isEmpty());
+        const auto scan=source.cleanup(1,Pass::TwoVias);
+        QVERIFY2(!scan.preview() && scan.viaChoices().size()==1,qPrintable(scan.report()));
+        const auto stale=scan.cleanup(1,Pass::TwoVias,{}, {},scan.viaChoices().first());
         QVERIFY2(stale.preview(),qPrintable(stale.report()));
         const auto prune=source.cleanup(0,Pass::Loops);
         QVERIFY2(prune.preview(),qPrintable(prune.report()));
@@ -332,15 +334,19 @@ private slots:
         QCOMPARE(prune.preview()->sourceBytes,kept);
         QVERIFY(!s.dirty() && !prune.apply(s,{}) && prune.apply(s,net) && !stale.apply(s,net));
         QVERIFY(!pt::BoardAutomation(s,net).cleanup(0,Pass::Loops).preview());
+        const auto current=pt::BoardAutomation(s,net).cleanup(1,Pass::TwoVias);
+        QCOMPARE(current.viaChoices().size(),1);
+        QVERIFY(!current.cleanup(1,Pass::TwoVias,{}, {},scan.viaChoices().first()).preview());
+        const auto selected=current.viaChoices().first();
         pt::SpacingRules spacing;
         for (int gap : {9,221,501}) {
             spacing.gaps[5]=gap;
-            const auto denied=pt::BoardAutomation(s,net).cleanup(1,Pass::TwoVias,spacing);
+            const auto denied=current.cleanup(1,Pass::TwoVias,spacing,{},selected);
             QVERIFY(!denied.preview() && !denied.apply(s,net));
             if (gap==221) QVERIFY(denied.report().contains("异网净距"));
         }
         spacing.gaps[5]=220;
-        const auto pair=pt::BoardAutomation(s,net).cleanup(1,Pass::TwoVias,spacing);
+        const auto pair=current.cleanup(1,Pass::TwoVias,spacing,{},selected);
         QVERIFY2(pair.preview(),qPrintable(pair.report()));
         const auto finalBytes=start+silk+moved+parts+leg+direct+added+tail;
         QCOMPARE(pair.preview()->sourceBytes,finalBytes);
@@ -386,11 +392,15 @@ private slots:
         QVERIFY(!middle.preview() && middle.report().contains("非端点"));
         const QByteArray pair="FT\n500 500 500 800 12 1\nFV\n500 800 50 20\nFT\n500 800 500 1200 12 6\n"
             "FV\n500 1200 50 20\nFT\n500 1200 500 1500 12 1\n";
-        QVERIFY(plan(pair,Pass::TwoVias).preview());
-        QVERIFY(!plan(pair+"FT\n500 800 300 800 12 3\n",Pass::TwoVias).preview());
-        QVERIFY(!plan(pair+"FT\n800 500 800 1000 12 1\nFT\n800 1000 200 1000 12 1\n",Pass::TwoVias).preview());
-        QVERIFY(!plan(pair+"FF\n450 900 550 1100 12\n",Pass::TwoVias).preview());
-        QVERIFY(!plan(pair+"FV\n1400 1500 50 20\n",Pass::TwoVias).preview());
+        const auto scan=plan(pair,Pass::TwoVias);
+        QCOMPARE(scan.viaChoices().size(),1);
+        QVERIFY(scan.cleanup(0,Pass::TwoVias,{}, {},scan.viaChoices().first()).preview());
+        for (const auto& extra : QList<QByteArray>{"FT\n500 800 300 800 12 3\n",
+                 "FT\n800 500 800 1000 12 1\nFT\n800 1000 200 1000 12 1\n",
+                 "FF\n450 900 550 1100 12\n","FV\n1400 1500 50 20\n"}) {
+            const auto denied=plan(pair+extra,Pass::TwoVias);
+            QVERIFY2(!denied.preview() && denied.viaChoices().isEmpty(),qPrintable(denied.report()));
+        }
         QVERIFY(!plan("FT\n500 500 500 1000 12 1\n",Pass::Loops).preview());
         QVERIFY(!s.dirty() && !s.canUndo());
     }
@@ -592,6 +602,80 @@ private slots:
         QVERIFY(!denied.preview() && denied.report().contains("非端点"));
         QVERIFY(!s.canUndo());
     }
+    void selectSecondViaPair() {
+        constexpr auto pass=pt::FinishPass::TwoVias;
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0}};
+        const auto base=board.encode();
+        const auto parts=base.mid(base.indexOf("COMP"),base.indexOf("ENDPCB")-base.indexOf("COMP"));
+        const QByteArray frame="PCB FILE 4\nFT\n-100 -100 2900 -100 8 11\nFT\n2900 -100 2900 1900 8 11\n"
+            "FT\n2900 1900 -100 1900 8 11\nFT\n-100 1900 -100 -100 8 11\n";
+        const QByteArray a="FV\n500 650 50 20\n",b="FV\n500 850 60 20\n";
+        const QByteArray c=" FV \r\n+0500\t1150 060 020\r\n",d="FV\n500 1350 70 30\n";
+        const QByteArray keep="FT\n+0500 650 500 850 012 +06\n",target=" FT \r\n500 1350  +0500 1150 012\t+03  \r\n";
+        const QByteArray moved=" FT \r\n500 1350  +0500 1150 012\t1  \r\n";
+        const QByteArray outer="FT\n500 500 500 650 12 1\nFT\n500 850 500 1150 12 1\nFT\n500 1350 500 1500 12 1\n";
+        const QByteArray other="FT\n800 500 800 1500 12 6\nFT\n100 1700 300 1700 8 7\n";
+        const QByteArray tail="ENDPCB\n\x1a",silk="FS\r\n1000 1700 80 0 6 7\r\nFV\r\n";
+        const auto input=frame+c+other+keep+a+parts+target+d+outer+b+tail;
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(input).document);
+        QVERIFY(s.addArtwork(s.revision(),pt::BoardText{{1000,1700},80,0,6,7,false,"FV"}));
+        s.markSaved();
+        const auto scan=pt::BoardAutomation(s,net).cleanup(0,pass);
+        QVERIFY2(!scan.preview() && scan.viaChoices().size()==2,qPrintable(scan.report()));
+        QVERIFY(!scan.apply(s,net));
+        const auto first=scan.viaChoices().first(),second=scan.viaChoices().last();
+        QVERIFY(first.bridge && second.bridge && first.bridge->line<second.bridge->line);
+        QCOMPARE(first.start.center,QPoint(500,650));
+        QCOMPARE(second.start.center,QPoint(500,1350));
+        QCOMPARE(second.bridge->end.center,QPoint(500,1150));
+        QCOMPARE(second.bridge->line,input.left(input.indexOf(target)).count('\n')+1);
+        QCOMPARE(second.layer,3);
+        QCOMPARE(second.bridge->targetLayer,1);
+        QCOMPARE(second.start.diameter,70);
+        QCOMPARE(second.bridge->end.drill,20);
+        const auto plan=scan.cleanup(0,pass,{}, {},second);
+        QVERIFY2(plan.preview() && plan.viaChoices().isEmpty(),qPrintable(plan.report()));
+        QVERIFY(plan.report().contains(second.description()));
+        const auto expected=frame+other+keep+a+parts+moved+outer+b+silk+tail;
+        QCOMPARE(plan.preview()->sourceBytes,expected);
+        for (int field=0;field<13;++field) {
+            auto wrong=second;
+            switch (field) {
+            case 0: wrong.bridge->row=first.bridge->row; break;
+            case 1: ++wrong.bridge->line; break;
+            case 2: ++wrong.bridge->targetLayer; break;
+            case 3: ++wrong.bridge->end.index; break;
+            case 4: ++wrong.bridge->end.line; break;
+            case 5: ++wrong.bridge->end.center.rx(); break;
+            case 6: ++wrong.bridge->end.diameter; break;
+            case 7: ++wrong.bridge->end.drill; break;
+            case 8: wrong.start=first.start; break;
+            case 9: wrong.bridge.reset(); break;
+            case 10: ++wrong.layer; break;
+            case 11: ++wrong.width; break;
+            case 12: std::swap(wrong.start,wrong.bridge->end); break;
+            }
+            const auto denied=plan.cleanup(0,pass,{}, {},wrong);
+            QVERIFY(!denied.preview() && denied.viaChoices().isEmpty() && !denied.apply(s,net));
+        }
+        QVERIFY(!plan.cleanup(0,pt::FinishPass::MinimizeVias,{}, {},second).preview());
+        QVERIFY(!plan.cleanup(1,pass,{}, {},second).preview());
+        QVERIFY(!s.dirty() && plan.apply(s,net));
+        const auto now=pt::BoardAutomation(s,net).cleanup(0,pass);
+        QCOMPARE(now.viaChoices().size(),1);
+        QVERIFY(!now.cleanup(0,pass,{}, {},first).preview());
+        QVERIFY(now.cleanup(0,pass,{}, {},now.viaChoices().first()).preview());
+        QTemporaryDir dir;
+        QVERIFY(s.undo() && !s.dirty() && !plan.apply(s,net));
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("before.pcb"),s,s.revision(),net.get()).bytes,
+                 frame+c+other+keep+a+parts+target+d+outer+b+silk+tail);
+        QVERIFY(s.redo());
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("after.pcb"),s,s.revision(),net.get()).bytes,expected);
+        QCOMPARE(s.original()->sourceBytes,input);
+    }
     void cleanupOneInlineVia() {
         constexpr auto pass=pt::FinishPass::MinimizeVias;
         pt::StudioDocument board;
@@ -613,13 +697,15 @@ private slots:
         QVERIFY2(!scan.preview() && scan.viaChoices().size()==2,qPrintable(scan.report()));
         QVERIFY(!scan.apply(s,net));
         const auto keep=scan.viaChoices().first(),remove=scan.viaChoices().last();
-        QCOMPARE(keep.center,QPoint(500,1200));
-        QCOMPARE(remove.center,QPoint(500,800));
-        QCOMPARE(remove.line,input.left(input.indexOf(top)).count('\n')+1);
+        const auto& firstHole=keep.start;
+        const auto& secondHole=remove.start;
+        QCOMPARE(firstHole.center,QPoint(500,1200));
+        QCOMPARE(secondHole.center,QPoint(500,800));
+        QCOMPARE(secondHole.line,input.left(input.indexOf(top)).count('\n')+1);
         QCOMPARE(remove.layer,1);
         QCOMPARE(remove.width,12);
-        QCOMPARE(remove.diameter,50);
-        QCOMPARE(remove.drill,20);
+        QCOMPARE(secondHole.diameter,50);
+        QCOMPARE(secondHole.drill,20);
         pt::SpacingRules strict;
         strict.gaps[5]=221;
         QVERIFY(!source.cleanup(0,pass,strict,{},remove).preview());
@@ -631,17 +717,17 @@ private slots:
         for (int field=0;field<11;++field) {
             auto wrong=remove;
             switch (field) {
-            case 0: wrong.index=keep.index; break;
-            case 1: wrong.line=keep.line; break;
-            case 2: wrong.center=keep.center; break;
-            case 3: ++wrong.diameter; break;
-            case 4: ++wrong.drill; break;
+            case 0: wrong.start.index=firstHole.index; break;
+            case 1: wrong.start.line=firstHole.line; break;
+            case 2: wrong.start.center=firstHole.center; break;
+            case 3: ++wrong.start.diameter; break;
+            case 4: ++wrong.start.drill; break;
             case 5: ++wrong.layer; break;
             case 6: ++wrong.width; break;
             case 7: ++wrong.revision; break;
             case 8: wrong.boardDigest.clear(); break;
             case 9: wrong.networkDigest.clear(); break;
-            case 10: wrong.index=0; break;
+            case 10: wrong.start.index=0; break;
             }
             const auto denied=picked.cleanup(0,pass,{}, {},wrong);
             QVERIFY(!denied.preview() && denied.viaChoices().isEmpty() && !denied.apply(s,net));
@@ -659,7 +745,7 @@ private slots:
         QVERIFY(!picked.apply(s,net));
         const auto next=pt::BoardAutomation(s,net).cleanup(0,pass);
         QVERIFY(!next.preview() && next.viaChoices().size()==1);
-        QCOMPARE(next.viaChoices().first().center,remove.center);
+        QCOMPARE(next.viaChoices().first().start.center,secondHole.center);
         QVERIFY(!next.cleanup(0,pass,{}, {},remove).preview());
         const auto second=next.cleanup(0,pass,{}, {},next.viaChoices().first());
         QVERIFY2(second.preview(),qPrintable(second.report()));
@@ -712,8 +798,8 @@ private slots:
             const auto result=pt::BoardAutomation(s,net).cleanup(0,pt::FinishPass::MinimizeVias);
             QVERIFY2(!result.preview() && result.viaChoices().isEmpty() && result.report().contains("未找到"),qPrintable(result.report()));
             const auto& v=s.document()->vias.first();
-            const pt::BoardViaChoice forged{0,v.source.line,v.center.toPoint(),v.diameter,v.drill,1,12,
-                                             s.revision(),s.document()->sha256,net->sha256};
+            const pt::BoardViaChoice forged{{0,v.source.line,v.center.toPoint(),v.diameter,v.drill},1,12,
+                                             s.revision(),s.document()->sha256,net->sha256,{}};
             const auto denied=result.cleanup(0,pt::FinishPass::MinimizeVias,{}, {},forged);
             QVERIFY(!denied.preview() && !denied.apply(s,net));
             QVERIFY(!result.apply(s,net) && !s.canUndo() && !s.dirty());

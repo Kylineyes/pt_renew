@@ -125,7 +125,8 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     } else { update(); emit viewChanged(); }
 }
 
-void BoardCanvas::setHighlightedPath(int layer, const QPolygonF& path) {
+void BoardCanvas::setHighlightedPath(int layer, const QPolygonF& path, bool markEnd) {
+    m_markHighlightEnd=markEnd;
     m_highlightLayer=layer;
     m_highlightPath=path;
     update();
@@ -617,6 +618,7 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             painter.setPen(QPen(m_colors.value(16),3));
             if (path.size()>1) painter.drawPolyline(path);
             painter.drawEllipse(path.first(),6,6);
+            if (m_markHighlightEnd) painter.drawEllipse(path.last(),6,6);
             painter.restore();
         }
         if (m_trackPlacementMode && m_trackStart) {

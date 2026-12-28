@@ -295,6 +295,49 @@ private slots:
         QVERIFY(!denied.preview && denied.rows.isEmpty() && denied.inlineVias.isEmpty());
     }
 
+    void pickViaPairByBridge() {
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        for (int layer : {3,6}) {
+            pt::StudioSession s;
+            QVERIFY(s.addPart({500,500}));
+            QVERIFY(s.addPart({500,1500}));
+            QVERIFY(s.addHole({2000,1200},80,30,false));
+            for (int y : {1150,850,1350,650}) QVERIFY(s.addHole({500,y},60,20,true));
+            QVERIFY(s.addTrack({500,500},{500,650},12,1));
+            QVERIFY(s.addTrack({500,650},{500,850},12,6));
+            QVERIFY(s.addTrack({500,850},{500,1150},12,1));
+            QVERIFY(s.addTrack({500,1350},{500,1150},12,layer));
+            QVERIFY(s.addTrack({500,1350},{500,1500},12,1));
+            const auto before=s.document().encode();
+            const auto scan=pt::reviewViaPairs(s,net,0,{});
+            QVERIFY(!scan.preview && scan.rows.isEmpty() && scan.replacements.isEmpty());
+            const auto automatic=pt::removeViaPair(s,net,0,{});
+            QVERIFY2(automatic.preview,qPrintable(automatic.error));
+            QCOMPARE(automatic.rows.first(),1);
+            if (layer==6) {
+                QVERIFY(scan.viaPairs.isEmpty() && scan.error.contains("共用"));
+                for (int row : {1,2,3}) QVERIFY(!pt::reviewViaPairs(s,net,0,{},row).preview);
+                continue;
+            }
+            QCOMPARE(scan.viaPairs.size(),2);
+            QCOMPARE(scan.viaPairs.first().bridge,1);
+            QCOMPARE(scan.viaPairs.last().bridge,3);
+            const auto picked=pt::reviewViaPairs(s,net,0,{},3);
+            QVERIFY2(picked.preview,qPrintable(picked.error));
+            QCOMPARE(picked.rows,QList<qsizetype>({3,8,6}));
+            QCOMPARE(picked.replacements.size(),1);
+            QCOMPARE(picked.replacements.first().layer,1);
+            QCOMPARE(picked.preview->vias.size(),2);
+            for (int row : {-1,0,2,4,5}) QVERIFY(!pt::reviewViaPairs(s,net,0,{},row).preview);
+            QCOMPARE(s.document().encode(),before);
+            QVERIFY(s.addTrack({500,1150},{250,1150},12,4));
+            QCOMPARE(pt::reviewViaPairs(s,net,0,{}).viaPairs.size(),1);
+            const auto denied=pt::reviewViaPairs(s,net,0,{},3);
+            QVERIFY(!denied.preview && denied.rows.isEmpty() && denied.viaPairs.isEmpty());
+        }
+    }
+
     void removeTwoVias() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));

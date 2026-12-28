@@ -11,12 +11,25 @@ struct BoardRoutingRules {
     bool useExisting=true;
     int diameter=50,drill=20;
 };
-struct BoardViaChoice {
+struct BoardViaEnd {
     qsizetype index=-1, line=0;
     QPoint center;
-    int diameter=0, drill=0, layer=0, width=0;
+    int diameter=0, drill=0;
+    bool operator==(const BoardViaEnd& other) const;
+    QString description() const;
+};
+struct BoardViaBridge {
+    qsizetype row, line;
+    int targetLayer;
+    BoardViaEnd end;
+    bool operator==(const BoardViaBridge& other) const;
+};
+struct BoardViaChoice {
+    BoardViaEnd start;
+    int layer=0, width=0;
     quint64 revision=0;
     QString boardDigest, networkDigest;
+    std::optional<BoardViaBridge> bridge;
     QString description() const;
 };
 class BoardAutomation final {

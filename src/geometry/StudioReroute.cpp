@@ -55,8 +55,9 @@ struct Topology {
 };
 }
 
+enum class ViaMode { Inline, Pairs, FirstPair };
 static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsizetype net, const SpacingRules& rules,
-                                bool inlineOnly, std::optional<qsizetype> selected = {}) {
+                                ViaMode mode, std::optional<qsizetype> selected = {}) {
     const auto fail = [](const QString& reason) { RoutePrunePlan plan; plan.error = reason; return plan; };
     const auto board = session.snapshot();
     if (!board || net < 0 || net >= nets.nets.size()) return fail(QStringLiteral("请选择有效的网络。"));
@@ -102,7 +103,7 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
         return plan;
     };
     int budget = 250000;
-    if (inlineOnly) {
+    if (mode==ViaMode::Inline) {
         RoutePrunePlan plan;
         for (qsizetype i=0;i<viaRows.size();++i) {
             if (selected && i!=*selected) continue;
@@ -134,6 +135,8 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
         if (!plan.inlineVias.isEmpty()) return plan;
         return fail(QStringLiteral("未找到只连接两段同层等宽直线的过孔。"));
     }
+    RoutePrunePlan plan;
+    QHash<qsizetype,int> uses;
     for (qsizetype i = 0; i < doc.tracks.size(); ++i) {
         const auto& t = doc.tracks.at(i);
         if (ownership.owner({PrimitiveKind::Track,first+i}) != net || !viaIndex.contains(t.start) || !viaIndex.contains(t.end)) continue;
@@ -146,6 +149,11 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
             || t.width != doc.tracks.at(left).width || t.width != doc.tracks.at(right).width
             || doublesBack(t,doc.tracks.at(left)) || doublesBack(t,doc.tracks.at(right))) continue;
         const auto v1 = viaIndex.value(t.start), v2 = viaIndex.value(t.end);
+        // 连续交替换层时，同一枚孔可能落在两组往返中。间距筛选不能掩盖这种共用。
+        if (mode==ViaMode::Pairs) {
+            ++uses[v1]; ++uses[v2];
+            if (selected && i!=*selected) continue;
+        }
         const CopperShape old{CopperKind::Track,{},t.layer,{t.start,t.end},t.width/2.0,false};
         const CopperShape next{CopperKind::Track,{},layer,{t.start,t.end},t.width/2.0,false};
         const CopperShape start{CopperKind::Via,{},13,{t.start},board->vias.at(v1).diameter/2.0,false};
@@ -166,20 +174,35 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
             }
         }
         if (!clear) continue;
-        RoutePrunePlan plan;
-        plan.rows = {i,viaRows.at(v1),viaRows.at(v2)};
-        plan.replacements.append({t.start,t.end,0,t.width,layer});
-        return verify(plan);
+        plan.viaPairs.append({i,v1,v2,layer});
+        if (mode==ViaMode::FirstPair) break;
     }
-    return fail(QStringLiteral("未找到无分支且满足间距的往返过孔对。"));
+    if (mode==ViaMode::Pairs) {
+        plan.viaPairs.removeIf([&](const ViaPair& pair) {
+            return uses.value(pair.startVia)>1 || uses.value(pair.endVia)>1;
+        });
+        if (plan.viaPairs.isEmpty()) return fail(QStringLiteral("未找到满足间距且不共用过孔的无分支往返孔对。"));
+        if (!selected) return plan;
+    }
+    if (plan.viaPairs.isEmpty()) return fail(QStringLiteral("未找到无分支且满足间距的往返过孔对。"));
+    const auto& pair=plan.viaPairs.first();
+    const auto& t=doc.tracks.at(pair.bridge);
+    plan.rows={pair.bridge,viaRows.at(pair.startVia),viaRows.at(pair.endVia)};
+    plan.replacements.append({t.start,t.end,0,t.width,pair.targetLayer});
+    return verify(plan);
 }
 
 RoutePrunePlan reviewInlineVias(StudioSession session, const Netlist& nets, qsizetype net, std::optional<qsizetype> selected) {
-    return pruneVias(session,nets,net,{},true,selected);
+    return pruneVias(session,nets,net,{},ViaMode::Inline,selected);
+}
+
+RoutePrunePlan reviewViaPairs(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules,
+                              std::optional<qsizetype> bridge) {
+    return pruneVias(session,nets,net,rules,ViaMode::Pairs,bridge);
 }
 
 RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules) {
-    return pruneVias(session,nets,net,rules,false);
+    return pruneVias(session,nets,net,rules,ViaMode::FirstPair);
 }
 
 QString RouteStub::description() const {

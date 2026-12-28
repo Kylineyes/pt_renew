@@ -76,6 +76,10 @@ struct InlineVia {
     qsizetype index;
     int layer, width;
 };
+struct ViaPair {
+    qsizetype bridge, startVia, endVia;
+    int targetLayer;
+};
 struct RoutePrunePlan {
     QString error;
     QList<qsizetype> rows;
@@ -84,7 +88,10 @@ struct RoutePrunePlan {
     std::shared_ptr<const BoardDocument> preview;
     QList<RouteStub> stubs, protectedStubs;
     QList<InlineVia> inlineVias;
+    QList<ViaPair> viaPairs;
 };
+RoutePrunePlan reviewViaPairs(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules,
+                              std::optional<qsizetype> bridge = {});
 RoutePrunePlan reviewInlineVias(StudioSession session, const Netlist& nets, qsizetype net,
                                 std::optional<qsizetype> selected = {});
 RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules);
