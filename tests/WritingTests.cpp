@@ -627,11 +627,11 @@ private slots:
         QVERIFY2(!scan.preview() && scan.viaChoices().size()==2,qPrintable(scan.report()));
         QVERIFY(!scan.apply(s,net));
         const auto first=scan.viaChoices().first(),second=scan.viaChoices().last();
-        QVERIFY(first.bridge && second.bridge && first.bridge->line<second.bridge->line);
+        QVERIFY(first.bridge && second.bridge && first.bridge->lines.first()<second.bridge->lines.first());
         QCOMPARE(first.start.center,QPoint(500,650));
         QCOMPARE(second.start.center,QPoint(500,1350));
         QCOMPARE(second.bridge->end.center,QPoint(500,1150));
-        QCOMPARE(second.bridge->line,input.left(input.indexOf(target)).count('\n')+1);
+        QCOMPARE(second.bridge->lines,QList<qsizetype>{input.left(input.indexOf(target)).count('\n')+1});
         QCOMPARE(second.layer,3);
         QCOMPARE(second.bridge->targetLayer,1);
         QCOMPARE(second.start.diameter,70);
@@ -644,8 +644,8 @@ private slots:
         for (int field=0;field<13;++field) {
             auto wrong=second;
             switch (field) {
-            case 0: wrong.bridge->row=first.bridge->row; break;
-            case 1: ++wrong.bridge->line; break;
+            case 0: wrong.bridge->rows=first.bridge->rows; break;
+            case 1: ++wrong.bridge->lines.first(); break;
             case 2: ++wrong.bridge->targetLayer; break;
             case 3: ++wrong.bridge->end.index; break;
             case 4: ++wrong.bridge->end.line; break;
@@ -675,6 +675,79 @@ private slots:
         QVERIFY(s.redo());
         QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("after.pcb"),s,s.revision(),net.get()).bytes,expected);
         QCOMPARE(s.original()->sourceBytes,input);
+    }
+    void splitViaPairRecords() {
+        constexpr auto pass=pt::FinishPass::TwoVias;
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0}};
+        const auto base=board.encode();
+        const auto edge=base.left(base.indexOf("COMP"));
+        const auto parts=base.mid(edge.size(),base.indexOf("ENDPCB")-edge.size());
+        const QByteArray first="FV\n500 750 50 20\n",last=" FV \r\n+0500\t1250 060 020\r\n";
+        const QByteArray outer="FT\n500 500 500 750 12 1\nFT\n500 1250 500 1500 12 1\n";
+        const QByteArray keep="FT\n+0800 500 800 1500 012 +06\nFT\n100 1700 300 1700 8 7\n";
+        const QByteArray mid=" FT \r\n500 1050  +0500 950 012\t+03  \r\n",mid1=" FT \r\n500 1050  +0500 950 012\t1  \r\n";
+        const QByteArray lo="FT\n500 750 500 950 12 003\n",lo1="FT\n500 750 500 950 12 1\n";
+        const QByteArray hi="FT\n500 1050 500 1250 12 3\r\n",hi1="FT\n500 1050 500 1250 12 1\r\n";
+        const QByteArray tail="ENDPCB\n\x1a",silk="FS\r\n1000 1700 80 0 6 7\r\nFT\r\n";
+        const auto input=edge+mid+first+parts+hi+last+keep+lo+outer+tail;
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(input).document);
+        QVERIFY(s.addArtwork(s.revision(),pt::BoardText{{1000,1700},80,0,6,7,false,"FT"}));
+        s.markSaved();
+        const auto scan=pt::BoardAutomation(s,net).cleanup(0,pass);
+        QVERIFY2(!scan.preview() && scan.viaChoices().size()==1,qPrintable(scan.report()));
+        const auto pair=scan.viaChoices().first();
+        QVERIFY(pair.bridge);
+        QCOMPARE(pair.start.center,QPoint(500,1250));
+        QCOMPARE(pair.bridge->end.center,QPoint(500,750));
+        QList<qsizetype> rows;
+        for (const auto& record : {mid,hi,lo}) rows.append(input.left(input.indexOf(record)).count('\n')+1);
+        QCOMPARE(pair.bridge->lines,rows);
+        QVERIFY(pair.description().contains("3 段"));
+        for (int i=0;i<6;++i) {
+            auto altered=pair;
+            auto& bridge=*altered.bridge;
+            switch (i) {
+            case 0: bridge.rows.removeLast(); break;
+            case 1: bridge.lines.removeAt(1); break;
+            case 2: bridge.rows.swapItemsAt(1,2); break;
+            case 3: bridge.rows[2]=bridge.rows[1]; break;
+            case 4: bridge.rows.clear(); break;
+            case 5: ++bridge.lines.last(); break;
+            }
+            const auto bad=scan.cleanup(0,pass,{}, {},altered);
+            QVERIFY(!bad.preview() && !bad.apply(s,net));
+        }
+        pt::SpacingRules rules;
+        rules.gaps[5]=221;
+        QVERIFY(!scan.cleanup(0,pass,rules,{},pair).preview());
+        rules.gaps[5]=220;
+        const auto plan=scan.cleanup(0,pass,rules,{},pair);
+        QVERIFY2(plan.preview(),qPrintable(plan.report()));
+        const auto expected=edge+mid1+parts+hi1+keep+lo1+outer+silk+tail;
+        QCOMPARE(plan.preview()->sourceBytes,expected);
+        QVERIFY(!s.dirty() && plan.apply(s,net));
+        QVERIFY(s.document()->vias.isEmpty());
+        QCOMPARE(s.document()->tracks.size(),s.original()->tracks.size());
+        QTemporaryDir dir;
+        QVERIFY(s.undo() && !s.dirty() && !plan.apply(s,net));
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("before.pcb"),s,s.revision(),net.get()).bytes,
+                 edge+mid+first+parts+hi+last+keep+lo+outer+silk+tail);
+        QVERIFY(s.redo());
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("after.pcb"),s,s.revision(),net.get()).bytes,expected);
+        QCOMPARE(s.original()->sourceBytes,input);
+        for (const auto& replacement : QList<QByteArray>{"FT\n500 1050 500 1250 12 3 0\n",
+                "FT\n500 1050 500 1250 12 3 1\n","FT\n500 1051 500 1250 12 3\n",
+                "FT\n500 1050 500 1250 10 3\n",hi+"FT\n500 1050 700 1050 12 3\n"}) {
+            auto modified=input;
+            modified.replace(hi,replacement);
+            s.reset(pt::LegacyPcbReader::parse(modified).document);
+            QVERIFY(s.document());
+            const auto rejected=pt::BoardAutomation(s,net).cleanup(0,pass);
+            QVERIFY(!rejected.preview() && rejected.viaChoices().isEmpty() && !s.canUndo());
+        }
     }
     void cleanupOneInlineVia() {
         constexpr auto pass=pt::FinishPass::MinimizeVias;

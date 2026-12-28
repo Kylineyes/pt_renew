@@ -19,7 +19,7 @@ struct BoardViaEnd {
     QString description() const;
 };
 struct BoardViaBridge {
-    qsizetype row, line;
+    QList<qsizetype> rows, lines;
     int targetLayer;
     BoardViaEnd end;
     bool operator==(const BoardViaBridge& other) const;

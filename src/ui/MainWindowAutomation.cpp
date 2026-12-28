@@ -421,8 +421,9 @@ void MainWindow::boardAutomationDialog(bool routing) {
                                  : QStringLiteral("请选择一条支路（共 %1 条）").arg(stubs.size()));
             for (const auto& via : std::as_const(vias)) {
                 const auto& start=via.start;
-                if (via.bridge) choices->addItem(QStringLiteral("线 %1 · 孔 %2、%3 · %4 → %5 层")
-                    .arg(via.bridge->line).arg(start.line).arg(via.bridge->end.line).arg(via.layer).arg(via.bridge->targetLayer));
+                if (via.bridge) choices->addItem(QStringLiteral("线 %1（%2 段）· 孔 %3、%4 · %5 → %6 层")
+                    .arg(via.bridge->lines.first()).arg(via.bridge->lines.size()).arg(start.line).arg(via.bridge->end.line)
+                    .arg(via.layer).arg(via.bridge->targetLayer));
                 else choices->addItem(QStringLiteral("第 %1 行 · (%2, %3) · %4/%5 mil")
                     .arg(start.line).arg(start.center.x()).arg(start.center.y()).arg(start.diameter).arg(start.drill));
                 choices->setItemData(choices->count()-1,via.description(),Qt::ToolTipRole);

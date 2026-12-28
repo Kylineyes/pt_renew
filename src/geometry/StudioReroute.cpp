@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <utility>
 
 namespace pt {
 namespace {
@@ -138,12 +139,36 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
     RoutePrunePlan plan;
     QHash<qsizetype,int> uses;
     for (qsizetype i = 0; i < doc.tracks.size(); ++i) {
-        const auto& t = doc.tracks.at(i);
-        if (ownership.owner({PrimitiveKind::Track,first+i}) != net || !viaIndex.contains(t.start) || !viaIndex.contains(t.end)) continue;
-        const auto a = ends.value(t.start), b = ends.value(t.end);
-        if (a.size() != 2 || b.size() != 2) continue;
-        const auto left = a.first() == i ? a.last() : a.first();
-        const auto right = b.first() == i ? b.last() : b.first();
+        const auto& seed=doc.tracks.at(i);
+        if (ownership.owner({PrimitiveKind::Track,first+i})!=net) continue;
+        QList<qsizetype> bridges{i};
+        // 两端都从记录序最早的一段向外走，原记录可以反向，也可以不相邻。
+        const auto extend=[&](QPoint& p,QPoint prev) {
+            auto row=i;
+            while (!viaIndex.contains(p)) {
+                if (mode!=ViaMode::Pairs || bridges.size()>=16) return false;
+                const auto adjacent=ends.value(p);
+                if (adjacent.size()!=2) return false;
+                row=adjacent.first()==row ? adjacent.last() : adjacent.first();
+                if (row<=i || bridges.contains(row)) return false;
+                const auto& line=doc.tracks.at(row);
+                if (line.layer!=seed.layer || line.width!=seed.width) return false;
+                const auto next=line.start==p ? line.end : line.start;
+                const auto u=p-prev,v=next-p;
+                if (qint64(u.x())*v.y()!=qint64(u.y())*v.x() || QPointF::dotProduct(u,v)<=0) return false;
+                bridges.append(row);
+                prev=p;
+                p=next;
+            }
+            return true;
+        };
+        auto from=seed.start,to=seed.end;
+        if (!extend(from,seed.end) || !extend(to,seed.start) || from==to) continue;
+        const auto a=ends.value(from),b=ends.value(to);
+        if (a.size()!=2 || b.size()!=2) continue;
+        const auto left=bridges.contains(a.first()) ? a.last() : a.first();
+        const auto right=bridges.contains(b.first()) ? b.last() : b.first();
+        const StudioItem t{from,to,0,seed.width,seed.layer};
         const auto layer = doc.tracks.at(left).layer;
         if (left == right || layer == t.layer || doc.tracks.at(right).layer != layer
             || t.width != doc.tracks.at(left).width || t.width != doc.tracks.at(right).width
@@ -160,11 +185,20 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
         const CopperShape end{CopperKind::Via,{},13,{t.end},board->vias.at(v2).diameter/2.0,false};
         if (doc.edgeClearance(t.start,t.end) < t.width/2.0+10) continue;
         bool clear = true;
+        for (auto row : std::as_const(bridges)) {
+            const auto& part=doc.tracks.at(row);
+            for (auto point : {part.start,part.end}) {
+                if (point==from || point==to) continue;
+                if (QLineF(point,from).length()<=start.radius+old.radius || QLineF(point,to).length()<=end.radius+old.radius)
+                    clear=false;
+            }
+        }
+        if (!clear) continue;
         for (const auto& shape : shapes) {
             if (--budget < 0) return fail(QStringLiteral("比较预算不足，未移孔。"));
             const auto id = shape.id;
             if (id.kind == PrimitiveKind::Via && (id.index == v1 || id.index == v2)) continue;
-            if (id.kind == PrimitiveKind::Track && id.index == first+i) continue;
+            if (id.kind == PrimitiveKind::Track && bridges.contains(id.index-first)) continue;
             const bool l = id.kind == PrimitiveKind::Track && id.index == first+left;
             const bool r = id.kind == PrimitiveKind::Track && id.index == first+right;
             if ((!l && copperGap(start,shape) <= 0) || (!r && copperGap(end,shape) <= 0) || copperGap(old,shape) <= 0
@@ -174,7 +208,8 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
             }
         }
         if (!clear) continue;
-        plan.viaPairs.append({i,v1,v2,layer});
+        std::sort(bridges.begin(),bridges.end());
+        plan.viaPairs.append({bridges,v1,v2,layer});
         if (mode==ViaMode::FirstPair) break;
     }
     if (mode==ViaMode::Pairs) {
@@ -186,9 +221,12 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
     }
     if (plan.viaPairs.isEmpty()) return fail(QStringLiteral("未找到无分支且满足间距的往返过孔对。"));
     const auto& pair=plan.viaPairs.first();
-    const auto& t=doc.tracks.at(pair.bridge);
-    plan.rows={pair.bridge,viaRows.at(pair.startVia),viaRows.at(pair.endVia)};
-    plan.replacements.append({t.start,t.end,0,t.width,pair.targetLayer});
+    plan.rows=pair.bridges;
+    plan.rows<<viaRows.at(pair.startVia)<<viaRows.at(pair.endVia);
+    for (auto row : pair.bridges) {
+        const auto& t=doc.tracks.at(row);
+        plan.replacements.append({t.start,t.end,0,t.width,pair.targetLayer});
+    }
     return verify(plan);
 }
 

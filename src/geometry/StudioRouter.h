@@ -77,7 +77,8 @@ struct InlineVia {
     int layer, width;
 };
 struct ViaPair {
-    qsizetype bridge, startVia, endVia;
+    QList<qsizetype> bridges;
+    qsizetype startVia, endVia;
     int targetLayer;
 };
 struct RoutePrunePlan {

@@ -321,8 +321,8 @@ private slots:
                 continue;
             }
             QCOMPARE(scan.viaPairs.size(),2);
-            QCOMPARE(scan.viaPairs.first().bridge,1);
-            QCOMPARE(scan.viaPairs.last().bridge,3);
+            QCOMPARE(scan.viaPairs.first().bridges,QList<qsizetype>{1});
+            QCOMPARE(scan.viaPairs.last().bridges,QList<qsizetype>{3});
             const auto picked=pt::reviewViaPairs(s,net,0,{},3);
             QVERIFY2(picked.preview,qPrintable(picked.error));
             QCOMPARE(picked.rows,QList<qsizetype>({3,8,6}));
@@ -335,6 +335,76 @@ private slots:
             QCOMPARE(pt::reviewViaPairs(s,net,0,{}).viaPairs.size(),1);
             const auto denied=pt::reviewViaPairs(s,net,0,{},3);
             QVERIFY(!denied.preview && denied.rows.isEmpty() && denied.viaPairs.isEmpty());
+        }
+    }
+
+    void splitViaBridge() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        QVERIFY(s.addHole({500,700},60,20,true));
+        QVERIFY(s.addHole({500,1300},60,20,true));
+        QVERIFY(s.addTrack({500,500},{500,700},12,1));
+        QVERIFY(s.addTrack({500,1300},{500,1500},12,1));
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        const auto review=[&](const pt::StudioSession& board) { return pt::reviewViaPairs(board,net,0,{}); };
+        auto good=s;
+        QVERIFY(good.addTrack({500,1100},{500,900},12,3));
+        QVERIFY(good.addTrack({500,900},{500,700},12,3));
+        QVERIFY(good.addTrack({500,1100},{500,1300},12,3));
+        const auto before=good.document().encode();
+        const auto scan=review(good);
+        QVERIFY2(scan.viaPairs.size()==1 && scan.rows.isEmpty() && !scan.preview,qPrintable(scan.error));
+        QCOMPARE(scan.viaPairs.first().bridges,QList<qsizetype>({2,3,4}));
+        QVERIFY(!pt::removeViaPair(good,net,0,{}).preview);
+        const auto picked=pt::reviewViaPairs(good,net,0,{},2);
+        QVERIFY2(picked.preview,qPrintable(picked.error));
+        QCOMPARE(picked.rows,QList<qsizetype>({2,3,4,6,5}));
+        QCOMPARE(picked.viaPairs.size(),1);
+        const auto& pair=picked.viaPairs.first();
+        QCOMPARE(good.document().holes.at(pair.startVia).center,QPoint(500,1300));
+        QCOMPARE(good.document().holes.at(pair.endVia).center,QPoint(500,700));
+        QCOMPARE(picked.replacements.size(),3);
+        for (int i=0;i<3;++i) {
+            const auto& changed=picked.replacements.at(i);
+            const auto& old=good.document().tracks.at(i+2);
+            QCOMPARE(changed.start,old.start);
+            QCOMPARE(changed.end,old.end);
+            QCOMPARE(changed.layer,1);
+        }
+        QVERIFY(!pt::reviewViaPairs(good,net,0,{},3).preview);
+        QCOMPARE(good.document().encode(),before);
+        for (int layer : {1,3}) {
+            auto blocked=good;
+            QVERIFY(blocked.addTrack({420,1020},{650,1020},12,layer));
+            QVERIFY(review(blocked).viaPairs.isEmpty());
+        }
+        QVERIFY(good.addTrack({500,900},{300,900},12,3));
+        QVERIFY(review(good).viaPairs.isEmpty());
+        for (int n : {16,17}) {
+            auto split=s;
+            int start=700;
+            for (int i=1;i<=n;++i) {
+                const int end=i==n ? 1300 : 750+(i-1)*33;
+                QVERIFY(split.addTrack({500,start},{500,end},12,3));
+                start=end;
+            }
+            const auto list=review(split);
+            QCOMPARE(list.viaPairs.size(),n==16 ? 1 : 0);
+            QCOMPARE(bool(pt::reviewViaPairs(split,net,0,{},2).preview),n==16);
+        }
+        for (int i=0;i<6;++i) {
+            auto bad=s;
+            const QPoint joint{i==0 ? 450 : 500,i==1 ? 736 : 1000};
+            QVERIFY(bad.addTrack({500,700},joint,12,3));
+            if (i==2) {
+                QVERIFY(bad.addTrack(joint,{500,950},12,3));
+                QVERIFY(bad.addTrack({500,950},{500,1300},12,3));
+            } else QVERIFY(bad.addTrack(joint,{500,1300},i==3 ? 14 : 12,i==4 ? 6 : 3));
+            if (i==5) QVERIFY(bad.addHole(joint,60,20,true));
+            QVERIFY2(review(bad).viaPairs.isEmpty(),qPrintable(QString::number(i)));
+            QVERIFY(!pt::reviewViaPairs(bad,net,0,{},2).preview);
         }
     }
 

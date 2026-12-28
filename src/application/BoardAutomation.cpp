@@ -6,6 +6,7 @@
 #include "geometry/StudioRouter.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
+#include <algorithm>
 #include <utility>
 
 namespace pt {
@@ -249,7 +250,7 @@ bool BoardViaEnd::operator==(const BoardViaEnd& other) const {
 }
 
 bool BoardViaBridge::operator==(const BoardViaBridge& other) const {
-    return row==other.row && line==other.line && targetLayer==other.targetLayer && end==other.end;
+    return rows==other.rows && lines==other.lines && targetLayer==other.targetLayer && end==other.end;
 }
 
 QString BoardViaEnd::description() const {
@@ -259,8 +260,11 @@ QString BoardViaEnd::description() const {
 
 QString BoardViaChoice::description() const {
     if (!bridge) return start.description()+QStringLiteral("，第 %1 层线宽 %2 mil").arg(layer).arg(width);
-    return QStringLiteral("第 %1 行孔间线从第 %2 层移至第 %3 层，线宽 %4 mil。移除 2 孔：%5；%6")
-        .arg(bridge->line).arg(layer).arg(bridge->targetLayer).arg(width).arg(start.description(),bridge->end.description());
+    QStringList lines;
+    for (auto line : bridge->lines) lines<<QString::number(line);
+    return QStringLiteral("孔间线 %1 段（第 %2 行）从第 %3 层移至第 %4 层，线宽 %5 mil。移除 2 孔：%6；%7")
+        .arg(lines.size()).arg(lines.join(QStringLiteral("、"))).arg(layer).arg(bridge->targetLayer).arg(width)
+        .arg(start.description(),bridge->end.description());
 }
 
 BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing,
@@ -293,7 +297,7 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     auto tip=stubTip;
     if (tip) tip->point-=frame.origin;
     std::optional<qsizetype> selected;
-    if (via) selected=pair ? via->bridge->row : via->start.index;
+    if (via) selected=pair ? via->bridge->rows.value(0,-1) : via->start.index;
     auto plan=single ? reviewInlineVias(studio,*m_network,net,selected)
               : pair ? reviewViaPairs(studio,*m_network,net,spacing,selected)
                      : pruneSimpleRoutes(studio,*m_network,net,mode,tip);
@@ -348,14 +352,26 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
             choices.append({hole(item.index),item.layer,item.width,m_opening->workingRevision,m_base->sha256,m_digest,{}});
         }
         for (const auto& item : std::as_const(plan.viaPairs)) {
-            if (!matchesVia(item.startVia) || !matchesVia(item.endVia) || !matchesTrack(item.bridge))
+            if (!matchesVia(item.startVia) || !matchesVia(item.endVia) || item.bridges.isEmpty())
                 return fail(QStringLiteral("往返孔对与原板不符。"));
-            const auto& t=m_base->tracks.at(tracks.at(item.bridge));
             const auto a=hole(item.startVia),b=hole(item.endVia);
-            if (a.center!=t.start || b.center!=t.end || a.index==b.index || !signalLayer(item.targetLayer) || item.targetLayer==t.layer)
+            QHash<QPoint,int> degree;
+            QList<qsizetype> lines;
+            int layer=0,width=0;
+            for (const auto row : item.bridges) {
+                if (!matchesTrack(row)) return fail(QStringLiteral("孔间线与原板不符。"));
+                const auto& t=m_base->tracks.at(tracks.at(row));
+                if (layer && (layer!=t.layer || width!=t.width || t.source.line<=lines.last()))
+                    return fail(QStringLiteral("孔间线层、线宽或行序不符。"));
+                lines.append(t.source.line);
+                layer=t.layer; width=t.width;
+                ++degree[t.start.toPoint()]; ++degree[t.end.toPoint()];
+            }
+            if (a.index==b.index || degree.take(a.center)!=1 || degree.take(b.center)!=1 || !signalLayer(item.targetLayer)
+                || item.targetLayer==layer || degree.size()!=lines.size()-1 || !std::all_of(degree.cbegin(),degree.cend(),[](int n){ return n==2; }))
                 return fail(QStringLiteral("孔心与孔间线端点或换层方向不符。"));
-            choices.append({a,t.layer,t.width,m_opening->workingRevision,m_base->sha256,m_digest,
-                            BoardViaBridge{item.bridge,t.source.line,item.targetLayer,b}});
+            choices.append({a,layer,width,m_opening->workingRevision,m_base->sha256,m_digest,
+                            BoardViaBridge{item.bridges,lines,item.targetLayer,b}});
         }
         if (!via) {
             result.m_vias=choices;
@@ -368,19 +384,18 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
         if (choices.size()!=1 || !(choices.first().start==via->start) || !(choices.first().bridge==via->bridge)
             || choices.first().layer!=via->layer || choices.first().width!=via->width)
             return fail(QStringLiteral("待移除过孔与所选记录或接线不符。"));
-        QList<qsizetype> expected{tracks.size()+via->start.index};
-        if (pair) {
-            expected.prepend(via->bridge->row);
-            expected.append(tracks.size()+via->bridge->end.index);
-        }
+        QList<qsizetype> expected;
+        if (pair) expected=via->bridge->rows;
+        expected.append(tracks.size()+via->start.index);
+        if (pair) expected.append(tracks.size()+via->bridge->end.index);
         if (plan.rows!=expected) return fail(QStringLiteral("移孔范围与所选记录不符。"));
     }
     if (!plan.preview || plan.rows.isEmpty() || (single && (plan.rows.size()!=1 || plan.inlineVias.size()!=1))
-        || (pair && plan.rows.size()!=3) || plan.replacements.size()!=(pair ? 1 : 0))
+        || plan.replacements.size()!=(pair ? via->bridge->rows.size() : 0))
         return fail(QStringLiteral("整理候选范围不符。"));
     QMap<qsizetype,QByteArray> erase;
-    qsizetype layerLine=0;
-    int newLayer=0;
+    QSet<qsizetype> layerLines;
+    const int newLayer=pair ? via->bridge->targetLayer : 0;
     QStringList details;
     for (const auto row : plan.rows) {
         if (row<0 || row>=tracks.size()+doc.holes.size()) return fail(QStringLiteral("整理行号越界。"));
@@ -399,20 +414,19 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
             return fail(QStringLiteral("待剪走线的层或线宽与支路不符。"));
         if (!matchesTrack(row)) return fail(QStringLiteral("目标走线的几何或归属不符。"));
         if (pair) {
-            const auto& next=plan.replacements.first();
-            if (layerLine || next.start!=projected.start || next.end!=projected.end || next.width!=t.width
-                || next.layer!=via->bridge->targetLayer) return fail(QStringLiteral("孔间走线不是原位换层。"));
-            layerLine=t.source.line;
-            newLayer=next.layer;
+            const auto& next=plan.replacements.at(layerLines.size());
+            if (next.start!=projected.start || next.end!=projected.end || next.width!=t.width || next.layer!=newLayer)
+                return fail(QStringLiteral("孔间走线不是原位换层。"));
+            layerLines.insert(t.source.line);
         } else {
             erase.insert(t.source.line,"FT");
             details<<QStringLiteral("第 %1 行：移除第 %2 层线 (%3, %4) → (%5, %6)")
                 .arg(t.source.line).arg(t.layer).arg(t.start.x()).arg(t.start.y()).arg(t.end.x()).arg(t.end.y());
         }
     }
-    if (pair ? (!layerLine || erase.size()!=2) : erase.size()!=plan.rows.size())
+    if (pair ? (layerLines.size()!=plan.replacements.size() || erase.size()!=2) : erase.size()!=plan.rows.size())
         return fail(QStringLiteral("整理记录缺失或重复。"));
-    const auto read=LegacyPcbWriter::prepareRoutingPatch(*m_base,erase,layerLine,newLayer);
+    const auto read=LegacyPcbWriter::prepareRoutingPatch(*m_base,erase,layerLines,newLayer);
     if (!read.succeeded()) return fail(read.error);
     const auto& candidate=*read.document;
     if (!preservesConnections(*m_base,candidate,*m_network))
