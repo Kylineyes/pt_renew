@@ -291,6 +291,31 @@ private slots:
             QVERIFY(!pt::BoardAutomation(s,net).place({},50,50).preview());
         }
     }
+    void oneAirwireAtATime() {
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{1500,500},0}};
+        const auto net=pt::LegacyNetlistReader::parse("(\nSIG\nR1-1\nR1-2\nR2-1\nR2-2\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(board.encode()).document);
+        const pt::BoardAutomation source(s,net);
+        for (const auto& bad : QList<QList<qsizetype>>{{0},{0,0},{-1,2},{0,3},{1,4},{1,2,3}})
+            QVERIFY(!source.route({1},50,12,-1,bad).preview());
+        QVERIFY(!source.route({1},50,12,0,{1,2}).preview());
+        const auto wire=source.route({1},50,12,-1,{2,1});
+        QVERIFY2(wire.preview(),qPrintable(wire.report()));
+        QVERIFY(wire.report().contains("本网络剩余 2 条"));
+        QVERIFY(wire.apply(s,net));
+        QCOMPARE(s.document()->tracks.size(),5);
+        QCOMPARE(s.document()->tracks.last().start,QPointF(800,500));
+        QCOMPARE(s.document()->tracks.last().end,QPointF(1500,500));
+        const pt::BoardAutomation rest(s,net);
+        QVERIFY(!rest.route({1},50,12,-1,{1,2}).preview());
+        const auto all=rest.route({6},50,16,0);
+        QVERIFY2(all.preview(),qPrintable(all.report()));
+        QVERIFY(all.apply(s,net));
+        QCOMPARE(s.document()->tracks.size(),7);
+        QVERIFY(s.undo() && s.undo() && !s.dirty());
+    }
     void automaticRouting() {
         pt::StudioDocument board;
         board.parts={{1,{500,500},0},{2,{2200,1500},0}};

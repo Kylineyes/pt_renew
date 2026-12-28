@@ -33,11 +33,19 @@ void MainWindow::boardAutomationDialog(bool routing) {
     int keepouts=0;
     for (const auto& f : state.document->fills) if (f.layer==12) ++keepouts;
     if (keepouts) form->addRow(new QLabel(QStringLiteral("第 12 层矩形禁布区：%1 处，所有信号层避让").arg(keepouts),&dialog));
+    const auto connection=m_canvas->hasConnection() ? m_canvas->netPads() : QList<qsizetype>{};
     auto* scope=new QComboBox(&dialog);
     scope->setObjectName("boardRouteScope");
     scope->addItem(QStringLiteral("全板待布连接"));
     if (routing) {
         if (net->nets.size()<=512) for (const auto& n : net->nets) scope->addItem(QStringLiteral("仅布：")+n.name);
+        if (connection.size()==2) {
+            const auto label=[&](qsizetype i) {
+                const auto& p=state.document->pads.at(i);
+                return state.document->components.value(p.source.component).designator+'-'+p.name;
+            };
+            scope->addItem(QStringLiteral("仅高亮：%1 ↔ %2").arg(label(connection.first()),label(connection.last())),true);
+        }
         scope->setMaximumWidth(275);
         form->addRow(QStringLiteral("范围"),scope);
     } else scope->hide();
@@ -86,7 +94,14 @@ void MainWindow::boardAutomationDialog(bool routing) {
         view->setDocument(state.document);
         report->setPlainText(routing ? QStringLiteral("原板。选定范围后请计算预览；单网提交可能留下其他未连通网络。")
                                     : QStringLiteral("原板。请计算预览，核对位移后再提交。\n仅检查默认规则，不作生产放行。"));
-        if (routing) apply->setText(scope->currentIndex()>0 ? QStringLiteral("提交所选网络") : QStringLiteral("整批布线"));
+        if (routing && scope->currentData().toBool()) {
+            apply->setText(QStringLiteral("提交单条连接"));
+            view->setConnection(connection.first(),connection.last());
+            report->setPlainText(scope->currentText()+QStringLiteral("\n仅连接两端的铜组，同网可能还有其他待布连接。"));
+        } else if (routing) {
+            apply->setText(scope->currentIndex()>0 ? QStringLiteral("提交所选网络") : QStringLiteral("整批布线"));
+            if (connection.isEmpty()) report->appendPlainText(QStringLiteral("要布单条，请先按 H → C 高亮待布连接。"));
+        }
     };
     reset();
     connect(scope,&QComboBox::currentIndexChanged,&dialog,reset);
@@ -114,10 +129,13 @@ void MainWindow::boardAutomationDialog(bool routing) {
         if (layers.size()>1 && !m_canvas->layerVisible(13)) {
             busy(false); report->setPlainText(QStringLiteral("多层布线请先显示第 13 层过孔。")); return;
         }
+        const bool single=scope->currentData().toBool();
+        if (single && (!m_canvas->hasConnection() || m_canvas->netPads()!=connection)) { dialog.reject(); return; }
         calculated=parameters;
         watcher.setFuture(QtConcurrent::run([source=BoardAutomation(m_editSession,net),routing,layers,locked,step=grid->value(),
-                                             space=gap->value(),selection=scope->currentIndex()-1] {
-            return routing ? source.route(layers,step,space,selection) : source.place(locked,step,space);
+                                             space=gap->value(),selection=single ? -1 : scope->currentIndex()-1,
+                                             pins=single ? connection : QList<qsizetype>{}] {
+            return routing ? source.route(layers,step,space,selection,pins) : source.place(locked,step,space);
         }));
     });
     connect(&watcher,&QFutureWatcherBase::finished,&dialog,[&] {
@@ -127,7 +145,8 @@ void MainWindow::boardAutomationDialog(bool routing) {
         plan=watcher.result(); report->setPlainText(plan.report());
         if (plan.preview()) { view->setDocument(plan.preview()); apply->setEnabled(true); }
     });
-    if (dialog.exec()!=QDialog::Accepted || !current() || !apply->isEnabled()) return;
+    if (dialog.exec()!=QDialog::Accepted || !current() || !apply->isEnabled() || calculated!=parameters) return;
+    if (scope->currentData().toBool() && (!m_canvas->hasConnection() || m_canvas->netPads()!=connection)) return;
     QString error;
     if (plan.apply(m_editSession,net,&error)) publishWorkingDocument();
     else statusBar()->showMessage(error,10000);
