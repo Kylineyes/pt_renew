@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PtRenew VERSION 0.124.0 LANGUAGES CXX)
+project(PtRenew VERSION 0.125.0 LANGUAGES CXX)
 option(PT_RENEW_RELEASE_BUILD "构建固定能力范围的 Windows 发行候选" OFF)
 option(PT_RENEW_TRACK_CREATION "开放规范简单板的新建、单段与折线放置、端点编辑、换层、分段与框选编辑" ON)
 if(PT_RENEW_RELEASE_BUILD)
@@ -113,6 +113,8 @@ target_include_directories(pt_core PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/gener
 target_link_libraries(pt_core PUBLIC Qt6::Core)
 
 add_library(pt_geometry STATIC
+    src/application/BoardAutomation.cpp
+    src/application/BoardAutomation.h
     src/application/ComponentMovePreflight.h
     src/application/ComponentMovePreflight.cpp
     src/geometry/BoardGeometry.h
@@ -181,6 +183,7 @@ add_library(pt_ui STATIC
     src/ui/MainWindowNet.cpp
     src/ui/MainWindowBlock.cpp
     src/ui/MainWindow.cpp
+    src/ui/MainWindowAutomation.cpp
     src/ui/MainWindow.h
     src/ui/ComponentBrowser.h
     src/ui/ComponentBrowser.cpp

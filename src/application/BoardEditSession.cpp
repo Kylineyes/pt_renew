@@ -225,8 +225,11 @@ bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
 }
 
 bool BoardEditSession::componentNetworkMatches(const Netlist* active, bool forRedo) const {
-    if (forRedo ? !canRedo() : !hasComponentEdits()) return true;
+    if (forRedo ? !canRedo() : !m_position) return true;
     const auto& entry = m_history.at(forRedo ? m_position : m_position-1);
+    if (const auto* patch=std::get_if<RecordEdit>(&entry))
+        return patch->networkDigest.isEmpty() || (active && !active->embedded && active->sha256==patch->networkDigest);
+    if (!forRedo && !hasComponentEdits()) return true;
     const auto* step = std::get_if<ComponentMove>(&entry);
     if (!step) return forRedo;
     return active && !active->embedded && !step->networkDigest.isEmpty() && step->networkDigest == active->sha256;

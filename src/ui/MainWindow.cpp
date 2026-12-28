@@ -701,6 +701,12 @@ void MainWindow::executeCommand(const QString& id) {
         else findNetTarget(id == QStringLiteral("jump.net"));
         return;
     }
+    if (id=="netlist.autoplace") {
+        if (!startedDuringLoad && !m_loading && !m_confirmingDiscard && !QApplication::activeModalWidget()
+            && network && isCurrent(before) && network==m_netlistBrowser->activeFor(before.document.get())
+            && m_actions.value(id)->isEnabled()) boardAutomationDialog();
+        return;
+    }
     if (id == QStringLiteral("netlist.drc")) {
         if (!before.document || !isCurrent(before) || startedDuringLoad || m_loading || m_confirmingDiscard
             || QApplication::activeModalWidget() || m_libraryBrowser->isActiveWindow()
@@ -1258,6 +1264,11 @@ void MainWindow::updateEditingActions() {
     const bool changeParts=records && !m_netlistBrowser->netlist() && doc->primitiveCount()<=2048;
     const bool framed=changeParts && m_canvas->layerVisible(11) && std::any_of(doc->tracks.cbegin(),doc->tracks.cend(),
         [](const Track& t) { return t.layer==11 && t.source.component<0; });
+    const bool automation=records && doc->components.size()>=2 && doc->components.size()<=64
+        && doc->primitiveCount()<=2048 && m_canvas->layerVisible(11) && m_netlistBrowser->activeFor(doc.get())
+        && std::all_of(doc->pads.cbegin(),doc->pads.cend(),[this](const Pad& p) { return m_canvas->layerVisible(p.layer); });
+    m_actions.value("netlist.autoplace")->setEnabled(automation);
+    if (generation!=m_editActionsGeneration) return;
     m_actions.value("place.component")->setEnabled(framed);
     if (generation!=m_editActionsGeneration) return;
     m_actions.value("delete.component")->setEnabled(changeParts && m_canvas->focusedComponent().has_value());
@@ -1482,7 +1493,7 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
     }
     const auto edits = m_editSession.trackEdits();
     const auto result = m_editSession.hasRecordEdits()
-        ? LegacyPcbWriter::saveRecordCopy(path,m_editSession,m_editSession.revision())
+        ? LegacyPcbWriter::saveRecordCopy(path,m_editSession,m_editSession.revision(),m_netlistBrowser->activeFor(&current).get())
         : m_editSession.hasViaEdits()
         ? LegacyPcbWriter::saveViaCopy(path,m_editSession,m_editSession.revision())
         : m_editSession.hasWidthEdits()

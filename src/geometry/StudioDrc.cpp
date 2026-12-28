@@ -175,6 +175,7 @@ DrcReport checkDesign(const BoardDocument& board, const Netlist* net, const DrcR
             QStringList details;
             for (const auto& group : std::as_const(groups)) if (details.size() < 20) details << group.mid(0,20).join(',');
             const auto count = planeRoots.isEmpty() ? state.definiteGroups : groups.size();
+            ++result.separatedNets;
             result.add(false,QStringLiteral("网络分离"),QStringLiteral("%1 · 明确组 %2、可能组 %3 · %4")
                 .arg(n.name,QString::number(count),QString::number(planeRoots.isEmpty() ? state.possibleGroups : count),details.join(" / ")));
         }

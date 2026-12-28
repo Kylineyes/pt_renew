@@ -159,8 +159,9 @@ private:
     struct RecordEdit {
         qsizetype offset;
         QByteArray before,after;
-        QString beforeDigest,afterDigest;
+        QString beforeDigest,afterDigest,networkDigest;
     };
+    friend class BoardAutomation;
     size_t m_recordEdits=0;
     QByteArray m_recordBytes;
     bool spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error);

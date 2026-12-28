@@ -16,7 +16,8 @@ struct BoardWriteResult {
 // 默认只移动或删除原始 FT；新增输出须使用显式编码入口，禁止覆盖任何现有文件。
 class LegacyPcbWriter final {
 public:
-    static BoardWriteResult saveRecordCopy(const QString& path,const BoardEditSession& session,quint64 revision);
+    static BoardWriteResult saveRecordCopy(const QString& path,const BoardEditSession& session,quint64 revision,
+                                           const Netlist* active=nullptr);
     static BoardWriteResult saveViaCopy(const QString& path,const BoardEditSession& session,quint64 revision);
     static BoardWriteResult saveWidthCopy(const QString& path,const BoardEditSession& session,quint64 revision);
     static BoardWriteResult savePadCopy(const QString& path,const BoardEditSession& session,quint64 revision);
@@ -41,6 +42,7 @@ private:
     static BoardWriteResult prepareFields(const BoardDocument& original,const BoardDocument& current,Fields category);
     friend class BoardEditSession;
     friend class ComponentMovePreflight;
+    friend class BoardAutomation;
     static BoardWriteResult publishComponentCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified);
     static BoardWriteResult prepareComponentState(const BoardDocument& original, const BoardDocument& current,
                                                   const QList<int>& turns = {});
