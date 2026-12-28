@@ -58,6 +58,67 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void automaticViaOnOffsetBoard() {
+        const QByteArray original="PCB FILE 4\nFT\n-1000 -1000 2000 -1000 8 11\nFT\n2000 -1000 2000 1000 8 11\n"
+            "FT\n2000 1000 -1000 1000 8 11\nFT\n-1000 1000 -1000 -1000 8 11\n"
+            "COMP\nU1\nSMD\nC\n-500 -500 11 0 1 7\n-500 -500 11 0 1 7\n-500 -500 2 2 2\nCP\n-500 -500 80 80 2 0 0 1\n1\nENDCOMP\n"
+            "COMP\nU2\nSMD\nC\n1200 500 11 0 1 7\n1200 500 11 0 1 7\n1200 500 2 2 2\nCP\n1200 500 80 80 2 0 0 6\n1\nENDCOMP\n";
+        const auto net=pt::LegacyNetlistReader::parse("(\nSIG\nU1-1\nU2-1\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(original+"ENDPCB\n\x1a").document);
+        const pt::BoardAutomation source(s,net);
+        QVERIFY(!source.route({1},50,12).preview());
+        QVERIFY(!s.canUndo());
+        const auto plan=source.route({1,6},50,12);
+        QVERIFY2(plan.preview(),qPrintable(plan.report()));
+        QVERIFY(plan.preview()->sourceBytes.startsWith(original));
+        QVERIFY(plan.apply(s,net));
+        QCOMPARE(s.document()->vias.size(),1);
+        QCOMPARE(s.document()->tracks.size(),6);
+        QCOMPARE(s.document()->tracks.at(4).start,QPointF(-500,-500));
+        QCOMPARE(s.document()->tracks.at(4).end,s.document()->vias.first().center);
+        QCOMPARE(s.document()->tracks.at(5).start,s.document()->vias.first().center);
+        QCOMPARE(s.document()->tracks.at(5).end,QPointF(1200,500));
+        QVERIFY(s.undo() && !s.dirty() && s.document()->vias.isEmpty());
+    }
+    void automaticRouting() {
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{2200,1500},0}};
+        auto bytes=board.encode();
+        bytes.replace("\r\n","\n");
+        bytes+='\x1a';
+        auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        const auto placement=pt::BoardAutomation(s,net).place({"R1"},50,50);
+        QVERIFY(placement.apply(s,net));
+        const auto placed=s.document();
+        const pt::BoardAutomation source(s,net);
+        QVERIFY(!source.route({},50,12).preview());
+        QVERIFY(!source.route({1,1},50,12).preview());
+        QVERIFY(!source.route({1},50,7).preview());
+        QVERIFY(!source.route({1},24,12).preview());
+        const auto plan=source.route({3},50,20);
+        QVERIFY2(plan.preview(),qPrintable(plan.report()));
+        QCOMPARE(s.document(),placed);
+        QVERIFY(!plan.apply(s,{}));
+        QVERIFY(plan.apply(s,net));
+        QCOMPARE(s.document()->tracks.size(),6);
+        for (int i=4;i<6;++i) {
+            const auto& t=s.document()->tracks.at(i);
+            QCOMPARE(t.width,20); QCOMPARE(t.layer,3);
+            QCOMPARE(t.start.x(),t.end.x());
+        }
+        auto expected=placement.preview()->sourceBytes;
+        QVERIFY(plan.preview()->sourceBytes.startsWith(expected.left(expected.indexOf("ENDPCB"))));
+        QVERIFY(plan.preview()->sourceBytes.endsWith("ENDPCB\n\x1a"));
+        QVERIFY(!pt::BoardAutomation(s,net).route({3},50,20).preview());
+        QVERIFY(s.undo());
+        QCOMPARE(s.document()->tracks.size(),4);
+        QCOMPARE(s.document()->components.last().origin,placed->components.last().origin);
+        QVERIFY(!plan.apply(s,net));
+        QVERIFY(s.redo() && s.undo() && s.undo() && !s.dirty());
+    }
     void automaticLayout() {
         pt::StudioDocument board;
         board.parts={{1,{500,500},0},{2,{2200,1500},0}};

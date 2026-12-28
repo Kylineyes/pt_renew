@@ -104,7 +104,7 @@ private:
     void editFocusedComponent();
     void findNetTarget(bool jump);
     void highlightConnection();
-    void boardAutomationDialog();
+    void boardAutomationDialog(bool routing);
     void trackBlockFile(bool write);
     bool blockSelectionAvailable() const;
     enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };

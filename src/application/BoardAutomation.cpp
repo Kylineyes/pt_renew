@@ -3,6 +3,7 @@
 #include "application/ComponentMovePreflight.h"
 #include "application/StudioPlacement.h"
 #include "geometry/StudioDrc.h"
+#include "geometry/StudioRouter.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
 
@@ -97,6 +98,64 @@ BoardAutomation BoardAutomation::place(const QSet<QString>& locked,int grid,int 
     result.m_report=QStringLiteral("估算半周长 %1 → %2 mil；移动 %3 件，锁定 %4 件，仍分离 %5 网。\n")
         .arg(plan.beforeMil).arg(plan.afterMil).arg(changes.size()).arg(count).arg(drc.separatedNets)+changes.join('\n');
     if (!plan.protectedParts.isEmpty()) result.m_report+=QStringLiteral("\n接触保护：")+plan.protectedParts.join(QStringLiteral("、"));
+    result.m_preview=read.document;
+    return result;
+}
+
+BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int width) const {
+    auto result=*this;
+    result.m_preview.reset();
+    const auto fail=[&](const QString& reason) { result.m_report=reason; return result; };
+    BoardBorder frame;
+    StudioSession studio;
+    if (const auto reason=project(frame,studio); !reason.isEmpty()) return fail(reason);
+    RouterOptions options;
+    options.layers=layers;
+    options.width=width;
+    options.step=grid;
+    options.passes=routingPasses();
+    options.processPreRoutes=true;
+    const auto plan=routeStudio(studio,*m_network,options);
+    if (!plan.preview) return fail(plan.error);
+    const auto count=plan.tracks.size()+plan.vias.size();
+    if (!count || !plan.removedRows.isEmpty() || count+m_base->primitiveCount()>2048)
+        return fail(QStringLiteral("只允许追加线路且结果不超过 2048 个图元。"));
+    const auto source=LegacyPcbReader::parseWithLayout(m_base->sourceBytes);
+    if (!source.succeeded() || source.layout.insertion.kind!=LegacyPcbInsertionKind::BeforeEndPcb)
+        return fail(QStringLiteral("找不到可安全追加的板尾。"));
+    QByteArray addition;
+    const auto point=[&](QPoint p) {
+        p+=frame.origin;
+        return QByteArray::number(p.x())+' '+QByteArray::number(p.y());
+    };
+    for (const auto& t : plan.tracks) {
+        if (t.width!=width || !layers.contains(t.layer)) return fail(QStringLiteral("自动布线层或宽度与预期不符。"));
+        addition+="FT\r\n"+point(t.start)+' '+point(t.end)+' '+QByteArray::number(width)+' '+QByteArray::number(t.layer)+"\r\n";
+    }
+    for (const auto& v : plan.vias)
+        addition+="FV\r\n"+point(v.center)+' '+QByteArray::number(v.diameter)+' '+QByteArray::number(v.drill)+"\r\n";
+    auto bytes=m_base->sourceBytes;
+    bytes.insert(source.layout.endPcbOffset,addition);
+    const auto read=LegacyPcbReader::parseWithLayout(bytes,m_base->filePath);
+    if (bytes.size()>2*1024*1024 || !read.succeeded() || read.layout.topLevelRecords.size()!=source.layout.topLevelRecords.size()+count
+        || read.document->tracks.size()!=m_base->tracks.size()+plan.tracks.size() || read.document->vias.size()!=plan.vias.size())
+        return fail(QStringLiteral("追加线路重读不符或超过 2 MiB。"));
+    for (qsizetype i=0;i<plan.tracks.size();++i) {
+        const auto& actual=read.document->tracks.at(m_base->tracks.size()+i);
+        const auto& target=plan.tracks.at(i);
+        if (actual.start!=target.start+frame.origin || actual.end!=target.end+frame.origin || actual.width!=target.width
+            || actual.layer!=target.layer || actual.extra || actual.source.component>=0) return fail(QStringLiteral("走线重读不符。"));
+    }
+    for (qsizetype i=0;i<plan.vias.size();++i) {
+        const auto& actual=read.document->vias.at(i);
+        const auto& target=plan.vias.at(i);
+        if (actual.center!=target.center+frame.origin || actual.diameter!=target.diameter || actual.drill!=target.drill
+            || actual.source.component>=0) return fail(QStringLiteral("过孔重读不符。"));
+    }
+    const auto drc=checkDesign(*read.document,m_network.get());
+    if (drc.unresolved || drc.violations) return fail(QStringLiteral("候选仍有违规、断线或未判定项，整批未提交。\n")+drc.text());
+    result.m_report=QStringLiteral("已连接 %1 条，新增 %2 段、%3 孔。默认 DRC 无违规或未判定项，不作生产放行。\n")
+        .arg(plan.connections).arg(plan.tracks.size()).arg(plan.vias.size())+plan.passReport.join('\n');
     result.m_preview=read.document;
     return result;
 }
