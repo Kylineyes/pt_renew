@@ -29,6 +29,9 @@ void MainWindow::boardAutomationDialog(bool routing) {
     auto* layout=new QHBoxLayout(&dialog);
     auto* form=new QFormLayout;
     layout->addLayout(form);
+    int keepouts=0;
+    for (const auto& f : state.document->fills) if (f.layer==12) ++keepouts;
+    if (keepouts) form->addRow(new QLabel(QStringLiteral("第 12 层矩形禁布区：%1 处，所有信号层避让").arg(keepouts),&dialog));
     auto* grid=new QSpinBox(&dialog);
     grid->setRange(routing ? 25 : 1,routing ? 500 : 1000); grid->setValue(50);
     form->addRow(QStringLiteral("网格 (mil)"),grid);

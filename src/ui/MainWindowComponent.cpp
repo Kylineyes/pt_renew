@@ -133,6 +133,9 @@ bool MainWindow::componentPadsVisible() const {
     const auto& board=m_editSession.document();
     const auto index=m_canvas->focusedComponent();
     if (!board || !index || !m_canvas->layerVisible(1)) return false;
+    if (!m_canvas->layerVisible(12)) {
+        for (const auto& fill : board->fills) if (fill.layer==12) return false;
+    }
     if (!m_canvas->layerVisible(11)) {
         for (const auto& track : board->tracks) if (track.layer==11) return false;
     }
