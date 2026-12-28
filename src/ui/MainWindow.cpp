@@ -1346,8 +1346,8 @@ void MainWindow::updateEditingActions() {
         && m_editSession.widthEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(),*selected));
     m_actions.value(QStringLiteral("edit.width"))->setEnabled(width);
     if (generation!=m_editActionsGeneration) return;
-    const bool movePart = !m_loading && !placing && !m_editSession.hasSilkEdits() && !m_editSession.hasPadEdits()
-        && !m_editSession.hasWidthEdits() && !m_editSession.hasViaEdits() && !m_editSession.hasRecordEdits()
+    const bool movePart = !m_loading && !placing && (automation || (!m_editSession.hasSilkEdits() && !m_editSession.hasPadEdits()
+        && !m_editSession.hasWidthEdits() && !m_editSession.hasViaEdits() && !m_editSession.hasRecordEdits()))
         && m_canvas->focusedComponent() && !m_libraryBrowser->isActiveWindow()
         && m_editSession.document() && !m_editSession.document()->embeddedNetlist && componentPadsVisible()
         && m_canvas->document() == m_editSession.document().get() && m_netlistBrowser->activeFor(m_canvas->document());
