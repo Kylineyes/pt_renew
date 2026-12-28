@@ -3,6 +3,7 @@
 #include "ui/BoardCanvas.h"
 #include "ui/NetlistBrowser.h"
 #include <QAction>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -32,6 +33,14 @@ void MainWindow::boardAutomationDialog(bool routing) {
     int keepouts=0;
     for (const auto& f : state.document->fills) if (f.layer==12) ++keepouts;
     if (keepouts) form->addRow(new QLabel(QStringLiteral("第 12 层矩形禁布区：%1 处，所有信号层避让").arg(keepouts),&dialog));
+    auto* scope=new QComboBox(&dialog);
+    scope->setObjectName("boardRouteScope");
+    scope->addItem(QStringLiteral("全板待布连接"));
+    if (routing) {
+        if (net->nets.size()<=512) for (const auto& n : net->nets) scope->addItem(QStringLiteral("仅布：")+n.name);
+        scope->setMaximumWidth(275);
+        form->addRow(QStringLiteral("范围"),scope);
+    } else scope->hide();
     auto* grid=new QSpinBox(&dialog);
     grid->setRange(routing ? 25 : 1,routing ? 500 : 1000); grid->setValue(50);
     form->addRow(QStringLiteral("网格 (mil)"),grid);
@@ -70,12 +79,17 @@ void MainWindow::boardAutomationDialog(bool routing) {
     form->addRow(buttons);
     BoardAutomation plan;
     QFutureWatcher<BoardAutomation> watcher;
+    quint64 parameters=0,calculated=0;
     const auto reset=[&] {
+        ++parameters;
         plan={}; apply->setEnabled(false);
         view->setDocument(state.document);
-        report->setPlainText(QStringLiteral("原板。请计算预览，核对位移后再提交。\n仅检查默认规则，不作生产放行。"));
+        report->setPlainText(routing ? QStringLiteral("原板。选定范围后请计算预览；单网提交可能留下其他未连通网络。")
+                                    : QStringLiteral("原板。请计算预览，核对位移后再提交。\n仅检查默认规则，不作生产放行。"));
+        if (routing) apply->setText(scope->currentIndex()>0 ? QStringLiteral("提交所选网络") : QStringLiteral("整批布线"));
     };
     reset();
+    connect(scope,&QComboBox::currentIndexChanged,&dialog,reset);
     connect(locks,&QListWidget::itemChanged,&dialog,reset);
     connect(grid,&QSpinBox::valueChanged,&dialog,reset);
     connect(gap,&QSpinBox::valueChanged,&dialog,reset);
@@ -84,6 +98,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
     const auto busy=[&](bool running) {
+        scope->setEnabled(!running);
         compute->setEnabled(!running); grid->setEnabled(!running); gap->setEnabled(!running); locks->setEnabled(!running);
     };
     connect(compute,&QPushButton::clicked,&dialog,[&] {
@@ -99,13 +114,16 @@ void MainWindow::boardAutomationDialog(bool routing) {
         if (layers.size()>1 && !m_canvas->layerVisible(13)) {
             busy(false); report->setPlainText(QStringLiteral("多层布线请先显示第 13 层过孔。")); return;
         }
-        watcher.setFuture(QtConcurrent::run([source=BoardAutomation(m_editSession,net),routing,layers,locked,step=grid->value(),space=gap->value()] {
-            return routing ? source.route(layers,step,space) : source.place(locked,step,space);
+        calculated=parameters;
+        watcher.setFuture(QtConcurrent::run([source=BoardAutomation(m_editSession,net),routing,layers,locked,step=grid->value(),
+                                             space=gap->value(),selection=scope->currentIndex()-1] {
+            return routing ? source.route(layers,step,space,selection) : source.place(locked,step,space);
         }));
     });
     connect(&watcher,&QFutureWatcherBase::finished,&dialog,[&] {
         if (!current()) { dialog.reject(); return; }
         busy(false);
+        if (parameters!=calculated) { reset(); return; }
         plan=watcher.result(); report->setPlainText(plan.report());
         if (plan.preview()) { view->setDocument(plan.preview()); apply->setEnabled(true); }
     });

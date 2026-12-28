@@ -180,14 +180,16 @@ BoardAutomation BoardAutomation::verifyPlacement(const BoardDocument& candidate,
     return result;
 }
 
-BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int width) const {
+BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int width,qsizetype net) const {
     auto result=*this;
     result.m_preview.reset();
     const auto fail=[&](const QString& reason) { result.m_report=reason; return result; };
     BoardBorder frame;
     StudioSession studio;
     if (const auto reason=project(frame,studio); !reason.isEmpty()) return fail(reason);
+    if (net < -1 || net>=m_network->nets.size()) return fail(QStringLiteral("布线范围已失效。"));
     RouterOptions options;
+    options.net=net;
     options.layers=layers;
     options.width=width;
     options.step=grid;
@@ -231,8 +233,37 @@ BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int wid
             || actual.source.component>=0) return fail(QStringLiteral("过孔重读不符。"));
     }
     const auto drc=checkDesign(*read.document,m_network.get());
-    if (drc.unresolved || drc.violations) return fail(QStringLiteral("候选仍有违规、断线或未判定项，整批未提交。\n")+drc.text());
-    result.m_report=QStringLiteral("已连接 %1 条，新增 %2 段、%3 孔。默认 DRC 无违规或未判定项，不作生产放行。\n")
+    if (drc.unresolved || drc.violations!=(net<0 ? 0 : drc.separatedNets))
+        return fail(QStringLiteral("候选仍有违规或未判定项，整批未提交。\n")+drc.text());
+    QString summary;
+    if (net>=0) {
+        const auto before=copperOwnership(*m_base,*m_network);
+        const auto after=copperOwnership(*read.document,*m_network);
+        if (!before.error.isEmpty() || !after.error.isEmpty()) return fail(QStringLiteral("无法核对分网布线的铜组归属。"));
+        QMap<qsizetype,qsizetype> forward,reverse;
+        qsizetype target=-1;
+        for (qsizetype i=0;i<m_base->pads.size();++i) {
+            const PrimitiveId pin{PrimitiveKind::Pad,i};
+            const auto a=before.padGroups.value(i,-1),b=after.padGroups.value(i,-1);
+            if (a<0 || b<0 || before.owner(pin)<0 || before.owner(pin)!=after.owner(pin))
+                return fail(QStringLiteral("分网布线后引脚归属不一致。"));
+            if (after.owner(pin)==net) {
+                if (target>=0 && target!=b) return fail(QStringLiteral("目标网络仍未全部连通。"));
+                target=b;
+            } else {
+                // 重读可能更换组号；双向映射同时排除未选网络被合并或拆分。
+                if (forward.value(a,b)!=b || reverse.value(b,a)!=a) return fail(QStringLiteral("未选网络的引脚连接发生变化。"));
+                forward.insert(a,b); reverse.insert(b,a);
+            }
+        }
+        if (target<0) return fail(QStringLiteral("未找到目标网络的引脚。"));
+        for (auto i=m_base->tracks.size();i<read.document->tracks.size();++i)
+            if (after.owner({PrimitiveKind::Track,i})!=net) return fail(QStringLiteral("新增走线未归入目标网络。"));
+        for (auto i=m_base->vias.size();i<read.document->vias.size();++i)
+            if (after.owner({PrimitiveKind::Via,i})!=net) return fail(QStringLiteral("新增过孔未归入目标网络。"));
+        summary=QStringLiteral("仅布 %1；其他网络连接不变。全板剩余 %2 网未连通。\n").arg(m_network->nets.at(net).name).arg(drc.separatedNets);
+    }
+    result.m_report=summary+QStringLiteral("已连接 %1 条，新增 %2 段、%3 孔。除上述分离外，默认 DRC 无其他违规或未判定项，不作生产放行。\n")
         .arg(plan.connections).arg(plan.tracks.size()).arg(plan.vias.size())+plan.passReport.join('\n');
     result.m_preview=read.document;
     return result;
