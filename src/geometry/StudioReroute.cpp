@@ -55,7 +55,8 @@ struct Topology {
 };
 }
 
-static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsizetype net, const SpacingRules& rules, bool inlineOnly) {
+static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsizetype net, const SpacingRules& rules,
+                                bool inlineOnly, std::optional<qsizetype> selected = {}) {
     const auto fail = [](const QString& reason) { RoutePrunePlan plan; plan.error = reason; return plan; };
     const auto board = session.snapshot();
     if (!board || net < 0 || net >= nets.nets.size()) return fail(QStringLiteral("请选择有效的网络。"));
@@ -102,8 +103,9 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
     };
     int budget = 250000;
     if (inlineOnly) {
-        // 依原孔序一次只提议一个；不能用哈希表顺序决定用户将确认的孔。
+        RoutePrunePlan plan;
         for (qsizetype i=0;i<viaRows.size();++i) {
+            if (selected && i!=*selected) continue;
             if (ownership.owner({PrimitiveKind::Via,i})!=net) continue;
             const auto& via=board->vias.at(i);
             const auto p=via.center.toPoint();
@@ -123,10 +125,13 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
                 if (copperGap(land,other)<=0) { isolated=false; break; }
             }
             if (!isolated) continue;
-            RoutePrunePlan plan;
+            plan.inlineVias.append({i,a.layer,a.width});
+            if (!selected) continue;
             plan.rows={viaRows.at(i)};
             return verify(plan);
         }
+        if (selected) return fail(QStringLiteral("所选过孔不满足同层直线接点条件。"));
+        if (!plan.inlineVias.isEmpty()) return plan;
         return fail(QStringLiteral("未找到只连接两段同层等宽直线的过孔。"));
     }
     for (qsizetype i = 0; i < doc.tracks.size(); ++i) {
@@ -169,8 +174,8 @@ static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsi
     return fail(QStringLiteral("未找到无分支且满足间距的往返过孔对。"));
 }
 
-RoutePrunePlan removeInlineVia(StudioSession session, const Netlist& nets, qsizetype net) {
-    return pruneVias(session,nets,net,{},true);
+RoutePrunePlan reviewInlineVias(StudioSession session, const Netlist& nets, qsizetype net, std::optional<qsizetype> selected) {
+    return pruneVias(session,nets,net,{},true,selected);
 }
 
 RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules) {

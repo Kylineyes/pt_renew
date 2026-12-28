@@ -258,6 +258,43 @@ private slots:
         QVERIFY(!conflict.contains(QStringLiteral("异网净距不足 0 对")));
     }
 
+    void pickInlineViaByRecord() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500}));
+        QVERIFY(s.addPart({500,1500}));
+        QVERIFY(s.addHole({2000,1200},80,30,false));
+        QVERIFY(s.addHole({500,1200},60,20,true));
+        QVERIFY(s.addHole({500,800},50,20,true));
+        QVERIFY(s.addTrack({500,500},{500,800},12,1));
+        QVERIFY(s.addTrack({500,1200},{500,800},12,1));
+        QVERIFY(s.addTrack({500,1200},{500,1500},12,1));
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        const auto before=s.document().encode();
+        const auto scan=pt::reviewInlineVias(s,net,0);
+        QVERIFY2(scan.error.isEmpty(),qPrintable(scan.error));
+        QVERIFY(!scan.preview && scan.rows.isEmpty());
+        QCOMPARE(scan.inlineVias.size(),2);
+        QCOMPARE(scan.inlineVias.first().index,0);
+        QCOMPARE(scan.inlineVias.last().index,1);
+        const auto second=pt::reviewInlineVias(s,net,0,1);
+        QVERIFY2(second.preview,qPrintable(second.error));
+        QCOMPARE(second.rows,QList<qsizetype>{5});
+        QCOMPARE(second.preview->vias.size(),1);
+        QCOMPARE(second.preview->vias.first().center,QPointF(500,1200));
+        QCOMPARE(s.document().encode(),before);
+        for (int invalid : {-1,2}) {
+            const auto rejected=pt::reviewInlineVias(s,net,0,invalid);
+            QVERIFY(!rejected.preview && rejected.rows.isEmpty() && !rejected.error.isEmpty());
+        }
+        QVERIFY(s.addTrack({500,800},{200,800},12,3));
+        const auto now=pt::reviewInlineVias(s,net,0);
+        QCOMPARE(now.inlineVias.size(),1);
+        QCOMPARE(now.inlineVias.first().index,0);
+        const auto denied=pt::reviewInlineVias(s,net,0,1);
+        QVERIFY(!denied.preview && denied.rows.isEmpty() && denied.inlineVias.isEmpty());
+    }
+
     void removeTwoVias() {
         pt::StudioSession s;
         QVERIFY(s.addPart({500,500}));

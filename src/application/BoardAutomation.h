@@ -11,6 +11,14 @@ struct BoardRoutingRules {
     bool useExisting=true;
     int diameter=50,drill=20;
 };
+struct BoardViaChoice {
+    qsizetype index=-1, line=0;
+    QPoint center;
+    int diameter=0, drill=0, layer=0, width=0;
+    quint64 revision=0;
+    QString boardDigest, networkDigest;
+    QString description() const;
+};
 class BoardAutomation final {
 public:
     BoardAutomation() = default;
@@ -18,7 +26,9 @@ public:
     BoardAutomation route(const QList<int>& layers,int grid,int width,qsizetype net=-1,
                           const QList<qsizetype>& connection={},const BoardRoutingRules& rules={}) const;
     BoardAutomation reroute(const QList<int>& layers,int grid,int width,qsizetype net,const BoardRoutingRules& rules={}) const;
-    BoardAutomation cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing={},std::optional<RouteStubEnd> stubTip={}) const;
+    BoardAutomation cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing={},
+                            std::optional<RouteStubEnd> stubTip={},std::optional<BoardViaChoice> via={}) const;
+    const QList<BoardViaChoice>& viaChoices() const { return m_vias; }
     const QList<RouteStub>& stubChoices() const { return m_stubs; }
     const QList<RouteStub>& protectedStubs() const { return m_protectedStubs; }
     BoardAutomation movePart(qsizetype index,QPoint target,int turns) const;
@@ -29,6 +39,7 @@ public:
 private:
     BoardAutomation newPlan() const;
     QList<RouteStub> m_stubs,m_protectedStubs;
+    QList<BoardViaChoice> m_vias;
     BoardAutomation verifyPlacement(const BoardDocument& candidate,const QList<int>& rotation,int* separated=nullptr) const;
     QString project(struct BoardBorder& frame,class StudioSession& studio) const;
     std::shared_ptr<const BoardDocument> m_opening,m_base,m_preview;

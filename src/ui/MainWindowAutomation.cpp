@@ -154,18 +154,24 @@ void MainWindow::boardAutomationDialog(bool routing) {
     if (routing) form->addRow(QStringLiteral("布后整理"),cleanup);
     else cleanup->hide();
     const auto cleaning=[&] { return cleanup->currentIndex()>0; };
-    const auto inspecting=[&] { return cleaning() && cleanup->currentData().toInt()==int(FinishPass::Stubs); };
-    auto* branches=new QComboBox(&dialog);
-    branches->setObjectName("boardRouteStubs");
-    branches->setMaximumWidth(275);
-    branches->setPlaceholderText(QStringLiteral("请先查找支路"));
-    form->addRow(QStringLiteral("悬空端"),branches);
+    const auto selectingVia=[&] { return cleaning() && cleanup->currentData().toInt()==int(FinishPass::MinimizeVias); };
+    const auto inspecting=[&] { return selectingVia() || (cleaning() && cleanup->currentData().toInt()==int(FinishPass::Stubs)); };
+    auto* choices=new QComboBox(&dialog);
+    choices->setMaximumWidth(275);
+    auto* choiceLabel=new QLabel(&dialog);
+    form->addRow(choiceLabel,choices);
     QList<RouteStub> stubs;
+    QList<BoardViaChoice> vias;
     const auto selectedStub=[&]() -> const RouteStub* {
-        const auto i=branches->currentIndex();
-        return inspecting() && i>=0 && i<stubs.size() ? &stubs.at(i) : nullptr;
+        const auto i=choices->currentIndex();
+        return inspecting() && !selectingVia() && i>=0 && i<stubs.size() ? &stubs.at(i) : nullptr;
+    };
+    const auto selectedVia=[&]() -> const BoardViaChoice* {
+        const auto i=choices->currentIndex();
+        return selectingVia() && i>=0 && i<vias.size() ? &vias.at(i) : nullptr;
     };
     const auto mayPrune=[&] {
+        if (selectingVia()) return selectedVia()!=nullptr;
         const auto* branch=selectedStub();
         return branch && !branch->readOnly();
     };
@@ -195,7 +201,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
     isolate->setObjectName("boardStubLayerOnly");
     isolate->setToolTip(QStringLiteral("仅在预览中隐藏其他信号层，保留板框、通孔和丝印。连通性与间距仍检查全板。"));
     form->addRow(isolate);
-    auto* compare=new QCheckBox(QStringLiteral("对照剪除前的高亮支路"),&dialog);
+    auto* compare=new QCheckBox(&dialog);
     compare->setObjectName("boardStubCompare");
     form->addRow(compare);
     BoardRoutingRules rules;
@@ -206,10 +212,15 @@ void MainWindow::boardAutomationDialog(bool routing) {
     else strategy->hide();
     auto* view=new BoardCanvas(&dialog);
     view->setMinimumSize(460,320);
+    const auto selectedLayer=[&] {
+        if (const auto* branch=selectedStub()) return branch->layer;
+        if (const auto* via=selectedVia()) return via->layer;
+        return 0;
+    };
     connect(isolate,&QCheckBox::toggled,&dialog,[&](bool checked) {
-        const auto* branch=selectedStub();
+        const int only=checked ? selectedLayer() : 0;
         for (int layer=1;layer<=6;++layer) {
-            const bool visible=!checked || !branch || layer==branch->layer;
+            const bool visible=!only || layer==only;
             if (view->layerVisible(layer)!=visible) view->setLayerVisible(layer,visible);
         }
     });
@@ -233,38 +244,44 @@ void MainWindow::boardAutomationDialog(bool routing) {
         replace->setEnabled(!running && allowReplacement() && !cleaning());
         cleanup->setEnabled(!running && allowReplacement() && !replace->isChecked());
         scope->setEnabled(!running);
-        branches->setEnabled(!running && !stubs.isEmpty());
-        isolate->setEnabled(!running && selectedStub());
-        compute->setEnabled(!running && (stubs.isEmpty() || mayPrune()));
+        choices->setEnabled(!running && choices->count()>0);
+        isolate->setEnabled(!running && selectedLayer()!=0);
+        compute->setEnabled(!running && (choices->count()==0 || mayPrune()));
         for (QWidget* field : QList<QWidget*>{grid,gap,locks}) field->setEnabled(!running && !cleaning());
     };
     const auto showOriginal=[&](bool preserveView) {
         view->setDocument(state.document,preserveView,BoardCanvas::Preview::Original);
         if (const auto* branch=selectedStub()) view->setHighlightedPath(branch->layer,branch->path);
+        if (const auto* via=selectedVia()) view->setHighlightedPath(13,QPolygonF{QPointF(via->center)});
     };
+    const auto previewText=[&] { return selectingVia() ? QStringLiteral("预览移除") : QStringLiteral("预览剪除"); };
     const auto invalidate=[&](bool keepView=false) {
         if (!keepView) {
             isolate->setChecked(false);
-            const auto* branch=selectedStub();
-            isolate->setText(branch ? QStringLiteral("信号层只看第 %1 层（仍检查全板）").arg(branch->layer)
-                                    : QStringLiteral("信号层只看所选支路所在层"));
+            const int layer=selectedLayer();
+            isolate->setText(layer ? QStringLiteral("信号层只看第 %1 层（仍检查全板）").arg(layer)
+                                   : QStringLiteral("信号层只看所选接线层"));
         }
         ++parameters;
         plan={}; apply->setEnabled(false);
         compare->setEnabled(false);
         compare->setChecked(false);
         if (!inspecting()) compute->setText(QStringLiteral("计算预览"));
-        else if (stubs.isEmpty()) compute->setText(QStringLiteral("查找支路"));
-        else compute->setText(selectedStub() && !mayPrune() ? QStringLiteral("只读保护") : QStringLiteral("预览剪除"));
+        else if (!choices->count()) compute->setText(selectingVia() ? QStringLiteral("查找过孔") : QStringLiteral("查找支路"));
+        else compute->setText(selectedStub() && !mayPrune() ? QStringLiteral("只读保护") : previewText());
         busy(watcher.isRunning());
         showOriginal(keepView);
     };
     const auto reset=[&] {
-        const QSignalBlocker blocked(branches);
+        const QSignalBlocker blocked(choices);
         stubs.clear();
-        branches->clear();
-        branches->setPlaceholderText(QStringLiteral("请先查找支路"));
-        form->setRowVisible(branches,inspecting());
+        vias.clear();
+        choices->clear();
+        choices->setObjectName(selectingVia() ? "boardRouteVias" : "boardRouteStubs");
+        choices->setPlaceholderText(selectingVia() ? QStringLiteral("请先查找过孔") : QStringLiteral("请先查找支路"));
+        choiceLabel->setText(selectingVia() ? QStringLiteral("过孔") : QStringLiteral("悬空端"));
+        compare->setText(selectingVia() ? QStringLiteral("对照移除前的过孔") : QStringLiteral("对照剪除前的高亮支路"));
+        form->setRowVisible(choices,inspecting());
         form->setRowVisible(isolate,inspecting());
         form->setRowVisible(compare,inspecting());
         for (QWidget* field : QList<QWidget*>{grid,gap,lockLabel,locks}) form->setRowVisible(field,!inspecting());
@@ -277,12 +294,13 @@ void MainWindow::boardAutomationDialog(bool routing) {
         report->setPlainText(routing ? QStringLiteral("原板。选定范围后请计算预览；单网提交可能留下其他未连通网络。")
                                     : QStringLiteral("原板。请计算预览，核对位移后再提交。\n仅检查默认规则，不作生产放行。"));
         if (cleaning()) {
-            apply->setText(inspecting() ? QStringLiteral("确认剪除一支…") : QStringLiteral("确认整理线路…"));
+            apply->setText(selectingVia() ? QStringLiteral("确认移除一孔…")
+                          : inspecting() ? QStringLiteral("确认剪除一支…") : QStringLiteral("确认整理线路…"));
             const auto pass=static_cast<FinishPass>(cleanup->currentData().toInt());
-            if (inspecting())
+            if (selectingVia())
+                report->setPlainText(QStringLiteral("查找两段同层等宽直线接点上的过孔。一次只移除明确选中的一孔，不改走线。请保留测试、散热或屏蔽用孔。"));
+            else if (inspecting())
                 report->setPlainText(QStringLiteral("同网可有多种线宽。只剪到首个分叉、引脚或过孔，保留中途变宽或比同层接入线更宽的支路。\n请保留测试点、天线、调长和预留引线。"));
-            else if (pass==FinishPass::MinimizeVias)
-                report->setPlainText(QStringLiteral("仅移除两段同层等宽直线接点上的一个过孔，不移动走线。请核实测试与散热用途。"));
             else if (pass==FinishPass::Loops)
                 report->setPlainText(QStringLiteral("仅整理已接通、同层等宽且无过孔的端点回路。请检查是否为有意并联或调长。"));
             else report->setPlainText(QStringLiteral("只尝试移除一对无分支的往返过孔，将孔间段移回相邻线所在层。请核实测试与散热用途。"));
@@ -314,9 +332,13 @@ void MainWindow::boardAutomationDialog(bool routing) {
     });
     connect(replace,&QCheckBox::toggled,&dialog,reset);
     connect(cleanup,&QComboBox::currentIndexChanged,&dialog,reset);
-    connect(branches,&QComboBox::currentIndexChanged,&dialog,[&] {
+    connect(choices,&QComboBox::currentIndexChanged,&dialog,[&] {
         invalidate();
-        if (const auto* branch=selectedStub()) {
+        if (selectingVia()) {
+            const auto* via=selectedVia();
+            report->setPlainText(via ? via->description()+QStringLiteral("。\n原板圆圈标出孔心。请核实测试、散热及屏蔽用途。")
+                                     : QStringLiteral("请选择一个过孔。"));
+        } else if (const auto* branch=selectedStub()) {
             const auto hint=branch->readOnly() ? QStringLiteral("。\n原板高亮，仅可查看，不可剪除。")
                                               : QStringLiteral("。\n原板高亮，圆圈标记悬空端。不同层可能重叠，请核对层号及用途。");
             report->setPlainText(branch->description()+hint);
@@ -337,12 +359,14 @@ void MainWindow::boardAutomationDialog(bool routing) {
     QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
     connect(compute,&QPushButton::clicked,&dialog,[&] {
         if (!current() || (cleaning() && (!allowReplacement() || replace->isChecked()))) { dialog.reject(); return; }
-        if (inspecting() && !stubs.isEmpty() && !mayPrune()) return;
-        if (inspecting()) invalidate(selectedStub()!=nullptr);
+        if (inspecting() && choices->count() && !mayPrune()) return;
+        if (inspecting()) invalidate(selectedLayer()!=0);
         else reset();
         busy(true);
         std::optional<RouteStubEnd> stubTip;
+        std::optional<BoardViaChoice> via;
         if (const auto* branch=selectedStub()) stubTip=branch->tip();
+        if (const auto* hole=selectedVia()) via=*hole;
         report->setPlainText(QStringLiteral("计算中，可以取消。"));
         QSet<QString> locked;
         QList<int> layers;
@@ -364,8 +388,8 @@ void MainWindow::boardAutomationDialog(bool routing) {
         watcher.setFuture(QtConcurrent::run([source=BoardAutomation(m_editSession,net),routing,layers,locked,step=grid->value(),
                                              space=gap->value(),selection=single ? -1 : scope->currentIndex()-1,
                                              pins=single ? connection : QList<qsizetype>{},rebuild=replace->isChecked(),rules,
-                                             finish=cleanup->currentData(),stubTip] {
-            if (finish.isValid()) return source.cleanup(selection,static_cast<FinishPass>(finish.toInt()),rules.spacing,stubTip);
+                                             finish=cleanup->currentData(),stubTip,via] {
+            if (finish.isValid()) return source.cleanup(selection,static_cast<FinishPass>(finish.toInt()),rules.spacing,stubTip,via);
             if (rebuild) return source.reroute(layers,step,space,selection,rules);
             return routing ? source.route(layers,step,space,selection,pins,rules) : source.place(locked,step,space);
         }));
@@ -374,21 +398,28 @@ void MainWindow::boardAutomationDialog(bool routing) {
         if (!current()) { dialog.reject(); return; }
         if (parameters!=calculated) { reset(); return; }
         plan=watcher.result(); report->setPlainText(plan.report());
-        if (inspecting() && (!plan.stubChoices().isEmpty() || !plan.protectedStubs().isEmpty())) {
-            const QSignalBlocker blocked(branches);
+        if (inspecting() && (!plan.stubChoices().isEmpty() || !plan.protectedStubs().isEmpty() || !plan.viaChoices().isEmpty())) {
+            const QSignalBlocker blocked(choices);
             stubs=plan.stubChoices();
             stubs.append(plan.protectedStubs());
-            branches->clear();
-            branches->setPlaceholderText(QStringLiteral("请选择一条支路（共 %1 条）").arg(stubs.size()));
+            vias=plan.viaChoices();
+            choices->clear();
+            choices->setPlaceholderText(selectingVia() ? QStringLiteral("请选择一个过孔（共 %1 个）").arg(vias.size())
+                                                       : QStringLiteral("请选择一条支路（共 %1 条）").arg(stubs.size()));
+            for (const auto& via : std::as_const(vias)) {
+                choices->addItem(QStringLiteral("第 %1 行 · (%2, %3) · %4/%5 mil")
+                    .arg(via.line).arg(via.center.x()).arg(via.center.y()).arg(via.diameter).arg(via.drill));
+                choices->setItemData(choices->count()-1,via.description(),Qt::ToolTipRole);
+            }
             for (const auto& branch : std::as_const(stubs)) {
                 const auto tip=branch.tip();
                 const auto label=QStringLiteral("第 %1 层 · (%2, %3) · %4 mil")
                     .arg(tip.layer).arg(tip.point.x()).arg(tip.point.y()).arg(tip.width);
-                branches->addItem(branch.readOnly() ? QStringLiteral("只读 · ")+label : label);
-                branches->setItemData(branches->count()-1,branch.description(),Qt::ToolTipRole);
+                choices->addItem(branch.readOnly() ? QStringLiteral("只读 · ")+label : label);
+                choices->setItemData(choices->count()-1,branch.description(),Qt::ToolTipRole);
             }
-            branches->setCurrentIndex(-1);
-            compute->setText(QStringLiteral("预览剪除"));
+            choices->setCurrentIndex(-1);
+            compute->setText(previewText());
         }
         busy(false);
         if (plan.preview() && (!inspecting() || mayPrune())) {
@@ -408,11 +439,12 @@ void MainWindow::boardAutomationDialog(bool routing) {
         auto* yes=confirm.button(QMessageBox::Yes);
         yes->setText(cleaning() ? QStringLiteral("整理所选网线路") : QStringLiteral("替换所选网线路"));
         if (inspecting()) {
-            confirm.setWindowTitle(QStringLiteral("只剪除所选悬空支路"));
-            auto* verified=new QCheckBox(QStringLiteral("已核实不是测试点、天线、调长或预留引线"),&confirm);
-            verified->setObjectName("boardStubVerified");
+            confirm.setWindowTitle(selectingVia() ? QStringLiteral("只移除所选过孔") : QStringLiteral("只剪除所选悬空支路"));
+            auto* verified=new QCheckBox(selectingVia() ? QStringLiteral("已核实此孔不用于测试、散热或屏蔽")
+                                                       : QStringLiteral("已核实不是测试点、天线、调长或预留引线"),&confirm);
+            verified->setObjectName(selectingVia() ? "boardViaVerified" : "boardStubVerified");
             confirm.setCheckBox(verified);
-            yes->setText(QStringLiteral("剪除这一支"));
+            yes->setText(selectingVia() ? QStringLiteral("移除这一孔") : QStringLiteral("剪除这一支"));
             yes->setEnabled(false);
             connect(verified,&QCheckBox::toggled,yes,&QAbstractButton::setEnabled);
         }

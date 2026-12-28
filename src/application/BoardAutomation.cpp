@@ -6,6 +6,7 @@
 #include "geometry/StudioRouter.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
+#include <utility>
 
 namespace pt {
 namespace {
@@ -97,6 +98,7 @@ BoardAutomation BoardAutomation::newPlan() const {
     result.m_preview.reset();
     result.m_stubs.clear();
     result.m_protectedStubs.clear();
+    result.m_vias.clear();
     result.m_report.clear();
     return result;
 }
@@ -242,9 +244,16 @@ BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int w
     return result;
 }
 
-BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing,std::optional<RouteStubEnd> stubTip) const {
+QString BoardViaChoice::description() const {
+    return QStringLiteral("第 %1 行：孔心 (%2, %3)，外径/孔径 %4/%5 mil，第 %6 层线宽 %7 mil")
+        .arg(line).arg(center.x()).arg(center.y()).arg(diameter).arg(drill).arg(layer).arg(width);
+}
+
+BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing,
+                                          std::optional<RouteStubEnd> stubTip,std::optional<BoardViaChoice> via) const {
     auto result=newPlan();
     const auto fail=[&](const QString& why) { result.m_report=why; return result; };
+    if (via && pass!=FinishPass::MinimizeVias) return fail(QStringLiteral("仅移除同层冗余过孔时可指定孔。"));
     const bool stub=pass==FinishPass::Stubs;
     if (stubTip && (!stub || !signalLayer(stubTip->layer) || stubTip->point.x() < -1000000 || stubTip->point.x()>1000000
         || stubTip->point.y() < -1000000 || stubTip->point.y()>1000000))
@@ -253,6 +262,9 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     StudioSession studio;
     if (const auto reason=project(frame,studio); !reason.isEmpty()) return fail(reason);
     const bool single=pass==FinishPass::MinimizeVias;
+    if (via && (via->revision!=m_opening->workingRevision || via->boardDigest!=m_base->sha256
+                || via->networkDigest!=m_digest || via->index<0 || via->index>=m_base->vias.size()))
+        return fail(QStringLiteral("过孔选择已失效，请重新查找。"));
     const bool pair=pass==FinishPass::TwoVias;
     if (net<0 || net>=m_network->nets.size() || (!stub && !single && !pair && pass!=FinishPass::Loops))
         return fail(QStringLiteral("请指定一个网络和受支持的整理方式。"));
@@ -265,7 +277,7 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     const auto mode=stub ? RoutePruneMode::SingleStub : RoutePruneMode::Loops;
     auto tip=stubTip;
     if (tip) tip->point-=frame.origin;
-    auto plan=single ? removeInlineVia(studio,*m_network,net)
+    auto plan=single ? reviewInlineVias(studio,*m_network,net,via ? std::optional<qsizetype>(via->index) : std::nullopt)
               : pair ? removeViaPair(studio,*m_network,net,spacing)
                      : pruneSimpleRoutes(studio,*m_network,net,mode,tip);
     if (!plan.error.isEmpty()) return fail(plan.error);
@@ -284,10 +296,6 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
             || plan.stubs.first().width!=stubTip->width)
             return fail(QStringLiteral("支路与所选层、端点或线宽不符。"));
     }
-    if (!plan.preview || plan.rows.isEmpty() || (single && plan.rows.size()!=1) || (pair && plan.rows.size()!=3)
-        || plan.replacements.size()!=(pair ? 1 : 0))
-        return fail(QStringLiteral("整理候选范围不符。"));
-
     // 投影先排自由线（含丝印）再排孔；板框和元件成员不占这些行。
     const auto& doc=studio.document();
     QList<qsizetype> tracks;
@@ -297,6 +305,29 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     }
     if (tracks.size()!=doc.tracks.size() || m_base->vias.size()!=doc.holes.size())
         return fail(QStringLiteral("原板与投影的线孔数量不符。"));
+    const auto matchesVia=[&](qsizetype i) {
+        if (i<0 || i>=m_base->vias.size()) return false;
+        const auto& v=m_base->vias.at(i);
+        const auto& h=doc.holes.at(i);
+        return h.via && v.center==h.center+frame.origin && v.diameter==h.diameter && v.drill==h.drill
+            && owners.owner({PrimitiveKind::Via,i})==net;
+    };
+    if (single && !via) {
+        QList<BoardViaChoice> choices;
+        for (const auto& item : std::as_const(plan.inlineVias)) {
+            if (!matchesVia(item.index)) return fail(QStringLiteral("过孔列表与原板不符。"));
+            const auto& v=m_base->vias.at(item.index);
+            choices.append({item.index,v.source.line,v.center.toPoint(),v.diameter,v.drill,item.layer,item.width,
+                            m_opening->workingRevision,m_base->sha256,m_digest});
+        }
+        result.m_vias=choices;
+        result.m_report=QStringLiteral("网络 %1：可预览移除 %2 个过孔。按工作副本行号排列，尚未移孔。\n请保留测试、散热、屏蔽及用途不明的孔。")
+            .arg(m_network->nets.at(net).name,QString::number(choices.size()));
+        return result;
+    }
+    if (!plan.preview || plan.rows.isEmpty() || (single && (plan.rows.size()!=1 || plan.inlineVias.size()!=1))
+        || (pair && plan.rows.size()!=3) || plan.replacements.size()!=(pair ? 1 : 0))
+        return fail(QStringLiteral("整理候选范围不符。"));
     QMap<qsizetype,QByteArray> erase;
     qsizetype layerLine=0;
     int newLayer=0;
@@ -305,12 +336,16 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
         if (row<0 || row>=tracks.size()+doc.holes.size()) return fail(QStringLiteral("整理行号越界。"));
         if (row>=tracks.size()) {
             const auto i=row-tracks.size();
+            if ((!pair && !single) || !matchesVia(i)) return fail(QStringLiteral("待移除过孔的几何或归属不符。"));
             const auto& v=m_base->vias.at(i);
-            const auto& h=doc.holes.at(i);
-            if ((!pair && !single) || !h.via || v.center!=h.center+frame.origin || v.diameter!=h.diameter || v.drill!=h.drill
-                || owners.owner({PrimitiveKind::Via,i})!=net) return fail(QStringLiteral("待移除过孔的几何或归属不符。"));
+            if (via) {
+                const auto& item=plan.inlineVias.first();
+                if (i!=via->index || i!=item.index || v.source.line!=via->line || v.center!=via->center
+                    || v.diameter!=via->diameter || v.drill!=via->drill || item.layer!=via->layer || item.width!=via->width)
+                    return fail(QStringLiteral("待移除过孔与所选记录或接线不符。"));
+                details<<QStringLiteral("仅移除所选过孔，")+via->description();
+            } else details<<QStringLiteral("第 %1 行：移除孔 (%2, %3)").arg(v.source.line).arg(v.center.x()).arg(v.center.y());
             erase.insert(v.source.line,"FV");
-            details<<QStringLiteral("第 %1 行：移除孔 (%2, %3)").arg(v.source.line).arg(v.center.x()).arg(v.center.y());
             continue;
         }
         if (single) return fail(QStringLiteral("移除单孔不能改动走线。"));

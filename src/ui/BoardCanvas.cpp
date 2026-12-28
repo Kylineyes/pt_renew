@@ -609,13 +609,13 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             painter.setOpacity(1);
         }
         painter.restore();
-        if (m_highlightPath.size()>=2 && layerVisible(m_highlightLayer)) {
+        if (!m_highlightPath.isEmpty() && layerVisible(m_highlightLayer)) {
             QPolygonF path;
             for (const auto& point : std::as_const(m_highlightPath)) path.append(boardToScreen(point));
             painter.save();
             painter.setBrush(Qt::NoBrush);
             painter.setPen(QPen(m_colors.value(16),3));
-            painter.drawPolyline(path);
+            if (path.size()>1) painter.drawPolyline(path);
             painter.drawEllipse(path.first(),6,6);
             painter.restore();
         }

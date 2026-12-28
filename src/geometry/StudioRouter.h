@@ -72,6 +72,10 @@ struct RouteStub {
     RouteStubEnd tip() const { return {path.first().toPoint(),layer,width}; }
     QString description() const;
 };
+struct InlineVia {
+    qsizetype index;
+    int layer, width;
+};
 struct RoutePrunePlan {
     QString error;
     QList<qsizetype> rows;
@@ -79,8 +83,10 @@ struct RoutePrunePlan {
     QList<StudioItem> replacements;
     std::shared_ptr<const BoardDocument> preview;
     QList<RouteStub> stubs, protectedStubs;
+    QList<InlineVia> inlineVias;
 };
-RoutePrunePlan removeInlineVia(StudioSession session, const Netlist& nets, qsizetype net);
+RoutePrunePlan reviewInlineVias(StudioSession session, const Netlist& nets, qsizetype net,
+                                std::optional<qsizetype> selected = {});
 RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules);
 enum class RoutePruneMode { Loops, Stubs, SingleStub };
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode,
