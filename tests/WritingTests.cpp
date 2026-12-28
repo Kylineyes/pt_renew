@@ -237,6 +237,34 @@ private slots:
             QVERIFY(!s.dirty());
         }
     }
+    void automationPreservesSilk() {
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{2200,1500},0}};
+        const QByteArray overlay="FT\n100 1800 400 1800 8 7\nFA\n700 1700 60 15 8 8\n"
+            "FF\r\n1600 1700 1400 1600 7\r\nFS\n+01000  1600 080 0 6 7\nENDPCB\n";
+        auto bytes=board.encode();
+        bytes.insert(bytes.indexOf("COMP"),overlay);
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        const pt::BoardAutomation source(s,net);
+        QVERIFY(!source.movePart(1,{1100,1650},0).preview());
+        const auto placed=source.place({"R1"},50,50);
+        QVERIFY2(placed.preview(),qPrintable(placed.report()));
+        QVERIFY(placed.preview()->sourceBytes.contains(overlay));
+        QVERIFY(placed.apply(s,net));
+        const auto route=pt::BoardAutomation(s,net).route({1},50,12);
+        QVERIFY2(route.preview(),qPrintable(route.report()));
+        QVERIFY(route.preview()->sourceBytes.contains(overlay));
+        QVERIFY(route.apply(s,net) && s.undo() && s.undo() && !s.dirty());
+        for (const auto& change : {QByteArray("6 1\n"),QByteArray("6 12\n")}) {
+            auto invalid=bytes;
+            invalid.replace("6 7\nENDPCB",change+"ENDPCB");
+            s.reset(pt::LegacyPcbReader::parse(invalid).document);
+            QVERIFY(s.document());
+            QVERIFY(!pt::BoardAutomation(s,net).place({},50,50).preview());
+        }
+    }
     void automaticRouting() {
         pt::StudioDocument board;
         board.parts={{1,{500,500},0},{2,{2200,1500},0}};
