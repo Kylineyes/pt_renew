@@ -1806,7 +1806,7 @@ void MainWindow::editTrackWidth(PrimitiveId id) {
     dialog.setObjectName(QStringLiteral("freeWidthDialog"));
     dialog.setWindowTitle(QStringLiteral("修改隔离自由走线宽度"));
     auto* form=new QFormLayout(&dialog);
-    form->addRow(new QLabel(QStringLiteral("原第 %1 行 · %2 · 当前宽 %3 mil\n保持端点、层和附加字段。原线和改后外框须与其它线、焊盘及板边相距至少 10 mil。\n仅修改工作副本，另存重开后再做其它编辑。")
+    form->addRow(new QLabel(QStringLiteral("原第 %1 行 · %2 · 当前宽 %3 mil\n保持端点、层和附加字段。原线和改后外框须与其它线、焊盘及板边相距至少 10 mil。\n仅修改工作副本，可接着增删图元或编辑自由丝印。")
         .arg(line.source.line).arg(layerName(line.layer)).arg(line.width),&dialog));
     auto* input=new QSpinBox(&dialog);
     input->setObjectName(QStringLiteral("freeWidthValue"));

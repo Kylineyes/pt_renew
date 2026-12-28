@@ -83,9 +83,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
 }
 
 bool BoardEditSession::viaEditable(PrimitiveId id,quint64 revision) const {
-    if (!m_current || revision!=m_revision || m_viaEdits!=m_history.position() || !m_identitiesValid
-        || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
-        || m_original->sourceBytes.size()>2*1024*1024 || m_current->embeddedNetlist || m_current->primitiveCount()>512
+    if (!canEditRecords(revision) || m_current->primitiveCount()>512
         || id.kind!=PrimitiveKind::Via || id.index<0 || id.index>=m_current->vias.size()) return false;
     const auto& v=m_current->vias.at(id.index);
     return v.source.component<0 && v.source.line>0 && v.diameter<=1000 && v.drill>0 && v.diameter-v.drill>=10;
@@ -93,18 +91,16 @@ bool BoardEditSession::viaEditable(PrimitiveId id,quint64 revision) const {
 
 bool BoardEditSession::changeFreeVia(PrimitiveId id,quint64 revision,QPoint center,int diameter,int drill,QString* error) {
     const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
-    if (!viaEditable(id,revision)) return fail(QStringLiteral("仅支持独立历史中的自由过孔。"));
+    if (!viaEditable(id,revision)) return fail(QStringLiteral("仅支持记录或属性历史中的自由过孔。"));
     if (!coordinate(center.x()) || !coordinate(center.y()) || diameter<11 || diameter>1000 || drill<1 || drill>diameter-10)
         return fail(QStringLiteral("过孔中心须在坐标范围内，外径不超过 1000 mil、孔径为正，单侧孔环至少 5 mil。"));
     const auto& old=m_current->vias.at(id.index);
     if (old.center==center && old.diameter==diameter && old.drill==drill) return fail(QStringLiteral("过孔没有变化。"));
-    return record(ViaEdit{id.index,old,{center,diameter,drill,old.source}},error);
+    return recordProperty(ViaEdit{id.index,old,{center,diameter,drill,old.source}},error);
 }
 
 bool BoardEditSession::widthEditable(PrimitiveId id,quint64 revision) const {
-    if (!m_current || revision!=m_revision || m_widthEdits!=m_history.position() || !m_identitiesValid
-        || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
-        || m_original->sourceBytes.size()>2*1024*1024 || m_current->embeddedNetlist || m_current->primitiveCount()>512
+    if (!canEditRecords(revision) || m_current->primitiveCount()>512
         || id.kind!=PrimitiveKind::Track || id.index<0 || id.index>=m_current->tracks.size()) return false;
     const auto& t=m_current->tracks[id.index];
     return t.source.component<0 && t.source.line>0 && t.start!=t.end && t.width>0 && t.width<=200
@@ -113,37 +109,35 @@ bool BoardEditSession::widthEditable(PrimitiveId id,quint64 revision) const {
 
 bool BoardEditSession::changeTrackWidth(PrimitiveId id,quint64 revision,int width,QString* error) {
     if (!widthEditable(id,revision) || width<1 || width>200 || m_current->tracks[id.index].width==width) {
-        if (error) *error=QStringLiteral("请选择当前修订的自由信号线，输入不同的 1–200 mil 线宽。线宽历史须单独使用。");
+        if (error) *error=QStringLiteral("请选择当前修订的自由信号线，输入不同的 1–200 mil 线宽。");
         return false;
     }
-    return record(WidthEdit{id.index,m_current->tracks[id.index],width},error);
+    return recordProperty(WidthEdit{id.index,m_current->tracks[id.index],width},error);
 }
 
 bool BoardEditSession::padEditable(PrimitiveId id,quint64 revision) const {
-    if (!m_current || revision!=m_revision || m_padEdits!=m_history.position() || !m_identitiesValid
-        || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
-        || m_original->sourceBytes.size()>2*1024*1024 || m_current->embeddedNetlist || m_current->primitiveCount()>512
+    if (!canEditRecords(revision) || m_current->primitiveCount()>512
         || id.kind!=PrimitiveKind::Pad || id.index<0 || id.index>=m_current->pads.size()) return false;
     const auto& pad=m_current->pads[id.index];
-    return pad.source.component<0 && pad.source.line>0 && pad.planeFlags==1 && pad.width<=1000 && pad.height<=1000
+    return pad.source.component<0 && pad.source.line>0 && (pad.planeFlags==0 || pad.planeFlags==1) && pad.width<=1000 && pad.height<=1000
         && (pad.shape==2 || (pad.shape==1 && pad.width==pad.height))
         && ((pad.layer==13 && pad.drill>0 && qMin(pad.width,pad.height)-pad.drill>=10)
             || ((pad.layer==1 || pad.layer==6) && !pad.drill));
 }
 bool BoardEditSession::changeFreePad(PrimitiveId id,quint64 revision,QPoint center,int width,int height,QString* error) {
     const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
-    if (!padEditable(id,revision)) return fail(QStringLiteral("仅支持独立历史中的常规自由焊盘。"));
+    if (!padEditable(id,revision)) return fail(QStringLiteral("仅支持记录或属性历史中的常规自由焊盘。"));
     const auto& old=m_current->pads[id.index];
     if (!coordinate(center.x()) || !coordinate(center.y()) || width<1 || width>1000 || height<1 || height>1000
         || (old.shape==1 && width!=height)) return fail(QStringLiteral("请指定有效坐标及 1–1000 mil 的尺寸，圆盘必须等宽高。"));
     if (old.drill && qMin(width,height)-old.drill<10) return fail(QStringLiteral("通孔每侧孔环至少 5 mil。"));
     if (old.center==center && old.width==width && old.height==height) return fail(QStringLiteral("焊盘没有变化。"));
     auto pad=old; pad.center=center; pad.width=width; pad.height=height;
-    return record(PadEdit{id.index,old,pad},error);
+    return recordProperty(PadEdit{id.index,old,pad},error);
 }
 
 bool BoardEditSession::silkEditable(PrimitiveId id,quint64 revision) const {
-    if (!m_current || revision!=m_revision || m_silkEdits!=m_history.position() || !m_identitiesValid
+    if (!m_current || revision!=m_revision || (m_silkEdits!=m_history.position() && !canEditRecords(revision)) || !m_identitiesValid
         || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
         || m_original->sourceBytes.size()>2*1024*1024 || id.index<0) return false;
     if (id.kind==PrimitiveKind::Fill && id.index<m_current->fills.size()) {
@@ -191,7 +185,7 @@ bool BoardEditSession::changeSilkFill(PrimitiveId id,quint64 revision,QRectF rec
     auto after=old;
     after.rectangle=rectangle;
     if (sameSilk(old,after)) return fail(QStringLiteral("填充没有变化。"));
-    return record(FillEdit{id.index,old,after},error);
+    return recordProperty(FillEdit{id.index,old,after},error);
 }
 
 bool BoardEditSession::changeSilkArc(PrimitiveId id,quint64 revision,const Arc& arc,QString* error) {
@@ -202,11 +196,13 @@ bool BoardEditSession::changeSilkArc(PrimitiveId id,quint64 revision,const Arc& 
         || arc.width<1 || arc.width>1000000 || arc.width>=2*arc.radius || arc.quadrants<1 || arc.quadrants>15)
         return fail(QStringLiteral("请选择有效象限，线宽须为正且小于直径，圆心和尺寸须在有效范围内。"));
     if (sameSilk(old,arc)) return fail(QStringLiteral("圆弧没有变化。"));
-    return record(ArcEdit{id.index,old,arc},error);
+    if (arc.layer!=old.layer || arc.source.line!=old.source.line || arc.source.component!=old.source.component
+        || arc.source.byteOffset!=old.source.byteOffset) return fail(QStringLiteral("圆弧来源或图层已变化。"));
+    return recordProperty(ArcEdit{id.index,old,arc},error);
 }
 bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const BoardText& t,QString* error) {
     const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
-    if (id.kind!=PrimitiveKind::Text || !silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印文字，不能与其他编辑混用。"));
+    if (id.kind!=PrimitiveKind::Text || !silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印文字。"));
     const auto& old=m_current->texts[id.index];
     if (old.source.line!=t.source.line || old.source.component!=t.source.component || old.source.byteOffset!=t.source.byteOffset
         || old.layer!=t.layer || old.mirrored!=t.mirrored || !coordinate(t.position.x()) || !coordinate(t.position.y())
@@ -215,7 +211,7 @@ bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const Boar
     if (t.value.trimmed().isEmpty() || t.value.size()>32) return fail(QStringLiteral("文字需要 1–32 个字符，不能全为空格。"));
     for (auto ch : t.value) if (ch.unicode()<32 || ch.unicode()>126) return fail(QStringLiteral("只支持可打印 ASCII 文字。"));
     if (sameSilk(old,t)) return fail(QStringLiteral("文字没有变化。"));
-    return record(SilkEdit{id.index,old,t},error);
+    return recordProperty(SilkEdit{id.index,old,t},error);
 }
 
 bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {

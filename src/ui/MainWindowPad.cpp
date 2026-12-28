@@ -62,7 +62,7 @@ void MainWindow::landDialog(bool via,bool defaults) {
         drill->setEnabled(through); drill->setValue(through ? (saved.drill ? saved.drill : 30) : 0);
     });
     form->addRow(new QLabel(defaults ? QStringLiteral("只影响本窗口后续放置，不更改现有对象。")
-        : QStringLiteral("绝对坐标，外框隔离至少 10 mil。未指定网络或内平面。\n不用于连接已有铜。只能另存新文件。"),&dialog));
+        : QStringLiteral("绝对坐标，外框隔离至少 10 mil。未指定网络或内平面。\n不用于连接已有铜。仅修改工作副本。"),&dialog));
     auto* notice=new QLabel(&dialog);
     notice->setObjectName(QStringLiteral("landNotice")); notice->setTextFormat(Qt::PlainText);
     notice->setWordWrap(true); notice->setMinimumSize(390,notice->fontMetrics().lineSpacing()*2);
@@ -165,7 +165,7 @@ void MainWindow::editFreePad(PrimitiveId id,bool moveOnly) {
         height->setEnabled(false);
         connect(width,&QSpinBox::valueChanged,height,&QSpinBox::setValue);
     }
-    form->addRow(new QLabel(QStringLiteral("原位和目标均须隔离，距其他盘、孔、线外框及已有板边至少 10 mil。\n不会拖线，不代表生产检查。另存重开后再编辑其他类型。")));
+    form->addRow(new QLabel(QStringLiteral("原位和目标均须隔离，距其他盘、孔、线外框及已有板边至少 10 mil。\n不会拖线，不代表生产检查。可接着增删图元或编辑自由丝印。")));
     auto* notice=new QLabel(&dialog);
     notice->setObjectName(QStringLiteral("freePadNotice"));
     notice->setWordWrap(true); notice->setTextFormat(Qt::PlainText);

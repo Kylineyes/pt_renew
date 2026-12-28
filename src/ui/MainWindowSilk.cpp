@@ -110,7 +110,7 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing) {
     form->setRowVisible(mask,arc);
     form->addRow(new QLabel(fill ? QStringLiteral("以左下角定位。宽高须为正，两角均须在坐标范围内。")
                                 : arc ? QStringLiteral("右上 1、左上 2、左下 4、右下 8，相加组合，整圆 15。")
-                                : QStringLiteral("字形与边界为近似显示；另存重开后再编辑走线或元件。")));
+                                : QStringLiteral("字形与边界为近似显示；可在无内嵌网表的板上连续增删和修改。")));
     auto* notice=new QLabel(&dialog);
     notice->setObjectName(QStringLiteral("silkNotice"));
     notice->setWordWrap(true);
