@@ -241,11 +241,12 @@ BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int w
     return result;
 }
 
-BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing,std::optional<QPoint> stubTip) const {
+BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing,std::optional<RouteStubEnd> stubTip) const {
     auto result=newPlan();
     const auto fail=[&](const QString& why) { result.m_report=why; return result; };
     const bool stub=pass==FinishPass::Stubs;
-    if (stubTip && (!stub || stubTip->x() < -1000000 || stubTip->x()>1000000 || stubTip->y() < -1000000 || stubTip->y()>1000000))
+    if (stubTip && (!stub || !signalLayer(stubTip->layer) || stubTip->point.x() < -1000000 || stubTip->point.x()>1000000
+        || stubTip->point.y() < -1000000 || stubTip->point.y()>1000000))
         return fail(QStringLiteral("所选支路端点无效。"));
     BoardBorder frame;
     StudioSession studio;
@@ -262,7 +263,7 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
         return fail(QStringLiteral("布后整理需要至少两个已明确接通的引脚。"));
     const auto mode=stub ? RoutePruneMode::SingleStub : RoutePruneMode::Loops;
     auto tip=stubTip;
-    if (tip) *tip-=frame.origin;
+    if (tip) tip->point-=frame.origin;
     auto plan=single ? removeInlineVia(studio,*m_network,net)
               : pair ? removeViaPair(studio,*m_network,net,spacing)
                      : pruneSimpleRoutes(studio,*m_network,net,mode,tip);
@@ -271,12 +272,13 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
         for (auto& branch : plan.stubs) branch.path.translate(frame.origin);
         if (!stubTip) {
             result.m_stubs=plan.stubs;
-            result.m_report=QStringLiteral("网络 %1：找到 %2 条悬空支路。请选择一条核对，圆圈标记悬空端。\n尚未剪除。测试点、天线、调长或预留引线请保留。")
+            result.m_report=QStringLiteral("网络 %1：找到 %2 条悬空支路。请按层和端点选择，圆圈标记悬空端。\n尚未剪除。测试点、天线、调长或预留引线请保留。")
                 .arg(m_network->nets.at(net).name,QString::number(plan.stubs.size()));
             return result;
         }
         if (plan.stubs.size()!=1 || plan.stubs.first().path.size()!=plan.rows.size()+1
-            || plan.stubs.first().path.first()!=*stubTip) return fail(QStringLiteral("支路与所选端点不符。"));
+            || plan.stubs.first().path.first()!=stubTip->point || plan.stubs.first().layer!=stubTip->layer)
+            return fail(QStringLiteral("支路与所选层或端点不符。"));
     }
     if (!plan.preview || plan.rows.isEmpty() || (single && plan.rows.size()!=1) || (pair && plan.rows.size()!=3)
         || plan.replacements.size()!=(pair ? 1 : 0))
@@ -311,7 +313,7 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
         const auto i=tracks.at(row);
         const auto& t=m_base->tracks.at(i);
         const auto& projected=doc.tracks.at(row);
-        if (!signalLayer(t.layer) || t.extra || owners.owner({PrimitiveKind::Track,i})!=net
+        if (!signalLayer(t.layer) || (stubTip && t.layer!=stubTip->layer) || t.extra || owners.owner({PrimitiveKind::Track,i})!=net
             || t.start!=projected.start+frame.origin || t.end!=projected.end+frame.origin
             || t.layer!=projected.layer || t.width!=projected.width) return fail(QStringLiteral("目标走线的几何或归属不符。"));
         if (pair) {

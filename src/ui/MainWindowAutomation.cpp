@@ -256,7 +256,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
             apply->setText(inspecting() ? QStringLiteral("确认剪除一支…") : QStringLiteral("确认整理线路…"));
             const auto pass=static_cast<FinishPass>(cleanup->currentData().toInt());
             if (inspecting())
-                report->setPlainText(QStringLiteral("查找已接通网络的同层等宽悬空支路。只剪到首个分叉或引脚，不连带剪除其他支路。\n请保留测试点、天线、调长和预留引线。"));
+                report->setPlainText(QStringLiteral("查找已接通网络的等宽支路。请按层和坐标选择，只剪到首个分叉、引脚或过孔，保留过孔原有接线层。\n请保留测试点、天线、调长和预留引线。"));
             else if (pass==FinishPass::MinimizeVias)
                 report->setPlainText(QStringLiteral("仅移除两段同层等宽直线接点上的一个过孔，不移动走线。请核实测试与散热用途。"));
             else if (pass==FinishPass::Loops)
@@ -293,7 +293,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
     connect(branches,&QComboBox::currentIndexChanged,&dialog,[&] {
         invalidate();
         if (const auto* branch=selectedStub())
-            report->setPlainText(branch->description()+QStringLiteral("。\n原板高亮，圆圈标记悬空端。请核实用途后预览剪除结果。"));
+            report->setPlainText(branch->description()+QStringLiteral("。\n原板高亮，圆圈标记悬空端。不同层可能重叠，请核对层号及用途。"));
         else report->setPlainText(QStringLiteral("请选择一条悬空支路。"));
     });
     connect(compare,&QCheckBox::toggled,&dialog,[&](bool before) {
@@ -314,8 +314,8 @@ void MainWindow::boardAutomationDialog(bool routing) {
         if (inspecting()) invalidate();
         else reset();
         busy(true);
-        std::optional<QPoint> stubTip;
-        if (const auto* branch=selectedStub()) stubTip=branch->path.first().toPoint();
+        std::optional<RouteStubEnd> stubTip;
+        if (const auto* branch=selectedStub()) stubTip=branch->tip();
         report->setPlainText(QStringLiteral("计算中，可以取消。"));
         QSet<QString> locked;
         QList<int> layers;
@@ -352,7 +352,11 @@ void MainWindow::boardAutomationDialog(bool routing) {
             stubs=plan.stubChoices();
             branches->clear();
             branches->setPlaceholderText(QStringLiteral("请选择一条支路（共 %1 条）").arg(stubs.size()));
-            for (const auto& branch : plan.stubChoices()) branches->addItem(branch.description());
+            for (const auto& branch : plan.stubChoices()) {
+                const auto tip=branch.tip();
+                branches->addItem(QStringLiteral("第 %1 层 · (%2, %3)").arg(tip.layer).arg(tip.point.x()).arg(tip.point.y()));
+                branches->setItemData(branches->count()-1,branch.description(),Qt::ToolTipRole);
+            }
             branches->setCurrentIndex(-1);
         }
         busy(false);

@@ -18,7 +18,7 @@ public:
     BoardAutomation route(const QList<int>& layers,int grid,int width,qsizetype net=-1,
                           const QList<qsizetype>& connection={},const BoardRoutingRules& rules={}) const;
     BoardAutomation reroute(const QList<int>& layers,int grid,int width,qsizetype net,const BoardRoutingRules& rules={}) const;
-    BoardAutomation cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing={},std::optional<QPoint> stubTip={}) const;
+    BoardAutomation cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing={},std::optional<RouteStubEnd> stubTip={}) const;
     const QList<RouteStub>& stubChoices() const { return m_stubs; }
     BoardAutomation movePart(qsizetype index,QPoint target,int turns) const;
     BoardAutomation place(const QSet<QString>& locked,int grid,int gap) const;

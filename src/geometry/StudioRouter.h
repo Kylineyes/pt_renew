@@ -57,11 +57,17 @@ private:
     Netlist m_nets;
     quint64 m_revision=0, m_firstId=0, m_nextId=0;
 };
+struct RouteStubEnd {
+    QPoint point;
+    int layer;
+};
 struct RouteStub {
-    // 从悬空端到第一个分叉或引脚，坐标相对于当前输入板图。
+    // 从悬空端到第一个分叉、孔或引脚，坐标相对于当前输入板图。
     QPolygonF path;
     int layer = 0;
     double length = 0;
+    bool endsAtVia = false;
+    RouteStubEnd tip() const { return {path.first().toPoint(),layer}; }
     QString description() const;
 };
 struct RoutePrunePlan {
@@ -76,7 +82,7 @@ RoutePrunePlan removeInlineVia(StudioSession session, const Netlist& nets, qsize
 RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules);
 enum class RoutePruneMode { Loops, Stubs, SingleStub };
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode,
-                                 std::optional<QPoint> tip = {});
+                                 std::optional<RouteStubEnd> tip = {});
 RouterResult previewNetRemoval(StudioSession session, const Netlist& nets, qsizetype net);
 RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
 RouterResult routeStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);

@@ -418,9 +418,9 @@ private slots:
         QVERIFY(!list.preview() && !list.apply(s,net));
         QCOMPARE(list.stubChoices().at(0).path,QPolygonF({{200,1000},{500,1000}}));
         QCOMPARE(list.stubChoices().at(1).path,QPolygonF({{1100,1200},{1100,1000},{500,1000}}));
-        const QPoint tip(1100,1200);
+        const pt::RouteStubEnd tip{{1100,1200},1};
         for (const auto p : {QPoint(500,500),QPoint(500,1000),QPoint(1100,1000),QPoint(1101,1200),QPoint(1000001,0)})
-            QVERIFY(!source.cleanup(0,pass,{},p).preview());
+            QVERIFY(!source.cleanup(0,pass,{},pt::RouteStubEnd{p,1}).preview());
         QVERIFY(!source.cleanup(1,pass,{},tip).preview());
         QVERIFY(!source.cleanup(-1,pass,{},tip).preview());
         QVERIFY(!source.cleanup(0,pt::FinishPass::Loops,{},tip).preview());
@@ -464,9 +464,59 @@ private slots:
             const pt::BoardAutomation source(s,net);
             const auto choices=source.cleanup(0,pt::FinishPass::Stubs);
             QVERIFY2(choices.stubChoices().isEmpty() && !choices.preview(),tracks.constData());
-            QVERIFY(!source.cleanup(0,pt::FinishPass::Stubs,{},QPoint(200,1000)).apply(s,net));
+            QVERIFY(!source.cleanup(0,pt::FinishPass::Stubs,{},pt::RouteStubEnd{{200,1000},1}).apply(s,net));
             QVERIFY(!s.dirty() && !s.canUndo());
         }
+    }
+    void boardStubsAtLayerChange() {
+        constexpr auto pass=pt::FinishPass::Stubs;
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0}};
+        const auto base=board.encode();
+        const auto parts=base.mid(base.indexOf("COMP"),base.indexOf("ENDPCB")-base.indexOf("COMP"));
+        const QByteArray start="PCB FILE 4\nFT\n-500 -100 2500 -100 8 11 0\nFT\n2500 -100 2500 1900 8 11 0\n"
+            "FT\n2500 1900 -500 1900 8 11 0\nFT\n-500 1900 -500 -100 8 11 0\n";
+        const QByteArray via=" FV \r\n +0500\t1000 060 020 \r\n",tail="ENDPCB\n\x1a";
+        const QByteArray trunk="FT\n500 500 500 1000 12 1\nFT\n500 1000 500 1500 12 6\n";
+        const QByteArray top="FT\n-200 1000 500 1000 012 1\n",bottom="FT\n500 1000 -200 1000 012 6\n";
+        const QByteArray inner="FT\n500 1000 -200 1000 12 3\n",other="FT\n800 500 800 1500 12 6\n";
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        const auto input=start+bottom+via+inner+parts+top+other+trunk+tail;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(input).document);
+        const pt::BoardAutomation source(s,net);
+        const auto list=source.cleanup(0,pass);
+        QVERIFY2(list.stubChoices().size()==2,qPrintable(list.report()));
+        const auto a=list.stubChoices().first().tip(),b=list.stubChoices().last().tip();
+        QCOMPARE(a.point,QPoint(-200,1000));
+        QCOMPARE(a.point,b.point);
+        QCOMPARE(a.layer,1);
+        QCOMPARE(b.layer,6);
+        for (int layer : {0,2,3,7,13}) QVERIFY(!source.cleanup(0,pass,{},pt::RouteStubEnd{a.point,layer}).preview());
+        const auto cutTop=source.cleanup(0,pass,{},a);
+        const auto cutBottom=source.cleanup(0,pass,{},b);
+        QVERIFY2(cutTop.preview(),qPrintable(cutTop.report()));
+        QVERIFY2(cutBottom.preview(),qPrintable(cutBottom.report()));
+        QVERIFY(cutBottom.report().contains("第 6 层悬空端") && cutBottom.report().contains("保留终点过孔"));
+        QCOMPARE(cutTop.preview()->sourceBytes,start+bottom+via+inner+parts+other+trunk+tail);
+        QCOMPARE(cutBottom.preview()->sourceBytes,start+via+inner+parts+top+other+trunk+tail);
+        QVERIFY(cutBottom.apply(s,net) && !cutTop.apply(s,net));
+        const auto next=pt::BoardAutomation(s,net).cleanup(0,pass);
+        QCOMPARE(next.stubChoices().size(),1);
+        QCOMPARE(next.stubChoices().first().layer,1);
+        QVERIFY(!next.cleanup(0,pass,{},b).preview());
+        const auto remaining=next.cleanup(0,pass,{},a);
+        QVERIFY(remaining.apply(s,net));
+        QCOMPARE(remaining.preview()->sourceBytes,start+via+inner+parts+other+trunk+tail);
+        QVERIFY(pt::BoardAutomation(s,net).cleanup(0,pass).stubChoices().isEmpty());
+        QVERIFY(s.undo() && s.undo() && !s.dirty());
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*s.original(),*s.document()).bytes,input);
+        auto touch=input;
+        touch.insert(touch.indexOf("ENDPCB"),"FT\n300 1010 700 1010 12 4\n");
+        s.reset(pt::LegacyPcbReader::parse(touch).document);
+        const auto denied=pt::BoardAutomation(s,net).cleanup(0,pass,{},b);
+        QVERIFY(!denied.preview() && denied.report().contains("非端点"));
+        QVERIFY(!s.canUndo());
     }
     void cleanupOneInlineVia() {
         constexpr auto pass=pt::FinishPass::MinimizeVias;

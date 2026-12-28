@@ -1,12 +1,12 @@
 # PT Renew 交接
 
-[进度](PROGRESS.md)：本地 `feat/main-stub-review` 基于 0.140 `ae853c18`（dev 基线 `3ef5fac3`）。0.141 [旧板逐支检查](docs/usage.md#旧板布后整理)双配置各 30/30，真实 EXE 离屏交互通过。未合并、推送或打标签。
+[进度](PROGRESS.md)：本地 `feat/main-layered-stubs` 接续 0.141 `4d3ba06b`（dev 基线 `3ef5fac3`）。0.142 [分层悬空支路](docs/usage.md#旧板布后整理)已完成，两轮双配置各 30/30，真实 EXE 离屏交互通过。未合并、推送或打标签。
 
 <a id="plan"></a>
 
 ## 当前任务
 
-1. 续补 AUTOTRAX 1.57。下一步评估带真实换层孔网络的逐支检查；只可剪明确悬空支路，保留孔、主干和[混合历史](docs/topics/editing.md#旧板记录增删)。旧板不整板重编码，铜层 FT 第七词即使为 0 也不放宽；Ctrl+S 仅更新本窗自建副本，须备份及冲突保护。P→W 无 NET，仅几何检查。[EX-043](docs/exploration-backlog.md#ex-043) 原机往返及生产未验，PLIB3CON 缺设备不重试。
+1. 续补 AUTOTRAX 1.57。下一步评估含不同线宽的单网逐支检查，保护变宽接点、换层孔与[混合历史](docs/topics/editing.md#旧板记录增删)。旧板不整板重编码，铜层 FT 第七词即使为 0 也不放宽；Ctrl+S 仅更新本窗自建副本，须备份及冲突保护。P→W 无 NET，仅几何检查。[EX-043](docs/exploration-backlog.md#ex-043) 原机往返及生产未验，PLIB3CON 缺设备不重试。
 2. [H2](docs/verification/product/parallel-save-hardening-live.md#h2-renew-readiness) 未启动：冻结 3df5a7d0、签发候选 6100ef8。签发 Pi 01a27d90-4424-71d4-9a97-50d19823e1d9、唯一操作者 01a27d2f-33f5-725b-ab59-ef7c4cd33792。须当批原行双批准及 inspect 原回执，首守卫前 <500 ms 双读并发出。仅一次新槽 25 分钟，前 5 分钟未就绪停、末 7 分钟收尾；移动后自动请求 B。禁重发、回落、手开 B、重跑 control/H1、强激活、旧索引、换通道、改系统或策略。
 
 ## 授权与限制
@@ -15,7 +15,7 @@
 
 <a id="evidence"></a>
 
-`.local-analysis/router141/`：两配置与 GUI 回执、清单、可恢复 ZIP。旧证据只读。
+`.local-analysis/router141/`、`router142/`：两配置与 GUI 回执、清单、可恢复 ZIP，工具在前者。旧证据只读。
 
 <a id="history"></a>
 
