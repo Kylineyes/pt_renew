@@ -155,6 +155,51 @@ bool samePath(const QString& a, const QString& b) {
 }
 }
 
+BoardReadResult LegacyPcbWriter::prepareRoutingPatch(const BoardDocument& board,QMap<qsizetype,QByteArray> erase,
+                                                     qsizetype layerLine,int newLayer) {
+    const auto fail=[](const QString& why) { return BoardReadResult{{},why}; };
+    const auto& raw=board.sourceBytes;
+    const auto source=LegacyPcbReader::parseWithLayout(raw,board.filePath);
+    if (erase.isEmpty() || erase.contains(layerLine) || (layerLine ? !signalLayer(newLayer) : newLayer!=0)
+        || !matchesOriginal(board,source)) return fail(QStringLiteral("线路修改范围或原始记录无效。"));
+    auto expected=board;
+    expected.tracks.removeIf([&](const Track& t) { return erase.value(t.source.line)=="FT"; });
+    expected.vias.removeIf([&](const Via& v) { return erase.value(v.source.line)=="FV"; });
+    if (layerLine) for (auto& t : expected.tracks) if (t.source.line==layerLine) {
+        if (t.extra || !signalLayer(t.layer) || t.layer==newLayer) return fail(QStringLiteral("不能对该走线换层。"));
+        t.layer=newLayer;
+    }
+    // 仅按当前工作副本的顶层字节区间改动，求解副本的行号和编码均不可用于写出。
+    QByteArray bytes;
+    qsizetype copied=0;
+    for (const auto& block : source.layout.topLevelRecords) {
+        if (erase.contains(block.line)) {
+            if ((block.tag!="FT" && block.tag!="FV") || block.tag!=erase.take(block.line) || block.beginOffset<copied
+                || block.endOffset<=block.beginOffset) return fail(QStringLiteral("拆线记录边界不符。"));
+            bytes.append(raw.constData()+copied,block.beginOffset-copied);
+            copied=block.endOffset;
+        } else if (block.line==layerLine) {
+            qsizetype cursor=raw.indexOf('\n',block.beginOffset)+1;
+            if (block.tag!="FT" || cursor<=block.beginOffset || cursor>=block.endOffset || block.beginOffset<copied)
+                return fail(QStringLiteral("走线换层记录边界不符。"));
+            QByteArrayView word;
+            for (int i=0;i<6;++i) {
+                word=nextField(raw,cursor,block.endOffset);
+                if (word.isEmpty()) return fail(QStringLiteral("走线换层字段不完整。"));
+            }
+            bytes.append(raw.constData()+copied,cursor-word.size()-copied).append(QByteArray::number(newLayer));
+            copied=cursor;
+            layerLine=0;
+        }
+    }
+    if (!erase.isEmpty() || layerLine) return fail(QStringLiteral("缺少目标线路的完整记录。"));
+    bytes+=raw.mid(copied);
+    const auto read=LegacyPcbReader::parse(bytes,board.filePath);
+    if (!read.succeeded() || !sameList(expected.tracks,read.document->tracks,false)
+        || !sameOtherGeometry(expected,*read.document,false)) return fail(QStringLiteral("修改线路后重读与预期不符。"));
+    return read;
+}
+
 BoardWriteResult LegacyPcbWriter::prepare(const BoardDocument& original, const BoardDocument& current,
                                            const TrackEdits& edits) {
     auto fail = [](const QString& error) { return BoardWriteResult{{}, {}, {}, error}; };

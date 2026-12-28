@@ -11,6 +11,13 @@
 
 namespace pt {
 namespace {
+bool doublesBack(const StudioItem& a,const StudioItem& b) {
+    const auto joint=(a.start==b.start || a.start==b.end) ? a.start : a.end;
+    const auto u=(joint==a.start ? a.end : a.start)-joint;
+    const auto v=(joint==b.start ? b.end : b.start)-joint;
+    return qint64(u.x())*v.y()==qint64(u.y())*v.x() && QPointF::dotProduct(u,v)>0;
+}
+
 // 端点按网络、坐标和层区分；只有通孔中心才允许把不同层的端点折叠为同一节点。
 using Node = std::tuple<qsizetype,int,int,int>;
 struct Topology {
@@ -90,7 +97,8 @@ RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizety
         const auto right = b.first() == i ? b.last() : b.first();
         const auto layer = doc.tracks.at(left).layer;
         if (left == right || layer == t.layer || doc.tracks.at(right).layer != layer
-            || t.width != doc.tracks.at(left).width || t.width != doc.tracks.at(right).width) continue;
+            || t.width != doc.tracks.at(left).width || t.width != doc.tracks.at(right).width
+            || doublesBack(t,doc.tracks.at(left)) || doublesBack(t,doc.tracks.at(right))) continue;
         const auto v1 = viaIndex.value(t.start), v2 = viaIndex.value(t.end);
         const CopperShape old{CopperKind::Track,{},t.layer,{t.start,t.end},t.width/2.0,false};
         const CopperShape next{CopperKind::Track,{},layer,{t.start,t.end},t.width/2.0,false};
@@ -165,7 +173,8 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
     }
     if (edges.empty() || edges.size() > 512) return fail(QStringLiteral("需要 1–512 段单层等宽走线。"));
     if (mode == RoutePruneMode::Loops && !graph.anchored()) return fail(QStringLiteral("请先检查悬空支路。"));
-    if (mode == RoutePruneMode::Stubs) {
+    // 中途搭接不属于端点图；即使去环后引脚仍通，也不能据此拆除搭接段。
+    {
         const auto shapes = copperShapes(*board);
         for (const auto& edge : edges) {
             const auto& t = doc.tracks.at(edge.row);
@@ -177,10 +186,14 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
                     if (center == t.start || center == t.end) continue;
                 } else if (other.kind == CopperKind::Track) {
                     const auto& line2 = board->tracks.at(other.id.index);
-                    if (line2.start == t.start || line2.end == t.start || line2.start == t.end || line2.end == t.end) continue;
+                    if (line2.start == t.start || line2.end == t.start || line2.start == t.end || line2.end == t.end) {
+                        if (mode==RoutePruneMode::Loops && doublesBack(t,{line2.start.toPoint(),line2.end.toPoint()}))
+                            return fail(QStringLiteral("端点处存在重叠线段，不按回路拆除。"));
+                        continue;
+                    }
                 }
-                if (line.bounds().intersects(other.bounds()) && copperGap(line,other) <= 0)
-                    return fail(QStringLiteral("存在非端点接触或引脚未对中，不能可靠剪除支路。"));
+                if (line.bounds().adjusted(-1,-1,1,1).intersects(other.bounds()) && copperGap(line,other) <= 0)
+                    return fail(QStringLiteral("存在非端点接触或引脚未对中，不能可靠整理。"));
             }
         }
     }

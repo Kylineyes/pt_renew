@@ -44,6 +44,8 @@ private:
     friend class ComponentMovePreflight;
     friend class BoardAutomation;
     friend class MainWindow;
+    static BoardReadResult prepareRoutingPatch(const BoardDocument& board,QMap<qsizetype,QByteArray> erase,
+                                               qsizetype layerLine=0,int newLayer=0);
     static BoardWriteResult prepareProperties(const BoardEditSession& session,quint64 revision);
     static BoardWriteResult prepareRecords(const BoardEditSession& session,quint64 revision,const Netlist* active);
     static BoardWriteResult publishVerifiedCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified);

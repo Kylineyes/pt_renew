@@ -8,6 +8,14 @@
 #include "io/LegacyPcbWriter.h"
 
 namespace pt {
+namespace {
+bool preservesConnections(const BoardDocument& before,const BoardDocument& after,const Netlist& net) {
+    const auto impact=compareLayoutCopper(before,after,net);
+    return impact.error.isEmpty() && impact.declaredPads==after.pads.size() && !impact.uncertainPairs && !impact.existingCrossNet
+        && !impact.addedCrossNet && !impact.removedCrossNet && !impact.lostSameNet && !impact.gainedSameNet;
+}
+}
+
 BoardAutomation::BoardAutomation(const BoardEditSession& session,std::shared_ptr<const Netlist> network)
     : m_opening(session.document()),m_network(std::move(network)) {
     if (!session.canEditRecords(session.revision()) || !m_network || !session.componentNetworkMatches(m_network.get())) return;
@@ -169,9 +177,7 @@ BoardAutomation BoardAutomation::verifyPlacement(const BoardDocument& candidate,
     if (!output.succeeded()) return fail(output.error);
     const auto read=LegacyPcbReader::parse(output.bytes,m_base->filePath);
     if (!read.succeeded() || output.bytes.size()>2*1024*1024) return fail(QStringLiteral("候选重读失败或超过 2 MiB。"));
-    const auto impact=compareLayoutCopper(*m_base,*read.document,*m_network);
-    if (!impact.error.isEmpty() || impact.declaredPads!=candidate.pads.size() || impact.uncertainPairs || impact.existingCrossNet
-        || impact.addedCrossNet || impact.removedCrossNet || impact.lostSameNet || impact.gainedSameNet)
+    if (!preservesConnections(*m_base,*read.document,*m_network))
         return fail(QStringLiteral("无法确认所有引脚的连接保持不变。"));
     const auto drc=checkDesign(*read.document,m_network.get());
     if (drc.unresolved || drc.violations!=drc.separatedNets) return fail(QStringLiteral("候选存在其他违规或未判定项。"));
@@ -212,20 +218,7 @@ BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int w
     if (rows.isEmpty() || rows.size()!=erase.size() || rows.size()!=removal.removedRows.size()
         || rows!=QSet<qsizetype>(removal.removedRows.cbegin(),removal.removedRows.cend()))
         return fail(QStringLiteral("原板与求解副本的拆线范围不符。"));
-    // 求解副本按类别排序，不能以其行号或字节位置删除旧板记录。
-    const auto layout=LegacyPcbReader::parseWithLayout(m_base->sourceBytes);
-    if (!layout.succeeded()) return fail(layout.error);
-    QByteArray kept;
-    qsizetype copied=0;
-    for (const auto& block : layout.layout.topLevelRecords) if (erase.contains(block.line)) {
-        if (block.tag!=erase.take(block.line) || block.beginOffset<copied || block.endOffset<=block.beginOffset)
-            return fail(QStringLiteral("拆线记录边界不符。"));
-        kept.append(m_base->sourceBytes.constData()+copied,block.beginOffset-copied);
-        copied=block.endOffset;
-    }
-    if (!erase.isEmpty()) return fail(QStringLiteral("缺少目标线路的完整记录。"));
-    kept+=m_base->sourceBytes.mid(copied);
-    const auto stripped=LegacyPcbReader::parse(kept,m_base->filePath);
+    const auto stripped=LegacyPcbWriter::prepareRoutingPatch(*m_base,erase);
     if (!stripped.succeeded()) return fail(stripped.error);
     auto trial=result;
     trial.m_base=stripped.document;
@@ -241,6 +234,104 @@ BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int w
     result.m_report=QStringLiteral("将拆除 %1 段、%2 孔并替换所选网络线路。\n")
         .arg(rows.size()-removal.removedVias).arg(removal.removedVias)+next.report();
     result.m_preview=next.preview();
+    return result;
+}
+
+BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing) const {
+    auto result=*this;
+    result.m_preview.reset();
+    const auto fail=[&](const QString& why) { result.m_report=why; return result; };
+    BoardBorder frame;
+    StudioSession studio;
+    if (const auto reason=project(frame,studio); !reason.isEmpty()) return fail(reason);
+    if (net<0 || net>=m_network->nets.size() || (pass!=FinishPass::Loops && pass!=FinishPass::TwoVias))
+        return fail(QStringLiteral("请指定一个网络和受支持的整理方式。"));
+    for (const int gap : spacing.gaps) if (gap<10 || gap>500) return fail(QStringLiteral("六类间距须在 10–500 mil 范围内。"));
+    CopperAnalysis analysis;
+    const auto owners=copperOwnership(*m_base,*m_network,{},&analysis);
+    if (!owners.error.isEmpty()) return fail(owners.error);
+    if (analysis.nets.at(net).state!=CopperNetState::Connected || analysis.nets.at(net).padCount<2)
+        return fail(QStringLiteral("布后整理需要至少两个已明确接通的引脚。"));
+    const bool pair=pass==FinishPass::TwoVias;
+    const auto plan=pair ? removeViaPair(studio,*m_network,net,spacing)
+                         : pruneSimpleRoutes(studio,*m_network,net,RoutePruneMode::Loops);
+    if (!plan.preview) return fail(plan.error);
+    if (plan.rows.isEmpty() || (pair ? plan.rows.size()!=3 || plan.replacements.size()!=1 : !plan.replacements.isEmpty()))
+        return fail(QStringLiteral("整理候选范围不符。"));
+
+    // 投影先排自由线（含丝印）再排孔；板框和元件成员不占这些行。
+    const auto& doc=studio.document();
+    QList<qsizetype> tracks;
+    for (qsizetype i=0;i<m_base->tracks.size();++i) {
+        const auto& t=m_base->tracks.at(i);
+        if (t.source.component<0 && t.layer!=11) tracks.append(i);
+    }
+    if (tracks.size()!=doc.tracks.size() || m_base->vias.size()!=doc.holes.size())
+        return fail(QStringLiteral("原板与投影的线孔数量不符。"));
+    QMap<qsizetype,QByteArray> erase;
+    qsizetype layerLine=0;
+    int newLayer=0;
+    QStringList details;
+    for (const auto row : plan.rows) {
+        if (row<0 || row>=tracks.size()+doc.holes.size()) return fail(QStringLiteral("整理行号越界。"));
+        if (row>=tracks.size()) {
+            const auto i=row-tracks.size();
+            const auto& v=m_base->vias.at(i);
+            const auto& h=doc.holes.at(i);
+            if (!pair || !h.via || v.center!=h.center+frame.origin || v.diameter!=h.diameter || v.drill!=h.drill
+                || owners.owner({PrimitiveKind::Via,i})!=net) return fail(QStringLiteral("待移除过孔的几何或归属不符。"));
+            erase.insert(v.source.line,"FV");
+            details<<QStringLiteral("第 %1 行：移除孔 (%2, %3)").arg(v.source.line).arg(v.center.x()).arg(v.center.y());
+            continue;
+        }
+        const auto i=tracks.at(row);
+        const auto& t=m_base->tracks.at(i);
+        const auto& projected=doc.tracks.at(row);
+        if (!signalLayer(t.layer) || t.extra || owners.owner({PrimitiveKind::Track,i})!=net
+            || t.start!=projected.start+frame.origin || t.end!=projected.end+frame.origin
+            || t.layer!=projected.layer || t.width!=projected.width) return fail(QStringLiteral("目标走线的几何或归属不符。"));
+        if (pair) {
+            const auto& next=plan.replacements.first();
+            if (layerLine || next.start!=projected.start || next.end!=projected.end || next.width!=t.width
+                || !signalLayer(next.layer) || next.layer==t.layer) return fail(QStringLiteral("孔间走线不是原位换层。"));
+            layerLine=t.source.line;
+            newLayer=next.layer;
+            details<<QStringLiteral("第 %1 行：孔间线从第 %2 层移至第 %3 层").arg(layerLine).arg(t.layer).arg(newLayer);
+        } else {
+            erase.insert(t.source.line,"FT");
+            details<<QStringLiteral("第 %1 行：移除第 %2 层线 (%3, %4) → (%5, %6)")
+                .arg(t.source.line).arg(t.layer).arg(t.start.x()).arg(t.start.y()).arg(t.end.x()).arg(t.end.y());
+        }
+    }
+    if (pair ? (!layerLine || erase.size()!=2) : erase.size()!=plan.rows.size())
+        return fail(QStringLiteral("整理记录缺失或重复。"));
+    const auto read=LegacyPcbWriter::prepareRoutingPatch(*m_base,erase,layerLine,newLayer);
+    if (!read.succeeded()) return fail(read.error);
+    const auto& candidate=*read.document;
+    if (!preservesConnections(*m_base,candidate,*m_network))
+        return fail(QStringLiteral("整理后无法确认全部引脚连接不变。"));
+    const auto after=copperOwnership(candidate,*m_network);
+    if (!after.error.isEmpty()) return fail(after.error);
+    for (qsizetype i=0,j=0;i<m_base->tracks.size();++i) {
+        if (erase.contains(m_base->tracks.at(i).source.line)) continue;
+        if (owners.owner({PrimitiveKind::Track,i})!=after.owner({PrimitiveKind::Track,j++}))
+            return fail(QStringLiteral("整理改变了保留走线的网属。"));
+    }
+    for (qsizetype i=0,j=0;i<m_base->vias.size();++i) {
+        if (erase.contains(m_base->vias.at(i).source.line)) continue;
+        if (owners.owner({PrimitiveKind::Via,i})!=after.owner({PrimitiveKind::Via,j++}))
+            return fail(QStringLiteral("整理改变了保留过孔的网属。"));
+    }
+    DrcRules checks;
+    checks.clearance=spacing;
+    const auto drc=checkDesign(candidate,m_network.get(),checks);
+    if (drc.unresolved || drc.violations!=drc.separatedNets)
+        return fail(QStringLiteral("整理候选有违规或未判定项，未修改。\n")+drc.text());
+    const auto change=pair ? QStringLiteral("移除 2 孔，孔间段改到第 %1 层").arg(newLayer)
+                           : QStringLiteral("清除回路，移除 %1 段（%2 mil）").arg(erase.size()).arg(plan.removedMil,0,'f',1);
+    result.m_report=QStringLiteral("仅整理 %1：%2。\n全部引脚连接不变，仍分离 %3 网。请核实并联、调长、测试或散热用途。\n")
+        .arg(m_network->nets.at(net).name,change).arg(drc.separatedNets)+details.join('\n');
+    result.m_preview=read.document;
     return result;
 }
 

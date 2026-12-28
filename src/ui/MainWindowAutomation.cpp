@@ -21,9 +21,10 @@
 
 namespace pt {
 namespace {
-bool editRoutingRules(QWidget* parent,BoardRoutingRules& rules) {
+bool editRoutingRules(QWidget* parent,BoardRoutingRules& rules,bool spacingOnly) {
     QDialog dialog(parent);
-    dialog.setWindowTitle(QStringLiteral("本次布线策略 · 间距和孔尺寸单位为 mil"));
+    dialog.setWindowTitle(spacingOnly ? QStringLiteral("本次整理 · 六类间距（mil）")
+                                      : QStringLiteral("本次布线策略 · 间距和孔尺寸单位为 mil"));
     dialog.setObjectName("boardRoutingRules");
     auto* form=new QFormLayout(&dialog);
     auto* pre=new QCheckBox(QStringLiteral("利用已有同网线端点及过孔中心"),&dialog);
@@ -41,6 +42,7 @@ bool editRoutingRules(QWidget* parent,BoardRoutingRules& rules) {
     }
     form->addRow(new QLabel(QStringLiteral("寻路轮次（按行依次处理未完成连接）"),&dialog));
     form->addRow(stages);
+    if (spacingOnly) for (int row=0;row<form->rowCount();++row) form->setRowVisible(row,false);
     QList<QComboBox*> directions;
     QList<QSpinBox*> gaps;
     auto* fields=new QGridLayout;
@@ -55,8 +57,11 @@ bool editRoutingRules(QWidget* parent,BoardRoutingRules& rules) {
         gap->setObjectName(QStringLiteral("boardGap%1").arg(i));
         gap->setRange(10,500); gap->setValue(rules.spacing.gaps[i]);
         gaps.append(gap);
-        fields->addWidget(new QLabel(QStringLiteral("第 %1 层").arg(i+1),&dialog),i,0);
-        fields->addWidget(direction,i,1);
+        if (spacingOnly) direction->hide();
+        else {
+            fields->addWidget(new QLabel(QStringLiteral("第 %1 层").arg(i+1),&dialog),i,0);
+            fields->addWidget(direction,i,1);
+        }
         fields->addWidget(new QLabel(labels.at(i)+QStringLiteral("间距"),&dialog),i,2);
         fields->addWidget(gap,i,3);
     }
@@ -67,7 +72,12 @@ bool editRoutingRules(QWidget* parent,BoardRoutingRules& rules) {
     drill->setRange(12,390); drill->setValue(rules.drill);
     form->addRow(QStringLiteral("新增过孔外径"),outer);
     form->addRow(QStringLiteral("新增过孔孔径"),drill);
-    auto* hint=new QLabel(QStringLiteral("方向仅为偏好，启用层由主对话框决定。间距下限为 10 mil。"),&dialog);
+    if (spacingOnly) {
+        form->setRowVisible(outer,false);
+        form->setRowVisible(drill,false);
+    }
+    auto* hint=new QLabel(spacingOnly ? QStringLiteral("按本次间距复核全板，不能低于 10 mil。")
+                                     : QStringLiteral("方向仅为偏好，启用层由主对话框决定。间距下限为 10 mil。"),&dialog);
     form->addRow(hint);
     auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("采用策略"));
@@ -75,6 +85,11 @@ bool editRoutingRules(QWidget* parent,BoardRoutingRules& rules) {
     form->addRow(buttons);
     QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
+        if (spacingOnly) {
+            for (int i=0;i<6;++i) rules.spacing.gaps[i]=gaps.at(i)->value();
+            dialog.accept();
+            return;
+        }
         auto next=rules;
         next.passes.clear();
         for (int i=0;i<passes.size();++i) if (choices.at(i)->isChecked()) next.passes.append(passes.at(i));
@@ -112,7 +127,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
     scope->setObjectName("boardRouteScope");
     scope->addItem(QStringLiteral("全板待布连接"));
     if (routing) {
-        if (net->nets.size()<=512) for (const auto& n : net->nets) scope->addItem(QStringLiteral("仅布：")+n.name);
+        if (net->nets.size()<=512) for (const auto& n : net->nets) scope->addItem(QStringLiteral("网络：")+n.name);
         if (connection.size()==2) {
             const auto label=[&](qsizetype i) {
                 const auto& p=state.document->pads.at(i);
@@ -128,6 +143,13 @@ void MainWindow::boardAutomationDialog(bool routing) {
     if (routing) form->addRow(replace);
     else replace->hide();
     const auto allowReplacement=[&] { return routing && scope->currentIndex()>0 && !scope->currentData().toBool(); };
+    auto* cleanup=new QComboBox(&dialog);
+    cleanup->setObjectName("boardRouteCleanup");
+    cleanup->addItem(QStringLiteral("不整理"));
+    for (const auto pass : {FinishPass::Loops,FinishPass::TwoVias}) cleanup->addItem(finishPassName(pass),int(pass));
+    if (routing) form->addRow(QStringLiteral("布后整理"),cleanup);
+    else cleanup->hide();
+    const auto cleaning=[&] { return cleanup->currentIndex()>0; };
     auto* grid=new QSpinBox(&dialog);
     grid->setRange(routing ? 25 : 1,routing ? 500 : 1000); grid->setValue(50);
     form->addRow(QStringLiteral("网格 (mil)"),grid);
@@ -150,7 +172,8 @@ void MainWindow::boardAutomationDialog(bool routing) {
     form->addRow(new QLabel(routing ? QStringLiteral("允许层（多层可新增过孔）") : QStringLiteral("本次锁定（勾选保持原位）"),&dialog));
     form->addRow(locks);
     BoardRoutingRules rules;
-    auto* strategy=new QPushButton(QStringLiteral("轮次、层方向与间距…（默认 50/20 mil 孔）"),&dialog);
+    QString strategyText=QStringLiteral("轮次、层方向与间距…（默认 50/20 mil 孔）");
+    auto* strategy=new QPushButton(strategyText,&dialog);
     strategy->setObjectName("boardRules");
     if (routing) form->addRow(strategy);
     else strategy->hide();
@@ -172,13 +195,33 @@ void MainWindow::boardAutomationDialog(bool routing) {
     BoardAutomation plan;
     QFutureWatcher<BoardAutomation> watcher;
     quint64 parameters=0,calculated=0;
+    const auto busy=[&](bool running) {
+        strategy->setEnabled(!running);
+        replace->setEnabled(!running && allowReplacement() && !cleaning());
+        cleanup->setEnabled(!running && allowReplacement() && !replace->isChecked());
+        scope->setEnabled(!running);
+        compute->setEnabled(!running);
+        for (QWidget* field : QList<QWidget*>{grid,gap,locks}) field->setEnabled(!running && !cleaning());
+    };
     const auto reset=[&] {
         ++parameters;
         plan={}; apply->setEnabled(false);
+        busy(watcher.isRunning());
+        if (routing) {
+            dialog.setWindowTitle(cleaning() ? QStringLiteral("旧板布后整理 · 只处理所选网络")
+                : replace->isChecked() ? QStringLiteral("旧板按网重布 · 预览后替换原线路") : QStringLiteral("旧板自动布线 · 保留已有线路"));
+            strategy->setText(cleaning() ? QStringLiteral("本次整理的六类间距…") : strategyText);
+        }
         view->setDocument(state.document);
         report->setPlainText(routing ? QStringLiteral("原板。选定范围后请计算预览；单网提交可能留下其他未连通网络。")
                                     : QStringLiteral("原板。请计算预览，核对位移后再提交。\n仅检查默认规则，不作生产放行。"));
-        if (replace->isChecked()) {
+        if (cleaning()) {
+            apply->setText(QStringLiteral("确认整理线路…"));
+            report->setPlainText(cleanup->currentData().toInt()==int(FinishPass::Loops)
+                ? QStringLiteral("仅整理已接通、同层等宽且无过孔的端点回路。请检查是否为有意并联或调长。")
+                : QStringLiteral("只尝试移除一对无分支的往返过孔，将孔间段移回相邻线所在层。请核实测试与散热用途。"));
+            report->appendPlainText(QStringLiteral("不重新寻路，忽略网格、线宽和允许层。"));
+        } else if (replace->isChecked()) {
             apply->setText(QStringLiteral("确认替换线路…"));
             report->setPlainText(QStringLiteral("将在计算副本中拆除所选网络所有层的受支持线孔。请先检查预览。"));
         } else if (routing && scope->currentData().toBool()) {
@@ -192,22 +235,19 @@ void MainWindow::boardAutomationDialog(bool routing) {
     };
     reset();
     connect(strategy,&QPushButton::clicked,&dialog,[&] {
-        if (!editRoutingRules(&dialog,rules)) return;
+        if (!editRoutingRules(&dialog,rules,cleaning())) return;
         if (!current()) { dialog.reject(); return; }
+        if (!cleaning()) strategyText=QStringLiteral("策略：%1 轮 · 新孔 %2/%3 mil · 查看间距…")
+            .arg(rules.passes.size()).arg(rules.diameter).arg(rules.drill);
         reset();
-        strategy->setText(QStringLiteral("策略：%1 轮 · 新孔 %2/%3 mil · 查看间距…")
-            .arg(rules.passes.size()).arg(rules.diameter).arg(rules.drill));
     });
-    replace->setEnabled(false);
     connect(scope,&QComboBox::currentIndexChanged,&dialog,[&] {
         replace->setChecked(false);
-        replace->setEnabled(allowReplacement());
+        cleanup->setCurrentIndex(0);
         reset();
     });
-    connect(replace,&QCheckBox::toggled,&dialog,[&](bool on) {
-        dialog.setWindowTitle(on ? QStringLiteral("旧板按网重布 · 预览后替换原线路") : QStringLiteral("旧板自动布线 · 保留已有线路"));
-        reset();
-    });
+    connect(replace,&QCheckBox::toggled,&dialog,reset);
+    connect(cleanup,&QComboBox::currentIndexChanged,&dialog,reset);
     connect(locks,&QListWidget::itemChanged,&dialog,reset);
     connect(grid,&QSpinBox::valueChanged,&dialog,reset);
     connect(gap,&QSpinBox::valueChanged,&dialog,reset);
@@ -215,14 +255,8 @@ void MainWindow::boardAutomationDialog(bool routing) {
     connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,&QDialog::reject);
     QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
-    const auto busy=[&](bool running) {
-        strategy->setEnabled(!running);
-        replace->setEnabled(!running && allowReplacement());
-        scope->setEnabled(!running);
-        compute->setEnabled(!running); grid->setEnabled(!running); gap->setEnabled(!running); locks->setEnabled(!running);
-    };
     connect(compute,&QPushButton::clicked,&dialog,[&] {
-        if (!current()) { dialog.reject(); return; }
+        if (!current() || (cleaning() && (!allowReplacement() || replace->isChecked()))) { dialog.reject(); return; }
         reset(); busy(true);
         report->setPlainText(QStringLiteral("计算中，可以取消。"));
         QSet<QString> locked;
@@ -231,12 +265,12 @@ void MainWindow::boardAutomationDialog(bool routing) {
             if (routing) layers.append(i+1);
             else locked.insert(locks->item(i)->text());
         }
-        if (layers.size()>1 && !m_canvas->layerVisible(13)) {
+        if (!cleaning() && layers.size()>1 && !m_canvas->layerVisible(13)) {
             busy(false); report->setPlainText(QStringLiteral("多层布线请先显示第 13 层过孔。")); return;
         }
-        if (replace->isChecked()) {
-            for (const auto& line : state.document->tracks) if (line.layer>=1 && line.layer<=6 && !m_canvas->layerVisible(line.layer)) {
-                busy(false); report->setPlainText(QStringLiteral("重布前请显示已有走线的全部信号层。")); return;
+        if (replace->isChecked() || cleaning()) {
+            for (const auto& line : state.document->tracks) if (signalLayer(line.layer) && !m_canvas->layerVisible(line.layer)) {
+                busy(false); report->setPlainText(QStringLiteral("重布或整理前请显示已有走线的全部信号层。")); return;
             }
         }
         const bool single=scope->currentData().toBool();
@@ -244,7 +278,9 @@ void MainWindow::boardAutomationDialog(bool routing) {
         calculated=parameters;
         watcher.setFuture(QtConcurrent::run([source=BoardAutomation(m_editSession,net),routing,layers,locked,step=grid->value(),
                                              space=gap->value(),selection=single ? -1 : scope->currentIndex()-1,
-                                             pins=single ? connection : QList<qsizetype>{},rebuild=replace->isChecked(),rules] {
+                                             pins=single ? connection : QList<qsizetype>{},rebuild=replace->isChecked(),rules,
+                                             finish=cleanup->currentData()] {
+            if (finish.isValid()) return source.cleanup(selection,static_cast<FinishPass>(finish.toInt()),rules.spacing);
             if (rebuild) return source.reroute(layers,step,space,selection,rules);
             return routing ? source.route(layers,step,space,selection,pins,rules) : source.place(locked,step,space);
         }));
@@ -258,11 +294,12 @@ void MainWindow::boardAutomationDialog(bool routing) {
     });
     if (dialog.exec()!=QDialog::Accepted || !current() || !apply->isEnabled() || calculated!=parameters) return;
     if (scope->currentData().toBool() && (!m_canvas->hasConnection() || m_canvas->netPads()!=connection)) return;
-    if (replace->isChecked()) {
-        QMessageBox confirm(QMessageBox::Warning,QStringLiteral("确认替换所选网络线路"),{},QMessageBox::Yes|QMessageBox::Cancel,this);
+    if (replace->isChecked() || cleaning()) {
+        QMessageBox confirm(QMessageBox::Warning,cleaning() ? QStringLiteral("确认整理所选网络线路") : QStringLiteral("确认替换所选网络线路"),
+                            {},QMessageBox::Yes|QMessageBox::Cancel,this);
         confirm.setTextFormat(Qt::PlainText);
-        confirm.setText(scope->currentText()+"\n"+plan.report().section('\n',0,2)+QStringLiteral("\n仅修改工作副本，可一次撤销。"));
-        confirm.button(QMessageBox::Yes)->setText(QStringLiteral("替换所选网线路"));
+        confirm.setText(scope->currentText()+"\n"+plan.report().section('\n',0,cleaning() ? 1 : 2)+QStringLiteral("\n仅修改工作副本，可一次撤销。"));
+        confirm.button(QMessageBox::Yes)->setText(cleaning() ? QStringLiteral("整理所选网线路") : QStringLiteral("替换所选网线路"));
         confirm.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
         confirm.setDefaultButton(QMessageBox::Cancel);
         connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,&confirm,&QDialog::reject);

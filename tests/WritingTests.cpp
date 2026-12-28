@@ -299,6 +299,101 @@ private slots:
             QVERIFY(!pt::BoardAutomation(s,net).place({},50,50).preview());
         }
     }
+    void cleanupBoardRoutes() {
+        using Pass=pt::FinishPass;
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0}};
+        auto raw=board.encode();
+        const auto start=raw.left(raw.indexOf("COMP"));
+        const auto parts=raw.mid(start.size(),raw.indexOf("ENDPCB")-start.size());
+        const QByteArray silk="FT\n100 1800 400 1800 8 7\n",direct="FT\n+0500  500 500 1500 012 1\n";
+        const QByteArray loop="FT\n500 500 200 500 12 1\nFT\n200 500 200 1500 12 1\nFT\n200 1500 500 1500 12 1\n";
+        const QByteArray first="FV\n800 800 60 20\n",last="FV\r\n+0800  1200 050 20\r\n";
+        const QByteArray leg="FT\n800 500 800 800 12 1\nFT\n800 1200 800 1500 12 1\n";
+        const QByteArray mid=" FT \r\n+0800  1200\t800 800 012\t+06  \r\n",moved=" FT \r\n+0800  1200\t800 800 012\t1  \r\n";
+        const QByteArray tail="ENDPCB\n\x1a",added="FS\r\n1000 1700 80 0 6 7\r\nFV\r\n";
+        const QByteArray input=start+last+silk+mid+loop+parts+leg+first+direct+tail;
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(input).document);
+        QVERIFY(s.addArtwork(s.revision(),pt::BoardText{{1000,1700},80,0,6,7,false,"FV"}));
+        s.markSaved();
+        const pt::BoardAutomation source(s,net);
+        QVERIFY(!source.cleanup(-1,Pass::Loops).preview());
+        QVERIFY(!source.cleanup(2,Pass::Loops).preview());
+        QVERIFY(!source.cleanup(0,Pass::Stubs).preview());
+        QVERIFY(!source.cleanup(1,Pass::Loops).preview());
+        QVERIFY(!source.cleanup(0,Pass::TwoVias).preview());
+        const auto stale=source.cleanup(1,Pass::TwoVias);
+        QVERIFY2(stale.preview(),qPrintable(stale.report()));
+        const auto prune=source.cleanup(0,Pass::Loops);
+        QVERIFY2(prune.preview(),qPrintable(prune.report()));
+        const auto kept=start+last+silk+mid+parts+leg+first+direct+added+tail;
+        QCOMPARE(prune.preview()->sourceBytes,kept);
+        QVERIFY(!s.dirty() && !prune.apply(s,{}) && prune.apply(s,net) && !stale.apply(s,net));
+        QVERIFY(!pt::BoardAutomation(s,net).cleanup(0,Pass::Loops).preview());
+        pt::SpacingRules spacing;
+        for (int gap : {9,221,501}) {
+            spacing.gaps[5]=gap;
+            const auto denied=pt::BoardAutomation(s,net).cleanup(1,Pass::TwoVias,spacing);
+            QVERIFY(!denied.preview() && !denied.apply(s,net));
+            if (gap==221) QVERIFY(denied.report().contains("异网净距"));
+        }
+        spacing.gaps[5]=220;
+        const auto pair=pt::BoardAutomation(s,net).cleanup(1,Pass::TwoVias,spacing);
+        QVERIFY2(pair.preview(),qPrintable(pair.report()));
+        const auto finalBytes=start+silk+moved+parts+leg+direct+added+tail;
+        QCOMPARE(pair.preview()->sourceBytes,finalBytes);
+        QVERIFY(pair.apply(s,net) && s.document()->vias.isEmpty());
+        const auto copper=pt::analyzeCopper(*s.document(),*net);
+        for (const auto& n : copper.nets) QCOMPARE(n.state,pt::CopperNetState::Connected);
+        QTemporaryDir dir;
+        QVERIFY(!pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("no-net.pcb"),s,s.revision()).succeeded());
+        QVERIFY(s.undo() && !pair.apply(s,net));
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("one.pcb"),s,s.revision(),net.get()).bytes,kept);
+        QVERIFY(s.undo() && !s.dirty());
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("before.pcb"),s,s.revision(),net.get()).bytes,
+                 start+last+silk+mid+loop+parts+leg+first+direct+added+tail);
+        QVERIFY(s.undo() && !s.canUndo() && s.redo() && s.redo() && s.redo());
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("final.pcb"),s,s.revision(),net.get()).bytes,finalBytes);
+        QCOMPARE(s.original()->sourceBytes,input);
+    }
+    void cleanupBoardBoundaries() {
+        using Pass=pt::FinishPass;
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0}};
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        const auto base=board.encode();
+        pt::BoardEditSession s;
+        const auto plan=[&](const QByteArray& lines,Pass pass) {
+            auto bytes=base;
+            bytes.insert(bytes.indexOf("ENDPCB"),lines);
+            s.reset(pt::LegacyPcbReader::parse(bytes).document);
+            return pt::BoardAutomation(s,net).cleanup(0,pass);
+        };
+        const QByteArray ring="FT\n500 500 500 1500 12 1\nFT\n500 500 200 500 12 1\n"
+            "FT\n200 500 200 1500 12 1\nFT\n200 1500 500 1500 12 1\n";
+        const auto loop=plan(ring,Pass::Loops);
+        QVERIFY2(loop.preview(),qPrintable(loop.report()));
+        QVERIFY(loop.report().contains("仍分离 1 网"));
+        QVERIFY(!plan(ring+"FT\n200 500 100 500 12 1\n",Pass::Loops).preview());
+        QVERIFY(!plan(ring+"FT\n500 500 200 1500 16 1\n",Pass::Loops).preview());
+        QVERIFY(!plan(ring+"FT\n500 500 200 1500 12 1 0\n",Pass::Loops).preview());
+        const auto overlap=plan(ring+"FT\n500 500 500 1000 12 1\nFT\n500 1000 500 1500 12 1\n",Pass::Loops);
+        QVERIFY(!overlap.preview() && overlap.report().contains("重叠"));
+        const QByteArray crossed="FT\n200 500 500 1500 12 1\nFT\n200 1500 500 500 12 1\n";
+        const auto middle=plan(ring+crossed,Pass::Loops);
+        QVERIFY(!middle.preview() && middle.report().contains("非端点"));
+        const QByteArray pair="FT\n500 500 500 800 12 1\nFV\n500 800 50 20\nFT\n500 800 500 1200 12 6\n"
+            "FV\n500 1200 50 20\nFT\n500 1200 500 1500 12 1\n";
+        QVERIFY(plan(pair,Pass::TwoVias).preview());
+        QVERIFY(!plan(pair+"FT\n500 800 300 800 12 3\n",Pass::TwoVias).preview());
+        QVERIFY(!plan(pair+"FT\n800 500 800 1000 12 1\nFT\n800 1000 200 1000 12 1\n",Pass::TwoVias).preview());
+        QVERIFY(!plan(pair+"FF\n450 900 550 1100 12\n",Pass::TwoVias).preview());
+        QVERIFY(!plan(pair+"FV\n1400 1500 50 20\n",Pass::TwoVias).preview());
+        QVERIFY(!plan("FT\n500 500 500 1000 12 1\n",Pass::Loops).preview());
+        QVERIFY(!s.dirty() && !s.canUndo());
+    }
     void rebuildOneBoardNet() {
         pt::StudioDocument board;
         board.parts={{1,{500,500},0},{2,{500,1500},0}};
