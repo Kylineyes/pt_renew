@@ -58,6 +58,57 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void guardedMainCopy() {
+        QTemporaryDir dir;
+        const auto source=dir.filePath("source.pcb"),out=dir.filePath("out.pcb");
+        const QByteArray original="PCB FILE 4\nFT\n100 100 500 100 12 1\nENDPCB\n";
+        QVERIFY(write(source,original));
+        pt::MainWindow w;
+        auto* canvas=w.findChild<pt::BoardCanvas*>();
+        auto* save=action(w,"file.save");
+        QVERIFY(w.inspectFile(source));
+        const auto move=[&] {
+            return canvas->focusPrimitive({pt::PrimitiveKind::Track,0}) && w.moveSelectedTrack({0,100});
+        };
+        QVERIFY(move() && !save->isEnabled());
+        QVERIFY(w.saveAsFile(out) && !save->isEnabled());
+        const auto first=read(out);
+        QVERIFY(move() && save->isEnabled());
+        const auto confirm=[&](bool undo) {
+            bool seen=false;
+            QTimer::singleShot(0,&w,[&] {
+                auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName()=="confirmBoardSave");
+                seen=true;
+                if (undo) action(w,"edit.undo")->trigger();
+                box->button(QMessageBox::Yes)->click();
+            });
+            save->trigger();
+            QVERIFY(seen);
+        };
+        const auto backups=[&] { return QDir(dir.path()).entryList({"pt-backup-*.pcb"}); };
+        confirm(true);
+        QVERIFY(backups().isEmpty() && read(out)==first && !w.editSession().dirty());
+        action(w,"edit.redo")->trigger();
+        const auto lock=out+".pt-renew.lock";
+        QVERIFY(write(lock,"busy"));
+        confirm(false);
+        QVERIFY(backups().isEmpty() && w.editSession().dirty() && read(out)==first);
+        QVERIFY(QFile::remove(lock));
+        confirm(false);
+        QVERIFY(!save->isEnabled() && !w.editSession().dirty());
+        QCOMPARE(backups().size(),1);
+        QCOMPARE(read(dir.filePath(backups().first())),first);
+        QCOMPARE(read(source),original);
+        const auto second=read(out);
+        QVERIFY(second.contains("100 300 500 300"));
+        action(w,"edit.undo")->trigger();
+        QVERIFY(QFile::rename(out,dir.filePath("moved.pcb")) && write(out,second));
+        save->trigger();
+        QVERIFY(w.editSession().dirty() && backups().size()==1 && read(out)==second);
+        action(w,"edit.redo")->trigger();
+        QVERIFY(w.inspectFile(out) && move() && !save->isEnabled());
+    }
     void automaticViaOnOffsetBoard() {
         const QByteArray original="PCB FILE 4\nFT\n-1000 -1000 2000 -1000 8 11\nFT\n2000 -1000 2000 1000 8 11\n"
             "FT\n2000 1000 -1000 1000 8 11\nFT\n-1000 1000 -1000 -1000 8 11\n"

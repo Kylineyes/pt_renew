@@ -2,6 +2,12 @@
 
 [文档导航](../README.md) · [当前进度](../../PROGRESS.md) · [完整资料索引](../reference-index.md)
 
+## 受保护保存
+
+0.127 [主窗口受保护保存](../usage.md#主窗口受保护保存)与独立画板共用 `OwnedBoardFile`。普通另存成功后记录规范路径、单链接文件身份和完整字节；内部显式编码不授权更新。确认后复核编辑、载入、保存代数与网表，按另存的相同校验准备候选。目标加协作锁、禁止直接写入回退，备份回读后再查冲突、提交和复核。不能排除非协作写入者在最后检查与提交间竞写。
+
+`127a/b` 双配置通过但离屏弹窗返回后主窗未激活，未验证快捷键。`127c` 仅 Qt offscreen 模拟焦点返回，两配置各 30/30，八张图核对 Ctrl+S 取消、备份字节、更新、外改拒绝和重开；模型另测确认中撤销、锁冲突、同内容换文件和重开后无权限。不代表桌面焦点行为。
+
 ## 旧板记录增删
 
 0.126 [自动布线](../usage.md#旧板自动布线)复用布局的受检投影，以独立画板多轮搜索处理全部待布连接，包括已有同网信号线端点。仅将新增线孔反平移到旧板，按原 ENDPCB 偏移追加，复查每条线路和孔的几何、层及行属，再对实际重读候选要求默认 DRC 违规和未判定均为零；失败不返回部分结果。`126a` 单层通过，`126b` 增加偏移板框和跨层，两配置各 30/30、十张离屏图。布局后新增两条第三层 20 mil 线，撤销逐字节恢复布局后结果，重做另存重开通过；另一板顶底贴片单层拒绝，双层从 (−500,−500) 经 (1200,−500) 的 50/20 mil 孔到 (1200,500)，仅追加两线一孔。未实测原机。
@@ -115,7 +121,7 @@ Loaded 走线绑定原标签行，Created 使用会话内单调非零身份。�
 | 校验与发布 | [LegacyPcbWriter.h](../../src/io/LegacyPcbWriter.h) | 冻结板图与内嵌来源一致，字节与几何复核，全新目标、不覆盖原件 |
 | 主窗闭环 | [MainWindow.h](../../src/ui/MainWindow.h) | 普通另存按策略选用写出路径，内部 saveAsFileWithCreated 接受显式参数；发布成功才标保存点 |
 
-已有 FT 移动[只替换最终数值变化的坐标词](../reference/editing/pcb-save-as.md#primitive-patch-contract)，单轴平移保留另一轴的原始符号和前导零。删除只移除该记录；其他字段、空白、换行和未知附加值原样保留。输出先重解析比较，逐一核对[元件整块](../reference/editing/pcb-save-as.md#component-preservation)和[自由文字三行](../reference/editing/pcb-save-as.md#free-text-preservation)的原始字节，再写目标同目录临时文件并改名发布。取消和失败保留工作、历史及 dirty；Ctrl+S 覆盖保存未开放。
+已有 FT 移动[只替换最终数值变化的坐标词](../reference/editing/pcb-save-as.md#primitive-patch-contract)，单轴平移保留另一轴的原始符号和前导零。删除只移除该记录；其他字段、空白、换行和未知附加值原样保留。输出先重解析比较，逐一核对[元件整块](../reference/editing/pcb-save-as.md#component-preservation)和[自由文字三行](../reference/editing/pcb-save-as.md#free-text-preservation)的原始字节，再写目标同目录临时文件并改名发布。取消和失败保留工作、历史及 dirty；Ctrl+S 仅可[更新本会话另存的副本](#受保护保存)。
 
 内部新增支持有限整数 mil、坐标 ±1000000、宽 1..1000000、层 1/6，零长拒绝；[取点与精度契约](../reference/editing/free-track-creation-design.md#point-contract)区分整数面板和可选的画布吸附。修改取点面板坐标立即清除旧终点，悬停不能恢复提交。换图、模态、隐藏目标层、测量及历史操作取消放置，避免预览跨上下文提交。
 

@@ -5,6 +5,7 @@
 #include "application/TrackCreationPolicy.h"
 #include "application/TrackPlacementController.h"
 #include "io/LegacyFreeTrackCodec.h"
+#include "io/OwnedBoardFile.h"
 #include <QHash>
 #include <QMainWindow>
 #include <optional>
@@ -129,7 +130,9 @@ private:
     bool checkTrackPlacementContext(QString* error);
     void cancelInteraction();
     void saveAsDialog();
-    bool saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec::Options* options, QString* error);
+    void saveOwnedDialog();
+    OwnedBoardFile m_owned;
+    bool saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec::Options* options, QString* error,bool update=false);
     void publishWorkingDocument(const QString& notice = {});
     void updateEditingActions();
     void updateFileInfo();

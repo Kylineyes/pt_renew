@@ -43,7 +43,10 @@ private:
     friend class BoardEditSession;
     friend class ComponentMovePreflight;
     friend class BoardAutomation;
-    static BoardWriteResult publishComponentCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified);
+    friend class MainWindow;
+    static BoardWriteResult prepareProperties(const BoardEditSession& session,quint64 revision);
+    static BoardWriteResult prepareRecords(const BoardEditSession& session,quint64 revision,const Netlist* active);
+    static BoardWriteResult publishVerifiedCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified);
     static BoardWriteResult prepareComponentState(const BoardDocument& original, const BoardDocument& current,
                                                   const QList<int>& turns = {});
 };

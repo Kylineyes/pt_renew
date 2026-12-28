@@ -701,6 +701,11 @@ void MainWindow::executeCommand(const QString& id) {
         else findNetTarget(id == QStringLiteral("jump.net"));
         return;
     }
+    if (id=="file.save") {
+        if (!startedDuringLoad && !m_loading && isCurrent(before) && !m_confirmingDiscard && !QApplication::activeModalWidget()
+            && network==m_netlistBrowser->activeFor(before.document.get()) && m_actions.value(id)->isEnabled()) saveOwnedDialog();
+        return;
+    }
     if (id=="netlist.autoplace" || id=="netlist.route") {
         if (!startedDuringLoad && !m_loading && !m_confirmingDiscard && !QApplication::activeModalWidget()
             && network && isCurrent(before) && network==m_netlistBrowser->activeFor(before.document.get())
@@ -1099,7 +1104,7 @@ bool MainWindow::applyReadResult(const TrackCreationPolicy::CheckedBoard& checke
     m_editSession.reset(result.document);
     m_trackPolicyOriginal = result.document;
     m_trackPolicyRejection = checked.rejection;
-    m_savedPath.clear(); m_savedSha256.clear(); m_savedBytes = 0;
+    m_savedPath.clear(); m_savedSha256.clear(); m_savedBytes = 0; m_owned={};
     const auto installed = fileState();
     refreshBoardViews(false);
     if (isCurrent(installed)) m_infoDock->show();
@@ -1116,7 +1121,7 @@ void MainWindow::clearFileInfo() {
     if (!invalidatePendingLoad()) return;
     m_editSession.reset();
     m_trackPolicyOriginal.reset(); m_trackPolicyRejection.clear();
-    m_savedPath.clear(); m_savedSha256.clear(); m_savedBytes = 0;
+    m_savedPath.clear(); m_savedSha256.clear(); m_savedBytes = 0; m_owned={};
     const auto cleared = fileState();
     refreshBoardViews(false);
     if (isCurrent(cleared)) statusBar()->clearMessage();
@@ -1379,6 +1384,10 @@ void MainWindow::updateEditingActions() {
         && m_editSession.componentNetworkMatches(active.get(),true))));
     if (generation != m_editActionsGeneration) return;
     const auto& original = m_editSession.original();
+    if (generation!=m_editActionsGeneration) return;
+    m_actions.value("file.save")->setEnabled(boardContext && !m_loading && !placing && !m_confirmingDiscard
+        && original && m_owned.valid() && m_editSession.dirty() && m_editSession.componentNetworkMatches(active.get()));
+    if (generation!=m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("file.save_as"))->setEnabled(boardContext && !m_loading && original
         && original->sourceContext.isEmpty() && !original->sourceBytes.isEmpty() && m_editSession.componentNetworkMatches(active.get()));
 }
@@ -1470,8 +1479,32 @@ bool MainWindow::saveAsFileWithCreated(const QString& path, const LegacyFreeTrac
     return saveAsFileImpl(path, &options, error);
 }
 
-bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec::Options* options, QString* error) {
-    cancelTrackPlacement();
+void MainWindow::saveOwnedDialog() {
+    const auto before=fileState();
+    const auto path=m_savedPath;
+    const auto network=m_netlistBrowser->activeFor(before.document.get());
+    if (const auto reason=m_owned.conflict(path); !reason.isEmpty()) {
+        statusBar()->showMessage(reason,15000); return;
+    }
+    QMessageBox box(QMessageBox::Question,QStringLiteral("更新工作副本"),{},QMessageBox::Yes|QMessageBox::Cancel,this);
+    box.setObjectName("confirmBoardSave");
+    box.setTextFormat(Qt::PlainText);
+    box.setText(QStringLiteral("先在同目录备份旧版，再更新本窗口另存的副本：\n%1\n原输入不改写。请勿在其他程序中同时写入。").arg(path));
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.button(QMessageBox::Yes)->setText(QStringLiteral("备份并更新"));
+    box.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+    if (box.exec()!=QMessageBox::Yes) return;
+    if (!isCurrent(before) || m_loading || m_confirmingDiscard || !m_actions.value("file.save")->isEnabled()
+        || network!=m_netlistBrowser->activeFor(before.document.get()) || path!=m_savedPath) {
+        statusBar()->showMessage(QStringLiteral("板图、网表或保存目标已变化，未执行更新。"),15000); return;
+    }
+    QString error;
+    if (!saveAsFileImpl(path,nullptr,&error,true)) statusBar()->showMessage(error,15000);
+}
+
+bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec::Options* options, QString* error,bool update) {
+    const bool explicitEncoding=options!=nullptr;
+    if (!update) cancelTrackPlacement();
     if (error) error->clear();
     const auto& original = m_editSession.original();
     if (m_loading || !original || m_libraryBrowser->isActiveWindow()) {
@@ -1494,23 +1527,31 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
         options = &policyEncoding;
     }
     const auto edits = m_editSession.trackEdits();
-    const auto result = m_editSession.hasRecordEdits()
-        ? LegacyPcbWriter::saveRecordCopy(path,m_editSession,m_editSession.revision(),m_netlistBrowser->activeFor(&current).get())
-        : m_editSession.hasViaEdits()
-        ? LegacyPcbWriter::saveViaCopy(path,m_editSession,m_editSession.revision())
-        : m_editSession.hasWidthEdits()
-        ? LegacyPcbWriter::saveWidthCopy(path,m_editSession,m_editSession.revision())
-        : m_editSession.hasPadEdits()
-        ? LegacyPcbWriter::savePadCopy(path,m_editSession,m_editSession.revision())
-        : m_editSession.hasSilkEdits()
-        ? LegacyPcbWriter::saveSilkCopy(path,m_editSession,m_editSession.revision())
+    const auto net=m_netlistBrowser->activeFor(&current);
+    auto result = m_editSession.hasRecordEdits()
+        ? LegacyPcbWriter::prepareRecords(m_editSession,m_editSession.revision(),net.get())
+        : (m_editSession.hasViaEdits() || m_editSession.hasWidthEdits() || m_editSession.hasPadEdits() || m_editSession.hasSilkEdits())
+        ? LegacyPcbWriter::prepareProperties(m_editSession,m_editSession.revision())
         : m_editSession.hasComponentEdits()
-        ? ComponentMovePreflight::saveCheckedCopy(path,m_editSession,m_editSession.revision(),m_netlistBrowser->activeFor(&current))
-        : options ? LegacyPcbWriter::saveAsWithCreated(path, *original, current, *options, edits)
-                  : LegacyPcbWriter::saveAs(path, *original, current, edits);
+        ? ComponentMovePreflight::prepareCheckedCopy(m_editSession,m_editSession.revision(),net)
+        : options ? LegacyPcbWriter::prepareWithCreated(*original,current,*options,edits)
+                  : LegacyPcbWriter::prepare(*original,current,edits);
+    QString backup;
+    if (result.succeeded() && update) {
+        result.filePath=path;
+        result.error=m_owned.update(path,result.bytes,&backup);
+        if (!result.error.isEmpty() && !backup.isEmpty()) result.error+=QStringLiteral("\n旧版备份：")+backup;
+    } else if (result.succeeded()) {
+        result=LegacyPcbWriter::publishVerifiedCopy(path,*original,std::move(result));
+        if (result.succeeded()) {
+            m_owned={};
+            if (!explicitEncoding) m_owned.remember(result.filePath,result.bytes);
+        }
+    }
     if (!result.succeeded()) {
         if (error) *error = result.error;
-        statusBar()->showMessage(QStringLiteral("另存为失败：%1；工作副本和历史已保留。").arg(result.error), 15000);
+        if (update) updateEditingActions();
+        else statusBar()->showMessage(QStringLiteral("另存为失败：%1；工作副本和历史已保留。").arg(result.error), 15000);
         return false;
     }
     // 成功发布会移动保存点或更换最近输出，但不增加编辑修订。
@@ -1520,7 +1561,8 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
     const auto saved = fileState();
     updateFileInfo(); updateEditingActions(); updateViewStatus();
     if (isCurrent(saved))
-        statusBar()->showMessage(QStringLiteral("已另存为 %1；原件未改写，撤销与重做历史保留。").arg(result.filePath), 15000);
+        statusBar()->showMessage(update ? QStringLiteral("已更新 %1；旧版备份：%2").arg(result.filePath,backup)
+            : QStringLiteral("已另存为 %1；原件未改写，撤销与重做历史保留。").arg(result.filePath), 15000);
     return true;
 }
 

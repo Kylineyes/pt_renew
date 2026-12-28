@@ -669,6 +669,18 @@ BoardWriteResult LegacyPcbWriter::prepareFields(const BoardDocument& original,co
     return {result,{},check.document->sha256,{}};
 }
 
+BoardWriteResult LegacyPcbWriter::prepareProperties(const BoardEditSession& session,quint64 revision) {
+    if (session.original() && session.document() && session.revision()==revision && session.document()->workingRevision==revision
+        && session.m_position) {
+        const auto prepare=[&](Fields kind) { return prepareFields(*session.original(),*session.document(),kind); };
+        if (session.m_silkEdits==session.m_position) return prepare(Fields::Silk);
+        if (session.m_viaEdits==session.m_position) return prepare(Fields::Via);
+        if (session.m_padEdits==session.m_position) return prepare(Fields::Pad);
+        if (session.m_widthEdits==session.m_position) return prepare(Fields::Width);
+    }
+    return {{},{},{},QStringLiteral("没有有效的属性编辑修订。")};
+}
+
 BoardWriteResult LegacyPcbWriter::saveSilkCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
     if (!session.hasSilkEdits() || session.m_silkEdits!=session.m_position || session.revision()!=revision
         || !session.document() || session.document()->workingRevision!=revision || !session.original())
@@ -677,6 +689,12 @@ BoardWriteResult LegacyPcbWriter::saveSilkCopy(const QString& path,const BoardEd
 }
 
 BoardWriteResult LegacyPcbWriter::saveRecordCopy(const QString& path,const BoardEditSession& session,quint64 revision,const Netlist* active) {
+    auto result=prepareRecords(session,revision,active);
+    if (!result.succeeded()) return result;
+    return publish(path,*session.original(),std::move(result));
+}
+
+BoardWriteResult LegacyPcbWriter::prepareRecords(const BoardEditSession& session,quint64 revision,const Netlist* active) {
     if (!session.componentNetworkMatches(active)) return {{},{},{},QStringLiteral("请恢复自动编辑时的外部 NET 再另存。")};
     const auto fail=[] { return BoardWriteResult{{},{},{},QStringLiteral("图元增删来源、修订或字节核对失败。")}; };
     if (!session.hasRecordEdits() || !session.canEditRecords(revision)) return fail();
@@ -691,7 +709,7 @@ BoardWriteResult LegacyPcbWriter::saveRecordCopy(const QString& path,const Board
         || current.sha256!=original.sha256 || current.sourceBytes!=original.sourceBytes || current.byteSize!=original.byteSize
         || !result.succeeded() || result.document->sha256!=last->afterDigest || result.layout.netdefCount
         || !sameList(result.document->tracks,current.tracks,true) || !sameOtherGeometry(*result.document,current,true)) return fail();
-    return publish(path,original,{bytes,{},result.document->sha256,{}});
+    return {bytes,{},result.document->sha256,{}};
 }
 
 BoardWriteResult LegacyPcbWriter::saveViaCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
@@ -715,7 +733,7 @@ BoardWriteResult LegacyPcbWriter::savePadCopy(const QString& path,const BoardEdi
     return publish(path,*session.original(),prepareFields(*session.original(),*session.document(),Fields::Pad));
 }
 
-BoardWriteResult LegacyPcbWriter::publishComponentCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified) {
+BoardWriteResult LegacyPcbWriter::publishVerifiedCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified) {
     return publish(path,original,std::move(verified));
 }
 

@@ -162,6 +162,13 @@ QString ComponentMovePreflight::editingRestriction(const BoardEditSession& sessi
 
 BoardWriteResult ComponentMovePreflight::saveCheckedCopy(const QString& path, const BoardEditSession& session,
                                                           quint64 revision, const std::shared_ptr<const Netlist>& network) {
+    auto output=prepareCheckedCopy(session,revision,network);
+    if (!output.succeeded()) return output;
+    return LegacyPcbWriter::publishVerifiedCopy(path,*session.original(),std::move(output));
+}
+
+BoardWriteResult ComponentMovePreflight::prepareCheckedCopy(const BoardEditSession& session,quint64 revision,
+                                                           const std::shared_ptr<const Netlist>& network) {
     const auto fail = [](const QString& message) { return BoardWriteResult{{},{},{},message}; };
     if (!session.hasComponentEdits() || session.revision() != revision) return fail(QStringLiteral("无有效的元件编辑修订。"));
     if (const auto reason = editingRestriction(session,network); !reason.isEmpty()) return fail(reason);
@@ -173,7 +180,7 @@ BoardWriteResult ComponentMovePreflight::saveCheckedCopy(const QString& path, co
     if (const auto reason = checkIsolation(*read.document); !reason.isEmpty()) return fail(reason);
     const auto impact = compareLayoutCopper(*session.original(),*read.document,*network);
     if (const auto reason = copperRestriction(impact,session.original()->pads.size()); !reason.isEmpty()) return fail(reason);
-    return LegacyPcbWriter::publishComponentCopy(path,*session.original(),std::move(output));
+    return output;
 }
 
 ComponentMovePreflight ComponentMovePreflight::check(const std::shared_ptr<const BoardDocument>& original,
