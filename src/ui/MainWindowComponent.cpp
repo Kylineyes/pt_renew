@@ -2,6 +2,7 @@
 #include "ui/BoardCanvas.h"
 #include "ui/LibraryBrowser.h"
 #include "ui/NetlistBrowser.h"
+#include "application/BoardAutomation.h"
 #include "application/ComponentMovePreflight.h"
 #include "io/LegacyLibraryReader.h"
 #include <QApplication>
@@ -135,9 +136,8 @@ bool MainWindow::componentPadsVisible() const {
     if (!m_canvas->layerVisible(11)) {
         for (const auto& track : board->tracks) if (track.layer==11) return false;
     }
-    if (m_canvas->layerVisible(13)) return true;
     for (const auto& pad : board->pads)
-        if (pad.source.component==*index && pad.layer==13) return false;
+        if (pad.source.component==*index && !m_canvas->layerVisible(pad.layer)) return false;
     return true;
 }
 void MainWindow::editFocusedComponent() {
@@ -151,9 +151,16 @@ void MainWindow::editFocusedComponent() {
             && m_netlistBrowser->activeFor(before.document.get()) == net && trackPlacement().state() == TrackPlacementState::Idle;
     };
     if (!current() || QApplication::activeModalWidget()) return;
-    if (const auto reason = ComponentMovePreflight::editingRestriction(m_editSession,net); !reason.isEmpty()) {
-        statusBar()->showMessage(QStringLiteral("不能直接编辑：") + reason,18000);
-        return;
+    const bool mixed=m_editSession.canEditRecords(before.revision) && m_canvas->layerVisible(11)
+        && !before.document->pads.isEmpty() && before.document->pads.first().planeFlags==0
+        && before.document->components.size()>=2 && before.document->components.size()<=64
+        && before.document->primitiveCount()<=512;
+    if (!mixed) {
+        const auto reason=ComponentMovePreflight::editingRestriction(m_editSession,net);
+        if (!reason.isEmpty()) { statusBar()->showMessage(QStringLiteral("不能直接编辑：")+reason,18000); return; }
+    } else if (m_canvas->measurementMode() || m_canvas->definingBlock() || !m_editSession.componentNetworkMatches(net.get())
+               || (!before.document->vias.isEmpty() && !m_canvas->layerVisible(13))) {
+        statusBar()->showMessage(QStringLiteral("请结束交互、显示过孔并恢复对应的外部 NET。"),15000); return;
     }
     const auto& part = before.document->components.at(*index);
     QDialog dialog(this);
@@ -165,7 +172,8 @@ void MainWindow::editFocusedComponent() {
     description->setText(QStringLiteral("%1 · %2 · 原点 (%3, %4) mil · 来源行 %5")
         .arg(part.designator,part.footprint).arg(part.origin.x()).arg(part.origin.y()).arg(part.sourceLine));
     form->addRow(description);
-    if (net && !net->components.isEmpty()) form->addRow(new QLabel(QStringLiteral("已核对外部 NET 的 %1 个元件声明：位号、封装、备注一致。")
+    if (mixed) form->addRow(new QLabel(QStringLiteral("记录混合编辑：确认时核对完整外部 NET、封装外框及连接。"),&dialog));
+    else if (net && !net->components.isEmpty()) form->addRow(new QLabel(QStringLiteral("已核对外部 NET 的 %1 个元件声明：位号、封装、备注一致。")
         .arg(net->components.size()),&dialog));
     for (const auto& track : before.document->tracks) if (track.layer==11) {
         form->addRow(new QLabel(QStringLiteral("已识别闭合板框，焊盘外框和走线须距板框中心线至少 10 mil。"),&dialog));
@@ -207,8 +215,10 @@ void MainWindow::editFocusedComponent() {
     apply->setAutoDefault(false);
     for (auto* button : {verify,apply,cancel}) actions->addWidget(button);
     form->addRow(actions);
+    BoardAutomation recordPlan;
     std::optional<ComponentMovePreflight> plan;
     const auto clear = [&] {
+        recordPlan={};
         plan.reset();
         apply->setEnabled(false);
         preview->setDocument(before.document);
@@ -225,6 +235,13 @@ void MainWindow::editFocusedComponent() {
         if (!current()) { dialog.reject(); return; }
         const auto delta = QPoint(x->value(),y->value()) - part.origin.toPoint();
         const int turns = angle->currentIndex();
+        if (mixed) {
+            recordPlan=BoardAutomation(m_editSession,net).movePart(*index,{x->value(),y->value()},turns);
+            message->setText(recordPlan.report());
+            if (recordPlan.preview()) preview->setDocument(recordPlan.preview());
+            apply->setEnabled(current() && recordPlan.preview());
+            return;
+        }
         plan = ComponentMovePreflight::check(m_editSession,net,part.sourceLine,delta,turns);
         if (!plan->ready()) { message->setText(plan->error()); return; }
         auto candidate = std::make_shared<BoardDocument>(*before.document);
@@ -238,8 +255,14 @@ void MainWindow::editFocusedComponent() {
     connect(apply,&QPushButton::clicked,&dialog,&QDialog::accept);
     connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
     clear();
-    if (!current() || dialog.exec() != QDialog::Accepted || !current() || !plan || !plan->ready()) return;
+    if (!current() || dialog.exec()!=QDialog::Accepted || !current() || !apply->isEnabled()) return;
     QString error;
+    if (mixed) {
+        if (recordPlan.apply(m_editSession,net,&error)) publishWorkingDocument();
+        else statusBar()->showMessage(error,15000);
+        return;
+    }
+    if (!plan || !plan->ready()) return;
     if (!plan->apply(m_editSession,net,&error)) { statusBar()->showMessage(error,15000); return; }
     publishWorkingDocument(QStringLiteral("已更新元件。仅可将受检副本另存新板；继续编辑走线前请重开新板。"));
 }

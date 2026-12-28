@@ -64,6 +64,49 @@ QString BoardAutomation::project(BoardBorder& frame,StudioSession& studio) const
     return {};
 }
 
+BoardAutomation BoardAutomation::movePart(qsizetype index,QPoint target,int turns) const {
+    BoardAutomation result=*this;
+    result.m_preview.reset();
+    const auto fail=[&](const QString& reason) { result.m_preview.reset(); result.m_report=reason; return result; };
+    BoardBorder frame;
+    StudioSession studio;
+    if (const auto reason=project(frame,studio); !reason.isEmpty()) return fail(reason);
+    const auto parts=studio.document().parts;
+    if (index<0 || index>=parts.size() || turns<0 || turns>3 || target.x() < -1000000 || target.x()>1000000
+        || target.y() < -1000000 || target.y()>1000000) return fail(QStringLiteral("目标元件、坐标或转角无效。"));
+    const auto& part=parts.at(index);
+    const auto& original=m_base->components.at(index);
+    if (turns && !part.definition) return fail(QStringLiteral("内置 AXIAL300 的标签方向固定，旧板混合编辑仅支持平移。"));
+    QList<QPoint> targets;
+    QList<int> angles;
+    for (const auto& p : parts) { targets.append(p.origin); angles.append(p.turns); }
+    targets[index]=target-frame.origin;
+    angles[index]=(part.turns+turns)%4;
+    QString reason;
+    if (!studio.repositionParts(studio.revision(),targets,10,&reason,angles)) return fail(reason);
+    auto candidate=*m_base;
+    candidate.workingRevision=m_opening->workingRevision;
+    if (!transformComponentGeometry(candidate,index,target-original.origin.toPoint(),turns))
+        return fail(QStringLiteral("元件目标坐标无法安全变换。"));
+    QList<int> rotation(parts.size(),0);
+    rotation[index]=turns;
+    result=verifyPlacement(candidate,rotation);
+    if (!result.preview()) return result;
+    const auto check=studio.snapshot();
+    if (!check || check->pads.size()!=result.preview()->pads.size()) return fail(QStringLiteral("候选引脚数不一致。"));
+    for (qsizetype i=0;i<check->pads.size();++i) {
+        const auto& a=check->pads.at(i);
+        const auto& b=result.preview()->pads.at(i);
+        if (a.center+frame.origin!=b.center || a.width!=b.width || a.height!=b.height || a.name!=b.name
+            || a.source.component!=b.source.component || a.layer!=b.layer) {
+            return fail(QStringLiteral("元件转角或引脚归属与目标不符。"));
+        }
+    }
+    result.m_report=QStringLiteral("%1 → (%2, %3) mil，逆时针 %4°。已核对 %5 个引脚及连接，未提交。")
+        .arg(original.designator).arg(target.x()).arg(target.y()).arg(turns*90).arg(check->pads.size());
+    return result;
+}
+
 BoardAutomation BoardAutomation::place(const QSet<QString>& locked,int grid,int gap) const {
     auto result=*this;
     result.m_preview.reset();
@@ -89,7 +132,20 @@ BoardAutomation BoardAutomation::place(const QSet<QString>& locked,int grid,int 
             return fail(QStringLiteral("锁定或坐标复核失败：")+part.designator);
         changes<<QStringLiteral("%1：(%2, %3) → (%4, %5)").arg(part.designator).arg(start.x()).arg(start.y()).arg(end.x()).arg(end.y());
     }
-    const auto output=LegacyPcbWriter::prepareComponentState(*m_base,candidate);
+    int separated=0;
+    result=verifyPlacement(candidate,{},&separated);
+    if (!result.preview()) return result;
+    result.m_report=QStringLiteral("估算半周长 %1 → %2 mil；移动 %3 件，锁定 %4 件，仍分离 %5 网。\n")
+        .arg(plan.beforeMil).arg(plan.afterMil).arg(changes.size()).arg(count).arg(separated)+changes.join('\n');
+    if (!plan.protectedParts.isEmpty()) result.m_report+=QStringLiteral("\n接触保护：")+plan.protectedParts.join(QStringLiteral("、"));
+    return result;
+}
+
+BoardAutomation BoardAutomation::verifyPlacement(const BoardDocument& candidate,const QList<int>& rotation,int* separated) const {
+    auto result=*this;
+    result.m_preview.reset();
+    const auto fail=[&](const QString& reason) { result.m_report=reason; return result; };
+    const auto output=LegacyPcbWriter::prepareComponentState(*m_base,candidate,rotation);
     if (!output.succeeded()) return fail(output.error);
     const auto read=LegacyPcbReader::parse(output.bytes,m_base->filePath);
     if (!read.succeeded() || output.bytes.size()>2*1024*1024) return fail(QStringLiteral("候选重读失败或超过 2 MiB。"));
@@ -99,9 +155,7 @@ BoardAutomation BoardAutomation::place(const QSet<QString>& locked,int grid,int 
         return fail(QStringLiteral("无法确认所有引脚的连接保持不变。"));
     const auto drc=checkDesign(*read.document,m_network.get());
     if (drc.unresolved || drc.violations!=drc.separatedNets) return fail(QStringLiteral("候选存在其他违规或未判定项。"));
-    result.m_report=QStringLiteral("估算半周长 %1 → %2 mil；移动 %3 件，锁定 %4 件，仍分离 %5 网。\n")
-        .arg(plan.beforeMil).arg(plan.afterMil).arg(changes.size()).arg(count).arg(drc.separatedNets)+changes.join('\n');
-    if (!plan.protectedParts.isEmpty()) result.m_report+=QStringLiteral("\n接触保护：")+plan.protectedParts.join(QStringLiteral("、"));
+    if (separated) *separated=drc.separatedNets;
     result.m_preview=read.document;
     return result;
 }

@@ -8,11 +8,13 @@ public:
     BoardAutomation() = default;
     BoardAutomation(const BoardEditSession& session,std::shared_ptr<const Netlist> network);
     BoardAutomation route(const QList<int>& layers,int grid,int width) const;
+    BoardAutomation movePart(qsizetype index,QPoint target,int turns) const;
     BoardAutomation place(const QSet<QString>& locked,int grid,int gap) const;
     const QString& report() const { return m_report; }
     const std::shared_ptr<const BoardDocument>& preview() const { return m_preview; }
     bool apply(BoardEditSession& session,const std::shared_ptr<const Netlist>& network,QString* error=nullptr) const;
 private:
+    BoardAutomation verifyPlacement(const BoardDocument& candidate,const QList<int>& rotation,int* separated=nullptr) const;
     QString project(struct BoardBorder& frame,class StudioSession& studio) const;
     std::shared_ptr<const BoardDocument> m_opening,m_base,m_preview;
     std::shared_ptr<const Netlist> m_network;
