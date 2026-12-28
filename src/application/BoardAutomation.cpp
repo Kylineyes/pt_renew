@@ -180,7 +180,7 @@ BoardAutomation BoardAutomation::verifyPlacement(const BoardDocument& candidate,
     return result;
 }
 
-BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int width,qsizetype net) const {
+BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int width,qsizetype net,const BoardRoutingRules& rules) const {
     auto result=*this;
     result.m_preview.reset();
     const auto fail=[&](const QString& why) { result.m_report=why; return result; };
@@ -229,7 +229,7 @@ BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int w
     if (!stripped.succeeded()) return fail(stripped.error);
     auto trial=result;
     trial.m_base=stripped.document;
-    const auto next=trial.route(layers,grid,width,net);
+    const auto next=trial.route(layers,grid,width,net,{},rules);
     if (!next.preview()) return fail(QStringLiteral("未替换原线路：")+next.report());
     const auto after=copperOwnership(*next.preview(),*m_network);
     if (!after.error.isEmpty()) return fail(after.error);
@@ -245,7 +245,7 @@ BoardAutomation BoardAutomation::reroute(const QList<int>& layers,int grid,int w
 }
 
 BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int width,qsizetype net,
-                                       const QList<qsizetype>& connection) const {
+                                       const QList<qsizetype>& connection,const BoardRoutingRules& rules) const {
     auto result=*this;
     result.m_preview.reset();
     const auto fail=[&](const QString& reason) { result.m_report=reason; return result; };
@@ -274,10 +274,16 @@ BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int wid
     options.layers=layers;
     options.width=width;
     options.step=grid;
-    options.passes=routingPasses();
-    options.processPreRoutes=true;
+    if (rules.passes.isEmpty()) return fail(QStringLiteral("至少选择一轮寻路。"));
+    for (const int gap : rules.spacing.gaps) if (gap<10 || gap>500) return fail(QStringLiteral("六类间距须在 10–500 mil 范围内。"));
+    options.passes=rules.passes;
+    options.processPreRoutes=rules.useExisting;
+    options.spacing=rules.spacing;
+    options.diameter=rules.diameter;
+    options.drill=rules.drill;
+    for (const int layer : layers) options.layerBias.insert(layer,rules.directions.value(layer,WireBias::Shortest));
     const auto plan=routeStudio(studio,*m_network,options);
-    if (!plan.preview) return fail(plan.error);
+    if (!plan.preview) return fail(plan.error+'\n'+plan.passReport.join('\n'));
     const auto count=plan.tracks.size()+plan.vias.size();
     if (!count || !plan.removedRows.isEmpty() || count+m_base->primitiveCount()>2048)
         return fail(QStringLiteral("只允许追加线路且结果不超过 2048 个图元。"));
@@ -313,7 +319,9 @@ BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int wid
         if (actual.center!=target.center+frame.origin || actual.diameter!=target.diameter || actual.drill!=target.drill
             || actual.source.component>=0) return fail(QStringLiteral("过孔重读不符。"));
     }
-    const auto drc=checkDesign(*read.document,m_network.get());
+    DrcRules checks;
+    checks.clearance=rules.spacing;
+    const auto drc=checkDesign(*read.document,m_network.get(),checks);
     if (drc.unresolved || drc.violations!=(net<0 ? 0 : drc.separatedNets))
         return fail(QStringLiteral("候选仍有违规或未判定项，整批未提交。\n")+drc.text());
     QString summary;
@@ -358,7 +366,7 @@ BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int wid
                 .arg(groups.size()-1).arg(drc.separatedNets);
         } else summary=QStringLiteral("仅布 %1；其他网络连接不变。全板剩余 %2 网未连通。\n").arg(m_network->nets.at(net).name).arg(drc.separatedNets);
     }
-    result.m_report=summary+QStringLiteral("已连接 %1 条，新增 %2 段、%3 孔。除上述分离外，默认 DRC 无其他违规或未判定项，不作生产放行。\n")
+    result.m_report=summary+QStringLiteral("已连接 %1 条，新增 %2 段、%3 孔。除上述分离外，按本次间距规则未发现其他违规或未判定项，不作生产放行。\n")
         .arg(plan.connections).arg(plan.tracks.size()).arg(plan.vias.size())+plan.passReport.join('\n');
     result.m_preview=read.document;
     return result;

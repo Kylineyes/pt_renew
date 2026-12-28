@@ -1,15 +1,23 @@
 #pragma once
 #include "application/BoardEditSession.h"
+#include "geometry/StudioRouter.h"
 #include <QSet>
 
 namespace pt {
+struct BoardRoutingRules {
+    QList<RoutePass> passes=routingPasses();
+    QMap<int,WireBias> directions;
+    SpacingRules spacing;
+    bool useExisting=true;
+    int diameter=50,drill=20;
+};
 class BoardAutomation final {
 public:
     BoardAutomation() = default;
     BoardAutomation(const BoardEditSession& session,std::shared_ptr<const Netlist> network);
     BoardAutomation route(const QList<int>& layers,int grid,int width,qsizetype net=-1,
-                          const QList<qsizetype>& connection={}) const;
-    BoardAutomation reroute(const QList<int>& layers,int grid,int width,qsizetype net) const;
+                          const QList<qsizetype>& connection={},const BoardRoutingRules& rules={}) const;
+    BoardAutomation reroute(const QList<int>& layers,int grid,int width,qsizetype net,const BoardRoutingRules& rules={}) const;
     BoardAutomation movePart(qsizetype index,QPoint target,int turns) const;
     BoardAutomation place(const QSet<QString>& locked,int grid,int gap) const;
     const QString& report() const { return m_report; }
