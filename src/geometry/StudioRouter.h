@@ -63,6 +63,7 @@ struct RoutePrunePlan {
     QList<StudioItem> replacements;
     std::shared_ptr<const BoardDocument> preview;
 };
+RoutePrunePlan removeInlineVia(StudioSession session, const Netlist& nets, qsizetype net);
 RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules);
 enum class RoutePruneMode { Loops, Stubs };
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode);

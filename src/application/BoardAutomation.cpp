@@ -244,7 +244,9 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     BoardBorder frame;
     StudioSession studio;
     if (const auto reason=project(frame,studio); !reason.isEmpty()) return fail(reason);
-    if (net<0 || net>=m_network->nets.size() || (pass!=FinishPass::Loops && pass!=FinishPass::TwoVias))
+    const bool single=pass==FinishPass::MinimizeVias;
+    const bool pair=pass==FinishPass::TwoVias;
+    if (net<0 || net>=m_network->nets.size() || (!single && !pair && pass!=FinishPass::Loops))
         return fail(QStringLiteral("请指定一个网络和受支持的整理方式。"));
     for (const int gap : spacing.gaps) if (gap<10 || gap>500) return fail(QStringLiteral("六类间距须在 10–500 mil 范围内。"));
     CopperAnalysis analysis;
@@ -252,11 +254,12 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     if (!owners.error.isEmpty()) return fail(owners.error);
     if (analysis.nets.at(net).state!=CopperNetState::Connected || analysis.nets.at(net).padCount<2)
         return fail(QStringLiteral("布后整理需要至少两个已明确接通的引脚。"));
-    const bool pair=pass==FinishPass::TwoVias;
-    const auto plan=pair ? removeViaPair(studio,*m_network,net,spacing)
-                         : pruneSimpleRoutes(studio,*m_network,net,RoutePruneMode::Loops);
+    const auto plan=single ? removeInlineVia(studio,*m_network,net)
+                   : pair ? removeViaPair(studio,*m_network,net,spacing)
+                          : pruneSimpleRoutes(studio,*m_network,net,RoutePruneMode::Loops);
     if (!plan.preview) return fail(plan.error);
-    if (plan.rows.isEmpty() || (pair ? plan.rows.size()!=3 || plan.replacements.size()!=1 : !plan.replacements.isEmpty()))
+    if (plan.rows.isEmpty() || (single && plan.rows.size()!=1) || (pair && plan.rows.size()!=3)
+        || plan.replacements.size()!=(pair ? 1 : 0))
         return fail(QStringLiteral("整理候选范围不符。"));
 
     // 投影先排自由线（含丝印）再排孔；板框和元件成员不占这些行。
@@ -278,12 +281,13 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
             const auto i=row-tracks.size();
             const auto& v=m_base->vias.at(i);
             const auto& h=doc.holes.at(i);
-            if (!pair || !h.via || v.center!=h.center+frame.origin || v.diameter!=h.diameter || v.drill!=h.drill
+            if ((!pair && !single) || !h.via || v.center!=h.center+frame.origin || v.diameter!=h.diameter || v.drill!=h.drill
                 || owners.owner({PrimitiveKind::Via,i})!=net) return fail(QStringLiteral("待移除过孔的几何或归属不符。"));
             erase.insert(v.source.line,"FV");
             details<<QStringLiteral("第 %1 行：移除孔 (%2, %3)").arg(v.source.line).arg(v.center.x()).arg(v.center.y());
             continue;
         }
+        if (single) return fail(QStringLiteral("移除单孔不能改动走线。"));
         const auto i=tracks.at(row);
         const auto& t=m_base->tracks.at(i);
         const auto& projected=doc.tracks.at(row);
@@ -327,10 +331,12 @@ BoardAutomation BoardAutomation::cleanup(qsizetype net,FinishPass pass,const Spa
     const auto drc=checkDesign(candidate,m_network.get(),checks);
     if (drc.unresolved || drc.violations!=drc.separatedNets)
         return fail(QStringLiteral("整理候选有违规或未判定项，未修改。\n")+drc.text());
-    const auto change=pair ? QStringLiteral("移除 2 孔，孔间段改到第 %1 层").arg(newLayer)
+    const auto change=single ? details.takeFirst()+QStringLiteral("，不改走线")
+                    : pair ? QStringLiteral("移除 2 孔，孔间段改到第 %1 层").arg(newLayer)
                            : QStringLiteral("清除回路，移除 %1 段（%2 mil）").arg(erase.size()).arg(plan.removedMil,0,'f',1);
-    result.m_report=QStringLiteral("仅整理 %1：%2。\n全部引脚连接不变，仍分离 %3 网。请核实并联、调长、测试或散热用途。\n")
-        .arg(m_network->nets.at(net).name,change).arg(drc.separatedNets)+details.join('\n');
+    result.m_report=QStringLiteral("仅整理 %1：%2。\n全部引脚连接不变，仍分离 %3 网。请核实并联、调长、测试或散热用途。")
+        .arg(m_network->nets.at(net).name,change,QString::number(drc.separatedNets));
+    if (!details.isEmpty()) result.m_report+='\n'+details.join('\n');
     result.m_preview=read.document;
     return result;
 }

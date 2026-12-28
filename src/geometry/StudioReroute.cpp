@@ -55,7 +55,7 @@ struct Topology {
 };
 }
 
-RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules) {
+static RoutePrunePlan pruneVias(StudioSession& session, const Netlist& nets, qsizetype net, const SpacingRules& rules, bool inlineOnly) {
     const auto fail = [](const QString& reason) { RoutePrunePlan plan; plan.error = reason; return plan; };
     const auto board = session.snapshot();
     if (!board || net < 0 || net >= nets.nets.size()) return fail(QStringLiteral("请选择有效的网络。"));
@@ -87,7 +87,48 @@ RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizety
         ends[doc.tracks.at(i).start].append(i);
         ends[doc.tracks.at(i).end].append(i);
     }
+    const auto verify = [&](RoutePrunePlan plan) {
+        QString error;
+        if (!session.editBlock(plan.rows,session.revision(),BlockAction::Remove,{},1,&error)) return fail(error);
+        if (!plan.replacements.isEmpty() && !session.appendRouting(session.revision(),plan.replacements,{},&error)) return fail(error);
+        plan.preview = session.snapshot();
+        if (!plan.preview) return fail(QStringLiteral("移孔候选重读失败。"));
+        CopperAnalysis analysis;
+        const auto after = copperOwnership(*plan.preview,nets,{},&analysis);
+        if (!after.error.isEmpty()) return fail(after.error);
+        if (analysis.nets.at(net).state != CopperNetState::Connected)
+            return fail(QStringLiteral("无法确认移孔后目标网仍连通。"));
+        return plan;
+    };
     int budget = 250000;
+    if (inlineOnly) {
+        // 依原孔序一次只提议一个；不能用哈希表顺序决定用户将确认的孔。
+        for (qsizetype i=0;i<viaRows.size();++i) {
+            if (ownership.owner({PrimitiveKind::Via,i})!=net) continue;
+            const auto& via=board->vias.at(i);
+            const auto p=via.center.toPoint();
+            const auto rows=ends.value(p);
+            if (rows.size()!=2 || rows.first()==rows.last()) continue;
+            const auto& a=doc.tracks.at(rows.first());
+            const auto& b=doc.tracks.at(rows.last());
+            if (a.width!=b.width || a.layer!=b.layer) continue;
+            const auto u=(a.start==p ? a.end : a.start)-p;
+            const auto v=(b.start==p ? b.end : b.start)-p;
+            if (qint64(u.x())*v.y()!=qint64(u.y())*v.x() || QPointF::dotProduct(u,v)>=0) continue;
+            const CopperShape land{CopperKind::Via,{PrimitiveKind::Via,i},13,{via.center},via.diameter/2.0,false};
+            bool isolated=true;
+            for (const auto& other : shapes) {
+                if (--budget<0) return fail(QStringLiteral("比较预算不足，未移孔。"));
+                if (other.id==land.id || (other.id.kind==PrimitiveKind::Track && rows.contains(other.id.index-first))) continue;
+                if (copperGap(land,other)<=0) { isolated=false; break; }
+            }
+            if (!isolated) continue;
+            RoutePrunePlan plan;
+            plan.rows={viaRows.at(i)};
+            return verify(plan);
+        }
+        return fail(QStringLiteral("未找到只连接两段同层等宽直线的过孔。"));
+    }
     for (qsizetype i = 0; i < doc.tracks.size(); ++i) {
         const auto& t = doc.tracks.at(i);
         if (ownership.owner({PrimitiveKind::Track,first+i}) != net || !viaIndex.contains(t.start) || !viaIndex.contains(t.end)) continue;
@@ -123,18 +164,17 @@ RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizety
         RoutePrunePlan plan;
         plan.rows = {i,viaRows.at(v1),viaRows.at(v2)};
         plan.replacements.append({t.start,t.end,0,t.width,layer});
-        QString error;
-        if (!session.editBlock(plan.rows,session.revision(),BlockAction::Remove,{},1,&error)
-            || !session.appendRouting(session.revision(),plan.replacements,{},&error)) return fail(error);
-        plan.preview = session.snapshot();
-        if (!plan.preview) return fail(QStringLiteral("移孔候选重读失败。"));
-        const auto after = copperOwnership(*plan.preview,nets);
-        if (!after.error.isEmpty()) return fail(after.error);
-        if (analyzeCopper(*plan.preview,nets).nets.at(net).state != CopperNetState::Connected)
-            return fail(QStringLiteral("无法确认移孔后目标网仍连通。"));
-        return plan;
+        return verify(plan);
     }
     return fail(QStringLiteral("未找到无分支且满足间距的往返过孔对。"));
+}
+
+RoutePrunePlan removeInlineVia(StudioSession session, const Netlist& nets, qsizetype net) {
+    return pruneVias(session,nets,net,{},true);
+}
+
+RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizetype net, const SpacingRules& rules) {
+    return pruneVias(session,nets,net,rules,false);
 }
 
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode) {

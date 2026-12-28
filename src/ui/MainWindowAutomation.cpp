@@ -147,6 +147,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
     cleanup->setObjectName("boardRouteCleanup");
     cleanup->addItem(QStringLiteral("不整理"));
     for (const auto pass : {FinishPass::Loops,FinishPass::TwoVias}) cleanup->addItem(finishPassName(pass),int(pass));
+    cleanup->addItem(QStringLiteral("移除同层冗余过孔"),int(FinishPass::MinimizeVias));
     if (routing) form->addRow(QStringLiteral("布后整理"),cleanup);
     else cleanup->hide();
     const auto cleaning=[&] { return cleanup->currentIndex()>0; };
@@ -217,9 +218,12 @@ void MainWindow::boardAutomationDialog(bool routing) {
                                     : QStringLiteral("原板。请计算预览，核对位移后再提交。\n仅检查默认规则，不作生产放行。"));
         if (cleaning()) {
             apply->setText(QStringLiteral("确认整理线路…"));
-            report->setPlainText(cleanup->currentData().toInt()==int(FinishPass::Loops)
-                ? QStringLiteral("仅整理已接通、同层等宽且无过孔的端点回路。请检查是否为有意并联或调长。")
-                : QStringLiteral("只尝试移除一对无分支的往返过孔，将孔间段移回相邻线所在层。请核实测试与散热用途。"));
+            const auto pass=static_cast<FinishPass>(cleanup->currentData().toInt());
+            if (pass==FinishPass::MinimizeVias)
+                report->setPlainText(QStringLiteral("仅移除两段同层等宽直线接点上的一个过孔，不移动走线。请核实测试与散热用途。"));
+            else if (pass==FinishPass::Loops)
+                report->setPlainText(QStringLiteral("仅整理已接通、同层等宽且无过孔的端点回路。请检查是否为有意并联或调长。"));
+            else report->setPlainText(QStringLiteral("只尝试移除一对无分支的往返过孔，将孔间段移回相邻线所在层。请核实测试与散热用途。"));
             report->appendPlainText(QStringLiteral("不重新寻路，忽略网格、线宽和允许层。"));
         } else if (replace->isChecked()) {
             apply->setText(QStringLiteral("确认替换线路…"));
