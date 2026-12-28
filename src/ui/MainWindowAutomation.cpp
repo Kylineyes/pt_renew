@@ -16,32 +16,39 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace pt {
-void MainWindow::boardAutomationDialog() {
+void MainWindow::boardAutomationDialog(bool routing) {
     const auto state=fileState();
     const auto net=m_netlistBrowser->activeFor(state.document.get());
     const auto current=[&] {
-        return !m_loading && !m_confirmingDiscard && isCurrent(state) && m_actions.value("netlist.autoplace")->isEnabled()
+        return !m_loading && !m_confirmingDiscard && isCurrent(state) && m_actions.value(routing ? "netlist.route" : "netlist.autoplace")->isEnabled()
             && net==m_netlistBrowser->activeFor(state.document.get());
     };
     QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("旧板自动布局 · 仅平移，不拆线"));
+    dialog.setWindowTitle(routing ? QStringLiteral("旧板自动布线 · 保留已有线路") : QStringLiteral("旧板自动布局 · 仅平移，不拆线"));
     dialog.setObjectName("boardAutomation");
     auto* layout=new QHBoxLayout(&dialog);
     auto* form=new QFormLayout;
     layout->addLayout(form);
     auto* grid=new QSpinBox(&dialog);
-    grid->setRange(1,1000); grid->setValue(50);
+    grid->setRange(routing ? 25 : 1,routing ? 500 : 1000); grid->setValue(50);
     form->addRow(QStringLiteral("网格 (mil)"),grid);
     auto* gap=new QSpinBox(&dialog);
-    gap->setRange(10,1000); gap->setValue(50);
-    form->addRow(QStringLiteral("外框间距 (mil)"),gap);
+    gap->setObjectName("automationSize");
+    gap->setRange(routing ? 8 : 10,routing ? 200 : 1000); gap->setValue(routing ? m_currentWidth : 50);
+    form->addRow(routing ? QStringLiteral("线宽 (mil)") : QStringLiteral("外框间距 (mil)"),gap);
     auto* locks=new QListWidget(&dialog);
     locks->setObjectName("automationLocks");
-    for (const auto& part : state.document->components) {
+    if (routing) {
+        for (int n=1;n<=6;++n) {
+            auto* item=new QListWidgetItem(QStringLiteral("第 %1 信号层").arg(n),locks);
+            item->setCheckState(n==m_currentSignalLayer && m_canvas->layerVisible(n) ? Qt::Checked : Qt::Unchecked);
+            if (!m_canvas->layerVisible(n)) item->setFlags(Qt::NoItemFlags);
+        }
+    } else for (const auto& part : state.document->components) {
         auto* item=new QListWidgetItem(part.designator,locks);
         item->setCheckState(Qt::Unchecked);
     }
-    form->addRow(new QLabel(QStringLiteral("本次锁定（勾选保持原位）"),&dialog));
+    form->addRow(new QLabel(routing ? QStringLiteral("允许层（多层可新增 50/20 mil 孔）") : QStringLiteral("本次锁定（勾选保持原位）"),&dialog));
     form->addRow(locks);
     auto* view=new BoardCanvas(&dialog);
     view->setMinimumSize(460,320);
@@ -54,7 +61,7 @@ void MainWindow::boardAutomationDialog() {
     form->addRow(report);
     auto* buttons=new QDialogButtonBox(&dialog);
     auto* compute=buttons->addButton(QStringLiteral("计算预览"),QDialogButtonBox::ActionRole);
-    auto* apply=buttons->addButton(QStringLiteral("整批移动"),QDialogButtonBox::AcceptRole);
+    auto* apply=buttons->addButton(routing ? QStringLiteral("整批布线") : QStringLiteral("整批移动"),QDialogButtonBox::AcceptRole);
     buttons->addButton(QStringLiteral("取消"),QDialogButtonBox::RejectRole);
     compute->setObjectName("automationPreview"); apply->setObjectName("automationApply");
     form->addRow(buttons);
@@ -81,9 +88,16 @@ void MainWindow::boardAutomationDialog() {
         reset(); busy(true);
         report->setPlainText(QStringLiteral("计算中，可以取消。"));
         QSet<QString> locked;
-        for (int i=0;i<locks->count();++i) if (locks->item(i)->checkState()==Qt::Checked) locked.insert(locks->item(i)->text());
-        watcher.setFuture(QtConcurrent::run([source=BoardAutomation(m_editSession,net),locked,step=grid->value(),space=gap->value()] {
-            return source.place(locked,step,space);
+        QList<int> layers;
+        for (int i=0;i<locks->count();++i) if (locks->item(i)->checkState()==Qt::Checked) {
+            if (routing) layers.append(i+1);
+            else locked.insert(locks->item(i)->text());
+        }
+        if (layers.size()>1 && !m_canvas->layerVisible(13)) {
+            busy(false); report->setPlainText(QStringLiteral("多层布线请先显示第 13 层过孔。")); return;
+        }
+        watcher.setFuture(QtConcurrent::run([source=BoardAutomation(m_editSession,net),routing,layers,locked,step=grid->value(),space=gap->value()] {
+            return routing ? source.route(layers,step,space) : source.place(locked,step,space);
         }));
     });
     connect(&watcher,&QFutureWatcherBase::finished,&dialog,[&] {

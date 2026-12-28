@@ -701,10 +701,10 @@ void MainWindow::executeCommand(const QString& id) {
         else findNetTarget(id == QStringLiteral("jump.net"));
         return;
     }
-    if (id=="netlist.autoplace") {
+    if (id=="netlist.autoplace" || id=="netlist.route") {
         if (!startedDuringLoad && !m_loading && !m_confirmingDiscard && !QApplication::activeModalWidget()
             && network && isCurrent(before) && network==m_netlistBrowser->activeFor(before.document.get())
-            && m_actions.value(id)->isEnabled()) boardAutomationDialog();
+            && m_actions.value(id)->isEnabled()) boardAutomationDialog(id=="netlist.route");
         return;
     }
     if (id == QStringLiteral("netlist.drc")) {
@@ -1268,6 +1268,8 @@ void MainWindow::updateEditingActions() {
         && doc->primitiveCount()<=2048 && m_canvas->layerVisible(11) && m_netlistBrowser->activeFor(doc.get())
         && std::all_of(doc->pads.cbegin(),doc->pads.cend(),[this](const Pad& p) { return m_canvas->layerVisible(p.layer); });
     m_actions.value("netlist.autoplace")->setEnabled(automation);
+    if (generation!=m_editActionsGeneration) return;
+    m_actions.value("netlist.route")->setEnabled(automation && trackPlacementUserEntryAvailable());
     if (generation!=m_editActionsGeneration) return;
     m_actions.value("place.component")->setEnabled(framed);
     if (generation!=m_editActionsGeneration) return;
