@@ -59,7 +59,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("file.studio", "新建独立画板项目(&I)…", {"Ctrl+Alt+B"}, true),
             command("file.open", "打开板图工作副本(&L)", {"Ctrl+O"}, true),
             command("file.close", "关闭板图(&C)", {"Ctrl+W"}, true),
-            command("file.save", "保存板图(&S)", {"Ctrl+S"}),
+            command("file.save", "备份并更新本窗口另存的副本(&S)…", {"Ctrl+S"}, true),
             command("file.save_as", "另存为新 PCB（保留原件）(&A)", {"Ctrl+Shift+S"}, true),
             command("app.exit", "退出程序(&Q)", {"Alt+F4"}, true)}},
         {QStringLiteral("G"), QStringLiteral("网格(&G)"), {

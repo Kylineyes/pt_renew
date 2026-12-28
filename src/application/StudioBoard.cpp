@@ -1,9 +1,5 @@
 #include "application/StudioBoard.h"
 #include "io/LegacyPcbReader.h"
-#include "io/NewFile.h"
-#include <QSaveFile>
-#include <QUuid>
-#include <QLockFile>
 
 #include <QDir>
 #include <QFile>
@@ -738,8 +734,7 @@ bool StudioSession::load(const QByteArray& bytes, const QString& path, QString* 
     m_nextId = quint64(m_document.tracks.size() + m_document.holes.size() + m_document.zones.size() + m_document.arcs.size() + m_document.texts.size() + 1);
     m_stateId = m_nextState++;
     m_savedState = m_stateId;
-    m_ownedBytes.clear();
-    m_ownedCanonical.clear();
+    m_owned={};
     m_path = path;
     advance();
     return true;
@@ -774,57 +769,25 @@ QString StudioSession::saveAs(const QString& path) {
     }
     file.close();
     m_path = QFileInfo(path).absoluteFilePath();
-    m_ownedCanonical = QFileInfo(m_path).canonicalFilePath();
-    m_ownedBytes = bytes;
+    m_owned.remember(m_path,bytes);
     m_savedState = m_stateId;
     return {};
 }
 
 QString StudioSession::outputConflict() const {
-    const QFileInfo info(m_path);
-    if (!ownsOutput() || m_ownedCanonical.isEmpty() || !info.isFile() || info.isSymLink() || info.isJunction()
-        || info.canonicalFilePath() != m_ownedCanonical) return QStringLiteral("目标不属于当前窗口、已消失或路径已更换，请另存新文件。");
-    QFile file(m_path);
-    if (!file.open(QIODevice::ReadOnly) || file.size()!=m_ownedBytes.size() || file.read(m_ownedBytes.size()+1)!=m_ownedBytes
-        || file.error()!=QFile::NoError) return QStringLiteral("目标内容已改变或不能复核，请另存新文件。");
-    return {};
-}
-
-namespace {
-QString publishBackup(const QString& directory, const QByteArray& bytes, QString* backupPath) {
-    if (backupPath) backupPath->clear();
-    if (directory.isEmpty() || !QDir(directory).exists()) return QStringLiteral("未找到备份目录。");
-    const auto name = QStringLiteral("pt-backup-%1.pcb").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
-    const auto path = QDir(directory).absoluteFilePath(name);
-    if (const auto reason=writeNewFile(path,QStringLiteral("pcb"),bytes); !reason.isEmpty()) return reason;
-    QFile check(path);
-    if (!check.open(QIODevice::ReadOnly) || check.read(bytes.size()+1)!=bytes || check.error()!=QFile::NoError)
-        return QStringLiteral("备份回读不符，操作已中止。");
-    if (backupPath) *backupPath=path;
-    return {};
-}
+    return m_owned.conflict(m_path);
 }
 
 QString StudioSession::backupTo(const QString& directory, QString* backupPath) const {
-    return publishBackup(directory,m_document.encode(),backupPath);
+    return OwnedBoardFile::backup(directory,m_document.encode(),backupPath);
 }
 
 QString StudioSession::saveOwned(quint64 expectedRevision, const QString& expectedPath, QString* backupPath) {
     if (backupPath) backupPath->clear();
     if (expectedRevision!=revision() || expectedPath!=m_path || !dirty()) return QStringLiteral("项目或保存目标已改变，未更新文件。");
-    if (const auto reason=outputConflict(); !reason.isEmpty()) return reason;
-    QLockFile lock(m_ownedCanonical + QStringLiteral(".pt-renew.lock"));
-    lock.setStaleLockTime(0);
-    if (!lock.tryLock(0)) return QStringLiteral("无法独占保存目标，请改用另存。");
     const auto bytes=m_document.encode();
     if (!StudioDocument::decode(bytes)) return QStringLiteral("待保存数据重读失败。");
-    QSaveFile file(m_ownedCanonical);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.flush()) return file.errorString();
-    if (const auto error=publishBackup(QFileInfo(m_ownedCanonical).absolutePath(),m_ownedBytes,backupPath); !error.isEmpty()) return error;
-    if (const auto conflict=outputConflict(); !conflict.isEmpty()) return conflict;
-    if (!file.commit()) return file.errorString();
-    m_ownedBytes=bytes;
+    if (const auto reason=m_owned.update(m_path,bytes,backupPath); !reason.isEmpty()) return reason;
     m_savedState=m_stateId;
     return {};
 }
