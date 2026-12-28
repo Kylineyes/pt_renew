@@ -202,6 +202,24 @@ private slots:
         QCOMPARE(s.document()->tracks.at(5).start,s.document()->vias.first().center);
         QCOMPARE(s.document()->tracks.at(5).end,QPointF(1200,500));
         QVERIFY(s.undo() && !s.dirty() && s.document()->vias.isEmpty());
+        const QByteArray pre=original+"FT\n-500 -500 +01200 -500 012 1\nFV\r\n1200  -500 050 20\r\n";
+        const QByteArray tail="ENDPCB\n\x1a";
+        s.reset(pt::LegacyPcbReader::parse(pre+tail).document);
+        const pt::BoardAutomation resume(s,net);
+        QVERIFY(!resume.route({1},50,12).preview());
+        const auto bottom=resume.route({6},50,12);
+        QVERIFY2(bottom.preview(),qPrintable(bottom.report()));
+        QCOMPARE(bottom.preview()->sourceBytes,pre+"FT\r\n1200 -500 1200 500 12 6\r\n"+tail);
+        QVERIFY(bottom.apply(s,net));
+        QCOMPARE(s.document()->vias.size(),1);
+        QVERIFY(s.undo() && !s.dirty() && s.redo());
+        QVERIFY(!pt::BoardAutomation(s,net).route({6},50,12).preview());
+        for (const auto& invalid : {QByteArray("FV\n0 300 50 20\n"),QByteArray("FV\n1200 -500 50 20\n"),
+                                    QByteArray("FV\n0 300 50 5\n")}) {
+            s.reset(pt::LegacyPcbReader::parse(pre+invalid+tail).document);
+            QVERIFY(!pt::BoardAutomation(s,net).route({6},50,12).preview());
+            QVERIFY(!s.dirty());
+        }
     }
     void automaticRouting() {
         pt::StudioDocument board;

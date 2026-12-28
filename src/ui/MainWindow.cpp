@@ -1275,9 +1275,10 @@ void MainWindow::updateEditingActions() {
     const bool automation=records && doc->components.size()>=2 && doc->components.size()<=64
         && doc->primitiveCount()<=2048 && m_canvas->layerVisible(11) && m_netlistBrowser->activeFor(doc.get())
         && std::all_of(doc->pads.cbegin(),doc->pads.cend(),[this](const Pad& p) { return m_canvas->layerVisible(p.layer); });
-    m_actions.value("netlist.autoplace")->setEnabled(automation);
+    m_actions.value("netlist.autoplace")->setEnabled(automation && (doc->vias.isEmpty() || m_canvas->layerVisible(13)));
     if (generation!=m_editActionsGeneration) return;
-    m_actions.value("netlist.route")->setEnabled(automation && trackPlacementUserEntryAvailable());
+    m_actions.value("netlist.route")->setEnabled(automation && trackPlacementUserEntryAvailable()
+        && (doc->vias.isEmpty() || m_canvas->layerVisible(13)));
     if (generation!=m_editActionsGeneration) return;
     m_actions.value("place.component")->setEnabled(framed);
     if (generation!=m_editActionsGeneration) return;
