@@ -671,18 +671,18 @@ BoardWriteResult LegacyPcbWriter::prepareFields(const BoardDocument& original,co
 
 BoardWriteResult LegacyPcbWriter::prepareProperties(const BoardEditSession& session,quint64 revision) {
     if (session.original() && session.document() && session.revision()==revision && session.document()->workingRevision==revision
-        && session.m_position) {
+        && session.m_history.position()) {
         const auto prepare=[&](Fields kind) { return prepareFields(*session.original(),*session.document(),kind); };
-        if (session.m_silkEdits==session.m_position) return prepare(Fields::Silk);
-        if (session.m_viaEdits==session.m_position) return prepare(Fields::Via);
-        if (session.m_padEdits==session.m_position) return prepare(Fields::Pad);
-        if (session.m_widthEdits==session.m_position) return prepare(Fields::Width);
+        if (session.m_silkEdits==session.m_history.position()) return prepare(Fields::Silk);
+        if (session.m_viaEdits==session.m_history.position()) return prepare(Fields::Via);
+        if (session.m_padEdits==session.m_history.position()) return prepare(Fields::Pad);
+        if (session.m_widthEdits==session.m_history.position()) return prepare(Fields::Width);
     }
     return {{},{},{},QStringLiteral("没有有效的属性编辑修订。")};
 }
 
 BoardWriteResult LegacyPcbWriter::saveSilkCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
-    if (!session.hasSilkEdits() || session.m_silkEdits!=session.m_position || session.revision()!=revision
+    if (!session.hasSilkEdits() || session.m_silkEdits!=session.m_history.position() || session.revision()!=revision
         || !session.document() || session.document()->workingRevision!=revision || !session.original())
         return {{},{},{},QStringLiteral("没有有效的丝印编辑修订。")};
     return publish(path,*session.original(),prepareFields(*session.original(),*session.document(),Fields::Silk));
@@ -703,7 +703,7 @@ BoardWriteResult LegacyPcbWriter::prepareRecords(const BoardEditSession& session
     const auto& bytes=session.m_recordBytes;
     const auto base=LegacyPcbReader::parseWithLayout(original.sourceBytes,original.filePath);
     const auto result=LegacyPcbReader::parseWithLayout(bytes,original.filePath);
-    const auto* last=std::get_if<BoardEditSession::RecordEdit>(&session.m_history.at(session.m_position-1));
+    const auto* last=std::get_if<BoardEditSession::RecordEdit>(&session.m_history.at(session.m_history.position()-1));
     if (!last || !matchesOriginal(original,base) || base.document->sha256!=original.sha256
         || original.byteSize!=original.sourceBytes.size() || current.filePath!=original.filePath
         || current.sha256!=original.sha256 || current.sourceBytes!=original.sourceBytes || current.byteSize!=original.byteSize
@@ -713,21 +713,21 @@ BoardWriteResult LegacyPcbWriter::prepareRecords(const BoardEditSession& session
 }
 
 BoardWriteResult LegacyPcbWriter::saveViaCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
-    if (!session.hasViaEdits() || session.m_viaEdits!=session.m_position || session.revision()!=revision
+    if (!session.hasViaEdits() || session.m_viaEdits!=session.m_history.position() || session.revision()!=revision
         || !session.document() || session.document()->workingRevision!=revision || !session.original())
         return {{},{},{},QStringLiteral("没有有效的过孔编辑修订。")};
     return publish(path,*session.original(),prepareFields(*session.original(),*session.document(),Fields::Via));
 }
 
 BoardWriteResult LegacyPcbWriter::saveWidthCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
-    if (!session.hasWidthEdits() || session.m_widthEdits!=session.m_position || session.revision()!=revision
+    if (!session.hasWidthEdits() || session.m_widthEdits!=session.m_history.position() || session.revision()!=revision
         || !session.document() || session.document()->workingRevision!=revision || !session.original())
         return {{},{},{},QStringLiteral("没有有效的线宽编辑修订。")};
     return publish(path,*session.original(),prepareFields(*session.original(),*session.document(),Fields::Width));
 }
 
 BoardWriteResult LegacyPcbWriter::savePadCopy(const QString& path,const BoardEditSession& session,quint64 revision) {
-    if (!session.hasPadEdits() || session.m_padEdits!=session.m_position || session.revision()!=revision
+    if (!session.hasPadEdits() || session.m_padEdits!=session.m_history.position() || session.revision()!=revision
         || !session.document() || session.document()->workingRevision!=revision || !session.original())
         return {{},{},{},QStringLiteral("没有有效的自由焊盘编辑修订。")};
     return publish(path,*session.original(),prepareFields(*session.original(),*session.document(),Fields::Pad));

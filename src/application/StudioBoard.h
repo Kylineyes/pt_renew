@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 #include <QRectF>
+#include "application/EditHistory.h"
 #include "domain/BoardDocument.h"
 #include "io/OwnedBoardFile.h"
 #include <optional>
@@ -162,11 +163,11 @@ public:
     const QString& path() const { return m_path; }
     quint64 revision() const { return m_revision; }
     bool dirty() const;
-    void markSaved() { m_savedState = m_stateId; }
+    void markSaved() { m_history.markSaved(); }
     bool setPartLocked(int number, bool locked);
     bool partLocked(int number) const { return m_locked.contains(number); }
-    bool canUndo() const { return m_position > 0 && respectsLocks(m_history.at(m_position-1).before); }
-    bool canRedo() const { return m_position < m_history.size() && respectsLocks(m_history.at(m_position).after); }
+    bool canUndo() const { return m_history.canUndo() && respectsLocks(m_history.previous().before); }
+    bool canRedo() const { return m_history.canRedo() && respectsLocks(m_history.next().after); }
     bool setOutline(QList<QPoint> points, QString* error = nullptr);
     bool resizeBoard(int width, int height, QString* error = nullptr);
     bool addTrack(QPoint start, QPoint end, int width, int layer, QString* error = nullptr);
@@ -206,7 +207,6 @@ private:
     using DeletedObjects = QList<std::shared_ptr<const StudioObject>>;
     struct Change {
         StudioDocument before, after;
-        quint64 beforeState = 0, afterState = 0;
         std::optional<StudioObject> placement;
         DeletedObjects deletedBefore, deletedAfter;
     };
@@ -218,10 +218,8 @@ private:
     bool respectsLocks(const StudioDocument& candidate) const;
     QMap<int, StudioPart> m_locked;
     StudioDocument m_document;
-    QList<Change> m_history;
-    qsizetype m_position = 0;
+    EditHistory<QList<Change>> m_history;
     quint64 m_revision = 0, m_nextId = 1;
-    quint64 m_nextState = 1, m_stateId = 0, m_savedState = 0;
     OwnedBoardFile m_owned;
     QString m_path;
 };

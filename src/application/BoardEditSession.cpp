@@ -52,12 +52,12 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_original = std::move(original);
     m_simpleSource.reset();
     // 深历史的容量不跨板保留；clear 只销毁操作，不释放存储。
-    std::vector<HistoryEntry>().swap(m_history);
+    m_history.reset();
     m_recordBytes.clear();
     m_recordEdits=0;
     m_deletedTracks=0;
     std::vector<size_t>().swap(m_placementIndices);
-    m_position = 0; m_savedPosition = 0; ++m_revision;
+    ++m_revision;
     m_componentMoves = 0;
     m_silkEdits=0;
     m_viaEdits=0;
@@ -83,7 +83,7 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
 }
 
 bool BoardEditSession::viaEditable(PrimitiveId id,quint64 revision) const {
-    if (!m_current || revision!=m_revision || m_viaEdits!=m_position || !m_identitiesValid
+    if (!m_current || revision!=m_revision || m_viaEdits!=m_history.position() || !m_identitiesValid
         || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
         || m_original->sourceBytes.size()>2*1024*1024 || m_current->embeddedNetlist || m_current->primitiveCount()>512
         || id.kind!=PrimitiveKind::Via || id.index<0 || id.index>=m_current->vias.size()) return false;
@@ -102,7 +102,7 @@ bool BoardEditSession::changeFreeVia(PrimitiveId id,quint64 revision,QPoint cent
 }
 
 bool BoardEditSession::widthEditable(PrimitiveId id,quint64 revision) const {
-    if (!m_current || revision!=m_revision || m_widthEdits!=m_position || !m_identitiesValid
+    if (!m_current || revision!=m_revision || m_widthEdits!=m_history.position() || !m_identitiesValid
         || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
         || m_original->sourceBytes.size()>2*1024*1024 || m_current->embeddedNetlist || m_current->primitiveCount()>512
         || id.kind!=PrimitiveKind::Track || id.index<0 || id.index>=m_current->tracks.size()) return false;
@@ -120,7 +120,7 @@ bool BoardEditSession::changeTrackWidth(PrimitiveId id,quint64 revision,int widt
 }
 
 bool BoardEditSession::padEditable(PrimitiveId id,quint64 revision) const {
-    if (!m_current || revision!=m_revision || m_padEdits!=m_position || !m_identitiesValid
+    if (!m_current || revision!=m_revision || m_padEdits!=m_history.position() || !m_identitiesValid
         || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
         || m_original->sourceBytes.size()>2*1024*1024 || m_current->embeddedNetlist || m_current->primitiveCount()>512
         || id.kind!=PrimitiveKind::Pad || id.index<0 || id.index>=m_current->pads.size()) return false;
@@ -143,7 +143,7 @@ bool BoardEditSession::changeFreePad(PrimitiveId id,quint64 revision,QPoint cent
 }
 
 bool BoardEditSession::silkEditable(PrimitiveId id,quint64 revision) const {
-    if (!m_current || revision!=m_revision || m_silkEdits!=m_position || !m_identitiesValid
+    if (!m_current || revision!=m_revision || m_silkEdits!=m_history.position() || !m_identitiesValid
         || !m_original->sourceContext.isEmpty() || m_original->workingRevision || m_original->sourceBytes.isEmpty()
         || m_original->sourceBytes.size()>2*1024*1024 || id.index<0) return false;
     if (id.kind==PrimitiveKind::Fill && id.index<m_current->fills.size()) {
@@ -225,8 +225,8 @@ bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
 }
 
 bool BoardEditSession::componentNetworkMatches(const Netlist* active, bool forRedo) const {
-    if (forRedo ? !canRedo() : !m_position) return true;
-    const auto& entry = m_history.at(forRedo ? m_position : m_position-1);
+    if (forRedo ? !canRedo() : !m_history.position()) return true;
+    const auto& entry = m_history.at(forRedo ? m_history.position() : m_history.position()-1);
     if (const auto* patch=std::get_if<RecordEdit>(&entry))
         return patch->networkDigest.isEmpty() || (active && !active->embedded && active->sha256==patch->networkDigest);
     if (!forRedo && !hasComponentEdits()) return true;
@@ -485,8 +485,8 @@ QList<Track> BoardEditSession::recentDeletedTracks(qsizetype count) const {
     if (count<1 || count>5000 || count>m_deletedTracks) return result;
     // 反向扫描当前历史前缀，先前恢复过的记录须从各自对应的删除批次中跳过。
     qsizetype skip=0;
-    for (auto i=m_position; i>0 && result.size()<count; --i) {
-        const auto& entry=m_history[i-1];
+    for (auto i=m_history.position(); i>0 && result.size()<count; --i) {
+        const auto& entry=m_history.at(i-1);
         if (const auto* single=std::get_if<Operation>(&entry)) {
             if (!single->before || single->after) continue;
             if (skip) --skip;
@@ -529,7 +529,7 @@ bool BoardEditSession::restoreTracks(quint64 revision,qsizetype count,QString* e
 }
 
 std::optional<Track> BoardEditSession::lastPlacedTrack() const {
-    const auto end=std::lower_bound(m_placementIndices.cbegin(),m_placementIndices.cend(),m_position);
+    const auto end=std::lower_bound(m_placementIndices.cbegin(),m_placementIndices.cend(),m_history.position());
     if (end==m_placementIndices.cbegin()) return {};
     const auto& entry=m_history.at(*(end-1));
     if (const auto* single=std::get_if<Operation>(&entry)) return single->after;
@@ -589,13 +589,11 @@ bool BoardEditSession::addPolyline(const QList<QPointF>& points, int layer, quin
 bool BoardEditSession::record(HistoryEntry operation, QString* error) {
     // 先验证并应用，再截断重做分支；失败不能丢失历史或保存点。
     if (!apply(operation, HistoryAction::Commit, error)) return false;
-    if (m_savedPosition && *m_savedPosition > m_position) m_savedPosition.reset();
-    m_history.resize(m_position);
-    while (!m_placementIndices.empty() && m_placementIndices.back()>=m_position) m_placementIndices.pop_back();
+    while (!m_placementIndices.empty() && m_placementIndices.back()>=m_history.position()) m_placementIndices.pop_back();
     const auto* single=std::get_if<Operation>(&operation);
     const auto* batch=std::get_if<BlockAddition>(&operation);
-    if ((single && !single->before && single->after) || (batch && batch->repeated)) m_placementIndices.push_back(m_position);
-    m_history.push_back(std::move(operation)); ++m_position;
+    if ((single && !single->before && single->after) || (batch && batch->repeated)) m_placementIndices.push_back(m_history.position());
+    m_history.commit(std::move(operation));
     return true;
 }
 
@@ -759,7 +757,7 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     }
     const auto* component = std::get_if<ComponentMove>(&entry);
     if (const auto* via=std::get_if<ViaEdit>(&entry)) {
-        if (m_viaEdits!=m_position || via->index<0 || via->index>=m_current->vias.size()) return false;
+        if (m_viaEdits!=m_history.position() || via->index<0 || via->index>=m_current->vias.size()) return false;
         const auto& expected=forward ? via->before : via->after;
         const auto& actual=m_current->vias.at(via->index);
         if (actual.source.line!=expected.source.line || actual.source.component!=expected.source.component
@@ -776,7 +774,7 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     }
     if (m_viaEdits) return false;
     if (const auto* width=std::get_if<WidthEdit>(&entry)) {
-        if (m_widthEdits!=m_position || width->index<0 || width->index>=m_current->tracks.size()) return false;
+        if (m_widthEdits!=m_history.position() || width->index<0 || width->index>=m_current->tracks.size()) return false;
         auto after=width->before;
         after.width=width->width;
         if (!sameTrack(m_current->tracks.at(width->index),forward ? width->before : after)) return false;
@@ -794,7 +792,7 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
         return false;
     }
     if (const auto* pad=std::get_if<PadEdit>(&entry)) {
-        if (m_padEdits!=m_position || pad->index<0 || pad->index>=m_current->pads.size()) return false;
+        if (m_padEdits!=m_history.position() || pad->index<0 || pad->index>=m_current->pads.size()) return false;
         const auto& expected=forward ? pad->before : pad->after;
         const auto& actual=m_current->pads[pad->index];
         if (actual.source.line!=expected.source.line || actual.center!=expected.center || actual.width!=expected.width
@@ -815,7 +813,7 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
     const auto* arc=std::get_if<ArcEdit>(&entry);
     const auto* fill=std::get_if<FillEdit>(&entry);
     if (silk || arc || fill) {
-        if (m_silkEdits!=m_position) return false;
+        if (m_silkEdits!=m_history.position()) return false;
         auto next=std::make_shared<BoardDocument>(*m_current);
         const auto replay=[&](auto& items,const auto& step) {
             if (step.index<0 || step.index>=items.size() || !sameSilk(items.at(step.index),forward ? step.before : step.after)) return false;
@@ -934,12 +932,10 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
 }
 
 bool BoardEditSession::undo() {
-    if (!canUndo() || !apply(m_history[m_position - 1], HistoryAction::Undo)) return false;
-    --m_position; return true;
+    return m_history.undo([&](const HistoryEntry& step) { return apply(step,HistoryAction::Undo); });
 }
 bool BoardEditSession::redo() {
-    if (!canRedo() || !apply(m_history[m_position], HistoryAction::Redo)) return false;
-    ++m_position; return true;
+    return m_history.redo([&](const HistoryEntry& step) { return apply(step,HistoryAction::Redo); });
 }
 
 }

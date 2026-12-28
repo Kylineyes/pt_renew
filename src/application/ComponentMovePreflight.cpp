@@ -143,9 +143,9 @@ QString ComponentMovePreflight::editingRestriction(const BoardEditSession& sessi
         return QStringLiteral("直接编辑限 2 MiB、焊盘和走线合计不超过 512。");
     if (!network || network->sourceBytes.size() > 1024*1024 || !frozenNetwork(*network,*current))
         return QStringLiteral("需要冻结外部 NET（最多 1 MiB）。若含元件声明，必须完整匹配位号、封装和备注，不得有非空附加字段。");
-    if (session.m_componentMoves != session.m_position)
+    if (session.m_componentMoves != session.m_history.position())
         return QStringLiteral("请先另存并重开走线修改，不能与元件编辑混用。");
-    for (size_t i = 0; i < session.m_position; ++i) {
+    for (size_t i = 0; i < session.m_history.position(); ++i) {
         const auto* step = std::get_if<BoardEditSession::ComponentMove>(&session.m_history.at(i));
         if (!step || step->networkDigest.isEmpty() || step->networkDigest != network->sha256)
             return QStringLiteral("历史中有未预检的变换或外部 NET 已改变。");
@@ -196,7 +196,7 @@ ComponentMovePreflight ComponentMovePreflight::check(const BoardEditSession& ses
     Preview state(session.original(), session.document(), network, componentLine);
     if (session.document() && session.m_componentMoves) {
         // 每笔受检事务都要求前缀已经通过；插入普通操作后，只有撤销回该前缀才可继续。
-        const auto& last = session.m_history.at(session.m_position - 1);
+        const auto& last = session.m_history.at(session.m_history.position() - 1);
         const auto* move = std::get_if<BoardEditSession::ComponentMove>(&last);
         if (!move || !network || move->checkedNetwork.lock() != network) {
             ComponentMovePreflight rejected;

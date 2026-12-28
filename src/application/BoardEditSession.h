@@ -1,5 +1,6 @@
 #pragma once
 
+#include "application/EditHistory.h"
 #include "domain/BoardDocument.h"
 #include <variant>
 #include <vector>
@@ -21,10 +22,10 @@ public:
     const std::shared_ptr<const BoardDocument>& original() const { return m_original; }
     const std::shared_ptr<const BoardDocument>& document() const { return m_current; }
     quint64 revision() const { return m_revision; }
-    bool dirty() const { return !m_savedPosition || m_position != *m_savedPosition; }
-    void markSaved() { m_savedPosition = m_position; }
-    bool canUndo() const { return m_position > 0; }
-    bool canRedo() const { return m_position < m_history.size(); }
+    bool dirty() const { return m_history.dirty(); }
+    void markSaved() { m_history.markSaved(); }
+    bool canUndo() const { return m_history.canUndo(); }
+    bool canRedo() const { return m_history.canRedo(); }
     bool editable(PrimitiveId id, quint64 revision) const;
     bool hasComponentEdits() const { return m_componentMoves != 0; }
     bool hasRecordEdits() const { return m_recordEdits!=0; }
@@ -176,11 +177,9 @@ private:
     QList<int> m_componentTurns;
     size_t m_componentMoves = 0;
     std::shared_ptr<const BoardDocument> m_original, m_current;
-    std::vector<HistoryEntry> m_history;
+    EditHistory<std::vector<HistoryEntry>> m_history;
     qsizetype m_deletedTracks=0;
     std::vector<size_t> m_placementIndices;
-    size_t m_position = 0;
-    std::optional<size_t> m_savedPosition = 0;
     quint64 m_revision = 0;
     quint64 m_nextTrackSequence = 1;
     bool m_identitiesValid = false;
