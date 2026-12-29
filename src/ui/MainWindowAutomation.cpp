@@ -162,18 +162,23 @@ void MainWindow::boardAutomationDialog(bool routing) {
     const auto singleLoop=[&] { return reviewingLoop() && cleanup->currentData(Qt::UserRole+1).toBool(); };
     const auto inspecting=[&] { return singleLoop() || selectingVia() || (cleaning() && cleanup->currentData().toInt()==int(FinishPass::Stubs)); };
     auto* choices=new QComboBox(&dialog);
-    choices->setMaximumWidth(275);
     auto* choiceLabel=new QLabel(&dialog);
     form->addRow(choiceLabel,choices);
     auto* keepLine=new QComboBox(&dialog);
     keepLine->setObjectName("boardLoopKeep");
     keepLine->setMaximumWidth(275);
     keepLine->setPlaceholderText(QStringLiteral("请先选择回路"));
-    keepLine->setToolTip(QStringLiteral("从默认待删线中指定一段，保留它所在的两接入点之间的整条路径。仅本次去环有效。"));
+    keepLine->setToolTip(QStringLiteral("指定一段走线，保留它所在的两接入点之间的整条路径。仅本次去环有效。"));
     form->addRow(QStringLiteral("必须保留"),keepLine);
+    auto* loopPath=new QComboBox(&dialog);
+    loopPath->setObjectName("boardLoopPath");
+    loopPath->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    loopPath->setSizePolicy(QSizePolicy::MinimumExpanding,QSizePolicy::Fixed);
+    loopPath->setToolTip(QStringLiteral("每项移除两个相邻接入点之间的一条路径。换方案后须重新预览；列表不表示已通过间距检查。"));
+    form->addRow(QStringLiteral("断环方案"),loopPath);
     auto* loopLines=new QComboBox(&dialog);
     loopLines->setObjectName("boardLoopLines");
-    loopLines->setMaximumWidth(275);
+    loopLines->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     loopLines->setPlaceholderText(QStringLiteral("请先计算预览"));
     loopLines->setToolTip(QStringLiteral("只定位，不改变本次整批删除范围。"));
     form->addRow(QStringLiteral("待删线"),loopLines);
@@ -185,10 +190,25 @@ void MainWindow::boardAutomationDialog(bool routing) {
         const auto i=choices->currentIndex();
         return singleLoop() && i>=0 && i<loops.size() ? &loops.at(i) : nullptr;
     };
+    QList<BoardLoopLine> keepItems;
     const auto selectedKeep=[&]() -> const BoardLoopLine* {
-        const auto* group=selectedLoop();
         const auto i=keepLine->currentIndex()-1;
-        return group && i>=0 && i<group->lines.size() ? &group->lines.at(i) : nullptr;
+        return selectedLoop() && i>=0 && i<keepItems.size() ? &keepItems.at(i) : nullptr;
+    };
+    const auto comparingPaths=[&] { return selectedLoop() && selectedLoop()->alternatives.size()>1; };
+    const auto pathAllowed=[&](const BoardLoopPath& path) {
+        const auto* kept=selectedKeep();
+        return !kept || !path.lines.contains(*kept);
+    };
+    const auto selectedPath=[&]() -> const BoardLoopPath* {
+        const auto* group=selectedLoop();
+        if (!group) return nullptr;
+        if (!comparingPaths()) return group;
+        if (loopPath->currentIndex()<0) return nullptr;
+        const auto cut=loopPath->currentData().toLongLong();
+        if (group->cut==cut && pathAllowed(*group)) return group;
+        for (const auto& path : group->alternatives) if (path.cut==cut && pathAllowed(path)) return &path;
+        return nullptr;
     };
     const auto selectedStub=[&]() -> const RouteStub* {
         const auto i=choices->currentIndex();
@@ -199,7 +219,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         return selectingVia() && i>=0 && i<vias.size() ? &vias.at(i) : nullptr;
     };
     const auto mayPrune=[&] {
-        if (singleLoop()) return selectedLoop() && (keepLine->currentIndex()==0 || selectedKeep());
+        if (singleLoop()) return selectedPath() && (keepLine->currentIndex()==0 || selectedKeep());
         if (selectingVia()) return selectedVia()!=nullptr;
         const auto* branch=selectedStub();
         return branch && !branch->readOnly();
@@ -280,6 +300,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         scope->setEnabled(!running);
         choices->setEnabled(!running && choices->count()>0);
         keepLine->setEnabled(!running && selectedLoop());
+        loopPath->setEnabled(!running && comparingPaths());
         loopLines->setEnabled(!running && !plan.loopLines().isEmpty());
         isolate->setEnabled(!running && selectedLayer(false)!=0);
         compute->setEnabled(!running && (choices->count()==0 || mayPrune()));
@@ -288,7 +309,21 @@ void MainWindow::boardAutomationDialog(bool routing) {
     const auto highlightLoop=[&] {
         const auto* group=selectedLoop();
         if (group && !plan.preview()) {
-            if (const auto* kept=selectedKeep()) {
+            if (comparingPaths()) {
+                const auto* path=selectedPath();
+                if (!path) { report->setPlainText(QStringLiteral("请选择一个断环方案。")); return; }
+                QList<QLineF> segments;
+                QStringList rows;
+                for (const auto& item : path->lines) {
+                    segments.append(item.segment);
+                    rows.append(QString::number(item.line));
+                }
+                view->setHighlightedSegments(path->lines.first().layer,segments);
+                const auto* kept=selectedKeep();
+                const auto note=kept ? QStringLiteral("保留第 %1 行及所在路径。\n").arg(kept->line) : QString();
+                report->setPlainText(note+path->description()+QStringLiteral("。\n原板亮线为本方案拟移除的第 %1 行。须预览并通过全板检查。")
+                    .arg(rows.join(QStringLiteral("、"))));
+            } else if (const auto* kept=selectedKeep()) {
                 view->setHighlightedPath(kept->layer,QPolygonF{kept->segment.p1(),kept->segment.p2()},true);
                 report->setPlainText(QStringLiteral("原板亮线为必须保留的第 %1 行。\n重算后将保留该段所在路径，改在同一回路的其他位置断环。请重新核对待删线。")
                     .arg(kept->line));
@@ -346,17 +381,39 @@ void MainWindow::boardAutomationDialog(bool routing) {
         busy(watcher.isRunning());
         showOriginal(keepView);
     };
+    const auto resetPaths=[&](bool preserve) {
+        const QSignalBlocker blocked(loopPath);
+        const auto previous=preserve ? loopPath->currentData() : QVariant();
+        loopPath->clear();
+        form->setRowVisible(loopPath,comparingPaths());
+        if (!comparingPaths()) return;
+        const auto* group=selectedLoop();
+        const auto addPath=[&](const BoardLoopPath& path) {
+            loopPath->addItem(path.description(),qlonglong(path.cut));
+            QStringList details;
+            for (const auto& line : path.lines) details.append(line.description());
+            loopPath->setItemData(loopPath->count()-1,details.join('\n'),Qt::ToolTipRole);
+        };
+        if (pathAllowed(*group)) addPath(*group);
+        for (const auto& path : group->alternatives) if (pathAllowed(path)) addPath(path);
+        loopPath->setCurrentIndex(qMax(0,loopPath->findData(previous)));
+    };
     const auto resetKeep=[&] {
         const QSignalBlocker blocked(keepLine);
         keepLine->clear();
+        keepItems.clear();
         if (const auto* group=selectedLoop()) {
-            keepLine->addItem(QStringLiteral("不指定（按默认方案）"));
-            for (const auto& item : group->lines) {
+            keepItems=group->lines;
+            if (comparingPaths()) for (const auto& path : group->alternatives) keepItems.append(path.lines);
+            keepLine->addItem(comparingPaths() ? QStringLiteral("不指定") : QStringLiteral("不指定（按默认方案）"));
+            for (const auto& item : std::as_const(keepItems)) {
                 keepLine->addItem(QStringLiteral("第 %1 行 · %2 mil").arg(item.line).arg(item.segment.length(),0,'f',1));
-                keepLine->setItemData(keepLine->count()-1,QStringLiteral("默认方案：")+item.description(),Qt::ToolTipRole);
+                keepLine->setItemData(keepLine->count()-1,QStringLiteral("保留第 %1 行及所在路径：第 %2 层 (%3, %4) → (%5, %6)")
+                    .arg(item.line).arg(item.layer).arg(item.segment.x1()).arg(item.segment.y1()).arg(item.segment.x2()).arg(item.segment.y2()),Qt::ToolTipRole);
             }
             keepLine->setCurrentIndex(0);
         }
+        resetPaths(false);
     };
     const auto reset=[&] {
         const QSignalBlocker blocked(choices);
@@ -369,6 +426,9 @@ void MainWindow::boardAutomationDialog(bool routing) {
             : selectingVia() ? "boardRouteVias" : "boardRouteStubs");
         const auto kind=singleLoop() ? QStringLiteral("回路") : selectingPair() ? QStringLiteral("孔对")
             : selectingVia() ? QStringLiteral("过孔") : QStringLiteral("支路");
+        choices->setMaximumWidth(singleLoop() ? QWIDGETSIZE_MAX : 275);
+        choices->setSizePolicy(singleLoop() ? QSizePolicy::MinimumExpanding : QSizePolicy::Preferred,QSizePolicy::Fixed);
+        choices->setSizeAdjustPolicy(singleLoop() ? QComboBox::AdjustToContents : QComboBox::AdjustToContentsOnFirstShow);
         choices->setPlaceholderText(QStringLiteral("请先查找")+kind);
         choiceLabel->setText(singleLoop() ? QStringLiteral("回路（默认）") : selectingVia() ? kind : QStringLiteral("悬空端"));
         form->setRowVisible(keepLine,singleLoop());
@@ -416,7 +476,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
     connect(strategy,&QPushButton::clicked,&dialog,[&] {
         if (!editRoutingRules(&dialog,rules,cleaning())) return;
         if (!current()) { dialog.reject(); return; }
-        if (selectedKeep()) {
+        if (selectedKeep() || comparingPaths()) {
             invalidate(true);
             return;
         }
@@ -431,7 +491,11 @@ void MainWindow::boardAutomationDialog(bool routing) {
     });
     connect(replace,&QCheckBox::toggled,&dialog,reset);
     connect(cleanup,&QComboBox::currentIndexChanged,&dialog,reset);
-    connect(keepLine,&QComboBox::currentIndexChanged,&dialog,[&] { invalidate(true); });
+    connect(keepLine,&QComboBox::currentIndexChanged,&dialog,[&] {
+        resetPaths(true);
+        invalidate(true);
+    });
+    connect(loopPath,&QComboBox::currentIndexChanged,&dialog,[&] { invalidate(true); });
     connect(choices,&QComboBox::currentIndexChanged,&dialog,[&] {
         resetKeep();
         invalidate();
@@ -453,6 +517,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         if (!selectedLoop() || !mayPrune()) return {};
         auto group=*selectedLoop();
         if (const auto* kept=selectedKeep()) group.keepLine=kept->line;
+        if (comparingPaths() && selectedPath()->cut!=group.cut) group.alternativeCut=selectedPath()->cut;
         return group;
     };
     const auto loopReviewReady=[&] {
@@ -461,8 +526,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         if (!singleLoop()) return true;
         const auto selection=loopSelection();
         const auto& reviewed=plan.reviewedLoop();
-        return selection && reviewed && selection->cut==reviewed->cut && selection->lines==reviewed->lines
-            && selection->keepLine==reviewed->keepLine;
+        return selection && reviewed && *selection==*reviewed;
     };
     connect(loopLines,&QComboBox::currentIndexChanged,&dialog,[&] {
         if (!loopReviewReady()) return;

@@ -82,9 +82,12 @@ struct ViaPair {
     qsizetype startVia, endVia;
     int targetLayer;
 };
-struct RouteLoop {
+struct RouteLoopPath {
     qsizetype cut;
     QList<qsizetype> rows;
+};
+struct RouteLoop : RouteLoopPath {
+    QList<RouteLoopPath> alternatives;
 };
 struct RoutePrunePlan {
     QString error;
@@ -106,7 +109,7 @@ RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizety
 enum class RoutePruneMode { Loops, Stubs, SingleStub, SingleLoop };
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode,
                                  std::optional<RouteStubEnd> tip = {}, std::optional<qsizetype> loopCut = {},
-                                 std::optional<qsizetype> keepRow = {});
+                                 std::optional<qsizetype> keepRow = {}, std::optional<qsizetype> alternativeCut = {});
 RouterResult previewNetRemoval(StudioSession session, const Netlist& nets, qsizetype net);
 RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
 RouterResult routeStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);

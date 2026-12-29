@@ -695,6 +695,34 @@ private slots:
         const auto normal=pt::pruneSimpleRoutes(s,net,0,mode,{},6);
         QVERIFY2(normal.preview,qPrintable(normal.error));
         QCOMPARE(normal.rows,QList<qsizetype>({5,6,7}));
+        const auto scan=pt::pruneSimpleRoutes(s,net,0,mode);
+        QCOMPARE(scan.loops.size(),1);
+        const auto& paths=scan.loops.first().alternatives;
+        QCOMPARE(paths.size(),2);
+        QCOMPARE(paths.first().cut,0);
+        QCOMPARE(paths.first().rows,QList<qsizetype>({0,1}));
+        QCOMPARE(paths.last().cut,3);
+        QCOMPARE(paths.last().rows,QList<qsizetype>({2,3}));
+        for (auto invalid : {-1,1,2,4,5,6,7,8}) {
+            const auto bad=pt::pruneSimpleRoutes(s,net,0,mode,{},6,5,invalid);
+            QVERIFY(!bad.error.isEmpty() && !bad.preview && bad.rows.isEmpty());
+        }
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,{},{},{},3).error.isEmpty());
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Loops,{},{},{},3).preview);
+        for (const auto& path : paths) {
+            const auto chosen=pt::pruneSimpleRoutes(s,net,0,mode,{},6,{},path.cut);
+            QVERIFY2(chosen.preview,qPrintable(chosen.error));
+            QCOMPARE(chosen.rows,path.rows);
+            QCOMPARE(chosen.loopBreaks,QSet<qsizetype>{path.cut});
+            const auto kept=pt::pruneSimpleRoutes(s,net,0,mode,{},6,7,path.cut);
+            QVERIFY2(kept.preview,qPrintable(kept.error));
+            QCOMPARE(kept.preview->sourceBytes,chosen.preview->sourceBytes);
+        }
+        const auto protectThird=pt::pruneSimpleRoutes(s,net,0,mode,{},6,2,0);
+        QVERIFY(protectThird.preview);
+        QCOMPARE(protectThird.rows,paths.first().rows);
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,{},6,2,3).preview);
+        QCOMPARE(pt::pruneSimpleRoutes(s,net,0,mode,{},6,2).rows,normal.rows);
         for (auto row : normal.rows) {
             const auto kept=pt::pruneSimpleRoutes(s,net,0,mode,{},6,row);
             QVERIFY2(kept.preview,qPrintable(kept.error));
@@ -702,6 +730,38 @@ private slots:
             QCOMPARE(kept.loopBreaks,QSet<qsizetype>{0});
             QCOMPARE(kept.removedMil,500.0);
         }
+    }
+    void compareFourLoopPaths() {
+        pt::StudioSession s;
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"},{"R3-1"},{"R4-1"}}});
+        for (const auto p : {QPoint(500,500),QPoint(500,1500),QPoint(1200,800),QPoint(1200,1200)})
+            QVERIFY(s.addPart(p));
+        QVERIFY(s.addTrack({500,500},{500,800},12,1));
+        QVERIFY(s.addTrack({500,1200},{500,800},12,1));
+        QVERIFY(s.addTrack({500,1200},{500,1500},12,1));
+        QVERIFY(s.addTrack({500,800},{1200,800},12,1));
+        QVERIFY(s.addTrack({500,1200},{1200,1200},12,1));
+        QVERIFY(s.addTrack({500,500},{100,500},12,1));
+        QVERIFY(s.addTrack({100,500},{100,1500},12,1));
+        QVERIFY(s.addTrack({100,1500},{500,1500},12,1));
+        constexpr auto mode=pt::RoutePruneMode::SingleLoop;
+        const auto scan=pt::pruneSimpleRoutes(s,net,0,mode);
+        QVERIFY2(scan.loops.size()==1,qPrintable(scan.error));
+        const auto& group=scan.loops.first();
+        QCOMPARE(group.rows,QList<qsizetype>({5,6,7}));
+        QCOMPARE(group.alternatives.size(),3);
+        QCOMPARE(group.alternatives.at(0).cut,1);
+        QCOMPARE(group.alternatives.at(1).cut,2);
+        QCOMPARE(group.alternatives.at(2).cut,0);
+        for (const auto& path : group.alternatives) {
+            QCOMPARE(path.rows,QList<qsizetype>{path.cut});
+            const auto plan=pt::pruneSimpleRoutes(s,net,0,mode,{},group.cut,7,path.cut);
+            QVERIFY2(plan.preview,qPrintable(plan.error));
+            QCOMPARE(plan.rows,path.rows);
+            QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,{},group.cut,path.cut,path.cut).preview);
+        }
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,{},group.cut,3,1).preview);
     }
     void rejectSharedLoops() {
         constexpr auto mode=pt::RoutePruneMode::SingleLoop;

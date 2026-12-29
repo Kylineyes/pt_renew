@@ -256,10 +256,8 @@ QString RouteStub::description() const {
 namespace {
 struct Edge { qsizetype row; Node a,b; double length; bool remove = false; };
 
-struct LoopOptions { RouteLoop primary, alternate; };
-
 // 非树边与树中唯一通路组成一个环。共享节点的环不提供逐环选择。
-static std::vector<LoopOptions> independentLoops(const std::vector<Edge>& edges,const Topology& graph) {
+static QList<RouteLoop> independentLoops(const std::vector<Edge>& edges,const Topology& graph) {
     std::map<Node,std::vector<const Edge*>> tree;
     for (const auto& edge : edges) if (!edge.remove) {
         tree[edge.a].push_back(&edge);
@@ -292,7 +290,7 @@ static std::vector<LoopOptions> independentLoops(const std::vector<Edge>& edges,
     std::map<qsizetype,qsizetype> rank;
     qsizetype index=0;
     for (const auto& edge : edges) rank.emplace(edge.row,index++);
-    std::vector<LoopOptions> choices;
+    QList<RouteLoop> choices;
     for (const auto& cycle : cycles) {
         if (std::any_of(cycle.nodes.cbegin(),cycle.nodes.cend(),[&](const Node& n){ return uses.at(n)>1; })) continue;
         QList<qsizetype> anchors;
@@ -301,33 +299,38 @@ static std::vector<LoopOptions> independentLoops(const std::vector<Edge>& edges,
             if (graph.pins.count(n) || graph.degree.at(n)>2) anchors.append(i);
         }
         if (anchors.size()<2) continue;
-        RouteLoop primary{cycle.cut,{cycle.cut}};
+        RouteLoop loop{{cycle.cut,{cycle.cut}},{}};
         for (qsizetype i=0;i<cycle.path.size();++i)
-            if (i<anchors.first() || i>=anchors.last()) primary.rows.append(cycle.path.at(i));
-        std::sort(primary.rows.begin(),primary.rows.end());
+            if (i<anchors.first() || i>=anchors.last()) loop.rows.append(cycle.path.at(i));
+        std::sort(loop.rows.begin(),loop.rows.end());
 
-        // 保留其中一段就必须保留两接入点间整条路径，否则剪叶会再次删掉它。
-        // 剩余路径中按原生成树次序最后加入的边成为新断点，剪叶止于相邻接入点。
-        const auto begin=cycle.path.cbegin();
-        const auto cut=std::max_element(begin+anchors.first(),begin+anchors.last(),
-            [&](qsizetype a,qsizetype b){ return rank.at(a)<rank.at(b); });
-        const auto right=std::upper_bound(anchors.cbegin(),anchors.cend(),cut-begin);
-        const auto left=*(right-1);
-        RouteLoop alternate{*cut,cycle.path.mid(left,*right-left)};
-        std::sort(alternate.rows.begin(),alternate.rows.end());
-        choices.push_back({std::move(primary),std::move(alternate)});
+        // 在相邻接入点间断开任意一段，剪叶后都删掉同一条路径。每条路径只列一次。
+        for (qsizetype i=1;i<anchors.size();++i) {
+            const auto left=anchors.at(i-1),right=anchors.at(i);
+            auto rows=cycle.path.mid(left,right-left);
+            const auto cut=*std::max_element(rows.cbegin(),rows.cend(),
+                [&](qsizetype a,qsizetype b){ return rank.at(a)<rank.at(b); });
+            std::sort(rows.begin(),rows.end());
+            loop.alternatives.append(RouteLoopPath{cut,std::move(rows)});
+        }
+        // 保留默认路径时，首选仍是其余边中按生成树次序最后加入的那一条。
+        std::sort(loop.alternatives.begin(),loop.alternatives.end(),[&](const auto& a,const auto& b){
+            return rank.at(a.cut)>rank.at(b.cut);
+        });
+        choices.append(std::move(loop));
     }
-    std::sort(choices.begin(),choices.end(),[](const auto& a,const auto& b){ return a.primary.cut<b.primary.cut; });
+    std::sort(choices.begin(),choices.end(),[](const auto& a,const auto& b){ return a.cut<b.cut; });
     return choices;
 }
 }
 
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode,
-                                 std::optional<RouteStubEnd> tip, std::optional<qsizetype> loopCut, std::optional<qsizetype> keepRow) {
+                                 std::optional<RouteStubEnd> tip, std::optional<qsizetype> loopCut,
+                                 std::optional<qsizetype> keepRow, std::optional<qsizetype> alternativeCut) {
     const auto fail = [](const QString& reason) { RoutePrunePlan result; result.error = reason; return result; };
     const bool single=mode==RoutePruneMode::SingleStub;
     const bool oneLoop=mode==RoutePruneMode::SingleLoop;
-    if (keepRow && (!oneLoop || !loopCut)) return fail(QStringLiteral("请先选择一个独立回路，再指定保留线。"));
+    if ((keepRow || alternativeCut) && (!oneLoop || !loopCut)) return fail(QStringLiteral("请先选择一个独立回路，再指定保留线或断环方案。"));
     if (loopCut && !oneLoop) return fail(QStringLiteral("只能在逐个去环时选择断环段。"));
     if (tip && (!single || !signalLayer(tip->layer) || tip->width<=0)) return fail(QStringLiteral("请指定单支路、有效的信号层和线宽。"));
     const auto board = session.snapshot();
@@ -434,17 +437,32 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
         const auto loops=independentLoops(edges,graph);
         if (loops.empty()) return fail(QStringLiteral("未找到可单独整理的独立回路。共用节点或只有一个接入点时不拆线。"));
         if (!loopCut) {
-            for (const auto& item : loops) result.loops.append(item.primary);
+            result.loops=loops;
             return result;
         }
-        const auto choice=std::find_if(loops.cbegin(),loops.cend(),[&](const auto& item){ return item.primary.cut==*loopCut; });
+        const auto choice=std::find_if(loops.cbegin(),loops.cend(),[&](const auto& item){ return item.cut==*loopCut; });
         if (choice==loops.cend()) return fail(QStringLiteral("所选回路已失效，请重新查找。"));
-        if (keepRow && !choice->primary.rows.contains(*keepRow))
-            return fail(QStringLiteral("保留线必须是所选回路默认方案的待删线。"));
-        result.loops.append(choice->primary);
-        const auto& removal=keepRow ? choice->alternate : choice->primary;
-        result.loopBreaks.insert(removal.cut);
-        result.rows=removal.rows;
+        const RouteLoopPath* kept=nullptr;
+        if (keepRow) {
+            if (choice->rows.contains(*keepRow)) kept=&*choice;
+            else if (choice->alternatives.size()>1) {
+                for (const auto& path : choice->alternatives) if (path.rows.contains(*keepRow)) kept=&path;
+            }
+            if (!kept) return fail(QStringLiteral("保留线不属于所选回路的可保护路径。"));
+        }
+        const RouteLoopPath* removal=&*choice;
+        if (alternativeCut) {
+            const auto& paths=choice->alternatives;
+            const auto found=std::find_if(paths.cbegin(),paths.cend(),[&](const auto& path){ return path.cut==*alternativeCut; });
+            if (found==paths.cend()) return fail(QStringLiteral("该断环方案不属于所选回路，请重新查找。"));
+            removal=&*found;
+        } else if (kept==removal) {
+            removal=&choice->alternatives.first();
+        }
+        if (kept==removal) return fail(QStringLiteral("该方案会移除必须保留的路径，请改选断环方案。"));
+        result.loops.append(*choice);
+        result.loopBreaks.insert(removal->cut);
+        result.rows=removal->rows;
         for (const auto& edge : edges) if (std::binary_search(result.rows.cbegin(),result.rows.cend(),edge.row)) {
             result.removedMil+=edge.length;
             --graph.degree[edge.a]; --graph.degree[edge.b];

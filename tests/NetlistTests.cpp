@@ -31,6 +31,7 @@
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
+#include <QStyleOptionComboBox>
 #include <QTimer>
 #include <QTemporaryDir>
 #include <QThreadPool>
@@ -365,8 +366,10 @@ private slots:
             QCOMPARE(groups->currentIndex(),-1);
             QVERIFY(!compute->isEnabled() && !apply->isEnabled() && !lines->count());
             auto* keep=dlg->findChild<QComboBox*>("boardLoopKeep");
+            auto* paths=dlg->findChild<QComboBox*>("boardLoopPath");
             QVERIFY(keep && keep->isVisible() && !keep->isEnabled());
             groups->setCurrentIndex(0);
+            QVERIFY(paths && !paths->isVisible() && !paths->count());
             QVERIFY(keep->isEnabled() && keep->currentIndex()==0 && keep->count()==4);
             compute->click();
             QVERIFY(QTest::qWaitFor([&] { return scope->isEnabled(); }));
@@ -471,6 +474,103 @@ private slots:
             QCOMPARE(window.editSession().revision(),revision);
             QCOMPARE(main->document()->sourceBytes,bytes);
         }
+    }
+    void compareLoopPaths() {
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0},{3,{1200,1000},0}};
+        auto bytes=board.encode();
+        const QByteArray first="FT\n500 500 500 1000 12 1\n";
+        const QByteArray second="FT\n500 1000 500 1200 12 1\nFT\n500 1200 500 1500 12 1\n";
+        bytes.insert(bytes.indexOf("ENDPCB"),first+second+"FT\n500 1000 1200 1000 12 1\n"
+            "FT\n500 500 100 500 12 1\nFT\n100 500 100 1500 12 1\nFT\n100 1500 500 1500 12 1\n"
+            "FT\n800 500 800 1500 12 6\nFT\n800 1500 1500 1000 12 6\n");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile pcbFile(dir.filePath("paths.pcb")),netFile(dir.filePath("paths.net"));
+        QVERIFY(pcbFile.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        QCOMPARE(pcbFile.write(bytes),bytes.size()); pcbFile.close();
+        QVERIFY(netFile.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        netFile.write("(\nA\nR1-1\nR2-1\nR3-1\n)\n(\nB\nR1-2\nR2-2\nR3-2\n)\n"); netFile.close();
+        pt::MainWindow window;
+        auto* action=window.findChild<QAction*>("netlist.route");
+        auto* browser=window.findChild<pt::NetlistBrowser*>();
+        QVERIFY(action && browser && window.inspectFile(pcbFile.fileName()) && browser->loadFile(netFile.fileName()));
+        QCOMPARE(action->isEnabled(),pt::trackPlacementUserEntryAvailable());
+        if (!action->isEnabled()) return;
+        bool seen=false;
+        QTimer::singleShot(0,&window,[&] {
+            auto* dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close=qScopeGuard([&] { dlg->reject(); });
+            auto* scope=dlg->findChild<QComboBox*>("boardRouteScope");
+            auto* clean=dlg->findChild<QComboBox*>("boardRouteCleanup");
+            auto* compute=dlg->findChild<QPushButton*>("automationPreview");
+            auto* apply=dlg->findChild<QPushButton*>("automationApply");
+            auto* compare=dlg->findChild<QCheckBox*>("boardStubCompare");
+            auto* view=dlg->findChild<pt::BoardCanvas*>();
+            QVERIFY(scope && clean && compute && apply && compare && view);
+            scope->setCurrentIndex(1);
+            clean->setCurrentText(QStringLiteral("逐个清除独立回路"));
+            auto* groups=dlg->findChild<QComboBox*>("boardIndependentLoops");
+            auto* keep=dlg->findChild<QComboBox*>("boardLoopKeep");
+            auto* paths=dlg->findChild<QComboBox*>("boardLoopPath");
+            auto* lines=dlg->findChild<QComboBox*>("boardLoopLines");
+            QVERIFY(groups && keep && paths && lines && !paths->isVisible());
+            const auto calc=[&] {
+                compute->click();
+                return QTest::qWaitFor([&] { return scope->isEnabled(); });
+            };
+            QVERIFY(calc() && groups->count()==1 && !paths->isVisible());
+            groups->setCurrentIndex(0);
+            QVERIFY(paths->isVisible() && paths->isEnabled() && paths->count()==3 && paths->currentIndex()==0);
+            QVERIFY(paths->itemText(0).contains("1800.0 mil") && paths->itemText(1).contains("移除 1 段")
+                    && paths->itemText(2).contains("移除 2 段"));
+            const auto fits=[](QComboBox* box) {
+                QStyleOptionComboBox opt;
+                opt.initFrom(box);
+                const auto area=box->style()->subControlRect(QStyle::CC_ComboBox,&opt,QStyle::SC_ComboBoxEditField,box);
+                for (int i=0;i<box->count();++i)
+                    if (box->fontMetrics().horizontalAdvance(box->itemText(i))>area.width()) return false;
+                return true;
+            };
+            QVERIFY(QTest::qWaitFor([&] { return fits(groups) && fits(paths); }));
+            paths->setCurrentIndex(1);
+            QVERIFY(calc() && lines->count()==2 && compare->isChecked());
+            compare->click();
+            QVERIFY(apply->isEnabled());
+            QCOMPARE(view->document()->sourceBytes,QByteArray(bytes).replace(first,""));
+            paths->setCurrentIndex(2);
+            QVERIFY(!apply->isEnabled() && !compare->isChecked() && !lines->count());
+            QCOMPARE(view->document()->sourceBytes,bytes);
+            const auto choice=paths->currentText();
+            keep->setCurrentIndex(1);
+            QCOMPARE(paths->count(),2);
+            QCOMPARE(paths->currentText(),choice);
+            QVERIFY(calc() && lines->count()==3 && compare->isChecked());
+            lines->setCurrentIndex(2);
+            QCOMPARE(paths->currentText(),choice);
+            compare->click();
+            QVERIFY(apply->isEnabled());
+            QCOMPARE(view->document()->sourceBytes,QByteArray(bytes).replace(second,""));
+            keep->setCurrentIndex(0);
+            QVERIFY(!apply->isEnabled() && paths->count()==3 && paths->currentText()==choice);
+            QCOMPARE(keep->count(),7);
+            keep->setCurrentIndex(6);
+            QVERIFY(paths->count()==2 && paths->findText(choice)==-1 && paths->currentIndex()==0);
+            paths->setCurrentIndex(1);
+            QVERIFY(calc() && lines->count()==2 && compare->isChecked());
+            compare->click();
+            QCOMPARE(view->document()->sourceBytes,QByteArray(bytes).replace(first,""));
+            keep->setCurrentIndex(0);
+            paths->setCurrentIndex(0);
+            keep->setCurrentIndex(2);
+            QVERIFY(paths->count()==2 && paths->currentIndex()==0 && paths->currentText().contains("移除 1 段"));
+            scope->setCurrentIndex(2);
+            QVERIFY(!paths->count() && !paths->isVisible() && !keep->count() && !apply->isEnabled());
+            seen=true;
+        });
+        action->trigger();
+        QVERIFY(seen && !window.editSession().canUndo());
     }
     void isolateStubPreview() {
         pt::StudioDocument board;

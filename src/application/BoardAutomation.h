@@ -20,13 +20,20 @@ struct BoardLoopLine {
     QString description() const;
     bool operator==(const BoardLoopLine& other) const;
 };
-struct BoardLoopChoice {
+struct BoardLoopPath {
     qsizetype cut=-1;
     QList<BoardLoopLine> lines;
+    QString description() const;
+    bool operator==(const BoardLoopPath& other) const { return cut==other.cut && lines==other.lines; }
+};
+struct BoardLoopChoice : BoardLoopPath {
     quint64 revision=0;
     QString boardDigest, networkDigest;
-    std::optional<qsizetype> keepLine;
-    QString description() const;
+    QList<BoardLoopPath> alternatives;
+    std::optional<qsizetype> keepLine, alternativeCut;
+    const BoardLoopPath* protectedPath() const;
+    const BoardLoopPath* selectedPath() const;
+    bool operator==(const BoardLoopChoice& other) const;
 };
 struct BoardViaEnd {
     qsizetype index=-1, line=0;
