@@ -18,6 +18,14 @@ struct BoardLoopLine {
     int layer, width;
     bool breaksLoop;
     QString description() const;
+    bool operator==(const BoardLoopLine& other) const;
+};
+struct BoardLoopChoice {
+    qsizetype cut=-1;
+    QList<BoardLoopLine> lines;
+    quint64 revision=0;
+    QString boardDigest, networkDigest;
+    QString description() const;
 };
 struct BoardViaEnd {
     qsizetype index=-1, line=0;
@@ -49,6 +57,8 @@ public:
     BoardAutomation reroute(const QList<int>& layers,int grid,int width,qsizetype net,const BoardRoutingRules& rules={}) const;
     BoardAutomation cleanup(qsizetype net,FinishPass pass,const SpacingRules& spacing={},
                             std::optional<RouteStubEnd> stubTip={},std::optional<BoardViaChoice> via={}) const;
+    BoardAutomation reviewLoop(qsizetype net,const SpacingRules& spacing={},std::optional<BoardLoopChoice> choice={}) const;
+    const QList<BoardLoopChoice>& loopChoices() const { return m_loopChoices; }
     const QList<BoardLoopLine>& loopLines() const { return m_loopLines; }
     const QList<BoardViaChoice>& viaChoices() const { return m_vias; }
     const QList<RouteStub>& stubChoices() const { return m_stubs; }
@@ -63,6 +73,10 @@ private:
     QList<RouteStub> m_stubs,m_protectedStubs;
     QList<BoardViaChoice> m_vias;
     QList<BoardLoopLine> m_loopLines;
+    QList<BoardLoopChoice> m_loopChoices;
+    BoardAutomation cleanupPlan(qsizetype net,FinishPass pass,const SpacingRules& spacing,
+                                std::optional<RouteStubEnd> stubTip,const std::optional<BoardViaChoice>& via,
+                                bool singleLoop,const std::optional<BoardLoopChoice>& loop) const;
     BoardAutomation verifyPlacement(const BoardDocument& candidate,const QList<int>& rotation,int* separated=nullptr) const;
     QString project(struct BoardBorder& frame,class StudioSession& studio) const;
     std::shared_ptr<const BoardDocument> m_opening,m_base,m_preview;

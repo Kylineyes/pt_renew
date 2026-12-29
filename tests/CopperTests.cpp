@@ -202,6 +202,7 @@ private slots:
         const auto board = s.snapshot();
         const auto clean = pt::checkDesign(*board,&net);
         QVERIFY2(!clean.violations && !clean.unresolved,qPrintable(clean.text()));
+        QVERIFY(clean.text().contains(QStringLiteral("工作修订 %1 · 原输入 SHA-256：%2").arg(board->workingRevision).arg(board->sha256)));
         auto broken = *board;
         broken.tracks.removeLast();
         QVERIFY(pt::checkDesign(broken,&net).text().contains(QStringLiteral("网络分离")));
@@ -612,6 +613,96 @@ private slots:
         QVERIFY(s.addTrack({300,1010},{700,1010},12,4));
         const auto offCenter=pt::pruneSimpleRoutes(s,net,0,mode);
         QVERIFY(offCenter.stubs.isEmpty() && offCenter.protectedStubs.isEmpty() && offCenter.error.contains("非端点"));
+    }
+
+    void selectIndependentLoop() {
+        constexpr auto mode=pt::RoutePruneMode::SingleLoop;
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500})); QVERIFY(s.addPart({500,1500}));
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        QVERIFY(s.addTrack({500,500},{500,900},12,1));
+        QVERIFY(s.addTrack({500,900},{500,1100},12,1));
+        QVERIFY(s.addTrack({500,1100},{500,1500},12,1));
+        QVERIFY(s.addTrack({500,500},{100,500},12,1));
+        QVERIFY(s.addTrack({200,1100},{200,1500},12,1));
+        QVERIFY(s.addTrack({200,1500},{500,1500},12,1));
+        QVERIFY(s.addTrack({100,900},{500,900},12,1));
+        QVERIFY(s.addTrack({100,900},{100,500},12,1));
+        QVERIFY(s.addTrack({500,1100},{200,1100},12,1));
+        const auto orig=s.document().encode();
+        const auto list=pt::pruneSimpleRoutes(s,net,0,mode);
+        QVERIFY2(list.error.isEmpty(),qPrintable(list.error));
+        QVERIFY(!list.preview && list.rows.isEmpty());
+        QCOMPARE(list.loops.size(),2);
+        QCOMPARE(list.loops.first().cut,4);
+        QCOMPARE(list.loops.first().rows,QList<qsizetype>({4,5,8}));
+        QCOMPARE(list.loops.last().cut,7);
+        QCOMPARE(list.loops.last().rows,QList<qsizetype>({3,6,7}));
+        const auto one=pt::pruneSimpleRoutes(s,net,0,mode,{},4);
+        QVERIFY2(one.preview,qPrintable(one.error));
+        QCOMPARE(one.rows,list.loops.first().rows);
+        QCOMPARE(one.removedMil,1000.0);
+        QCOMPARE(one.loopBreaks,QSet<qsizetype>{4});
+        const auto all=pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Loops);
+        QCOMPARE(all.removedMil,2200.0);
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Loops,{},4).preview);
+        for (int bad : {-1,0,3,5,8,9}) {
+            const auto denied=pt::pruneSimpleRoutes(s,net,0,mode,{},bad);
+            QVERIFY(!denied.preview && denied.rows.isEmpty() && !denied.error.isEmpty());
+        }
+        QVERIFY(s.editBlock(one.rows,s.revision(),pt::BlockAction::Remove,{},1));
+        const auto next=pt::pruneSimpleRoutes(s,net,0,mode);
+        QCOMPARE(next.loops.size(),1);
+        const auto two=pt::pruneSimpleRoutes(s,net,0,mode,{},next.loops.first().cut);
+        QVERIFY(two.preview && all.preview);
+        QCOMPARE(two.preview->sourceBytes,all.preview->sourceBytes);
+        QVERIFY(s.undo());
+        QCOMPARE(s.document().encode(),orig);
+        QVERIFY(s.addTrack({500,900},{350,900},12,1));
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode).error.isEmpty());
+    }
+    void rejectSharedLoops() {
+        constexpr auto mode=pt::RoutePruneMode::SingleLoop;
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        for (bool shareEdge : {false,true}) {
+            pt::StudioSession s;
+            QVERIFY(s.addPart({500,500})); QVERIFY(s.addPart({500,1500}));
+            QVERIFY(s.addTrack({500,500},{500,1000},12,1));
+            QVERIFY(s.addTrack({500,1000},{500,1500},12,1));
+            QVERIFY(s.addTrack({500,500},{200,500},12,1));
+            QVERIFY(s.addTrack({200,500},{200,1000},12,1));
+            QVERIFY(s.addTrack({200,1000},{500,1000},12,1));
+            const int y=shareEdge ? 500 : 1000;
+            QVERIFY(s.addTrack({500,y},{650,y},12,1));
+            QVERIFY(s.addTrack({650,y},{650,1500},12,1));
+            QVERIFY(s.addTrack({650,1500},{500,1500},12,1));
+            const auto all=pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Loops);
+            QVERIFY2(all.preview && all.loopBreaks.size()==2,qPrintable(all.error));
+            const auto scan=pt::pruneSimpleRoutes(s,net,0,mode);
+            QVERIFY(!scan.preview && scan.loops.isEmpty() && scan.error.contains("独立"));
+            for (auto row : all.loopBreaks) QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,{},row).preview);
+        }
+    }
+
+    void rejectSingleAccessLoop() {
+        pt::StudioSession s;
+        QVERIFY(s.addPart({500,500})); QVERIFY(s.addPart({500,1500}));
+        pt::Netlist net;
+        net.nets.append({"A",{{"R1-1"},{"R2-1"}}});
+        QVERIFY(s.addTrack({500,500},{500,1500},12,1));
+        QVERIFY(s.addTrack({500,500},{200,500},12,1));
+        QVERIFY(s.addTrack({200,500},{200,200},12,1));
+        QVERIFY(s.addTrack({200,200},{500,200},12,1));
+        QVERIFY(s.addTrack({500,200},{500,500},12,1));
+        const auto all=pt::pruneSimpleRoutes(s,net,0,pt::RoutePruneMode::Loops);
+        QVERIFY2(all.preview && all.loopBreaks.size()==1,qPrintable(all.error));
+        QCOMPARE(all.rows,QList<qsizetype>({1,2,3,4}));
+        constexpr auto mode=pt::RoutePruneMode::SingleLoop;
+        const auto scan=pt::pruneSimpleRoutes(s,net,0,mode);
+        QVERIFY(!scan.preview && scan.loops.isEmpty() && scan.error.contains("接入点"));
+        QVERIFY(!pt::pruneSimpleRoutes(s,net,0,mode,{},*all.loopBreaks.cbegin()).preview);
     }
 
     void pruneEndpointLoop() {

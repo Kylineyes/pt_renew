@@ -19,9 +19,12 @@ QString DrcReport::status() const {
     if (unresolved) return QStringLiteral("检查不完整，不能判定");
     return QStringLiteral("已检查规则内未发现违规");
 }
-QString DrcReport::text() const {
+QString DrcReport::text(std::optional<quint64> candidateBaseRevision) const {
+    const auto source = candidateBaseRevision
+        ? QStringLiteral("基于工作修订 %1 · 候选板 SHA-256：%2").arg(*candidateBaseRevision).arg(boardDigest)
+        : QStringLiteral("工作修订 %1 · 原输入 SHA-256：%2").arg(workingRevision).arg(boardDigest);
     QStringList rows{status(),QStringLiteral("违规 %1 项 · 未判定 %2 项 · 明细 %3 项 · 几何比较 %4 次")
-        .arg(violations).arg(unresolved).arg(findings.size()).arg(compared),scope};
+        .arg(violations).arg(unresolved).arg(findings.size()).arg(compared),source,scope};
     for (const auto& item : findings) rows << (item.unresolved ? QStringLiteral("[待核] ") : QStringLiteral("[违规] "))
         + item.category + QStringLiteral("：") + item.detail;
     if (findings.size() < violations + unresolved) rows << QStringLiteral("明细只保留前 500 项，计数未截断。");
@@ -121,8 +124,10 @@ QString componentBorderRestriction(const BoardDocument& board) {
 
 DrcReport checkDesign(const BoardDocument& board, const Netlist* net, const DrcRules& rules, const CopperAnalysisLimits& limits) {
     DrcReport result;
-    result.scope = QStringLiteral("工作修订 %1 · 原输入 SHA-256：%2\nNET：%3\n线宽 %4 · 孔径 %5 · 单边孔环 %6 · 板边 %7 · 孔壁 %8 mil\n")
-        .arg(board.workingRevision).arg(board.sha256,net ? net->sha256 : QStringLiteral("未加载"))
+    result.workingRevision = board.workingRevision;
+    result.boardDigest = board.sha256;
+    result.scope = QStringLiteral("NET：%1\n线宽 %2 · 孔径 %3 · 单边孔环 %4 · 板边 %5 · 孔壁 %6 mil\n")
+        .arg(net ? net->sha256 : QStringLiteral("未加载"))
         .arg(rules.width).arg(rules.drill).arg(rules.annulus).arg(rules.edge).arg(rules.wall);
     const auto labels = SpacingRules::labels();
     for (int i = 0; i < 6; ++i) result.scope += labels.at(i) + QString::number(rules.clearance.gaps[i]) + ' ';

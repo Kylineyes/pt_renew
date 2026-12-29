@@ -253,10 +253,69 @@ QString RouteStub::description() const {
     return text;
 }
 
+namespace {
+struct Edge { qsizetype row; Node a,b; double length; bool remove = false; };
+
+// 非树边与树中唯一通路组成一个环。共享节点的环不提供逐环选择。
+static QList<RouteLoop> independentLoops(const std::vector<Edge>& edges,const Topology& graph) {
+    std::map<Node,std::vector<const Edge*>> tree;
+    for (const auto& edge : edges) if (!edge.remove) {
+        tree[edge.a].push_back(&edge);
+        tree[edge.b].push_back(&edge);
+    }
+    struct Cycle { qsizetype cut; QList<Node> nodes; QList<qsizetype> path; };
+    std::vector<Cycle> cycles;
+    std::map<Node,int> uses;
+    for (const auto& cut : edges) if (cut.remove) {
+        std::map<Node,const Edge*> parent{{cut.a,nullptr}};
+        std::vector<Node> stack{cut.a};
+        while (!stack.empty() && !parent.count(cut.b)) {
+            const auto u=stack.back(); stack.pop_back();
+            for (const auto* edge : tree.at(u)) {
+                const auto v=edge->a==u ? edge->b : edge->a;
+                if (parent.emplace(v,edge).second) stack.push_back(v);
+            }
+        }
+        Cycle cycle{cut.row,{cut.b},{}};
+        ++uses[cut.b];
+        for (auto u=cut.b;u!=cut.a;) {
+            const auto* edge=parent.at(u);
+            cycle.path.append(edge->row);
+            u=edge->a==u ? edge->b : edge->a;
+            cycle.nodes.append(u);
+            ++uses[u];
+        }
+        cycles.push_back(std::move(cycle));
+    }
+    QList<RouteLoop> choices;
+    for (const auto& cycle : cycles) {
+        if (std::any_of(cycle.nodes.cbegin(),cycle.nodes.cend(),[&](const Node& n){ return uses.at(n)>1; })) continue;
+        // 断开后只裁去两端至首个引脚或分叉的叶段；不能让环外线路变成悬空支路。
+        qsizetype first=-1,last=-1;
+        for (qsizetype i=0;i<cycle.nodes.size();++i) {
+            const auto& n=cycle.nodes.at(i);
+            if (!graph.pins.count(n) && graph.degree.at(n)==2) continue;
+            if (first<0) first=i;
+            last=i;
+        }
+        if (first==last) continue;
+        RouteLoop choice{cycle.cut,{cycle.cut}};
+        for (qsizetype i=0;i<cycle.path.size();++i)
+            if (i<first || i>=last) choice.rows.append(cycle.path.at(i));
+        std::sort(choice.rows.begin(),choice.rows.end());
+        choices.append(choice);
+    }
+    std::sort(choices.begin(),choices.end(),[](const auto& a,const auto& b){ return a.cut<b.cut; });
+    return choices;
+}
+}
+
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode,
-                                 std::optional<RouteStubEnd> tip) {
+                                 std::optional<RouteStubEnd> tip, std::optional<qsizetype> loopCut) {
     const auto fail = [](const QString& reason) { RoutePrunePlan result; result.error = reason; return result; };
     const bool single=mode==RoutePruneMode::SingleStub;
+    const bool oneLoop=mode==RoutePruneMode::SingleLoop;
+    if (loopCut && !oneLoop) return fail(QStringLiteral("只能在逐个去环时选择断环段。"));
     if (tip && (!single || !signalLayer(tip->layer) || tip->width<=0)) return fail(QStringLiteral("请指定单支路、有效的信号层和线宽。"));
     const auto board = session.snapshot();
     if (!board || net < 0 || net >= nets.nets.size()) return fail(QStringLiteral("请选择有效的网络。"));
@@ -275,7 +334,6 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
     }
     const auto& doc = session.document();
     const auto first = doc.perimeter().size();
-    struct Edge { qsizetype row; Node a,b; double length; bool remove = false; };
     std::vector<Edge> edges;
     int layer = 0, width = 0;
     Topology graph;
@@ -311,7 +369,7 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
         const auto mask=graph.layers[via];
         if (!(mask & (mask-1))) return fail(QStringLiteral("目标网含未按中心端点实际换层的过孔，不能逐支剪除。"));
     }
-    if (mode == RoutePruneMode::Loops && !graph.anchored()) return fail(QStringLiteral("请先检查悬空支路。"));
+    if ((oneLoop || mode==RoutePruneMode::Loops) && !graph.anchored()) return fail(QStringLiteral("请先检查悬空支路。"));
     // 中途搭接不属于端点图；即使去环后引脚仍通，也不能据此拆除搭接段。
     for (const auto& edge : edges) {
         const auto& t = doc.tracks.at(edge.row);
@@ -349,6 +407,7 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
     for (auto& edge : edges) {
         const auto a = graph.root(edge.a), b = graph.root(edge.b);
         if (a != b) graph.parents.emplace(a,b);
+        else if (oneLoop) edge.remove=true;
         else if (mode == RoutePruneMode::Loops) drop(edge);
     }
     const auto root = graph.root(*graph.pins.begin());
@@ -358,7 +417,24 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
         if (graph.root(edge.a) != root) return fail(QStringLiteral("存在仅通过线段中部接入的线路，不清理。"));
     const auto leaf = [&](const Node& p) { return !graph.pins.count(p) && graph.degree.at(p) == 1; };
     RoutePrunePlan result;
-    if (mode==RoutePruneMode::SingleStub) {
+    if (oneLoop) {
+        const auto loops=independentLoops(edges,graph);
+        if (loops.isEmpty()) return fail(QStringLiteral("未找到可单独整理的独立回路。共用节点或只有一个接入点时不拆线。"));
+        if (!loopCut) {
+            result.loops=loops;
+            return result;
+        }
+        const auto choice=std::find_if(loops.cbegin(),loops.cend(),[&](const RouteLoop& item){ return item.cut==*loopCut; });
+        if (choice==loops.cend()) return fail(QStringLiteral("所选回路已失效，请重新查找。"));
+        result.loopBreaks.insert(choice->cut);
+        result.rows=choice->rows;
+        for (const auto& edge : edges) if (std::binary_search(result.rows.cbegin(),result.rows.cend(),edge.row)) {
+            result.removedMil+=edge.length;
+            --graph.degree[edge.a]; --graph.degree[edge.b];
+        }
+        for (const auto& [node,degree] : graph.degree)
+            if (degree==1 && !graph.pins.count(node)) return fail(QStringLiteral("所选回路会留下新的悬空线，未拆线。"));
+    } else if (mode==RoutePruneMode::SingleStub) {
         // 选定一支时只看原图的度数，不把本次剪除产生的新叶端继续纳入。
         std::map<Node,std::vector<const Edge*>> adjacent;
         for (const auto& edge : edges) {

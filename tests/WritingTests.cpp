@@ -383,6 +383,82 @@ private slots:
         QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("final.pcb"),s,s.revision(),net.get()).bytes,finalBytes);
         QCOMPARE(s.original()->sourceBytes,input);
     }
+    void reviewIndependentBoardLoops() {
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0}};
+        const auto base=board.encode();
+        const auto parts=base.mid(base.indexOf("COMP"),base.indexOf("ENDPCB")-base.indexOf("COMP"));
+        const QByteArray frame="PCB FILE 4\nFT\n-100 -100 2900 -100 8 11\nFT\n2900 -100 2900 1900 8 11\n"
+            "FT\n2900 1900 -100 1900 8 11\nFT\n-100 1900 -100 -100 8 11\n";
+        const QByteArray other="FT\n+0800  500 800 1500 012 6\nFT\n100 1700 300 1700 8 7\n";
+        const QByteArray trunk="FT\n500 500 500 900 12 1\nFT\n500 900 500 1100 12 1\nFT\n500 1100 500 1500 12 1\n";
+        const QByteArray a="FT\n500 500 100 500 12 1\n",b=" FT \r\n+0100\t0900 100 500 012 +01\r\n",c="FT\n100 900 500 900 12 1\n";
+        const QByteArray u="FT\n500 1100 200 1100 12 1\n",v="FT\n200 1100 200 1500 12 1\n",w="FT\n200 1500 500 1500 12 1\n";
+        const QByteArray tail="ENDPCB\n\x1a",silk="FS\r\n1000 1700 80 0 6 7\r\nFT\r\n";
+        const auto prefix=frame+other+trunk;
+        const auto input=prefix+a+v+parts+w+c+b+u+tail;
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(input).document);
+        QVERIFY(s.addArtwork(s.revision(),pt::BoardText{{1000,1700},80,0,6,7,false,"FT"}));
+        s.markSaved();
+        const auto scan=pt::BoardAutomation(s,net).reviewLoop(0);
+        QVERIFY2(scan.loopChoices().size()==2 && !scan.preview(),qPrintable(scan.report()));
+        QVERIFY(scan.loopLines().isEmpty() && !scan.apply(s,net));
+        const auto first=scan.loopChoices().first(),second=scan.loopChoices().last();
+        QCOMPARE(first.lines.size(),3);
+        QCOMPARE(first.lines.first().segment,QLineF(200,1100,200,1500));
+        QVERIFY(first.lines.first().breaksLoop && first.description().contains("1000.0 mil"));
+        QVERIFY(second.description().contains("1200.0 mil"));
+        const auto alternate=scan.reviewLoop(0,{},second);
+        QVERIFY2(alternate.preview(),qPrintable(alternate.report()));
+        QCOMPARE(alternate.preview()->sourceBytes,prefix+v+parts+w+u+silk+tail);
+        for (int i=0;i<11;++i) {
+            auto wrong=first;
+            switch(i) {
+            case 0: wrong.cut=second.cut; break;
+            case 1: ++wrong.lines[1].line; break;
+            case 2: wrong.lines[1].segment.translate(0,1); break;
+            case 3: ++wrong.lines[1].layer; break;
+            case 4: ++wrong.lines[1].width; break;
+            case 5: wrong.lines[1].breaksLoop=true; break;
+            case 6: wrong.lines.removeLast(); break;
+            case 7: wrong.lines.swapItemsAt(0,1); break;
+            case 8: ++wrong.revision; break;
+            case 9: wrong.boardDigest.clear(); break;
+            case 10: wrong.networkDigest.clear(); break;
+            }
+            const auto bad=alternate.reviewLoop(0,{},wrong);
+            QVERIFY(!bad.preview() && bad.loopLines().isEmpty() && bad.loopChoices().isEmpty() && !bad.apply(s,net));
+        }
+        QVERIFY(!scan.reviewLoop(1,{},first).preview());
+        pt::SpacingRules spacing;
+        spacing.gaps[5]=221;
+        const auto blocked=scan.reviewLoop(0,spacing,first);
+        QVERIFY(!blocked.preview() && !blocked.report().contains(QStringLiteral("原输入 SHA-256")));
+        spacing.gaps[5]=220;
+        const auto picked=scan.reviewLoop(0,spacing,first);
+        QVERIFY2(picked.preview(),qPrintable(picked.report()));
+        QVERIFY(blocked.report().contains(QStringLiteral("基于工作修订 %1 · 候选板 SHA-256：%2")
+            .arg(s.revision()).arg(picked.preview()->sha256)));
+        QVERIFY(picked.loopLines()==first.lines && picked.loopChoices().isEmpty());
+        const auto expected=prefix+a+parts+c+b+silk+tail;
+        QCOMPARE(picked.preview()->sourceBytes,expected);
+        QVERIFY(!s.dirty() && picked.apply(s,net) && !alternate.apply(s,net));
+        const auto next=pt::BoardAutomation(s,net).reviewLoop(0);
+        QCOMPARE(next.loopChoices().size(),1);
+        QVERIFY(!next.reviewLoop(0,{},second).preview());
+        const auto remaining=next.reviewLoop(0,{},next.loopChoices().first());
+        QVERIFY(remaining.preview());
+        QCOMPARE(remaining.preview()->sourceBytes,prefix+parts+silk+tail);
+        QTemporaryDir dir;
+        QVERIFY(s.undo() && !s.dirty() && !picked.apply(s,net));
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("undo.pcb"),s,s.revision(),net.get()).bytes,
+                 prefix+a+v+parts+w+c+b+u+silk+tail);
+        QVERIFY(s.redo());
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("after.pcb"),s,s.revision(),net.get()).bytes,expected);
+        QCOMPARE(s.original()->sourceBytes,input);
+    }
     void cleanupBoardBoundaries() {
         using Pass=pt::FinishPass;
         pt::StudioDocument board;

@@ -24,7 +24,9 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSemaphore>
@@ -307,7 +309,7 @@ private slots:
         QTimer::singleShot(0,&window,[&] {
             auto* dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
-            const auto close=qScopeGuard([&] { dlg->reject(); });
+            auto close=qScopeGuard([&] { dlg->reject(); });
             auto* view=dlg->findChild<pt::BoardCanvas*>();
             auto* scope=dlg->findChild<QComboBox*>("boardRouteScope");
             auto* clean=dlg->findChild<QComboBox*>("boardRouteCleanup");
@@ -347,7 +349,46 @@ private slots:
             scope->setCurrentIndex(2);
             QVERIFY(!lines->count() && !lines->isVisible() && !compare->isChecked() && !apply->isEnabled());
             QVERIFY(view->layerVisible(6) && view->document()==main->document());
-            seen=true;
+            scope->setCurrentIndex(1);
+            clean->setCurrentText(QStringLiteral("逐个清除独立回路"));
+            auto* groups=dlg->findChild<QComboBox*>("boardIndependentLoops");
+            QVERIFY(groups && compute->isEnabled());
+            compute->click();
+            QVERIFY(QTest::qWaitFor([&] { return scope->isEnabled(); }));
+            QCOMPARE(groups->count(),1);
+            QCOMPARE(groups->currentIndex(),-1);
+            QVERIFY(!compute->isEnabled() && !apply->isEnabled() && !lines->count());
+            groups->setCurrentIndex(0);
+            compute->click();
+            QVERIFY(QTest::qWaitFor([&] { return scope->isEnabled(); }));
+            QVERIFY(compare->isChecked() && !apply->isEnabled());
+            QCOMPARE(lines->count(),4);
+            QStringList records;
+            for (int i=1;i<lines->count();++i) records.append(lines->itemData(i,Qt::ToolTipRole).toString());
+            compare->click();
+            QVERIFY(apply->isEnabled());
+            QCOMPARE(view->document()->sourceBytes,kept);
+            QTimer::singleShot(0,&window,[&seen,records] {
+                auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                const auto cancel=qScopeGuard([&] { box->reject(); });
+                QCOMPARE(box->detailedText(),records.join('\n'));
+                auto* text=box->findChild<QTextEdit*>();
+                QAbstractButton* details=nullptr;
+                for (auto* b : box->buttons()) if (box->buttonRole(b)==QMessageBox::ActionRole) details=b;
+                QVERIFY(details && text && box->checkBox());
+                for (int clicks=0;clicks<=2;++clicks) {
+                    if (clicks) details->click();
+                    const bool expanded=clicks==1;
+                    QCOMPARE(details->text(),expanded ? QStringLiteral("收起明细") : QStringLiteral("查看明细"));
+                    QCOMPARE(text->isVisible(),expanded);
+                    QVERIFY(!box->checkBox()->isChecked() && !box->button(QMessageBox::Yes)->isEnabled());
+                    QCOMPARE(box->defaultButton(),box->button(QMessageBox::Cancel));
+                }
+                seen=true;
+            });
+            close.dismiss();
+            apply->click();
         });
         action->trigger();
         QVERIFY(seen && changed.isEmpty() && !window.editSession().canUndo());
