@@ -42,20 +42,25 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
         {"item:editPad","edit.pad"},{"item:editVia","edit.via"},{"item:editPart","edit.component"}
     };
     // 无参数的各类跳转共用 jump，须从展开后的菜单键区分目标类型。
-    if (plan.commands.size()==1) {
+    if (plan.commands.size()==1 && (plan.commands.first()=="jump" || plan.commands.first().startsWith("jump:"))) {
         const auto command=plan.commands.first();
-        const bool location=command=="jump" && plan.keys.last().toUpper()=="L";
-        if (location || command.startsWith("jump:L:")) {
-            if (!location && values) {
-                values->insert("jumpX",command.section(':',2,2).toInt());
-                values->insert("jumpY",command.section(':',3,3).toInt());
+        const auto kind=command=="jump" ? plan.keys.last().toUpper() : command.section(':',1,1);
+        if (kind=="S") {
+            if (command!="jump" && values) values->text=command.section(':',2);
+            plan.commands={QStringLiteral("jump.string")};
+            return plan;
+        }
+        if (kind=="L") {
+            if (command!="jump" && values) {
+                values->numbers.insert("jumpX",command.section(':',2,2).toInt());
+                values->numbers.insert("jumpY",command.section(':',3,3).toInt());
             }
             plan.commands={QStringLiteral("jump.location")};
             return plan;
         }
     }
     // 带参数的重复放置只打开一个核对窗口；取消时不能留下已执行的设置前缀。
-    CommandValues pending;
+    NumericValues pending;
     QString first;
     bool execute=false;
     for (const auto& command : std::as_const(plan.commands)) {
@@ -82,7 +87,7 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
         plan.commands={id};
         plan.commandKeys={plan.keys.size()};
         plan.exclusive=true;
-        if (values) *values=pending;
+        if (values) values->numbers=pending;
         return plan;
     }
     QStringList mapped;
@@ -109,7 +114,7 @@ bool MainWindow::boardKeysActive() const {
 void MainWindow::stopBoardKeys() {
     if (m_boardTimer) m_boardTimer->stop();
     m_boardQueue.clear();
-    m_keyValues.clear();
+    m_keyValues={};
 }
 
 void MainWindow::configureBoardKeys() {

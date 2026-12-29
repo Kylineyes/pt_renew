@@ -9,9 +9,11 @@
 #include <QHash>
 #include <QMainWindow>
 #include <QMap>
+#include <functional>
 #include <optional>
 
 class QAction;
+class QDialogButtonBox;
 class QDockWidget;
 class QLabel;
 class QMenu;
@@ -79,10 +81,18 @@ private:
     void configureBoardKeys();
     void stopBoardKeys();
     bool boardKeysActive() const;
-    using CommandValues=QMap<QString,int>;
+    using NumericValues=QMap<QString,int>;
+    struct CommandValues {
+        NumericValues numbers;
+        QString text;
+        bool isEmpty() const { return numbers.isEmpty() && text.isEmpty(); }
+    };
     KeyExpansion boardKeyPlan(const LegacyKeyTable& table, const LegacyKey& entry,CommandValues* values=nullptr) const;
     CommandValues m_keyValues;
-    void jumpLocationDialog(const CommandValues& values);
+    void jumpLocationDialog(const NumericValues& values);
+    void jumpStringDialog(const QString& exact);
+    void confirmJump(const FileState& state,QDialog& dialog,QDialogButtonBox* buttons,
+                     const std::function<std::optional<QPointF>()>& target);
     LegacyKeyTable m_boardKeys;
     QList<QShortcut*> m_boardShortcuts;
     LegacyKeyQueue m_boardQueue;
@@ -115,7 +125,7 @@ private:
     enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };
     void trackActionDialog(TrackAction action);
     void restoreTracksDialog();
-    void repeatPlacementDialog(const QString& command,const CommandValues& values);
+    void repeatPlacementDialog(const QString& command,const NumericValues& values);
     int m_repeatCount=1;
     QPoint m_repeatOffset{100,0};
     void splitTrackDialog();

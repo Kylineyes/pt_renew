@@ -82,6 +82,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("jump.component", "检索并定位元件(&C)", {"Ctrl+F"}, true),
             command("jump.location", "按绝对坐标跳转(&L)…", {}, true),
             command("jump.net", "按网络引脚跳转(&N)…", {}, true),
+            command("jump.string", "按文字跳转(&S)…", {}, true),
             command("jump.origin", "跳转到原点(&O)", {"Ctrl+Home"}, true)}},
         {QStringLiteral("L"), QStringLiteral("封装库(&L)"), {
             command("library.browse", "封装库只读浏览(&B)", {"Ctrl+L"}, true),
