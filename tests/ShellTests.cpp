@@ -16,6 +16,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPlainTextEdit>
@@ -36,6 +37,143 @@ private:
     }
 
 private slots:
+    void repeatKeyParameters() {
+        if (!pt::trackPlacementUserEntryAvailable()) return;
+        QTemporaryDir dir;
+        QFile input(dir.filePath("keys.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        input.write("PCB FILE 4\nENDPCB\n");input.close();
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input.fileName()));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=window.findChild<QDialog*>("boardKeyDialog");
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            const auto add=[&](QString trigger,QString body) {
+                QTimer::singleShot(0,&window,[&] {
+                    auto* edit=window.findChild<QDialog*>("keyEditor");
+                    QVERIFY(edit);
+                    auto cancel=qScopeGuard([&] { if (edit->isVisible()) edit->reject(); });
+                    edit->findChild<QLineEdit*>("legacyName")->setText(trigger);
+                    edit->findChild<QLineEdit*>("legacyTrigger")->setText(trigger);
+                    edit->findChild<QPlainTextEdit*>("legacyInput")->setPlainText(body);
+                    edit->findChild<QPushButton*>("commitLegacy")->click();
+                });
+                dialog->findChild<QPushButton*>("boardKeyNew")->click();
+            };
+            const QString set="<ESC>\n<ESC>\nR\nC\n4\n<ENTER>";
+            add("<F7>",set+"\n<ESC>\n<ESC>\nR\nX\n-\n2\n0\n0\n<ENTER>");
+            add("<F8>",set+"\n<ESC>\n<ESC>\nR\nE\n2\n<ENTER>");
+            add("<F2>",set+"\n"+set);
+            add("<F4>","<PGUP>\n"+set);
+            auto* list=dialog->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(),4);
+            for (int i=0;i<4;++i) QVERIFY(list->item(i)->text().contains(i<2 ? "可绑定" : "仅保留"));
+            dialog->accept();
+        });
+        window.findChild<QAction*>("setup.keys")->trigger();
+        window.activateWindow();canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        const auto zoom=canvas->zoom();
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        QTimer stale;
+        connect(&stale,&QTimer::timeout,&window,[] {
+            if (auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->reject();
+        });
+        stale.start(5);
+        QTest::keyClick(canvas,Qt::Key_F7);
+        QVERIFY(window.saveAsFile(dir.filePath("after-key.pcb")));
+        QTest::qWait(30);
+        stale.stop();
+        QVERIFY(invoked.isEmpty());
+        QTest::keyClick(canvas,Qt::Key_F4);
+        QTest::keyClick(canvas,Qt::Key_F8);
+        const auto& s=window.editSession();
+        bool seen=false;
+        QTimer watch;
+        connect(&watch,&QTimer::timeout,&window,[&] {
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            watch.stop();
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            QCOMPARE(dialog->objectName(),QStringLiteral("repeatDefaultsDialog"));
+            QCOMPARE(dialog->findChild<QSpinBox*>("repeatCount")->value(),4);
+            QCOMPARE(dialog->findChild<QSpinBox*>("repeatX")->value(),-200);
+            seen=true;
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        watch.start(5);
+        QTest::keyClick(canvas,Qt::Key_F7);
+        QTRY_VERIFY(seen);
+        QCOMPARE(canvas->zoom(),zoom);
+        QVERIFY(!s.dirty() && !s.canUndo());
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=window.findChild<QDialog*>("boardLandDialog");
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            dialog->findChild<QPushButton*>("landConfirm")->click();
+        });
+        window.findChild<QAction*>("place.via")->trigger();
+        QCOMPARE(s.document()->vias.size(),1);
+        window.activateWindow();canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        watch.disconnect();
+        connect(&watch,&QTimer::timeout,&window,[&] {
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            watch.stop();
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            QCOMPARE(dialog->objectName(),QStringLiteral("repeatLandDialog"));
+            QCOMPARE(dialog->findChild<QSpinBox*>("repeatCount")->value(),2);
+            QCOMPARE(dialog->findChild<QSpinBox*>("repeatX")->value(),-200);
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        watch.start(5);
+        QTest::keyClick(canvas,Qt::Key_F8);
+        QTRY_COMPARE(s.document()->vias.size(),3);
+        QCOMPARE(s.document()->vias.last().center,QPointF(-400,0));
+    }
+    void repeatDefaults() {
+        if (!pt::trackPlacementUserEntryAvailable()) return;
+        pt::MainWindow window;
+        expose(window);
+        const auto& s=window.editSession();
+        const auto rev=s.revision();
+        QVERIFY(!window.findChild<QAction*>("edit.repeat")->isEnabled());
+        for (const auto& id : {QStringLiteral("repeat.x"),QStringLiteral("repeat.y"),QStringLiteral("repeat.count")}) {
+            auto* action=window.findChild<QAction*>(id);
+            QVERIFY(action && action->isEnabled());
+            bool opened=false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                QCOMPARE(dialog->objectName(),QStringLiteral("repeatDefaultsDialog"));
+                auto* count=dialog->findChild<QSpinBox*>("repeatCount");
+                auto* dx=dialog->findChild<QSpinBox*>("repeatX");
+                auto* dy=dialog->findChild<QSpinBox*>("repeatY");
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();
+                QVERIFY(buttons && count && dx && dy && buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                QCOMPARE(dialog->focusWidget(),id=="repeat.x" ? dx : id=="repeat.y" ? dy : count);
+                opened=true;
+                if (id=="repeat.x") {
+                    dx->setValue(0);
+                    QVERIFY(!buttons->button(QDialogButtonBox::Ok)->isEnabled());
+                    dx->setValue(-10000);dy->setValue(10000);count->setValue(1000);
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                } else {
+                    QCOMPARE(count->value(),1000);QCOMPARE(dx->value(),-10000);QCOMPARE(dy->value(),10000);
+                    dy->setValue(3);
+                    QTest::keyClick(dialog,Qt::Key_Return);
+                    QVERIFY(!dialog->isVisible());
+                }
+            });
+            action->trigger();
+            QVERIFY(opened && !s.canUndo() && !s.dirty() && s.revision()==rev);
+        }
+    }
     void repeatLandCapacity() {
         if (!pt::trackPlacementUserEntryAvailable()) return;
         QTemporaryDir dir;

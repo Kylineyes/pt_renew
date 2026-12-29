@@ -1,4 +1,5 @@
 #include "ui/MainWindow.h"
+#include "application/CommandCatalog.h"
 #include "ui/BoardCanvas.h"
 #include "ui/LibraryBrowser.h"
 #include "ui/StudioKeyEditor.h"
@@ -18,9 +19,10 @@
 #include <QStatusBar>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace pt {
-KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKey& entry) const {
+KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKey& entry,RepeatValues* values) const {
     auto plan=table.expand(entry.trigger);
     if (plan.commands.isEmpty()) return plan;
     const auto chord=QKeySequence::fromString(entry.shortcut(),QKeySequence::PortableText);
@@ -39,6 +41,37 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
         {"item:editText","edit.string"},{"item:editArc","edit.arc"},{"item:editFill","edit.fill"},
         {"item:editPad","edit.pad"},{"item:editVia","edit.via"},{"item:editPart","edit.component"}
     };
+    // 带参数的重复放置只打开一个核对窗口；取消时不能留下已执行的设置前缀。
+    RepeatValues pending;
+    QString first;
+    bool execute=false;
+    for (const auto& command : std::as_const(plan.commands)) {
+        const auto field=command.section(':',0,0);
+        if (field=="repeat") execute=true;
+        if (!command.contains(':') || (field!="repeat" && field!="repeatCount" && field!="repeatX" && field!="repeatY")) continue;
+        if (first.isEmpty()) first=field;
+        if (pending.contains(field)) {
+            plan.reason=QStringLiteral("重复放置参数不能重复指定");
+            plan.commands.clear();
+            return plan;
+        }
+        pending.insert(field,command.section(':',1).toInt());
+    }
+    if (!pending.isEmpty()) {
+        const auto expected=pending.size()+(execute && !pending.contains("repeat") ? 1 : 0);
+        if (plan.commands.size()!=expected || !trackPlacementUserEntryAvailable()) {
+            plan.reason=QStringLiteral("重复放置参数只能与同组设置或末尾执行命令组合");
+            plan.commands.clear();
+            return plan;
+        }
+        const QString id=execute ? QStringLiteral("edit.repeat") : first=="repeatX" ? QStringLiteral("repeat.x")
+                        : first=="repeatY" ? QStringLiteral("repeat.y") : QStringLiteral("repeat.count");
+        plan.commands={id};
+        plan.commandKeys={plan.keys.size()};
+        plan.exclusive=true;
+        if (values) *values=pending;
+        return plan;
+    }
     QStringList mapped;
     for (const auto& command : std::as_const(plan.commands)) {
         const auto name=actions.value(command);
@@ -63,6 +96,7 @@ bool MainWindow::boardKeysActive() const {
 void MainWindow::stopBoardKeys() {
     if (m_boardTimer) m_boardTimer->stop();
     m_boardQueue.clear();
+    m_keyRepeat.clear();
 }
 
 void MainWindow::configureBoardKeys() {
@@ -105,13 +139,15 @@ void MainWindow::configureBoardKeys() {
         list->clear();
         int ready=0;
         for (const auto& entry : candidate.entries()) {
-            const auto plan=boardKeyPlan(candidate,entry);
+            RepeatValues values;
+            const auto plan=boardKeyPlan(candidate,entry,&values);
             QString state=QStringLiteral("仅保留 · ")+plan.reason;
             if (!plan.commands.isEmpty()) {
                 ++ready;
                 QStringList names;
                 for (const auto& id : plan.commands.mid(0,4)) names.append(m_actions.value(id)->text());
                 state=QStringLiteral("可绑定 · %1 步 · %2").arg(plan.commands.size()).arg(names.join(QStringLiteral("、")));
+                if (!values.isEmpty()) state+=QStringLiteral("（参数须核对）");
             }
             list->addItem(QStringLiteral("%1 · %2 · %3").arg(entry.trigger,entry.name,state));
         }
@@ -171,20 +207,26 @@ void MainWindow::configureBoardKeys() {
         connect(m_boardTimer,&QTimer::timeout,this,[this] {
             if (!boardKeysActive() || m_keyRevision!=m_editSession.revision() || m_keyLoad!=m_loadGeneration
                 || m_keySelection!=m_canvas->selection()) { stopBoardKeys(); return; }
-            auto* action=m_actions.value(m_boardQueue.takeNext());
+            const auto id=m_boardQueue.takeNext();
+            auto* action=m_actions.value(id);
             if (!m_boardQueue.remainingKeys()) m_boardTimer->stop();
             if (!action || !action->isEnabled()) { stopBoardKeys(); return; }
-            action->trigger();
+            if (m_keyRepeat.isEmpty()) action->trigger();
+            else {
+                const auto values=std::exchange(m_keyRepeat,RepeatValues{});
+                executeCommand(id,values);
+            }
         });
     }
     for (const auto& entry : m_boardKeys.entries()) {
-        const auto plan=boardKeyPlan(m_boardKeys,entry);
+        RepeatValues values;
+        const auto plan=boardKeyPlan(m_boardKeys,entry,&values);
         if (plan.commands.isEmpty()) continue;
         auto* key=new QShortcut(QKeySequence::fromString(entry.shortcut(),QKeySequence::PortableText),m_canvas);
         key->setContext(Qt::WidgetShortcut);
         key->setAutoRepeat(false);
         m_boardShortcuts.append(key);
-        connect(key,&QShortcut::activated,this,[this,plan] {
+        connect(key,&QShortcut::activated,this,[this,plan,values] {
             if (!boardKeysActive()) return;
             if (m_keyRevision!=m_editSession.revision() || m_keyLoad!=m_loadGeneration || m_keySelection!=m_canvas->selection()) stopBoardKeys();
             for (const auto& id : plan.commands) if (!m_actions.value(id)->isEnabled()) {
@@ -193,6 +235,7 @@ void MainWindow::configureBoardKeys() {
             }
             const auto error=m_boardQueue.enqueue(plan);
             if (!error.isEmpty()) { statusBar()->showMessage(error,6000); return; }
+            m_keyRepeat=values;
             m_keyRevision=m_editSession.revision();
             m_keyLoad=m_loadGeneration;
             m_keySelection=m_canvas->selection();

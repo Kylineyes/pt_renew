@@ -8,6 +8,7 @@
 #include "io/OwnedBoardFile.h"
 #include <QHash>
 #include <QMainWindow>
+#include <QMap>
 #include <optional>
 
 class QAction;
@@ -78,7 +79,9 @@ private:
     void configureBoardKeys();
     void stopBoardKeys();
     bool boardKeysActive() const;
-    KeyExpansion boardKeyPlan(const LegacyKeyTable& table, const LegacyKey& entry) const;
+    using RepeatValues=QMap<QString,int>;
+    KeyExpansion boardKeyPlan(const LegacyKeyTable& table, const LegacyKey& entry,RepeatValues* values=nullptr) const;
+    RepeatValues m_keyRepeat;
     LegacyKeyTable m_boardKeys;
     QList<QShortcut*> m_boardShortcuts;
     LegacyKeyQueue m_boardQueue;
@@ -111,7 +114,7 @@ private:
     enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };
     void trackActionDialog(TrackAction action);
     void restoreTracksDialog();
-    void repeatPlacementDialog();
+    void repeatPlacementDialog(const QString& command,const RepeatValues& values);
     int m_repeatCount=1;
     QPoint m_repeatOffset{100,0};
     void splitTrackDialog();
@@ -137,7 +140,7 @@ private:
     Q_SIGNAL void editingContextRefreshed();
     void updateEditingActions();
     void updateFileInfo();
-    void executeCommand(const QString& id);
+    void executeCommand(const QString& id,const RepeatValues& values={});
     void showLegacyMenu(const QString& key);
     void clearFileInfo();
     void updateViewStatus();

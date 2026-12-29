@@ -672,7 +672,7 @@ bool MainWindow::isCurrent(const FileState& state) const {
         && state.original == m_editSession.original();
 }
 
-void MainWindow::executeCommand(const QString& id) {
+void MainWindow::executeCommand(const QString& id,const RepeatValues& values) {
     if (id == QStringLiteral("file.studio")) {
         if (m_loading || m_confirmingDiscard || m_libraryBrowser->isActiveWindow() || QApplication::activeModalWidget()) return;
         emit commandInvoked(id);
@@ -797,9 +797,9 @@ void MainWindow::executeCommand(const QString& id) {
             && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()) restoreTracksDialog();
         return;
     }
-    if (id==QStringLiteral("edit.repeat")) {
+    if (id==QStringLiteral("edit.repeat") || id.startsWith("repeat.")) {
         if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
-            && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()) repeatPlacementDialog();
+            && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()) repeatPlacementDialog(id,values);
         return;
     }
     if (id==QStringLiteral("edit.width")) {
@@ -1308,6 +1308,10 @@ void MainWindow::updateEditingActions() {
         && doc->vias.at(selected->index).source.component<0 && m_canvas->layerVisible(13);
     m_actions.value("place.board_track")->setEnabled(trackPlacementUserEntryAvailable() && framed && doc->primitiveCount()<2048);
     if (generation!=m_editActionsGeneration) return;
+    for (const auto& id : {"repeat.count","repeat.x","repeat.y"}) {
+        m_actions.value(QString::fromLatin1(id))->setEnabled(options && trackPlacementUserEntryAvailable());
+        if (generation!=m_editActionsGeneration) return;
+    }
     for (const auto& id : {"current.pad","current.via","current.layer","current.track_width"}) {
         m_actions.value(QString::fromLatin1(id))->setEnabled(options);
         if (generation!=m_editActionsGeneration) return;
@@ -1581,6 +1585,7 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
     }
     // 成功发布会移动保存点或更换最近输出，但不增加编辑修订。
     ++m_saveGeneration;
+    stopBoardKeys();
     m_editSession.markSaved();
     m_savedPath = result.filePath; m_savedSha256 = result.sha256; m_savedBytes = result.bytes.size();
     const auto saved = fileState();
@@ -1753,18 +1758,19 @@ void MainWindow::boardTrackDialog(const QString& command) {
     if (applied && state.original==m_editSession.original() && state.revision+1==m_editSession.revision()) publishWorkingDocument();
 }
 
-void MainWindow::repeatPlacementDialog() {
+void MainWindow::repeatPlacementDialog(const QString& command,const RepeatValues& values) {
     const auto state=fileState();
+    const bool settings=command!="edit.repeat";
     const auto line=m_editSession.lastPlacedTrack();
     const auto art=m_editSession.lastPlacedArtwork();
     const auto land=m_editSession.lastPlacedLand();
-    if (!line && !art && !land) return;
-    const auto layer=line ? line->layer : land ? land->pad.layer : std::visit([](const auto& item){ return item.layer; },*art);
+    if (!settings && !line && !art && !land) return;
+    const auto layer=settings ? 0 : line ? line->layer : land ? land->pad.layer : std::visit([](const auto& item){ return item.layer; },*art);
     const auto current=[&] {
         return isCurrent(state) && !m_loading && !m_confirmingDiscard && !m_libraryBrowser->isActiveWindow()
-            && m_canvas->document()==state.document.get() && m_canvas->layerVisible(layer)
+            && m_canvas->document()==state.document.get() && (settings || m_canvas->layerVisible(layer))
             && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
-            && (line ? trackPlacementEntryRejection(false).isEmpty() : m_editSession.canEditRecords(state.revision));
+            && (settings || (line ? trackPlacementEntryRejection(false).isEmpty() : m_editSession.canEditRecords(state.revision)));
     };
     if (!current()) return;
     QDialog dialog(this);
@@ -1774,7 +1780,11 @@ void MainWindow::repeatPlacementDialog() {
     auto* form=new QFormLayout(&dialog);
     QPointF anchor;
     QString description;
-    if (line) {
+    if (settings) {
+        dialog.setObjectName(QStringLiteral("repeatDefaultsDialog"));
+        dialog.setWindowTitle(QStringLiteral("重复放置 · 默认参数"));
+        description=QStringLiteral("只设置本窗口后续重复放置的初值。\n不会放置图元，也不会修改板图或撤销历史。");
+    } else if (line) {
         description=QStringLiteral("%1 · %2 mil · (%3, %4) → (%5, %6)\n按上次放置位置累计偏移。不检查网络、重叠和间距。")
             .arg(layerName(layer)).arg(line->width).arg(line->start.x()).arg(line->start.y()).arg(line->end.x()).arg(line->end.y());
     } else if (land) {
@@ -1813,18 +1823,22 @@ void MainWindow::repeatPlacementDialog() {
         form->addRow(label,box);
         return box;
     };
-    const int maximum=land ? qMin(1000,2048-int(state.document->primitiveCount())) : 1000;
+    const bool limited=land && !settings;
+    const int maximum=limited ? qMin(1000,2048-int(state.document->primitiveCount())) : 1000;
     if (maximum<1) return;
-    auto* count=field("repeatCount",land ? QStringLiteral("新增数量（最多 %1）").arg(maximum) : QStringLiteral("新增数量"),m_repeatCount,1,maximum);
-    auto* dx=field("repeatX",QStringLiteral("X 增量 (mil)"),m_repeatOffset.x(),-10000,10000);
-    auto* dy=field("repeatY",QStringLiteral("Y 增量 (mil)"),m_repeatOffset.y(),-10000,10000);
+    const int requested=values.value("repeat",values.value("repeatCount",m_repeatCount));
+    auto* count=field("repeatCount",settings ? QStringLiteral("默认数量") : limited ? QStringLiteral("新增数量（最多 %1）").arg(maximum)
+                                                                                   : QStringLiteral("新增数量"),requested,1,maximum);
+    auto* dx=field("repeatX",QStringLiteral("X 增量 (mil)"),values.value("repeatX",m_repeatOffset.x()),-10000,10000);
+    auto* dy=field("repeatY",QStringLiteral("Y 增量 (mil)"),values.value("repeatY",m_repeatOffset.y()),-10000,10000);
+    if (requested>maximum) form->addRow(new QLabel(QStringLiteral("原建议 %1 份，按板图余量限为 %2 份。请核对数量。").arg(requested).arg(maximum),&dialog));
     auto* message=new QLabel(&dialog);
     message->setObjectName(QStringLiteral("repeatTrackNotice"));
     message->setWordWrap(true);
     form->addRow(message);
     auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
     auto* ok=buttons->button(QDialogButtonBox::Ok);
-    ok->setText(QStringLiteral("确认整批新增"));
+    ok->setText(settings ? QStringLiteral("应用默认参数") : QStringLiteral("确认整批新增"));
     ok->setAutoDefault(false);
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
@@ -1833,6 +1847,7 @@ void MainWindow::repeatPlacementDialog() {
         const QPoint step(dx->value(),dy->value());
         const auto last=step*count->value();
         message->setText(step.isNull() ? QStringLiteral("偏移不能同时为零。")
+            : settings ? QStringLiteral("累计增量：(%1, %2) mil").arg(last.x()).arg(last.y())
             : !line ? QStringLiteral("末份基准：(%1, %2) mil").arg(anchor.x()+last.x()).arg(anchor.y()+last.y())
             : QStringLiteral("末份：(%1, %2) → (%3, %4) mil").arg(line->start.x()+last.x()).arg(line->start.y()+last.y())
                 .arg(line->end.x()+last.x()).arg(line->end.y()+last.y()));
@@ -1849,6 +1864,13 @@ void MainWindow::repeatPlacementDialog() {
     connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
         if (!current() || QApplication::activeModalWidget()!=&dialog) { dialog.reject(); return; }
         const QPoint offset(dx->value(),dy->value());
+        if (offset.isNull()) return;
+        if (settings) {
+            m_repeatCount=count->value();
+            m_repeatOffset=offset;
+            dialog.accept();
+            return;
+        }
         QString error;
         const bool added=land ? m_editSession.repeatLand(state.revision,count->value(),offset,&error)
                        : art ? m_editSession.repeatArtwork(state.revision,count->value(),offset,&error)
@@ -1859,6 +1881,11 @@ void MainWindow::repeatPlacementDialog() {
         applied=true;
         dialog.accept();
     });
+    if (settings) {
+        auto* fieldToEdit=command=="repeat.x" ? dx : command=="repeat.y" ? dy : count;
+        fieldToEdit->setFocus();
+        fieldToEdit->selectAll();
+    }
     dialog.exec();
     if (applied && state.original==m_editSession.original() && m_editSession.revision()==state.revision+1)
         publishWorkingDocument(land ? QStringLiteral("已重复放置 %1 个隔离%2，可一次撤销。").arg(m_repeatCount)
