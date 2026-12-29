@@ -21,6 +21,7 @@
 #include <QPlainTextEdit>
 #include <QSet>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
 
@@ -35,6 +36,92 @@ private:
     }
 
 private slots:
+    void repeatSilkDialog() {
+        if (!pt::trackPlacementUserEntryAvailable()) return;
+        QTemporaryDir dir;
+        QFile input(dir.filePath("original.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        input.write("PCB FILE 4\nENDPCB\n");
+        input.close();
+        pt::MainWindow window;
+        expose(window);
+        auto* repeat=window.findChild<QAction*>("edit.repeat");
+        auto* place=window.findChild<QAction*>("place.string");
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QVERIFY(repeat && place && canvas && window.inspectFile(input.fileName()));
+        QVERIFY(place->isEnabled() && !repeat->isEnabled());
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            QCOMPARE(dialog->objectName(),QStringLiteral("silkDialog"));
+            dialog->findChild<QLineEdit*>("silkValue")->setText("<b>REF</b>");
+            dialog->findChild<QSpinBox*>("silkX")->setValue(100);
+            dialog->findChild<QPushButton*>("silkApply")->click();
+        });
+        place->trigger();
+        QVERIFY(repeat->isEnabled());
+        canvas->setLayerVisible(7,false);
+        QVERIFY(!repeat->isEnabled());
+        canvas->setLayerVisible(7,true);
+        const auto rev=window.editSession().revision();
+        for (int step=0;step<4;++step) {
+            QVERIFY(repeat->isEnabled());
+            bool opened=false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                QCOMPARE(dialog->objectName(),QStringLiteral("repeatArtworkDialog"));
+                opened=true;
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();
+                QVERIFY(buttons && buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                if (!step) {
+                    QSignalSpy rejected(dialog,&QDialog::rejected);
+                    QTest::keyClick(dialog,Qt::Key_Return);
+                    QVERIFY(!dialog->isVisible() && rejected.size()==1);
+                    return;
+                }
+                if (step==1) { canvas->setLayerVisible(7,false); QVERIFY(!dialog->isVisible()); return; }
+                if (step==2) {
+                    QVERIFY(window.saveAsFile(dir.filePath("saved.pcb")));
+                    QVERIFY(!dialog->isVisible());
+                    return;
+                }
+                auto* ok=buttons->button(QDialogButtonBox::Ok);
+                auto* dx=dialog->findChild<QSpinBox*>("repeatX");
+                dx->setValue(0);
+                QVERIFY(!ok->isEnabled());
+                dx->setValue(-50);
+                dialog->findChild<QSpinBox*>("repeatCount")->setValue(3);
+                ok->click();
+            });
+            repeat->trigger();
+            QVERIFY(opened);
+            canvas->setLayerVisible(7,true);
+            QCOMPARE(window.editSession().revision(),rev+(step==3));
+        }
+        const auto& s=window.editSession();
+        QCOMPARE(s.document()->texts.size(),4);
+        QCOMPARE(s.document()->texts.last().position,QPointF(-50,0));
+        QCOMPARE(s.document()->texts.last().value,QStringLiteral("<b>REF</b>"));
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QCOMPARE(s.document()->texts.size(),1);
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QVERIFY(!repeat->isEnabled() && s.dirty());
+        window.findChild<QAction*>("edit.redo")->trigger();
+        QVERIFY(repeat->isEnabled() && !s.dirty());
+        bool replaced=false;
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            QVERIFY(window.inspectFile(input.fileName()));
+            replaced=!dialog->isVisible();
+        });
+        repeat->trigger();
+        QVERIFY(replaced && !repeat->isEnabled() && !s.dirty() && s.document()->texts.isEmpty());
+    }
     void mainLibraryCommands() {
         pt::MainWindow window;
         expose(window);
@@ -270,6 +357,12 @@ private slots:
             auto* menu = window.findChild<QMenu*>(QStringLiteral("menu.") + spec.key);
             QVERIFY(menu);
             QTRY_VERIFY(menu->isVisible());
+            if (spec.key=="R" && pt::trackPlacementUserEntryAvailable()) {
+                auto* repeat=window.findChild<QAction*>("edit.repeat");
+                QVERIFY(repeat && menu->actions().contains(repeat));
+                const auto metrics=menu->fontMetrics();
+                QVERIFY(menu->actionGeometry(repeat).width()>=metrics.horizontalAdvance(repeat->text())+3*metrics.height());
+            }
             QTest::keyClick(menu, Qt::Key_Escape);
             QTRY_VERIFY(!menu->isVisible());
         }

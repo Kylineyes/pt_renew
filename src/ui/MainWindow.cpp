@@ -635,6 +635,13 @@ void MainWindow::createMenus() {
                 if (!command.implemented) {
                     action->setText(command.text + QStringLiteral("（未实现）"));
                     action->setToolTip(QStringLiteral("已保留命令入口，当前阶段尚未实现此业务。"));
+                } else if (command.id == QStringLiteral("edit.repeat")) {
+                    connect(menu,&QMenu::aboutToShow,menu,[menu,action] {
+                        const auto font=menu->fontMetrics();
+                        menu->setMinimumWidth(font.horizontalAdvance(action->text())+5*font.height());
+                    });
+                    action->setToolTip(QStringLiteral("按上次放置的单段走线、自由丝印圆弧、填充或文字模板累计偏移。"));
+                    action->setStatusTip(action->toolTip());
                 } else if (command.id == QStringLiteral("file.studio")) {
                     action->setToolTip(QStringLiteral("打开与当前板图、网表和编辑历史隔离的独立画板项目。"));
                     action->setStatusTip(action->toolTip());
@@ -792,7 +799,7 @@ void MainWindow::executeCommand(const QString& id) {
     }
     if (id==QStringLiteral("edit.repeat")) {
         if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
-            && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()) repeatTrackDialog();
+            && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()) repeatPlacementDialog();
         return;
     }
     if (id==QStringLiteral("edit.width")) {
@@ -1201,6 +1208,8 @@ bool MainWindow::blockSelectionAvailable() const {
 void MainWindow::updateEditingActions() {
     // QAction 的同步通知可重新选线或换板；嵌套刷新接管后不能再发布外层计算的值。
     const auto generation = ++m_editActionsGeneration;
+    emit editingContextRefreshed();
+    if (generation!=m_editActionsGeneration) return;
     const bool placing = trackPlacement().state() != TrackPlacementState::Idle;
     // Qt 模态本身阻止用户访问后台动作；不要把临时模态状态留在 QAction 的启用状态里。
     const auto rejection = trackPlacementEntryRejection(false);
@@ -1224,9 +1233,14 @@ void MainWindow::updateEditingActions() {
         && m_canvas->document()==m_editSession.document().get() && !m_canvas->measurementMode() && !m_canvas->definingBlock());
     if (generation!=m_editActionsGeneration) return;
     const auto prior=m_editSession.lastPlacedTrack();
-    m_actions.value(QStringLiteral("edit.repeat"))->setEnabled(prior && !placing && rejection.isEmpty()
-        && !m_canvas->measurementMode() && !m_canvas->definingBlock() && m_canvas->layerVisible(prior->layer)
-        && prior->width==TrackCreationPolicy::widthMil && TrackCreationPolicy::acceptsLayer(prior->layer));
+    const auto artwork=m_editSession.lastPlacedArtwork();
+    const bool canRepeatArt=artwork && trackPlacementUserEntryAvailable() && !m_loading && !m_libraryBrowser->isActiveWindow()
+        && m_canvas->document()==m_editSession.document().get() && m_editSession.canEditRecords(m_editSession.revision())
+        && m_canvas->layerVisible(std::visit([](const auto& item){ return item.layer; },*artwork));
+    const bool canRepeatTrack=prior && rejection.isEmpty() && m_canvas->layerVisible(prior->layer)
+        && prior->width==TrackCreationPolicy::widthMil && TrackCreationPolicy::acceptsLayer(prior->layer);
+    m_actions.value(QStringLiteral("edit.repeat"))->setEnabled(!placing && !m_canvas->measurementMode()
+        && !m_canvas->definingBlock() && (canRepeatTrack || canRepeatArt));
     if (generation!=m_editActionsGeneration) return;
     const bool canDefine = blockSelectionAvailable();
     m_actions.value(QStringLiteral("block.define"))->setEnabled(canDefine);
@@ -1737,21 +1751,48 @@ void MainWindow::boardTrackDialog(const QString& command) {
     if (applied && state.original==m_editSession.original() && state.revision+1==m_editSession.revision()) publishWorkingDocument();
 }
 
-void MainWindow::repeatTrackDialog() {
+void MainWindow::repeatPlacementDialog() {
     const auto state=fileState();
     const auto line=m_editSession.lastPlacedTrack();
+    const auto art=m_editSession.lastPlacedArtwork();
+    if (!line && !art) return;
+    const auto layer=line ? line->layer : std::visit([](const auto& item){ return item.layer; },*art);
     const auto current=[&] {
-        return line && isCurrent(state) && !m_confirmingDiscard && trackPlacementEntryRejection(false).isEmpty()
-            && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode()
-            && !m_canvas->definingBlock() && m_canvas->layerVisible(line->layer);
+        return isCurrent(state) && !m_loading && !m_confirmingDiscard && !m_libraryBrowser->isActiveWindow()
+            && m_canvas->document()==state.document.get() && m_canvas->layerVisible(layer)
+            && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
+            && (art ? m_editSession.canEditRecords(state.revision) : trackPlacementEntryRejection(false).isEmpty());
     };
     if (!current()) return;
     QDialog dialog(this);
-    dialog.setObjectName(QStringLiteral("repeatTrackDialog"));
-    dialog.setWindowTitle(QStringLiteral("重复放置单段走线"));
+    dialog.setObjectName(art ? QStringLiteral("repeatArtworkDialog") : QStringLiteral("repeatTrackDialog"));
+    dialog.setWindowTitle(art ? QStringLiteral("重复放置自由丝印") : QStringLiteral("重复放置单段走线"));
     auto* form=new QFormLayout(&dialog);
-    form->addRow(new QLabel(QStringLiteral("%1 · %2 mil · (%3, %4) → (%5, %6)\n按上次放置位置累计偏移。不检查网络、重叠和间距。")
-        .arg(layerName(line->layer)).arg(line->width).arg(line->start.x()).arg(line->start.y()).arg(line->end.x()).arg(line->end.y()),&dialog));
+    QPointF anchor;
+    QString description;
+    if (line) {
+        description=QStringLiteral("%1 · %2 mil · (%3, %4) → (%5, %6)\n按上次放置位置累计偏移。不检查网络、重叠和间距。")
+            .arg(layerName(layer)).arg(line->width).arg(line->start.x()).arg(line->start.y()).arg(line->end.x()).arg(line->end.y());
+    } else {
+        QString kind;
+        if (const auto* arc=std::get_if<Arc>(&*art)) {
+            anchor=arc->center;
+            kind=QStringLiteral("圆弧 · 半径 %1 mil · 线宽 %2 mil · 象限 %3").arg(arc->radius).arg(arc->width).arg(arc->quadrants);
+        } else if (const auto* fill=std::get_if<Fill>(&*art)) {
+            anchor=fill->rectangle.topLeft();
+            kind=QStringLiteral("填充 · 宽 %1 mil · 高 %2 mil").arg(fill->rectangle.width()).arg(fill->rectangle.height());
+        } else {
+            const auto& text=std::get<BoardText>(*art);
+            anchor=text.position;
+            kind=QStringLiteral("文字 · %1°%2 · %3").arg(text.direction*90).arg(text.mirrored ? QStringLiteral(" · 镜像") : QString(),text.value);
+        }
+        description=QStringLiteral("%1 · 放置基准 (%2, %3) mil\n按放置时的模板累计偏移，不检查板边或重叠。\n%4")
+            .arg(layerName(layer)).arg(anchor.x()).arg(anchor.y()).arg(kind);
+    }
+    auto* summary=new QLabel(&dialog);
+    summary->setTextFormat(Qt::PlainText);
+    summary->setText(description);
+    form->addRow(summary);
     const auto field=[&](const char* name,const QString& label,int value,int low,int high) {
         auto* box=new QSpinBox(&dialog);
         box->setObjectName(QString::fromLatin1(name));
@@ -1778,6 +1819,7 @@ void MainWindow::repeatTrackDialog() {
         const QPoint step(dx->value(),dy->value());
         const auto last=step*count->value();
         message->setText(step.isNull() ? QStringLiteral("偏移不能同时为零。")
+            : art ? QStringLiteral("末份基准：(%1, %2) mil").arg(anchor.x()+last.x()).arg(anchor.y()+last.y())
             : QStringLiteral("末份：(%1, %2) → (%3, %4) mil").arg(line->start.x()+last.x()).arg(line->start.y()+last.y())
                 .arg(line->end.x()+last.x()).arg(line->end.y()+last.y()));
         ok->setEnabled(!step.isNull());
@@ -1786,11 +1828,17 @@ void MainWindow::repeatTrackDialog() {
     update();
     bool applied=false;
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    connect(this,&MainWindow::editingContextRefreshed,&dialog,[&] {
+        if (!applied && dialog.isVisible() && !isCurrent(state)) dialog.reject();
+    });
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,&QDialog::reject);
     connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
         if (!current() || QApplication::activeModalWidget()!=&dialog) { dialog.reject(); return; }
         const QPoint offset(dx->value(),dy->value());
         QString error;
-        if (!m_editSession.repeatTrack(state.revision,count->value(),offset,&error)) { message->setText(error); return; }
+        const bool added=art ? m_editSession.repeatArtwork(state.revision,count->value(),offset,&error)
+                             : m_editSession.repeatTrack(state.revision,count->value(),offset,&error);
+        if (!added) { message->setText(error); return; }
         m_repeatCount=count->value();
         m_repeatOffset=offset;
         applied=true;
@@ -1798,7 +1846,8 @@ void MainWindow::repeatTrackDialog() {
     });
     dialog.exec();
     if (applied && state.original==m_editSession.original() && m_editSession.revision()==state.revision+1)
-        publishWorkingDocument(QStringLiteral("已重复放置 %1 条走线，可一次撤销。").arg(m_repeatCount));
+        publishWorkingDocument(art ? QStringLiteral("已重复放置 %1 份自由丝印，可一次撤销。").arg(m_repeatCount)
+                                   : QStringLiteral("已重复放置 %1 条走线，可一次撤销。").arg(m_repeatCount));
 }
 
 void MainWindow::editTrackWidth(PrimitiveId id) {

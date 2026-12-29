@@ -534,12 +534,22 @@ bool BoardEditSession::restoreTracks(quint64 revision,qsizetype count,QString* e
     return record(std::move(restore),error);
 }
 
-std::optional<Track> BoardEditSession::lastPlacedTrack() const {
+const BoardEditSession::HistoryEntry* BoardEditSession::lastPlacement() const {
     const auto end=std::lower_bound(m_placementIndices.cbegin(),m_placementIndices.cend(),m_history.position());
-    if (end==m_placementIndices.cbegin()) return {};
-    const auto& entry=m_history.at(*(end-1));
-    if (const auto* single=std::get_if<Operation>(&entry)) return single->after;
-    return std::get<BlockAddition>(entry).tracks.last();
+    return end==m_placementIndices.cbegin() ? nullptr : &m_history.at(*(end-1));
+}
+
+std::optional<Track> BoardEditSession::lastPlacedTrack() const {
+    const auto* entry=lastPlacement();
+    if (const auto* single=std::get_if<Operation>(entry)) return single->after;
+    if (const auto* batch=std::get_if<BlockAddition>(entry)) return batch->tracks.last();
+    return {};
+}
+
+std::optional<BoardEditSession::Artwork> BoardEditSession::lastPlacedArtwork() const {
+    const auto* edit=std::get_if<RecordEdit>(lastPlacement());
+    if (edit && edit->artwork) return *edit->artwork;
+    return {};
 }
 
 bool BoardEditSession::repeatTrack(quint64 revision,int count,QPoint delta,QString* error) {
@@ -598,7 +608,9 @@ bool BoardEditSession::record(HistoryEntry operation, QString* error) {
     while (!m_placementIndices.empty() && m_placementIndices.back()>=m_history.position()) m_placementIndices.pop_back();
     const auto* single=std::get_if<Operation>(&operation);
     const auto* batch=std::get_if<BlockAddition>(&operation);
-    if ((single && !single->before && single->after) || (batch && batch->repeated)) m_placementIndices.push_back(m_history.position());
+    const auto* patch=std::get_if<RecordEdit>(&operation);
+    if ((single && !single->before && single->after) || (batch && batch->repeated) || (patch && patch->placement))
+        m_placementIndices.push_back(m_history.position());
     m_history.commit(std::move(operation));
     return true;
 }

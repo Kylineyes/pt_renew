@@ -40,6 +40,8 @@ public:
     bool removeLand(quint64 revision,PrimitiveId id,QString* error=nullptr);
     using Artwork=std::variant<Arc,Fill,BoardText>;
     bool addArtwork(quint64 revision,const Artwork& art,QString* error=nullptr);
+    std::optional<Artwork> lastPlacedArtwork() const;
+    bool repeatArtwork(quint64 revision,int count,QPoint delta,QString* error=nullptr);
     bool removeArtwork(quint64 revision,PrimitiveId id,QString* error=nullptr);
     bool hasViaEdits() const { return m_viaEdits!=0; }
     bool viaEditable(PrimitiveId id, quint64 revision) const;
@@ -163,6 +165,8 @@ private:
         qsizetype offset;
         QByteArray before,after;
         QString beforeDigest,afterDigest,networkDigest;
+        bool placement=false;
+        std::shared_ptr<const Artwork> artwork;
     };
     friend class BoardAutomation;
     size_t m_recordEdits=0,m_plainTracks=0;
@@ -170,7 +174,8 @@ private:
     QList<Track> m_prefixTracks;
     bool changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error);
     QByteArray m_recordBytes;
-    bool spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error);
+    bool spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error,
+                      int count=1,std::shared_ptr<const Artwork> artwork={});
     bool replayRecord(const RecordEdit& edit,bool forward,QString* error);
     using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition, SilkEdit, ArcEdit, FillEdit, PadEdit, WidthEdit, ViaEdit, RecordEdit>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
@@ -180,6 +185,7 @@ private:
     QByteArray recordInput() const;
     bool recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error);
     bool recordProperty(HistoryEntry entry,QString* error);
+    const HistoryEntry* lastPlacement() const;
     bool record(HistoryEntry entry, QString* error = nullptr);
     // 仅记录当前历史前缀相对冻结原件的净转数，不从对称轮廓或 placement 猜角度。
     QList<int> m_componentTurns;

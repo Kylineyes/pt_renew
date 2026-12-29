@@ -287,6 +287,18 @@ private slots:
         QVERIFY2(placed.preview(),qPrintable(placed.report()));
         QVERIFY(placed.preview()->sourceBytes.contains(overlay));
         QVERIFY(placed.apply(s,net));
+        QVERIFY(s.addArtwork(s.revision(),pt::Arc{{40,50},20,3,8,7}));
+        QVERIFY(s.repeatArtwork(s.revision(),2,{0,90}));
+        const auto other=pt::LegacyNetlistReader::parse("(\nX\nR1-1\nR2-1\n)\n(\nB\nR1-2\nR2-2\n)\n").netlist;
+        QTemporaryDir copies;
+        QVERIFY(copies.isValid() && other);
+        const auto path=copies.filePath("bound.pcb");
+        QVERIFY(!pt::LegacyPcbWriter::saveRecordCopy(path,s,s.revision()).succeeded());
+        QVERIFY(!pt::LegacyPcbWriter::saveRecordCopy(path,s,s.revision(),other.get()).succeeded());
+        QVERIFY(pt::LegacyPcbWriter::saveRecordCopy(path,s,s.revision(),net.get()).succeeded());
+        QVERIFY(s.undo() && !s.componentNetworkMatches(nullptr,true) && !s.componentNetworkMatches(other.get(),true));
+        QVERIFY(s.componentNetworkMatches(net.get(),true) && s.redo());
+        QVERIFY(s.undo() && s.undo() && !s.lastPlacedArtwork());
         const auto route=pt::BoardAutomation(s,net).route({1},50,12);
         QVERIFY2(route.preview(),qPrintable(route.report()));
         QVERIFY(route.preview()->sourceBytes.contains(overlay));
@@ -1484,6 +1496,94 @@ private slots:
         QCOMPARE(s.recentDeletedTracks(1).first().identity,third);
         s.reset(pt::LegacyPcbReader::parse(result.bytes).document);
         QCOMPARE(s.deletedTrackCount(),0);
+    }
+
+    void repeatArtworkHistory() {
+        const QByteArray head="PCB FILE 4\nFT\r\n+0010 30 100 30 0012 1 0\r\nFS\n0 0 90 2 6 7\nENDPCB\n";
+        const QByteArray tail="ENDPCB\r\n\x1a";
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(head+tail).document);
+        QVERIFY(!s.lastPlacedArtwork() && !s.repeatArtwork(s.revision(),1,{10,0}));
+        QVERIFY(s.addArtwork(s.revision(),pt::Arc{{20,30},65,9,8,7}));
+        QVERIFY(!s.lastPlacedTrack() && !s.repeatTrack(s.revision(),1,{10,0}));
+        QVERIFY(s.repeatArtwork(s.revision(),2,{-30,25}));
+        QCOMPARE(s.document()->arcs.size(),3);
+        QCOMPARE(s.document()->arcs.last().center,QPointF(-40,80));
+        QVERIFY(s.addArtwork(s.revision(),pt::Fill{QRectF(10,20,30,40),8}));
+        QVERIFY(s.repeatArtwork(s.revision(),2,{50,-100}));
+        QCOMPARE(s.document()->fills.last().rectangle,QRectF(110,-180,30,40));
+        QVERIFY(s.addArtwork(s.revision(),pt::BoardText{{100,40},80,3,6,8,true,"ENDPCB"}));
+        s.markSaved();
+        QVERIFY(s.repeatArtwork(s.revision(),2,{-100,-20}));
+        const auto bytes=head+"FA\r\n20 30 65 9 8 7\r\nFA\r\n-10 55 65 9 8 7\r\nFA\r\n-40 80 65 9 8 7\r\n"
+            "FF\r\n10 20 40 60 8\r\nFF\r\n60 -80 90 -40 8\r\nFF\r\n110 -180 140 -140 8\r\n"
+            "FS\r\n100 40 80 19 6 8\r\nENDPCB\r\nFS\r\n0 20 80 19 6 8\r\nENDPCB\r\nFS\r\n-100 0 80 19 6 8\r\nENDPCB\r\n"+tail;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("silk.pcb"),s,s.revision()).bytes,bytes);
+        QCOMPARE(s.original()->sourceBytes,head+tail);
+        QVERIFY(s.undo() && !s.dirty() && s.document()->texts.size()==2);
+        QCOMPARE(std::get<pt::BoardText>(*s.lastPlacedArtwork()).position,QPointF(100,40));
+        QVERIFY(s.redo() && s.dirty());
+        auto text=s.document()->texts.last();
+        text.value="CHANGED";
+        QVERIFY(s.changeSilkText({pt::PrimitiveKind::Text,3},s.revision(),text));
+        QVERIFY(s.removeArtwork(s.revision(),{pt::PrimitiveKind::Text,3}));
+        QVERIFY(s.repeatArtwork(s.revision(),1,{0,100}));
+        QCOMPARE(s.document()->texts.last().value,QStringLiteral("ENDPCB"));
+        QCOMPARE(s.document()->texts.last().position,QPointF(-100,100));
+        for (int i=0;i<5;++i) QVERIFY(s.undo());
+        QVERIFY(s.canRedo() && std::holds_alternative<pt::Fill>(*s.lastPlacedArtwork()));
+        QVERIFY(s.repeatArtwork(s.revision(),1,{0,20}) && !s.canRedo());
+        QCOMPARE(s.document()->fills.last().rectangle,QRectF(110,-160,30,40));
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        QVERIFY(!s.lastPlacedArtwork() && !s.canUndo());
+    }
+
+    void repeatArtworkLimits() {
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse("PCB FILE 4\nENDPCB\n").document);
+        QVERIFY(s.addArtwork(s.revision(),pt::Fill{QRectF(999980,0,10,80),7}));
+        QVERIFY(s.repeatArtwork(s.revision(),1,{10,0}));
+        QVERIFY(s.undo());
+        s.markSaved();
+        const auto rev=s.revision();
+        const auto doc=s.document();
+        QString error;
+        QVERIFY(!s.repeatArtwork(rev,2,{10,0},&error) && error.contains("第 2 份"));
+        QVERIFY(!s.repeatArtwork(rev-1,1,{1,0}));
+        QVERIFY(!s.repeatArtwork(rev,1,{0,0}));
+        QVERIFY(!s.repeatArtwork(rev,0,{1,0}));
+        QVERIFY(!s.repeatArtwork(rev,1001,{-1,0}));
+        QVERIFY(!s.repeatArtwork(rev,1,{-10001,0}));
+        QVERIFY(!s.repeatArtwork(rev,1,{0,10001}));
+        QVERIFY(s.canRedo() && !s.dirty() && s.revision()==rev && s.document()==doc);
+        QVERIFY(s.repeatArtwork(rev,1000,{-1,0}));
+        QCOMPARE(s.document()->fills.size(),1001);
+        QVERIFY(s.undo() && !s.dirty());
+        QVERIFY(s.addLand(s.revision(),pt::Pad{{0,0},80,80,1,30,0,13,"1"},false));
+        QVERIFY(!s.lastPlacedArtwork() && !s.repeatArtwork(s.revision(),1,{1,0}));
+        QVERIFY(s.undo() && s.lastPlacedArtwork());
+        QVERIFY(s.undo() && !s.lastPlacedArtwork());
+    }
+
+    void repeatArtworkCapacity() {
+        QByteArray large="PCB FILE 4\n";
+        const QByteArray padding="FS\n0 0 90 0 6 7\n"+QByteArray(60000,'A')+"\n";
+        while (large.size()+padding.size()<2*1024*1024-200) large+=padding;
+        large+="FS\n0 0 90 0 6 7\n";
+        large+=QByteArray(2*1024*1024-200-large.size(),'B')+"\nENDPCB\n";
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(large).document);
+        QVERIFY(s.addArtwork(s.revision(),pt::Arc{{20,50},20,3,8,7}));
+        QVERIFY(s.repeatArtwork(s.revision(),1,{100,0}) && s.undo());
+        s.markSaved();
+        const auto before=s.document();
+        QString error;
+        QVERIFY(!s.repeatArtwork(s.revision(),10,{100,0},&error));
+        QVERIFY2(error.contains("2 MiB"),qPrintable(error));
+        QVERIFY(s.canRedo() && !s.dirty() && s.document()==before && s.redo());
+        QCOMPARE(s.document()->arcs.size(),2);
     }
 
     void repeatNewTrackHistory() {

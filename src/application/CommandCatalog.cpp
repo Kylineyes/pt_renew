@@ -110,7 +110,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("place.board_track", "按当前参数放线（需板框）(&W)…", {}, trackPlacementUserEntryAvailable()),
             command("place.via", "放置隔离自由过孔(&V)…", {}, true)}},
         {QStringLiteral("R"), QStringLiteral("重复(&R)"), {
-            command("edit.repeat", "重复放置单段走线(&R)…", {}, trackPlacementUserEntryAvailable())}},
+            command("edit.repeat", "重复放置(&R)…", {}, trackPlacementUserEntryAvailable())}},
         {QStringLiteral("S"), QStringLiteral("设置(&S)"), {
             command("setup.keys", "主画布快捷键与宏(&K)…", {}, true), command("setup.layers", "图层显隐面板(&L)", {}, true),
             command("setup.palette", "主画布图层配色(&A)…", {}, true),

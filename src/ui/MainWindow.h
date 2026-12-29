@@ -111,7 +111,7 @@ private:
     enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };
     void trackActionDialog(TrackAction action);
     void restoreTracksDialog();
-    void repeatTrackDialog();
+    void repeatPlacementDialog();
     int m_repeatCount=1;
     QPoint m_repeatOffset{100,0};
     void splitTrackDialog();
@@ -134,6 +134,7 @@ private:
     OwnedBoardFile m_owned;
     bool saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec::Options* options, QString* error,bool update=false);
     void publishWorkingDocument(const QString& notice = {});
+    Q_SIGNAL void editingContextRefreshed();
     void updateEditingActions();
     void updateFileInfo();
     void executeCommand(const QString& id);

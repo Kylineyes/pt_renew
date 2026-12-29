@@ -308,29 +308,57 @@ bool BoardEditSession::removeLand(quint64 revision,PrimitiveId id,QString* error
     return spliceRecord(revision,via ? "FV" : "FP",p.source.line,{},error);
 }
 
-bool BoardEditSession::addArtwork(quint64 revision,const Artwork& art,QString* error) {
-    const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
+namespace {
+QByteArray artworkRecord(const BoardEditSession::Artwork& art,QString* error) {
+    const auto fail=[&](const QString& reason) { if (error) *error=reason; return QByteArray{}; };
     const auto layer=std::visit([](const auto& a) { return a.layer; },art);
     if (layer!=7 && layer!=8) return fail(QStringLiteral("仅支持新增顶底丝印图元。"));
     if (const auto* arc=std::get_if<Arc>(&art)) {
         if (!validPoint(arc->center) || arc->radius<1 || arc->radius>1000000 || arc->width<1
             || arc->width>1000000 || arc->width>=2*arc->radius || arc->quadrants<1 || arc->quadrants>15)
             return fail(QStringLiteral("请检查圆心、半径和象限，线宽必须小于直径。"));
-        return spliceRecord(revision,"FA",0,"FA\r\n"+fields({int(arc->center.x()),int(arc->center.y()),arc->radius,arc->quadrants,arc->width,layer}),error);
+        return "FA\r\n"+fields({int(arc->center.x()),int(arc->center.y()),arc->radius,arc->quadrants,arc->width,layer});
     }
     if (const auto* fill=std::get_if<Fill>(&art)) {
         const auto& box=fill->rectangle;
         if (!box.isValid() || !validPoint(box.topLeft()) || !validPoint(box.bottomRight()))
             return fail(QStringLiteral("矩形须有正宽高且角点为 ±1000000 mil 内的整数。"));
-        return spliceRecord(revision,"FF",0,"FF\r\n"+fields({int(box.left()),int(box.top()),int(box.right()),int(box.bottom()),layer}),error);
+        return "FF\r\n"+fields({int(box.left()),int(box.top()),int(box.right()),int(box.bottom()),layer});
     }
     const auto& text=std::get<BoardText>(art);
     if (!validPoint(text.position) || text.height<1 || text.height>1000 || text.stroke<1 || text.stroke>text.height
         || text.direction<0 || text.direction>3 || text.value.trimmed().isEmpty() || text.value.size()>32)
         return fail(QStringLiteral("请检查坐标、方向及字高，正文限 1–32 个非全空格字符，笔画不能大于字高。"));
     for (auto c : text.value) if (c.unicode()<32 || c.unicode()>126) return fail(QStringLiteral("正文限可打印 ASCII 字符。"));
-    return spliceRecord(revision,"FS",0,"FS\r\n"+fields({int(text.position.x()),int(text.position.y()),text.height,
-        text.direction+(text.mirrored ? 16 : 0),text.stroke,layer})+text.value.toLatin1()+"\r\n",error);
+    return "FS\r\n"+fields({int(text.position.x()),int(text.position.y()),text.height,
+        text.direction+(text.mirrored ? 16 : 0),text.stroke,layer})+text.value.toLatin1()+"\r\n";
+}
+}
+
+bool BoardEditSession::addArtwork(quint64 revision,const Artwork& art,QString* error) {
+    const auto bytes=artworkRecord(art,error);
+    if (bytes.isEmpty()) return false;
+    auto placed=std::make_shared<Artwork>(art);
+    std::visit([](auto& item){ item.source={}; },*placed);
+    return spliceRecord(revision,bytes.left(2),0,bytes,error,1,placed);
+}
+
+bool BoardEditSession::repeatArtwork(quint64 revision,int count,QPoint delta,QString* error) {
+    const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
+    auto prior=lastPlacedArtwork();
+    if (!prior || !canEditRecords(revision)) return fail(QStringLiteral("没有有效的自由丝印放置模板，请检查板图和修订。"));
+    if (count<1 || count>1000 || delta.isNull() || delta.x() < -10000 || delta.x()>10000 || delta.y() < -10000 || delta.y()>10000)
+        return fail(QStringLiteral("新增数量限 1–1000，偏移每轴限 ±10000 mil，不能同时为零。"));
+    QByteArray bytes;
+    for (int i=1;i<=count;++i) {
+        if (auto* arc=std::get_if<Arc>(&*prior)) arc->center+=delta;
+        else if (auto* fill=std::get_if<Fill>(&*prior)) fill->rectangle.translate(delta);
+        else std::get<BoardText>(*prior).position+=delta;
+        const auto item=artworkRecord(*prior,nullptr);
+        if (item.isEmpty()) return fail(QStringLiteral("第 %1 份超出坐标范围，整批未新增。").arg(i));
+        bytes+=item;
+    }
+    return spliceRecord(revision,bytes.left(2),0,bytes,error,count,std::make_shared<const Artwork>(*prior));
 }
 
 bool BoardEditSession::removeArtwork(quint64 revision,PrimitiveId id,QString* error) {
@@ -347,7 +375,8 @@ bool BoardEditSession::removeArtwork(quint64 revision,PrimitiveId id,QString* er
     return false;
 }
 
-bool BoardEditSession::spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error) {
+bool BoardEditSession::spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error,
+                                    int count,std::shared_ptr<const Artwork> artwork) {
     const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
     if (!canEditRecords(revision)) return fail(QStringLiteral("增删限 2 MiB 以内、无 NETDEF 的记录或属性历史。请检查板图和修订。"));
     const auto raw=recordInput();
@@ -387,14 +416,23 @@ bool BoardEditSession::spliceRecord(quint64 revision,const QByteArray& tag,qsize
     bytes.replace(offset,removed.size(),addition);
     const auto result=LegacyPcbReader::parseWithLayout(bytes);
     if (!result.succeeded()) return fail(result.error);
-    const auto expected=input.layout.topLevelRecords.size()+(line ? -1 : 1);
+    const auto expected=input.layout.topLevelRecords.size()+(line ? -1 : count);
     const auto& records=result.layout.topLevelRecords;
-    if (records.size()!=expected || result.layout.netdefCount || (!line && (records.size()<2
-        || records.at(records.size()-2).tag!=tag || records.at(records.size()-2).beginOffset!=offset
-        || records.at(records.size()-2).endOffset!=offset+addition.size())))
-        return fail(QStringLiteral("增删后顶层记录区间复核失败。"));
+    if (records.size()!=expected || result.layout.netdefCount)
+        return fail(QStringLiteral("增删后顶层记录数量复核失败。"));
+    if (!line) {
+        if (count<1 || count>1000 || records.size()<=count || (count>1 && !artwork)) return false;
+        auto cursor=offset;
+        for (qsizetype i=records.size()-1-count;i<records.size()-1;++i) {
+            const auto& row=records.at(i);
+            if (row.tag!=tag || row.beginOffset!=cursor || row.endOffset<=cursor)
+                return fail(QStringLiteral("新增图元的类型或记录区间复核失败。"));
+            cursor=row.endOffset;
+        }
+        if (cursor!=offset+addition.size()) return fail(QStringLiteral("新增图元的记录长度复核失败。"));
+    }
     const auto network=hasRecordEdits() ? std::get<RecordEdit>(m_history.at(m_history.position()-1)).networkDigest : QString{};
-    return record(RecordEdit{offset,removed,addition,input.document->sha256,result.document->sha256,network},error);
+    return record(RecordEdit{offset,removed,addition,input.document->sha256,result.document->sha256,network,!line,std::move(artwork)},error);
 }
 
 bool BoardEditSession::replayRecord(const RecordEdit& edit,bool forward,QString* error) {
