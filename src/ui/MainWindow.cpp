@@ -110,7 +110,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_netlistBrowser=new NetlistBrowser(this);
     addDockWidget(Qt::LeftDockWidgetArea,m_netlistBrowser);
     tabifyDockWidget(m_componentBrowser,m_netlistBrowser);layerDock->raise();
-    connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,this,&MainWindow::updateEditingActions);
+    connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,this,[this] {
+        ++m_networkGeneration;
+        stopBoardKeys();
+        updateEditingActions();
+    });
     connect(m_netlistBrowser,&NetlistBrowser::padsHighlighted,m_canvas,&BoardCanvas::setNetPads);
     connect(m_netlistBrowser,&NetlistBrowser::padActivated,this,[this](qsizetype index) {
         if (m_canvas->focusPad(index)) m_canvas->setFocus(Qt::ShortcutFocusReason);
@@ -697,6 +701,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     const auto block = m_canvas->selectedTracks();
     const auto component = m_canvas->focusedComponent();
     const auto network = m_netlistBrowser->activeFor(before.document.get());
+    const auto networkGeneration=m_networkGeneration;
     emit commandInvoked(id);
     if (id==QStringLiteral("library.add") || id==QStringLiteral("library.merge")) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || m_libraryBrowser->isActiveWindow()
@@ -706,11 +711,16 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
             StudioDialog::manageCatalog(this,id==QStringLiteral("library.add"));
         return;
     }
-    if (id=="jump.location" || id=="jump.string" || id=="jump.pad") {
+    if (id=="jump.net" && networkGeneration!=m_networkGeneration) return;
+    const bool namedKey=!values.text.isEmpty() && (id=="jump.component" || id=="jump.net");
+    if (id=="jump.location" || id=="jump.string" || id=="jump.pad" || namedKey) {
         if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
             && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()
             && selection==m_canvas->selection() && block==m_canvas->selectedTracks() && component==m_canvas->focusedComponent()) {
-            if (id=="jump.location") jumpLocationDialog(values.numbers);
+            if (namedKey) {
+                if (id!="jump.net" || (network && network==m_netlistBrowser->activeFor(before.document.get())))
+                    jumpKeyTarget(id=="jump.net",values.text);
+            } else if (id=="jump.location") jumpLocationDialog(values.numbers);
             else jumpNamedDialog(id=="jump.pad" ? PrimitiveKind::Pad : PrimitiveKind::Text,values.text);
         }
         return;

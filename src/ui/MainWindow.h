@@ -91,6 +91,7 @@ private:
     CommandValues m_keyValues;
     void jumpLocationDialog(const NumericValues& values);
     void jumpNamedDialog(PrimitiveKind kind,const QString& exact);
+    void jumpKeyTarget(bool net,const QString& exact);
     void confirmJump(const FileState& state,QDialog& dialog,QDialogButtonBox* buttons,
                      const std::function<std::optional<QPointF>()>& target);
     LegacyKeyTable m_boardKeys;
@@ -182,6 +183,7 @@ private:
     QHash<QString, QMenu*> m_menus;
     quint64 m_loadGeneration = 0;
     quint64 m_saveGeneration = 0;
+    quint64 m_networkGeneration = 0;
     quint64 m_editActionsGeneration = 0;
     QString m_statusTip;
     bool m_loading = false;

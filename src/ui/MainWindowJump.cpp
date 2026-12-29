@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 #include "ui/BoardCanvas.h"
 #include "ui/LibraryBrowser.h"
+#include "ui/NetlistBrowser.h"
 #include <QAbstractListModel>
 #include <QApplication>
 #include <QDialog>
@@ -131,6 +132,63 @@ private:
     const QString m_exact;
     QList<qsizetype> m_rows;
 };
+
+class KeyTargets final : public QAbstractListModel {
+public:
+    KeyTargets(const BoardDocument& board,const BoardCanvas& canvas,const NetlistMapping* nets,
+               const QString& exact,QObject* parent)
+        : QAbstractListModel(parent),m_board(board),m_net(nets!=nullptr) {
+        if (nets) {
+            // 网表区分大小写。先确定网络身份，再检查引脚可见性，不能因隐藏层而改投另一张网。
+            const ResolvedNet* match=nullptr;
+            qsizetype alternatives=0;
+            for (const auto& net : nets->nets) {
+                if (net.name==exact) { match=&net; alternatives=1; break; }
+                if (net.name.compare(exact,Qt::CaseInsensitive)==0) { match=&net; ++alternatives; }
+            }
+            if (alternatives>1) { m_ambiguous=true; return; }
+            if (!match) return;
+            m_netName=match->name;
+            for (const auto row : match->uniquePads)
+                if (canvas.layerVisible(board.pads.at(row).layer)) m_rows.append(row);
+        } else {
+            for (qsizetype i=0;i<board.components.size();++i)
+                if (board.components.at(i).designator.compare(exact,Qt::CaseInsensitive)==0) m_rows.append(i);
+        }
+    }
+    int rowCount(const QModelIndex& parent={}) const override {
+        return parent.isValid() ? 0 : int(m_rows.size());
+    }
+    bool ambiguous() const { return m_ambiguous; }
+    std::optional<QPointF> point(const QModelIndex& index,const BoardCanvas& canvas) const {
+        if (index.model()!=this || index.row()<0 || index.row()>=m_rows.size()) return {};
+        const auto row=m_rows.at(index.row());
+        if (!m_net) return m_board.components.at(row).origin;
+        const auto& pad=m_board.pads.at(row);
+        if (!canvas.layerVisible(pad.layer)) return {};
+        return pad.center;
+    }
+    QVariant data(const QModelIndex& index,int role) const override {
+        if (role!=Qt::DisplayRole || !index.isValid() || index.row()>=m_rows.size()) return {};
+        const auto row=m_rows.at(index.row());
+        if (m_net) {
+            const auto& pad=m_board.pads.at(row);
+            const auto& part=m_board.components.at(pad.source.component);
+            return QStringLiteral("第 %1 行 · (%2, %3) mil · %4 · %5-%6 · 网络 %7")
+                .arg(pad.source.line).arg(pad.center.x()).arg(pad.center.y())
+                .arg(layerName(pad.layer),part.designator,pad.name,m_netName);
+        }
+        const auto& part=m_board.components.at(row);
+        return QStringLiteral("第 %1 行 · (%2, %3) mil · %4 · %5")
+            .arg(part.sourceLine).arg(part.origin.x()).arg(part.origin.y()).arg(part.designator,part.footprint.left(80));
+    }
+private:
+    const BoardDocument& m_board;
+    const bool m_net;
+    QList<qsizetype> m_rows;
+    QString m_netName;
+    bool m_ambiguous=false;
+};
 }
 
 void MainWindow::confirmJump(const FileState& state,QDialog& dialog,QDialogButtonBox* buttons,
@@ -157,6 +215,53 @@ void MainWindow::confirmJump(const FileState& state,QDialog& dialog,QDialogButto
         if (dialog.isVisible() && current()) dialog.accept();
     });
     if (dialog.exec()==QDialog::Accepted && current()) m_canvas->setFocus(Qt::ShortcutFocusReason);
+}
+
+void MainWindow::jumpKeyTarget(bool net,const QString& exact) {
+    const auto state=fileState();
+    const auto network=m_netlistBrowser->activeFor(state.document.get());
+    if (!state.document || (net && !network) || exact.isEmpty()) return;
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("jumpKeyTargetDialog"));
+    dialog.setWindowTitle(net ? QStringLiteral("KEY 跳转到网络引脚") : QStringLiteral("KEY 跳转到元件原点"));
+    dialog.resize(600,360);
+    auto* layout=new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(net ? QStringLiteral("完整网名 · 仅列可见且唯一映射的引脚，不判断铜连通。")
+                                    : QStringLiteral("完整位号 · 定位元件原点，不按封装或备注匹配。"),&dialog));
+    auto* query=new QLineEdit(exact,&dialog);
+    query->setObjectName(QStringLiteral("jumpKeyName"));
+    query->setReadOnly(true);
+    layout->addWidget(query);
+    auto* list=new QListView(&dialog);
+    list->setObjectName(QStringLiteral("jumpKeyTargets"));
+    list->setUniformItemSizes(true);
+    auto* model=new KeyTargets(*state.document,*m_canvas,net ? &m_netlistBrowser->mapping() : nullptr,exact,list);
+    list->setModel(model);
+    layout->addWidget(list);
+    const auto count=model->rowCount();
+    const auto missing=model->ambiguous() ? QStringLiteral("存在仅大小写不同的网名，请核对宏中的大小写。")
+                                          : QStringLiteral("没有可定位的完整匹配项。");
+    layout->addWidget(new QLabel(count ? QStringLiteral("匹配 %1 项。确认后只平移视图，不改变选择或高亮。").arg(count)
+                                      : missing,&dialog));
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);
+    ok->setText(QStringLiteral("居中"));
+    ok->setEnabled(false);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    layout->addWidget(buttons);
+    connect(list->selectionModel(),&QItemSelectionModel::currentChanged,&dialog,[ok](const QModelIndex& index) {
+        ok->setEnabled(index.isValid());
+    });
+    if (count==1) list->setCurrentIndex(model->index(0,0));
+    if (net) connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,&dialog,[&dialog] {
+        if (dialog.isVisible()) dialog.reject();
+    });
+    query->setFocus();
+    confirmJump(state,dialog,buttons,[&]() -> std::optional<QPointF> {
+        if (net && network!=m_netlistBrowser->activeFor(state.document.get())) return {};
+        return model->point(list->currentIndex(),*m_canvas);
+    });
 }
 
 void MainWindow::jumpNamedDialog(PrimitiveKind kind,const QString& exact) {

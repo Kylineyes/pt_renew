@@ -4,10 +4,12 @@
 #include "io/LegacyPcbInspector.h"
 #include "ui/BoardCanvas.h"
 #include "ui/MainWindow.h"
+#include "ui/NetlistBrowser.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QPushButton>
@@ -433,6 +435,173 @@ private slots:
         QVERIFY(interrupted);
     }
 
+    void jumpKeyTargets() {
+        QTemporaryDir dir;
+        QFile input(dir.filePath("key-targets.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        input.write("PCB FILE 4\nFT\n0 0 300 100 12 1\nCOMP\nU1\nDIP\nTEST\n0 0 60 0 6 7\n0 0 60 0 6 7\n-100 200 2 2 1\n"
+                    "CP\n200 300 80 80 1 30 0 13\n1\nCP\n400 300 80 50 2 0 0 6\n2\nCP\n600 300 80 50 2 0 0 1\n3\nENDCOMP\n"
+                    "COMP\nU10\nU1\nU1\n0 0 60 0 6 7\n0 0 60 0 6 7\n500 600 2 2 1\nENDCOMP\nENDPCB\n");
+        input.close();
+        QFile nets(dir.filePath("target.net"));
+        QVERIFY(nets.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        nets.write("(\nU1\nU1-1\nU1-2\nU1-3\n)\n(\nU10\nU1-3\n)\n");nets.close();
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input.fileName()));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        auto* browser=window.findChild<pt::NetlistBrowser*>();
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=window.findChild<QDialog*>("boardKeyDialog");
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            const QString j="<ESC>\n<ESC>\nJ\n";
+            addKey(dialog,"<F7>",j+"C\nu\n1\n<ENTER>");
+            addKey(dialog,"<F8>",j+"N\nu\n1\n<ENTER>");
+            addKey(dialog,"<F2>",j+"N\nU\n1\n-\n1\n<ENTER>");
+            addKey(dialog,"<F4>",j+"C\nU\n<ENTER>");
+            auto* list=dialog->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(),4);
+            for (int i=0;i<4;++i) QVERIFY(list->item(i)->text().contains("可绑定"));
+            dialog->accept();
+        });
+        window.findChild<QAction*>("setup.keys")->trigger();
+        window.activateWindow();canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        QTimer stale;
+        connect(&stale,&QTimer::timeout,&window,[] {
+            if (auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->reject();
+        });
+        stale.start(5);
+        QTest::keyClick(canvas,Qt::Key_F8);
+        QTest::qWait(25);
+        QVERIFY(invoked.isEmpty());
+        QVERIFY(browser->loadFile(nets.fileName()));
+        QTest::keyClick(canvas,Qt::Key_F8);
+        QVERIFY(browser->loadFile(nets.fileName()));
+        QTest::qWait(25);
+        stale.stop();
+        QVERIFY(invoked.isEmpty());
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0}));
+        const auto selection=canvas->selection();
+        const auto zoom=canvas->zoom();
+        const auto revision=window.editSession().revision();
+        for (int i=0;i<7;++i) {
+            if (i==5) canvas->setLayerVisible(6,false);
+            const auto highlight=canvas->netPads();
+            canvas->centerOn({14,25});
+            window.activateWindow();canvas->setFocus();
+            QTRY_VERIFY(canvas->hasFocus());
+            QTimer watch;
+            bool seen=false;
+            connect(&watch,&QTimer::timeout,&window,[&] {
+                auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                watch.stop();
+                auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                QCOMPARE(dialog->objectName(),QStringLiteral("jumpKeyTargetDialog"));
+                auto* list=dialog->findChild<QListView*>("jumpKeyTargets");
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();
+                auto* ok=buttons->button(QDialogButtonBox::Ok);
+                QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                const int count=i<2 ? 0 : i==3 || i==4 ? 2 : 1;
+                QCOMPARE(list->model()->rowCount(),count);
+                QCOMPARE(ok->isEnabled(),count==1);
+                if (i==2 || i==5) ok->click();
+                if (i==3) {
+                    list->setCurrentIndex(list->model()->index(1,0));
+                    QVERIFY(list->currentIndex().data().toString().contains("U1-2"));
+                    ok->click();
+                }
+                if (i==4) {
+                    QSignalSpy rejected(dialog,&QDialog::rejected);
+                    QVERIFY(browser->loadFile(nets.fileName()));
+                    QCOMPARE(rejected.count(),1);
+                }
+                if (i==6) {
+                    browser->clearExternal();
+                    QVERIFY(!dialog->isVisible());
+                }
+                seen=true;
+            });
+            watch.start(5);
+            QTest::keyClick(canvas,i==0 ? Qt::Key_F4 : i==1 ? Qt::Key_F2 : i==2 ? Qt::Key_F7 : Qt::Key_F8);
+            QTRY_VERIFY(seen);
+            QCOMPARE(invoked.count(),i+1);
+            const auto expected=i==2 ? QPointF(-100,200) : i==3 ? QPointF(400,300) : i==5 ? QPointF(200,300) : QPointF(14,25);
+            QVERIFY(QLineF(canvas->screenToBoard(canvas->rect().center()),expected).length()<0.001);
+            QCOMPARE(canvas->zoom(),zoom);
+            QVERIFY(canvas->selection()==selection);
+            if (i!=4 && i!=6) QCOMPARE(canvas->netPads(),highlight);
+            QCOMPARE(window.editSession().revision(),revision);
+            QVERIFY(!window.editSession().dirty() && !window.editSession().canUndo());
+        }
+        QVERIFY(!window.editSession().dirty());
+        QFile variants(dir.filePath("variants.net"));
+        QVERIFY(variants.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        variants.write("(\nGND\nU1-2\n)\n(\ngnd\nU1-1\n)\n");variants.close();
+        QFile embedded(dir.filePath("embedded.pcb"));
+        QVERIFY(input.open(QIODevice::ReadOnly));
+        QVERIFY(embedded.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        embedded.write(input.readAll().replace("ENDPCB\n","NETDEF\nU1\n(\nU1-1\n)\nENDPCB\n"));
+        embedded.close();input.close();
+        QVERIFY(window.inspectFile(embedded.fileName()));
+        QVERIFY(browser->loadFile(variants.fileName()));
+        canvas->setLayerVisible(6,false);
+        auto* source=browser->findChild<QComboBox*>("netlistSource");
+        QVERIFY(source && source->count()==2);
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=window.findChild<QDialog*>("boardKeyDialog");
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            const QString j="<ESC>\n<ESC>\nJ\nN\n";
+            addKey(dialog,"<SHIFT-F7>",j+"G\nN\nD\n<ENTER>");
+            addKey(dialog,"<SHIFT-F8>",j+"G\nn\nd\n<ENTER>");
+            dialog->accept();
+        });
+        window.findChild<QAction*>("setup.keys")->trigger();
+        for (auto key : {Qt::Key_F7,Qt::Key_F8}) {
+            window.activateWindow();canvas->setFocus();
+            QTRY_VERIFY(canvas->hasFocus());
+            QTimer watch;
+            bool seen=false;
+            connect(&watch,&QTimer::timeout,&window,[&] {
+                auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                watch.stop();
+                auto close=qScopeGuard([&] { dialog->reject(); });
+                QCOMPARE(dialog->objectName(),QStringLiteral("jumpKeyTargetDialog"));
+                QCOMPARE(dialog->findChild<QListView*>("jumpKeyTargets")->model()->rowCount(),0);
+                QVERIFY(!dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled());
+                seen=true;
+            });
+            watch.start(5);
+            QTest::keyClick(canvas,key,Qt::ShiftModifier);
+            QTRY_VERIFY(seen);
+        }
+        window.activateWindow();canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        invoked.clear();
+        const auto active=browser->netlist();
+        QSignalSpy switched(browser,&pt::NetlistBrowser::activeNetlistChanged);
+        connect(&window,&pt::MainWindow::commandInvoked,&window,[&](const QString& id) {
+            if (id=="jump.net") { source->setCurrentIndex(0); source->setCurrentIndex(1); }
+        });
+        bool opened=false;
+        stale.disconnect();
+        connect(&stale,&QTimer::timeout,&window,[&] {
+            if (auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) { opened=true; d->reject(); }
+        });
+        stale.start(5);
+        QTest::keyClick(canvas,Qt::Key_F8);
+        QTRY_COMPARE(invoked.count(),1);
+        stale.stop();
+        QCOMPARE(switched.count(),2);
+        QCOMPARE(browser->netlist(),active);
+        QVERIFY(!opened);
+    }
+
     void jumpKeyParameters() {
         QTemporaryDir dir;
         QFile input(dir.filePath("keys.pcb"));
@@ -450,7 +619,7 @@ private slots:
             const auto full=jump+"\n-\n5\n0\n0\n0\n0\n<ENTER>\n+\n2\n5\n<ENTER>";
             addKey(dialog,"<F7>",full);
             addKey(dialog,"<F8>",jump);
-            addKey(dialog,"<SHIFT-F8>","<ESC>\n<ESC>\nJ\nC");
+            addKey(dialog,"<SHIFT-F8>","<ESC>\n<ESC>\nJ\nC\nR");
             addKey(dialog,"<F4>","<PGUP>\n"+full);
             addKey(dialog,"<F2>","<ESC>\n<ESC>\nR\nC\n6\n<ENTER>");
             auto* list=dialog->findChild<QListWidget*>("boardKeyList");

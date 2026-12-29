@@ -45,9 +45,10 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
     if (plan.commands.size()==1 && (plan.commands.first()=="jump" || plan.commands.first().startsWith("jump:"))) {
         const auto command=plan.commands.first();
         const auto kind=command=="jump" ? plan.keys.last().toUpper() : command.section(':',1,1);
-        if (kind=="S" || kind=="P") {
+        static const QMap<QString,QString> named{{"S","jump.string"},{"P","jump.pad"},{"C","jump.component"},{"N","jump.net"}};
+        if (named.contains(kind)) {
             if (command!="jump" && values) values->text=command.section(':',2);
-            plan.commands={kind=="P" ? QStringLiteral("jump.pad") : QStringLiteral("jump.string")};
+            plan.commands={named.value(kind)};
             return plan;
         }
         if (kind=="L") {
