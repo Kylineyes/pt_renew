@@ -25,6 +25,7 @@ struct BoardLoopChoice {
     QList<BoardLoopLine> lines;
     quint64 revision=0;
     QString boardDigest, networkDigest;
+    std::optional<qsizetype> keepLine;
     QString description() const;
 };
 struct BoardViaEnd {
@@ -60,6 +61,7 @@ public:
     BoardAutomation reviewLoop(qsizetype net,const SpacingRules& spacing={},std::optional<BoardLoopChoice> choice={}) const;
     const QList<BoardLoopChoice>& loopChoices() const { return m_loopChoices; }
     const QList<BoardLoopLine>& loopLines() const { return m_loopLines; }
+    const std::optional<BoardLoopChoice>& reviewedLoop() const { return m_reviewedLoop; }
     const QList<BoardViaChoice>& viaChoices() const { return m_vias; }
     const QList<RouteStub>& stubChoices() const { return m_stubs; }
     const QList<RouteStub>& protectedStubs() const { return m_protectedStubs; }
@@ -74,6 +76,7 @@ private:
     QList<BoardViaChoice> m_vias;
     QList<BoardLoopLine> m_loopLines;
     QList<BoardLoopChoice> m_loopChoices;
+    std::optional<BoardLoopChoice> m_reviewedLoop;
     BoardAutomation cleanupPlan(qsizetype net,FinishPass pass,const SpacingRules& spacing,
                                 std::optional<RouteStubEnd> stubTip,const std::optional<BoardViaChoice>& via,
                                 bool singleLoop,const std::optional<BoardLoopChoice>& loop) const;

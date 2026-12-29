@@ -282,7 +282,13 @@ private slots:
         QCOMPARE(pt::mapNetlist(*input.netlist,board.get()).ambiguous,1);
     }
 
+    void reviewLoopLines_data() {
+        QTest::addColumn<bool>("protect");
+        QTest::newRow("default")<<false;
+        QTest::newRow("keep")<<true;
+    }
     void reviewLoopLines() {
+        QFETCH(bool,protect);
         pt::StudioDocument board;
         board.parts={{1,{500,500},0},{2,{500,1500},0}};
         auto kept=board.encode();
@@ -358,21 +364,73 @@ private slots:
             QCOMPARE(groups->count(),1);
             QCOMPARE(groups->currentIndex(),-1);
             QVERIFY(!compute->isEnabled() && !apply->isEnabled() && !lines->count());
+            auto* keep=dlg->findChild<QComboBox*>("boardLoopKeep");
+            QVERIFY(keep && keep->isVisible() && !keep->isEnabled());
             groups->setCurrentIndex(0);
+            QVERIFY(keep->isEnabled() && keep->currentIndex()==0 && keep->count()==4);
             compute->click();
             QVERIFY(QTest::qWaitFor([&] { return scope->isEnabled(); }));
             QVERIFY(compare->isChecked() && !apply->isEnabled());
             QCOMPARE(lines->count(),4);
-            QStringList records;
-            for (int i=1;i<lines->count();++i) records.append(lines->itemData(i,Qt::ToolTipRole).toString());
             compare->click();
             QVERIFY(apply->isEnabled());
             QCOMPARE(view->document()->sourceBytes,kept);
-            QTimer::singleShot(0,&window,[&seen,records] {
+            keep->setCurrentIndex(1);
+            QVERIFY(!apply->isEnabled() && !compare->isChecked() && !lines->count() && view->document()==main->document());
+            QCOMPARE(compute->text(),QStringLiteral("重算去环"));
+            compute->click();
+            QVERIFY(QTest::qWaitFor([&] { return scope->isEnabled(); }));
+            QVERIFY(compare->isChecked() && !apply->isEnabled() && lines->count()==2);
+            lines->setCurrentIndex(1);
+            QCOMPARE(keep->currentIndex(),1);
+            compare->click();
+            auto rerouted=bytes;
+            rerouted.replace("FT\n500 500 500 1500 12 1\n","");
+            QCOMPARE(view->document()->sourceBytes,rerouted);
+            auto* rules=dlg->findChild<QPushButton*>("boardRules");
+            QVERIFY(rules && rules->isEnabled());
+            QTimer::singleShot(0,dlg,[] {
+                auto* settings=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(settings);
+                auto* buttons=settings->findChild<QDialogButtonBox*>();
+                if (!buttons) settings->reject();
+                QVERIFY(buttons);
+                buttons->button(QDialogButtonBox::Ok)->click();
+            });
+            rules->click();
+            QCOMPARE(keep->currentIndex(),1);
+            QVERIFY(!apply->isEnabled() && !lines->count() && compute->isEnabled());
+            keep->setCurrentIndex(0);
+            QVERIFY(!apply->isEnabled() && !lines->count() && view->document()==main->document());
+            compute->click();
+            QVERIFY(QTest::qWaitFor([&] { return scope->isEnabled(); }));
+            QVERIFY(compare->isChecked() && !apply->isEnabled());
+            QCOMPARE(lines->count(),4);
+            compare->click();
+            QVERIFY(apply->isEnabled());
+            QCOMPARE(view->document()->sourceBytes,kept);
+            QString protectedLine;
+            if (protect) {
+                keep->setCurrentIndex(3);
+                protectedLine=keep->currentText().section(QStringLiteral(" · "),0,0);
+                compute->click();
+                QVERIFY(QTest::qWaitFor([&] { return scope->isEnabled(); }));
+                QVERIFY(compare->isChecked() && !apply->isEnabled() && lines->count()==2);
+                compare->click();
+                QVERIFY(apply->isEnabled());
+                QCOMPARE(view->document()->sourceBytes,rerouted);
+            }
+            QStringList records;
+            for (int i=1;i<lines->count();++i) records.append(lines->itemData(i,Qt::ToolTipRole).toString());
+            QTimer::singleShot(0,&window,[&seen,records,protectedLine] {
                 auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
                 QVERIFY(box);
-                const auto cancel=qScopeGuard([&] { box->reject(); });
+                auto cancel=qScopeGuard([&] { box->reject(); });
                 QCOMPARE(box->detailedText(),records.join('\n'));
+                if (!protectedLine.isEmpty()) {
+                    QVERIFY(box->text().contains(QStringLiteral("保留")+protectedLine));
+                    QVERIFY(!box->detailedText().contains(protectedLine));
+                }
                 auto* text=box->findChild<QTextEdit*>();
                 QAbstractButton* details=nullptr;
                 for (auto* b : box->buttons()) if (box->buttonRole(b)==QMessageBox::ActionRole) details=b;
@@ -386,14 +444,33 @@ private slots:
                     QCOMPARE(box->defaultButton(),box->button(QMessageBox::Cancel));
                 }
                 seen=true;
+                if (!protectedLine.isEmpty()) {
+                    box->checkBox()->click();
+                    QVERIFY(box->button(QMessageBox::Yes)->isEnabled());
+                    cancel.dismiss();
+                    box->button(QMessageBox::Yes)->click();
+                }
             });
             close.dismiss();
             apply->click();
         });
         action->trigger();
-        QVERIFY(seen && changed.isEmpty() && !window.editSession().canUndo());
-        QCOMPARE(window.editSession().revision(),revision);
-        QCOMPARE(main->document()->sourceBytes,bytes);
+        QVERIFY(seen);
+        if (protect) {
+            QVERIFY(window.editSession().canUndo() && window.editSession().revision()>revision);
+            auto expected=bytes;
+            expected.replace("FT\n500 500 500 1500 12 1\n","");
+            const auto active=browser->activeFor(main->document());
+            QVERIFY(active);
+            const auto saved=pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("protected.pcb"),window.editSession(),
+                                                                  window.editSession().revision(),active.get());
+            QCOMPARE(saved.bytes,expected);
+            QCOMPARE(window.editSession().original()->sourceBytes,bytes);
+        } else {
+            QVERIFY(changed.isEmpty() && !window.editSession().canUndo());
+            QCOMPARE(window.editSession().revision(),revision);
+            QCOMPARE(main->document()->sourceBytes,bytes);
+        }
     }
     void isolateStubPreview() {
         pt::StudioDocument board;

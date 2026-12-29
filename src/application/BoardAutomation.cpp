@@ -102,6 +102,7 @@ BoardAutomation BoardAutomation::newPlan() const {
     result.m_vias.clear();
     result.m_loopLines.clear();
     result.m_loopChoices.clear();
+    result.m_reviewedLoop.reset();
     result.m_report.clear();
     return result;
 }
@@ -329,6 +330,19 @@ BoardAutomation BoardAutomation::cleanupPlan(qsizetype net,FinishPass pass,const
     if (loop && (loop->revision!=m_opening->workingRevision || loop->boardDigest!=m_base->sha256
                  || loop->networkDigest!=m_digest || loop->cut<0 || loop->lines.isEmpty()))
         return fail(QStringLiteral("回路选择已失效，请重新查找。"));
+    // 投影先排自由线（含丝印）再排孔；板框和元件成员不占这些行。
+    const auto& doc=studio.document();
+    QList<qsizetype> tracks;
+    std::optional<qsizetype> keepRow;
+    for (qsizetype i=0;i<m_base->tracks.size();++i) {
+        const auto& t=m_base->tracks.at(i);
+        if (t.source.component>=0 || t.layer==11) continue;
+        if (loop && loop->keepLine==t.source.line) keepRow=tracks.size();
+        tracks.append(i);
+    }
+    if (loop && loop->keepLine && !keepRow) return fail(QStringLiteral("保留线不在当前工作副本中，请重新查找。"));
+    if (tracks.size()!=doc.tracks.size() || m_base->vias.size()!=doc.holes.size())
+        return fail(QStringLiteral("原板与投影的线孔数量不符。"));
     const auto mode=singleLoop ? RoutePruneMode::SingleLoop : stub ? RoutePruneMode::SingleStub : RoutePruneMode::Loops;
     auto tip=stubTip;
     if (tip) tip->point-=frame.origin;
@@ -337,7 +351,7 @@ BoardAutomation BoardAutomation::cleanupPlan(qsizetype net,FinishPass pass,const
     if (loop) selected=loop->cut;
     auto plan=single ? reviewInlineVias(studio,*m_network,net,selected)
               : pair ? reviewViaPairs(studio,*m_network,net,spacing,selected)
-                     : pruneSimpleRoutes(studio,*m_network,net,mode,tip,selected);
+                     : pruneSimpleRoutes(studio,*m_network,net,mode,tip,selected,keepRow);
     if (!plan.error.isEmpty()) return fail(plan.error);
     if (stub) {
         for (auto& branch : plan.stubs) branch.path.translate(frame.origin);
@@ -354,15 +368,6 @@ BoardAutomation BoardAutomation::cleanupPlan(qsizetype net,FinishPass pass,const
             || plan.stubs.first().width!=stubTip->width)
             return fail(QStringLiteral("支路与所选层、端点或线宽不符。"));
     }
-    // 投影先排自由线（含丝印）再排孔；板框和元件成员不占这些行。
-    const auto& doc=studio.document();
-    QList<qsizetype> tracks;
-    for (qsizetype i=0;i<m_base->tracks.size();++i) {
-        const auto& t=m_base->tracks.at(i);
-        if (t.source.component<0 && t.layer!=11) tracks.append(i);
-    }
-    if (tracks.size()!=doc.tracks.size() || m_base->vias.size()!=doc.holes.size())
-        return fail(QStringLiteral("原板与投影的线孔数量不符。"));
     const auto matchesVia=[&](qsizetype i) {
         if (i<0 || i>=m_base->vias.size()) return false;
         const auto& v=m_base->vias.at(i);
@@ -378,10 +383,10 @@ BoardAutomation BoardAutomation::cleanupPlan(qsizetype net,FinishPass pass,const
         return signalLayer(t.layer) && !t.extra && owners.owner({PrimitiveKind::Track,i})==net
             && t.start==p.start+frame.origin && t.end==p.end+frame.origin && t.layer==p.layer && t.width==p.width;
     };
-    if (singleLoop && !loop) {
+    if (singleLoop) {
         QList<BoardLoopChoice> choices;
         for (const auto& group : std::as_const(plan.loops)) {
-            BoardLoopChoice choice{group.cut,{},m_opening->workingRevision,m_base->sha256,m_digest};
+            BoardLoopChoice choice{group.cut,{},m_opening->workingRevision,m_base->sha256,m_digest,{}};
             for (auto row : group.rows) {
                 if (!matchesTrack(row)) return fail(QStringLiteral("回路与原板走线不符。"));
                 const auto& t=m_base->tracks.at(tracks.at(row));
@@ -390,10 +395,18 @@ BoardAutomation BoardAutomation::cleanupPlan(qsizetype net,FinishPass pass,const
             if (!group.rows.contains(group.cut)) return fail(QStringLiteral("缺少断环记录。"));
             choices.append(choice);
         }
-        result.m_loopChoices=choices;
-        result.m_report=QStringLiteral("网络 %1：可单独预览 %2 个独立回路。\n按断环段行号选择。共用节点或只有一个接入点的回路不列入。尚未拆线。")
-            .arg(m_network->nets.at(net).name,QString::number(choices.size()));
-        return result;
+        if (!loop) {
+            result.m_loopChoices=choices;
+            result.m_report=QStringLiteral("网络 %1：可单独预览 %2 个独立回路。\n按默认断环段选择回路，再按需指定必须保留的线。尚未拆线。")
+                .arg(m_network->nets.at(net).name,QString::number(choices.size()));
+            return result;
+        }
+        if (choices.size()!=1 || choices.first().cut!=loop->cut || choices.first().lines!=loop->lines)
+            return fail(QStringLiteral("回路与所选原记录不符，请重新查找。"));
+        if (keepRow) {
+            for (const auto row : plan.loops.first().rows)
+                if (plan.rows.contains(row)) return fail(QStringLiteral("重算会剪除须保留的路径，未拆线。"));
+        }
     }
     if (single || pair) {
         const auto hole=[&](qsizetype i) {
@@ -482,7 +495,8 @@ BoardAutomation BoardAutomation::cleanupPlan(qsizetype net,FinishPass pass,const
                 .arg(t.source.line).arg(t.layer).arg(t.start.x()).arg(t.start.y()).arg(t.end.x()).arg(t.end.y());
         }
     }
-    if (loop && (loopLines!=loop->lines || plan.loopBreaks.size()!=1 || !plan.loopBreaks.contains(loop->cut)))
+    if (loop && (plan.loopBreaks.size()!=1 || (!keepRow && loopLines!=loop->lines)
+                 || (keepRow && erase.contains(*loop->keepLine))))
         return fail(QStringLiteral("回路待删线与所选原记录不符，请重新查找。"));
     if (pair ? (layerLines.size()!=plan.replacements.size() || erase.size()!=2) : erase.size()!=plan.rows.size())
         return fail(QStringLiteral("整理记录缺失或重复。"));
@@ -513,11 +527,17 @@ BoardAutomation BoardAutomation::cleanupPlan(qsizetype net,FinishPass pass,const
         if (!breaks || breaks!=plan.loopBreaks.size() || loopLines.size()!=erase.size())
             return fail(QStringLiteral("去环明细与待删除记录不符。"));
         result.m_loopLines=loopLines;
+        result.m_reviewedLoop=loop;
+    }
+    QString loopAction=singleLoop ? QStringLiteral("只清除所选回路，") : QStringLiteral("清除回路，");
+    if (keepRow) {
+        const auto cut=std::find_if(loopLines.cbegin(),loopLines.cend(),[](const auto& line){ return line.breaksLoop; });
+        loopAction=QStringLiteral("保留第 %1 行及所在路径，改在第 %2 行断环，").arg(*loop->keepLine).arg(cut->line);
     }
     const auto change=stub ? QStringLiteral("剪除一条支路，")+plan.stubs.first().description()
                   : single ? via->description()+QStringLiteral("，仅移除此孔，不改走线")
                     : pair ? via->description()
-                           : (singleLoop ? QStringLiteral("只清除所选回路，") : QStringLiteral("清除回路，"))
+                           : loopAction
                                  +QStringLiteral("移除 %1 段（%2 mil），第 %3 层，线宽 %4 mil。断环 %5 段，断环后悬空 %6 段")
                                  .arg(erase.size()).arg(plan.removedMil,0,'f',1).arg(loopLines.first().layer).arg(loopLines.first().width)
                                  .arg(plan.loopBreaks.size()).arg(erase.size()-plan.loopBreaks.size());
