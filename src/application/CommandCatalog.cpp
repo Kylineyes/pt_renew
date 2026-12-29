@@ -93,7 +93,9 @@ const QList<MenuSpec>& commandCatalog() {
         {QStringLiteral("M"), QStringLiteral("移动(&M)"), {
             command("move.preview", "预览元件位移与旋转（只读）(&V)", {"Ctrl+Alt+M"}, true),
             command("move.component", "移动或旋转已定位元件（受限）(&C)…", {}, true), command("move.pad", "移动隔离自由焊盘(&P)…", {}, true),
+            command("move.arc", "移动自由丝印圆弧(&A)…", {}, true),
             command("move.fill", "移动自由丝印填充(&F)…", {}, true),
+            command("move.string", "移动自由丝印文字(&S)…", {}, true),
             command("move.via", "移动隔离自由过孔(&I)…", {}, true),
             command("move.track", "移动所选自由走线(&T)", {}, true),
             command("move.break", "打断所选自由走线（分成两段）(&B)", {"Ctrl+B"}, trackPlacementUserEntryAvailable())}},

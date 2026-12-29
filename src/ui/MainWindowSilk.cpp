@@ -55,7 +55,8 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing) {
     const auto circle=arc && !placing ? state.document->arcs[id.index] : Arc{{},100,15,8,7};
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("silkDialog"));
-    if (fill) dialog.setWindowTitle(moveOnly ? QStringLiteral("移动自由丝印填充") : QStringLiteral("编辑自由丝印填充"));
+    if (moveOnly) dialog.setWindowTitle(arc ? QStringLiteral("移动自由丝印圆弧") : fill ? QStringLiteral("移动自由丝印填充") : QStringLiteral("移动自由丝印文字"));
+    else if (fill) dialog.setWindowTitle(QStringLiteral("编辑自由丝印填充"));
     else dialog.setWindowTitle(arc ? QStringLiteral("编辑自由丝印圆弧 · 工作副本") : QStringLiteral("编辑自由丝印文字 · 工作副本"));
     auto* form=new QFormLayout(&dialog);
     const auto title=fill ? QStringLiteral("原第 %1 行 · 层 %2 · 保持图层和原角点顺序。").arg(rect.source.line).arg(rect.layer)
@@ -108,7 +109,12 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing) {
     mask->setValue(circle.quadrants);
     form->addRow(QStringLiteral("象限掩码"),mask);
     form->setRowVisible(mask,arc);
-    form->addRow(new QLabel(fill ? QStringLiteral("以左下角定位。宽高须为正，两角均须在坐标范围内。")
+    if (moveOnly) {
+        text->setReadOnly(true);
+        direction->setEnabled(false);
+        mask->setEnabled(false);
+        form->addRow(new QLabel(QStringLiteral("仅移动到指定绝对坐标，其他属性不变。\n不检查板边或丝印重叠。"),&dialog));
+    } else form->addRow(new QLabel(fill ? QStringLiteral("以左下角定位。宽高须为正，两角均须在坐标范围内。")
                                 : arc ? QStringLiteral("右上 1、左上 2、左下 4、右下 8，相加组合，整圆 15。")
                                 : QStringLiteral("字形与边界为近似显示；可在无内嵌网表的板上连续增删和修改。")));
     auto* notice=new QLabel(&dialog);
@@ -125,10 +131,15 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing) {
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
     form->addRow(buttons);
-    connect(m_canvas,&BoardCanvas::selectionChanged,&dialog,&QDialog::reject);
-    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,&QDialog::reject);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    const auto cancel=[&dialog] { if (dialog.isVisible()) dialog.reject(); };
+    connect(m_canvas,&BoardCanvas::selectionChanged,&dialog,cancel);
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,cancel);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,cancel);
     bool committed=false;
+    connect(this,&MainWindow::editingContextRefreshed,&dialog,[&,cancel] {
+        if (!committed && dialog.isVisible() && !current()) cancel();
+    });
+    if (moveOnly) { x->setFocus(); x->selectAll(); }
     connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
         if (QApplication::activeModalWidget()!=&dialog || !current()) { dialog.reject(); return; }
         const QPointF target(x->value(),y->value());
@@ -143,13 +154,19 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing) {
                               : m_editSession.changeSilkFill(id,state.revision,QRectF(target,size),&error);
         } else if (arc) {
             auto value=circle;
-            value.center=target; value.radius=height->value(); value.width=stroke->value(); value.quadrants=mask->value();
+            value.center=target;
+            if (!moveOnly) {
+                value.radius=height->value(); value.width=stroke->value(); value.quadrants=mask->value();
+            }
             if (placing) value.layer=side->currentData().toInt();
             committed=placing ? submit(value) : m_editSession.changeSilkArc(id,state.revision,value,&error);
         } else {
             auto value=original;
-            value.value=text->text(); value.position=target;
-            value.height=height->value(); value.stroke=stroke->value(); value.direction=direction->currentIndex();
+            value.position=target;
+            if (!moveOnly) {
+                value.value=text->text();
+                value.height=height->value(); value.stroke=stroke->value(); value.direction=direction->currentIndex();
+            }
             if (placing) { value.layer=side->currentData().toInt(); value.mirrored=mirror->isChecked(); }
             committed=placing ? submit(value) : m_editSession.changeSilkText(id,state.revision,value,&error);
         }

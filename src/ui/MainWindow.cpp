@@ -612,7 +612,7 @@ void MainWindow::createMenus() {
         menu->setObjectName(QStringLiteral("menu.") + spec.key);
         menu->setToolTipsVisible(true);
         m_menus.insert(spec.key, menu);
-        if (spec.key=="C" || spec.key=="J" || spec.key=="R" || spec.key=="U") {
+        if (spec.key=="C" || spec.key=="J" || spec.key=="M" || spec.key=="R" || spec.key=="U") {
             connect(menu,&QMenu::aboutToShow,menu,[menu] {
                 const auto font=menu->fontMetrics();
                 int titleWidth=0,shortcutWidth=0;
@@ -848,10 +848,11 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
         editFreePad(*selection,id.startsWith("move."));
         return;
     }
-    if (id==QStringLiteral("edit.string") || id==QStringLiteral("edit.arc") || id==QStringLiteral("edit.fill") || id==QStringLiteral("move.fill")) {
+    if (id=="edit.string" || id=="edit.arc" || id=="edit.fill" || id=="move.fill" || id=="move.arc" || id=="move.string") {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !selection || !isCurrent(before)
             || m_canvas->selection()!=selection || QApplication::activeModalWidget() || !m_actions.value(id)->isEnabled()) return;
-        editSilk(*selection,id==QStringLiteral("move.fill"));
+        const auto kind=id.endsWith(".arc") ? PrimitiveKind::Arc : id.endsWith(".fill") ? PrimitiveKind::Fill : PrimitiveKind::Text;
+        if (selection->kind==kind) editSilk(*selection,id.startsWith("move."));
         return;
     }
     if (id == QStringLiteral("move.component") || id == QStringLiteral("edit.component")) {
@@ -1384,10 +1385,15 @@ void MainWindow::updateEditingActions() {
         m_actions.value(QString::fromLatin1(id))->setEnabled(silk && selected->kind==PrimitiveKind::Fill);
         if (generation!=m_editActionsGeneration) return;
     }
-    m_actions.value(QStringLiteral("edit.string"))->setEnabled(silk && selected->kind==PrimitiveKind::Text);
+    const bool silkText=silk && selected->kind==PrimitiveKind::Text;
+    m_actions.value("edit.string")->setEnabled(silkText);
     if (generation!=m_editActionsGeneration) return;
-    m_actions.value(QStringLiteral("edit.arc"))->setEnabled(silk && selected->kind==PrimitiveKind::Arc);
+    m_actions.value("move.string")->setEnabled(silkText && !doc->texts.at(selected->index).value.trimmed().isEmpty());
     if (generation!=m_editActionsGeneration) return;
+    for (const auto& id : {"edit.arc","move.arc"}) {
+        m_actions.value(QString::fromLatin1(id))->setEnabled(silk && selected->kind==PrimitiveKind::Arc);
+        if (generation!=m_editActionsGeneration) return;
+    }
     const bool pad=!m_loading && !placing && selected && !m_libraryBrowser->isActiveWindow()
         && !m_canvas->measurementMode() && m_canvas->document()==m_editSession.document().get()
         && m_editSession.padEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(),*selected));

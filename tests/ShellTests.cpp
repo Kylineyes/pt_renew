@@ -1132,6 +1132,126 @@ private slots:
         window.findChild<QAction*>("edit.redo")->trigger();
         QCOMPARE(s.document()->pads.size(),4);
     }
+    void moveSilkOnly() {
+        QTemporaryDir dir;
+        QFile input(dir.filePath("move-silk.pcb"));
+        const QByteArray sample="PCB FILE 4\r\nFS\n+0100  200 080 17 6 8\r\nENDPCB\nFA\r\n300  +0400 090 9 08 7\n"
+            "FA\n50 50 60 15 8 1\nFS\n60 60 50 0 8 6\nCU\nCOMP\nU1\nDIP\nTEST\n0 0 60 0 6 7\n0 0 60 0 6 7\n0 0 2 2 1\n"
+            "CS\n0 0 60 0 6 7\nLABEL\nCA\n0 0 100 15 10 7\nENDCOMP\nENDPCB\r\n\x1a";
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        input.write(sample);input.close();
+        pt::MainWindow window;
+        expose(window);
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        auto* text=window.findChild<QAction*>("move.string");
+        auto* arc=window.findChild<QAction*>("move.arc");
+        QVERIFY(text && arc && !text->isEnabled() && !arc->isEnabled());
+        QVERIFY(window.inspectFile(input.fileName()));
+        const auto& s=window.editSession();
+        const auto rev=s.revision();
+        QCOMPARE(s.document()->texts.size(),3);
+        QCOMPARE(s.document()->texts.at(1).value,"CU");
+        QCOMPARE(s.document()->components.size(),1);
+        for (auto kind : {pt::PrimitiveKind::Arc,pt::PrimitiveKind::Text}) {
+            for (int index : {1,2}) {
+                QVERIFY(canvas->focusPrimitive({kind,index}));
+                QVERIFY(!arc->isEnabled() && !text->isEnabled());
+            }
+        }
+        for (int i=0;i<5;++i) {
+            const bool circle=i==1 || i==4;
+            window.activateWindow();canvas->setFocus();
+            QTRY_VERIFY(canvas->hasFocus());
+            QVERIFY(canvas->focusPrimitive({circle ? pt::PrimitiveKind::Arc : pt::PrimitiveKind::Text,0}));
+            QCOMPARE(arc->isEnabled(),circle);
+            QCOMPARE(text->isEnabled(),!circle);
+            bool seen=false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                auto close=qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                QCOMPARE(d->objectName(),QStringLiteral("silkDialog"));
+                auto* x=d->findChild<QSpinBox*>("silkX");
+                auto* y=d->findChild<QSpinBox*>("silkY");
+                auto* apply=d->findChild<QPushButton*>("silkApply");
+                QVERIFY(x && y && apply);
+                QCOMPARE(d->focusWidget(),static_cast<QWidget*>(x));
+                QTRY_VERIFY_WITH_TIMEOUT(x->hasFocus(),1000);
+                QVERIFY(d->findChild<QLineEdit*>("silkValue")->isReadOnly());
+                QVERIFY(!d->findChild<QComboBox*>("silkDirection")->isEnabled());
+                QVERIFY(!d->findChild<QSpinBox*>("silkQuadrants")->isEnabled());
+                QVERIFY(!d->findChild<QSpinBox*>("silkHeight")->isEnabled());
+                QVERIFY(!d->findChild<QSpinBox*>("silkStroke")->isEnabled());
+                d->findChild<QLineEdit*>("silkValue")->setText("CHANGED");
+                d->findChild<QComboBox*>("silkDirection")->setCurrentIndex(3);
+                d->findChild<QSpinBox*>("silkQuadrants")->setValue(3);
+                d->findChild<QSpinBox*>("silkHeight")->setValue(42);
+                d->findChild<QSpinBox*>("silkStroke")->setValue(4);
+                apply->click();
+                QVERIFY(d->isVisible());
+                QVERIFY(d->findChild<QLabel*>("silkNotice")->text().contains("没有变化"));
+                if (circle) x->setValue(-150); else y->setValue(-650);
+                if (i==0) QTest::keyClick(x,Qt::Key_Return);
+                else if (i==1) canvas->setLayerVisible(7,false);
+                else if (i==2) QVERIFY(window.saveAsFile(dir.filePath("cancel.pcb")));
+                else apply->click();
+                QVERIFY(!d->isVisible());
+                seen=true;
+            });
+            (circle ? arc : text)->trigger();
+            QVERIFY(seen);
+            if (i==1) canvas->setLayerVisible(7,true);
+            QCOMPARE(s.revision(),rev+qMax(0,i-2));
+        }
+        const auto& moved=s.document()->texts.first();
+        QCOMPARE(moved.position,QPointF(100,-650));
+        QCOMPARE(moved.value,"ENDPCB");
+        QVERIFY(moved.mirrored && moved.direction==1 && moved.layer==8 && moved.height==80 && moved.stroke==6);
+        const auto& ring=s.document()->arcs.first();
+        QCOMPARE(ring.center,QPointF(-150,400));
+        QVERIFY(ring.quadrants==9 && ring.radius==90 && ring.width==8 && ring.layer==7);
+        QVERIFY(window.saveAsFile(dir.filePath("moved.pcb")));
+        QFile copy(dir.filePath("moved.pcb"));
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        auto expected=sample;
+        expected.replace("+0100  200","+0100  -650").replace("300  +0400","-150  +0400");
+        QCOMPARE(copy.readAll(),expected);
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QCOMPARE(s.document()->arcs.first().center,QPointF(300,400));
+        QCOMPARE(s.document()->texts.first().position,QPointF(100,-650));
+        window.findChild<QAction*>("edit.redo")->trigger();
+        QVERIFY(!s.dirty());
+        QFile more(dir.filePath("fill.pcb"));
+        QVERIFY(more.open(QIODevice::WriteOnly|QIODevice::NewOnly));
+        more.write("PCB FILE 4\nFF\n30 40 5 10 7\nFA\n50 50 25 3 6 8\nFS\n100 200 60 1 5 7\nTEST\nENDPCB\n");
+        more.close();
+        QVERIFY(window.inspectFile(more.fileName()));
+        for (auto kind : {pt::PrimitiveKind::Fill,pt::PrimitiveKind::Text,pt::PrimitiveKind::Arc}) {
+            QVERIFY(canvas->focusPrimitive({kind,0}));
+            const auto fill=kind==pt::PrimitiveKind::Fill;
+            const auto action=fill ? "move.fill" : kind==pt::PrimitiveKind::Text ? "edit.string" : "edit.arc";
+            bool seen=false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* d=window.findChild<QDialog*>("silkDialog");
+                QVERIFY(d);
+                auto close=qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                QCOMPARE(d->findChild<QSpinBox*>("silkHeight")->isEnabled(),!fill);
+                QCOMPARE(d->findChild<QSpinBox*>("silkStroke")->isEnabled(),!fill);
+                if (fill) d->findChild<QSpinBox*>("silkX")->setValue(125);
+                else if (kind==pt::PrimitiveKind::Text) d->findChild<QLineEdit*>("silkValue")->setText("NEW");
+                else d->findChild<QSpinBox*>("silkQuadrants")->setValue(15);
+                d->findChild<QPushButton*>("silkApply")->click();
+                QVERIFY(!d->isVisible());
+                seen=true;
+            });
+            window.findChild<QAction*>(action)->trigger();
+            QVERIFY(seen);
+        }
+        QCOMPARE(s.document()->fills.first().rectangle,QRectF(125,10,25,30));
+        QCOMPARE(s.document()->arcs.first().quadrants,15);
+        QCOMPARE(s.document()->texts.first().value,"NEW");
+    }
+
     void repeatSilkDialog() {
         if (!pt::trackPlacementUserEntryAvailable()) return;
         QTemporaryDir dir;
