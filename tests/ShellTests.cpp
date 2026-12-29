@@ -36,7 +36,187 @@ private:
         QVERIFY(QTest::qWaitForWindowActive(&window));
     }
 
+    static void addKey(QDialog* dialog,const QString& trigger,const QString& body) {
+        QTimer::singleShot(0,dialog,[dialog,trigger,body] {
+            auto* edit=dialog->findChild<QDialog*>("keyEditor");
+            QVERIFY(edit);
+            auto cancel=qScopeGuard([&] { if (edit->isVisible()) edit->reject(); });
+            edit->findChild<QLineEdit*>("legacyName")->setText(trigger);
+            edit->findChild<QLineEdit*>("legacyTrigger")->setText(trigger);
+            edit->findChild<QPlainTextEdit*>("legacyInput")->setPlainText(body);
+            edit->findChild<QPushButton*>("commitLegacy")->click();
+        });
+        dialog->findChild<QPushButton*>("boardKeyNew")->click();
+    }
+
 private slots:
+    void jumpLocation() {
+        QTemporaryDir dir;
+        QFile input(dir.filePath("jump.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        input.write("PCB FILE 4\nFT\n-200 300 600 300 12 1\nENDPCB\n");input.close();
+        pt::MainWindow window;
+        expose(window);
+        auto* action=window.findChild<QAction*>("jump.location");
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QVERIFY(action && !action->isEnabled());
+        QVERIFY(window.inspectFile(input.fileName()));
+        QVERIFY(action->isEnabled());
+        canvas->setMeasurementMode(true);
+        QVERIFY(!action->isEnabled());
+        canvas->setMeasurementMode(false);
+        canvas->beginBlockSelection();
+        QVERIFY(!action->isEnabled());
+        canvas->clearSelection();
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0}));
+        canvas->zoomOut();
+        canvas->centerOn({125,-90});
+        const auto selection=canvas->selection();
+        const auto zoom=canvas->zoom();
+        const auto& session=window.editSession();
+        const auto revision=session.revision();
+        const auto centered=[&](QPointF p) { return QLineF(canvas->boardToScreen(p),canvas->rect().center()).length()<0.001; };
+        for (int i=0;i<4;++i) {
+            bool seen=false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                QCOMPARE(dialog->objectName(),QStringLiteral("jumpLocationDialog"));
+                auto* x=dialog->findChild<QLineEdit*>("jumpX");
+                auto* y=dialog->findChild<QLineEdit*>("jumpY");
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();
+                auto* ok=buttons->button(QDialogButtonBox::Ok);
+                QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                QCOMPARE(x->text(),i<2 ? "125" : "-200");
+                QCOMPARE(y->text(),i<2 ? "-90" : "300");
+                for (const auto* invalid : {"","-","1.5","1a","-1000001","2147483648"}) {
+                    x->setText(invalid);
+                    QVERIFY(!ok->isEnabled());
+                }
+                x->setText("-1000000");y->setText("1000001");
+                QVERIFY(!ok->isEnabled());
+                y->setText("+1000000");
+                QVERIFY(ok->isEnabled());
+                x->setText("-200");y->setText("+300");
+                QSignalSpy rejected(dialog,&QDialog::rejected);
+                if (i==0) QTest::keyClick(x,Qt::Key_Return);
+                if (i==1) ok->click();
+                if (i==2) QVERIFY(window.saveAsFile(dir.filePath("saved.pcb")));
+                if (i==3) QVERIFY(window.inspectFile(input.fileName()));
+                QVERIFY(!dialog->isVisible());
+                QCOMPARE(rejected.count(),i==1 ? 0 : 1);
+                seen=true;
+            });
+            action->trigger();
+            QVERIFY(seen);
+            if (i==3) break;
+            QVERIFY(centered(i==0 ? QPointF(125,-90) : QPointF(-200,300)));
+            QCOMPARE(canvas->zoom(),zoom);
+            QVERIFY(canvas->selection()==selection && selection.has_value());
+            QCOMPARE(session.revision(),revision);
+            QVERIFY(!session.canUndo() && !session.dirty());
+        }
+        QVERIFY(!centered({-200,300}));
+        bool interrupted=false;
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=window.findChild<QDialog*>("jumpLocationDialog");
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            QSignalSpy accepted(dialog,&QDialog::accepted),rejected(dialog,&QDialog::rejected);
+            connect(canvas,&pt::BoardCanvas::viewChanged,dialog,[&] { canvas->clearSelection(); });
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            QCOMPARE(rejected.count(),1);
+            QVERIFY(accepted.isEmpty());
+            interrupted=true;
+        });
+        action->trigger();
+        QVERIFY(interrupted);
+    }
+
+    void jumpKeyParameters() {
+        QTemporaryDir dir;
+        QFile input(dir.filePath("keys.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        input.write("PCB FILE 4\nFT\n0 0 300 100 12 1\nENDPCB\n");input.close();
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input.fileName()));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=window.findChild<QDialog*>("boardKeyDialog");
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            const QString jump="<ESC>\n<ESC>\nJ\nL";
+            const auto full=jump+"\n-\n5\n0\n0\n0\n0\n<ENTER>\n+\n2\n5\n<ENTER>";
+            addKey(dialog,"<F7>",full);
+            addKey(dialog,"<F8>",jump);
+            addKey(dialog,"<SHIFT-F8>","<ESC>\n<ESC>\nJ\nC");
+            addKey(dialog,"<F4>","<PGUP>\n"+full);
+            addKey(dialog,"<F2>","<ESC>\n<ESC>\nR\nC\n6\n<ENTER>");
+            auto* list=dialog->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(),5);
+            for (int i=0;i<4;++i) QVERIFY(list->item(i)->text().contains(i<2 ? "可绑定" : "仅保留"));
+            dialog->accept();
+        });
+        window.findChild<QAction*>("setup.keys")->trigger();
+        canvas->beginBlockSelection();
+        QTest::mousePress(canvas,Qt::LeftButton,Qt::NoModifier,{2,2});
+        QTest::mouseRelease(canvas,Qt::LeftButton,Qt::NoModifier,canvas->rect().bottomRight()-QPoint(2,2));
+        QCOMPARE(canvas->selectedTracks().size(),1);
+        QVERIFY(!canvas->selection());
+        window.activateWindow();canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        QTimer stale;
+        connect(&stale,&QTimer::timeout,&window,[] {
+            if (auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->reject();
+        });
+        stale.start(5);
+        QTest::keyClick(canvas,Qt::Key_F7);
+        canvas->clearSelection();
+        QTest::qWait(30);
+        stale.stop();
+        QVERIFY(invoked.isEmpty());
+        canvas->centerOn({14,-55});
+        const auto zoom=canvas->zoom();
+        const bool repeat=pt::trackPlacementUserEntryAvailable();
+        for (int i=0;i<(repeat ? 4 : 3);++i) {
+            window.activateWindow();canvas->setFocus();
+            QTRY_VERIFY(canvas->hasFocus());
+            QTimer watch;
+            bool seen=false;
+            connect(&watch,&QTimer::timeout,&window,[&] {
+                auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                watch.stop();
+                auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                if (i==3) {
+                    QCOMPARE(dialog->objectName(),QStringLiteral("repeatDefaultsDialog"));
+                    QCOMPARE(dialog->findChild<QSpinBox*>("repeatCount")->value(),6);
+                    seen=true;
+                    return;
+                }
+                QCOMPARE(dialog->objectName(),QStringLiteral("jumpLocationDialog"));
+                QCOMPARE(dialog->findChild<QLineEdit*>("jumpX")->text(),i==1 ? "14" : "-50000");
+                QCOMPARE(dialog->findChild<QLineEdit*>("jumpY")->text(),i==1 ? "-55" : "25");
+                seen=true;
+                dialog->findChild<QDialogButtonBox*>()->button(i==2 ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+            });
+            watch.start(5);
+            QTest::keyClick(canvas,Qt::Key_F4);
+            QTest::keyClick(canvas,i==1 ? Qt::Key_F8 : i==3 ? Qt::Key_F2 : Qt::Key_F7);
+            if (repeat && i>=2) QTest::keyClick(canvas,i==2 ? Qt::Key_F2 : Qt::Key_F7);
+            QTRY_VERIFY(seen);
+            QCOMPARE(invoked.count(),i+1);
+            QCOMPARE(invoked.last().first().toString(),i==3 ? "repeat.count" : "jump.location");
+            const QPointF expected=i>=2 ? QPointF(-50000,25) : QPointF(14,-55);
+            QVERIFY(QLineF(canvas->screenToBoard(canvas->rect().center()),expected).length()<0.001);
+            QCOMPARE(canvas->zoom(),zoom);
+            QVERIFY(!window.editSession().dirty() && !window.editSession().canUndo());
+        }
+    }
+
     void repeatKeyParameters() {
         if (!pt::trackPlacementUserEntryAvailable()) return;
         QTemporaryDir dir;
@@ -51,18 +231,7 @@ private slots:
             auto* dialog=window.findChild<QDialog*>("boardKeyDialog");
             QVERIFY(dialog);
             auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
-            const auto add=[&](QString trigger,QString body) {
-                QTimer::singleShot(0,&window,[&] {
-                    auto* edit=window.findChild<QDialog*>("keyEditor");
-                    QVERIFY(edit);
-                    auto cancel=qScopeGuard([&] { if (edit->isVisible()) edit->reject(); });
-                    edit->findChild<QLineEdit*>("legacyName")->setText(trigger);
-                    edit->findChild<QLineEdit*>("legacyTrigger")->setText(trigger);
-                    edit->findChild<QPlainTextEdit*>("legacyInput")->setPlainText(body);
-                    edit->findChild<QPushButton*>("commitLegacy")->click();
-                });
-                dialog->findChild<QPushButton*>("boardKeyNew")->click();
-            };
+            const auto add=[&](QString trigger,QString body) { addKey(dialog,trigger,body); };
             const QString set="<ESC>\n<ESC>\nR\nC\n4\n<ENTER>";
             add("<F7>",set+"\n<ESC>\n<ESC>\nR\nX\n-\n2\n0\n0\n<ENTER>");
             add("<F8>",set+"\n<ESC>\n<ESC>\nR\nE\n2\n<ENTER>");

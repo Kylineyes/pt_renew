@@ -80,6 +80,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("app.about", "关于当前阶段(&A)", {}, true)}},
         {QStringLiteral("J"), QStringLiteral("跳转(&J)"), {
             command("jump.component", "检索并定位元件(&C)", {"Ctrl+F"}, true),
+            command("jump.location", "按绝对坐标跳转(&L)…", {}, true),
             command("jump.net", "按网络引脚跳转(&N)…", {}, true),
             command("jump.origin", "跳转到原点(&O)", {"Ctrl+Home"}, true)}},
         {QStringLiteral("L"), QStringLiteral("封装库(&L)"), {

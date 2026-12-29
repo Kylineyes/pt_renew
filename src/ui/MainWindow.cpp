@@ -276,6 +276,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             previewTrackPlacementEnd(point);
     });
     connect(m_canvas,&BoardCanvas::measurementChanged,this,&MainWindow::updateMeasurementInfo);
+    connect(m_canvas, &BoardCanvas::selectionChanged, this, &MainWindow::stopBoardKeys);
     connect(m_canvas, &BoardCanvas::selectionChanged, this, &MainWindow::updateSelectionInfo);
     connect(m_canvas, &BoardCanvas::selectionChanged, this, &MainWindow::updateViewStatus);
     connect(m_canvas, &BoardCanvas::legacyMenuRequested, this, &MainWindow::showLegacyMenu);
@@ -672,7 +673,7 @@ bool MainWindow::isCurrent(const FileState& state) const {
         && state.original == m_editSession.original();
 }
 
-void MainWindow::executeCommand(const QString& id,const RepeatValues& values) {
+void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     if (id == QStringLiteral("file.studio")) {
         if (m_loading || m_confirmingDiscard || m_libraryBrowser->isActiveWindow() || QApplication::activeModalWidget()) return;
         emit commandInvoked(id);
@@ -699,6 +700,13 @@ void MainWindow::executeCommand(const QString& id,const RepeatValues& values) {
         cancelTrackPlacement();
         if (isCurrent(before) && !m_loading && !m_confirmingDiscard && !QApplication::activeModalWidget())
             StudioDialog::manageCatalog(this,id==QStringLiteral("library.add"));
+        return;
+    }
+    if (id=="jump.location") {
+        if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
+            && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()
+            && selection==m_canvas->selection() && block==m_canvas->selectedTracks() && component==m_canvas->focusedComponent())
+            jumpLocationDialog(values);
         return;
     }
     if (id == QStringLiteral("jump.net") || id == QStringLiteral("highlight.net") || id == QStringLiteral("highlight.connection")) {
@@ -1285,6 +1293,8 @@ void MainWindow::updateEditingActions() {
     };
     const auto& doc=m_editSession.document();
     const bool options=!m_loading && !placing && !m_libraryBrowser->isActiveWindow() && !m_canvas->measurementMode() && !m_canvas->definingBlock();
+    m_actions.value("jump.location")->setEnabled(options && doc && m_canvas->document()==doc.get());
+    if (generation!=m_editActionsGeneration) return;
     const bool changeParts=records && !m_netlistBrowser->netlist() && doc->primitiveCount()<=2048;
     const bool framed=changeParts && m_canvas->layerVisible(11) && std::any_of(doc->tracks.cbegin(),doc->tracks.cend(),
         [](const Track& t) { return t.layer==11 && t.source.component<0; });
@@ -1758,7 +1768,72 @@ void MainWindow::boardTrackDialog(const QString& command) {
     if (applied && state.original==m_editSession.original() && state.revision+1==m_editSession.revision()) publishWorkingDocument();
 }
 
-void MainWindow::repeatPlacementDialog(const QString& command,const RepeatValues& values) {
+void MainWindow::jumpLocationDialog(const CommandValues& values) {
+    const auto state=fileState();
+    const auto current=[&] {
+        return state.document && isCurrent(state) && m_canvas->document()==state.document.get()
+            && !m_loading && !m_confirmingDiscard && !m_libraryBrowser->isActiveWindow()
+            && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock();
+    };
+    if (!current()) return;
+    const auto center=m_canvas->screenToBoard(m_canvas->rect().center());
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("jumpLocationDialog"));
+    dialog.setWindowTitle(QStringLiteral("按绝对坐标跳转"));
+    auto* form=new QFormLayout(&dialog);
+    form->addRow(new QLabel(values.isEmpty() ? QStringLiteral("初值为当前视图中心，取整到 mil。")
+                                             : QStringLiteral("坐标来自 KEY，请核对后再居中。"),&dialog));
+    const auto field=[&](const QString& id,const QString& label,qreal initial) {
+        auto* edit=new QLineEdit(&dialog);
+        edit->setObjectName(id);
+        edit->setText(values.contains(id) ? QString::number(values.value(id)) : QString::number(initial,'f',0));
+        form->addRow(label,edit);
+        return edit;
+    };
+    auto* x=field("jumpX",QStringLiteral("绝对 X (mil)"),center.x());
+    auto* y=field("jumpY",QStringLiteral("绝对 Y (mil)"),center.y());
+    auto* notice=new QLabel(&dialog);
+    form->addRow(notice);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);
+    ok->setText(QStringLiteral("居中"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    const auto target=[&]() -> std::optional<QPoint> {
+        bool validX=false,validY=false;
+        const int a=x->text().toInt(&validX),b=y->text().toInt(&validY);
+        if (!validX || !validY || a < -1000000 || a>1000000 || b < -1000000 || b>1000000) return {};
+        return QPoint(a,b);
+    };
+    const auto refresh=[&] {
+        const bool valid=target().has_value();
+        ok->setEnabled(valid);
+        notice->setText(valid ? QStringLiteral("只平移视图，可跳到板框外。保持当前缩放。")
+                              : QStringLiteral("两轴均须输入 −1000000 至 1000000 的整数。"));
+    };
+    for (auto* edit : {x,y}) connect(edit,&QLineEdit::textChanged,&dialog,refresh);
+    const auto cancel=[&dialog] { if (dialog.isVisible()) dialog.reject(); };
+    connect(this,&MainWindow::editingContextRefreshed,&dialog,[&] {
+        if (!current()) cancel();
+    });
+    connect(m_canvas,&BoardCanvas::selectionChanged,&dialog,cancel);
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,cancel);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,cancel);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
+        if (QApplication::activeModalWidget()!=&dialog || !current()) { cancel(); return; }
+        const auto point=target();
+        if (!point) return;
+        m_canvas->centerOn(*point);
+        if (dialog.isVisible() && current()) dialog.accept();
+    });
+    refresh();
+    x->setFocus();
+    x->selectAll();
+    if (dialog.exec()==QDialog::Accepted && current()) m_canvas->setFocus(Qt::ShortcutFocusReason);
+}
+
+void MainWindow::repeatPlacementDialog(const QString& command,const CommandValues& values) {
     const auto state=fileState();
     const bool settings=command!="edit.repeat";
     const auto line=m_editSession.lastPlacedTrack();
