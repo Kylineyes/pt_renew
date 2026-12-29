@@ -125,7 +125,7 @@ private:
     bool blockSelectionAvailable() const;
     enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };
     void trackActionDialog(TrackAction action);
-    void restoreTracksDialog();
+    void restoreTracksDialog(int requested);
     void repeatPlacementDialog(const QString& command,const NumericValues& values);
     int m_repeatCount=1;
     QPoint m_repeatOffset{100,0};

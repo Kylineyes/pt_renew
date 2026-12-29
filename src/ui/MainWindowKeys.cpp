@@ -60,6 +60,11 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
             return plan;
         }
     }
+    if (plan.commands.size()==1 && plan.commands.first().startsWith("restore:")) {
+        if (values) values->numbers.insert("restore",plan.commands.first().section(':',1).toInt());
+        plan.commands={QStringLiteral("edit.undelete")};
+        return plan;
+    }
     // 放线参数只预填当前设置，绝不把原式 P T 解释为带板框的 P W。
     const auto& start=plan.commands.first();
     if (start=="chooseLayer" || start=="width" || start.startsWith("copper:") || start.startsWith("trackWidth:")) {

@@ -612,7 +612,7 @@ void MainWindow::createMenus() {
         menu->setObjectName(QStringLiteral("menu.") + spec.key);
         menu->setToolTipsVisible(true);
         m_menus.insert(spec.key, menu);
-        if (spec.key=="C" || spec.key=="J" || spec.key=="R") {
+        if (spec.key=="C" || spec.key=="J" || spec.key=="R" || spec.key=="U") {
             connect(menu,&QMenu::aboutToShow,menu,[menu] {
                 const auto font=menu->fontMetrics();
                 int titleWidth=0,shortcutWidth=0;
@@ -826,7 +826,8 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     }
     if (id==QStringLiteral("edit.undelete")) {
         if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
-            && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()) restoreTracksDialog();
+            && keyContext==m_keyContextGeneration && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled())
+            restoreTracksDialog(values.numbers.value("restore",0));
         return;
     }
     if (id==QStringLiteral("edit.repeat") || id.startsWith("repeat.")) {
@@ -1656,7 +1657,7 @@ void MainWindow::saveAsDialog() {
     if (!saveAsFile(path, &error)) QMessageBox::warning(this, QStringLiteral("另存为失败"), error);
 }
 
-void MainWindow::restoreTracksDialog() {
+void MainWindow::restoreTracksDialog(int requested) {
     const auto state=fileState();
     const auto available=qMin<qsizetype>(5000,m_editSession.deletedTrackCount());
     const auto recent=m_editSession.recentDeletedTracks(available);
@@ -1668,7 +1669,15 @@ void MainWindow::restoreTracksDialog() {
     auto* count=new QSpinBox(&dialog);
     count->setObjectName(QStringLiteral("restoreTrackCount"));
     count->setRange(1,int(recent.size()));
+    count->setValue(requested ? qMin(requested,int(recent.size())) : 1);
     form->addRow(QStringLiteral("从最近删除开始（最多 %1 条）").arg(recent.size()),count);
+    if (requested) {
+        auto* hint=new QLabel(requested>recent.size()
+            ? QStringLiteral("KEY 请求 %1 条，按删除历史预填 %2 条。请核对清单。").arg(requested).arg(recent.size())
+            : QStringLiteral("KEY 建议恢复 %1 条。请核对数量和清单后再确认。").arg(requested),&dialog);
+        hint->setObjectName(QStringLiteral("restoreKeyHint"));
+        form->addRow(hint);
+    }
     auto* rows=new QListWidget(&dialog);
     rows->setMinimumWidth(510);
     rows->setObjectName(QStringLiteral("restoreTrackRows"));
@@ -1703,12 +1712,18 @@ void MainWindow::restoreTracksDialog() {
                                          : QStringLiteral("包含隐藏层走线，请先显示对应层。"));
     };
     connect(count,&QSpinBox::valueChanged,&dialog,preview);
-    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,&QDialog::reject);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    const auto cancel=[&dialog] { if (dialog.isVisible()) dialog.reject(); };
+    connect(this,&MainWindow::editingContextRefreshed,&dialog,[&,cancel] {
+        if (!isCurrent(state) || m_loading || m_confirmingDiscard || m_canvas->measurementMode()
+            || m_canvas->definingBlock() || trackPlacement().state()!=TrackPlacementState::Idle) cancel();
+    });
+    connect(m_canvas,&BoardCanvas::selectionChanged,&dialog,cancel);
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,cancel);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,cancel);
     bool applied=false;
     connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
         if (!isCurrent(state) || m_loading || m_confirmingDiscard || !visible() || QApplication::activeModalWidget()!=&dialog
-            || !m_actions.value(QStringLiteral("edit.undelete"))->isEnabled()) { dialog.reject(); return; }
+            || !m_actions.value(QStringLiteral("edit.undelete"))->isEnabled()) { cancel(); return; }
         QString error;
         if (!m_editSession.restoreTracks(state.revision,count->value(),&error)) { message->setText(error); return; }
         applied=true;

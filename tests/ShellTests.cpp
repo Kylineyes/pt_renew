@@ -686,6 +686,143 @@ private slots:
         }
     }
 
+    void restoreTrackKey() {
+        QTemporaryDir dir;
+        QFile input(dir.filePath("restore.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        const QByteArray head="PCB FILE 4\r\n",tail="ENDPCB\r\n";
+        const QByteArray a="FT\r\n0 0 500 0 12 1 1\r\n", b="FT\r\n0 100 500 100 12 6 1\r\n";
+        input.write(head+a+b+a+tail);input.close();
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input.fileName()));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        auto* restore=window.findChild<QAction*>("edit.undelete");
+        QVERIFY(restore && !restore->isEnabled());
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=window.findChild<QDialog*>("boardKeyDialog");
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            const QString u="<ESC>\n<ESC>\nU";
+            addKey(dialog,"<F7>",u+"\n2\n<ENTER>");
+            addKey(dialog,"<F8>",u+"\n5\n0\n0\n0\n<ENTER>");
+            addKey(dialog,"<F2>",u+"\nE");
+            addKey(dialog,"<F4>","<PGUP>\n"+u+"\n2\n<ENTER>");
+            addKey(dialog,"<SHIFT-F7>",u+"\n0\n<ENTER>");
+            addKey(dialog,"<SHIFT-F8>",u+"\n5\n0\n0\n1\n<ENTER>");
+            auto* list=dialog->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(),6);
+            for (int i=0;i<6;++i) QVERIFY(list->item(i)->text().contains(i<3 ? "可绑定" : "仅保留"));
+            dialog->accept();
+        });
+        window.findChild<QAction*>("setup.keys")->trigger();
+        const auto& session=window.editSession();
+        const auto third=session.document()->tracks.last().identity;
+        for (int i=0;i<3;++i) {
+            QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0}));
+            QVERIFY(window.deleteSelectedTrack());
+        }
+        QVERIFY(restore->isEnabled());
+        const auto revision=session.revision();
+        const auto zoom=canvas->zoom();
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        window.activateWindow();canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        QTimer stale;
+        bool opened=false;
+        connect(&stale,&QTimer::timeout,&window,[&] {
+            if (auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) { opened=true; d->reject(); }
+        });
+        stale.start(5);
+        const auto change=connect(&window,&pt::MainWindow::commandInvoked,&window,[&](const QString& id) {
+            if (id=="edit.undelete") canvas->setLayerVisible(7,false);
+        });
+        QTest::keyClick(canvas,Qt::Key_F7);
+        QTRY_COMPARE(invoked.count(),1);
+        disconnect(change);
+        stale.stop();
+        QVERIFY(!opened && !canvas->layerVisible(7));
+        canvas->setLayerVisible(7,true);
+        for (int i=0;i<2;++i) {
+            bool closed=false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* dialog=window.findChild<QDialog*>("restoreTracksDialog");
+                QVERIFY(dialog);
+                auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                QSignalSpy rejected(dialog,&QDialog::rejected);
+                if (i==0) canvas->setLayerVisible(1,false); else canvas->clearSelection();
+                QVERIFY(!dialog->isVisible());
+                QCOMPARE(rejected.count(),1);
+                closed=true;
+            });
+            restore->trigger();
+            QVERIFY(closed);
+            canvas->setLayerVisible(1,true);
+            QCOMPARE(session.deletedTrackCount(),3);
+            QCOMPARE(session.revision(),revision);
+        }
+        invoked.clear();
+        for (int i=0;i<6;++i) {
+            if (i==2) canvas->setLayerVisible(6,false);
+            if (i==3) canvas->setLayerVisible(6,true);
+            window.activateWindow();canvas->setFocus();
+            QTRY_VERIFY(canvas->hasFocus());
+            QTimer watch;
+            bool seen=false;
+            connect(&watch,&QTimer::timeout,&window,[&] {
+                auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                watch.stop();
+                auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                QCOMPARE(dialog->objectName(),QStringLiteral("restoreTracksDialog"));
+                auto* count=dialog->findChild<QSpinBox*>("restoreTrackCount");
+                auto* rows=dialog->findChild<QListWidget*>("restoreTrackRows");
+                auto* hint=dialog->findChild<QLabel*>("restoreKeyHint");
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();
+                auto* ok=buttons->button(QDialogButtonBox::Ok);
+                QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                QCOMPARE(count->value(),i==1 ? 3 : i==4 ? 1 : 2);
+                QCOMPARE(rows->count(),count->value());
+                QVERIFY(rows->item(0)->text().contains("原第 6 行"));
+                if (i!=4) QVERIFY(rows->item(1)->text().contains("原第 4 行"));
+                QCOMPARE(hint!=nullptr,i!=4);
+                if (i==1) QVERIFY(hint->text().contains("5000") && hint->text().contains("3 条"));
+                QCOMPARE(ok->isEnabled(),i!=2);
+                if (i==2) {
+                    count->setValue(1);
+                    QVERIFY(ok->isEnabled());
+                    QCOMPARE(rows->count(),1);
+                }
+                if (i==3) QVERIFY(window.saveAsFile(dir.filePath("empty.pcb")));
+                else if (i==5) ok->click();
+                else QTest::keyClick(dialog,Qt::Key_Return);
+                QVERIFY(!dialog->isVisible());
+                seen=true;
+            });
+            watch.start(5);
+            QTest::keyClick(canvas,Qt::Key_F4);
+            QTest::keyClick(canvas,i==1 ? Qt::Key_F8 : i==4 ? Qt::Key_F2 : Qt::Key_F7);
+            if (i==5) QTest::keyClick(canvas,Qt::Key_F8);
+            QTRY_VERIFY(seen);
+            QCOMPARE(invoked.count(),i+1);
+            QCOMPARE(canvas->zoom(),zoom);
+            QCOMPARE(session.revision(),revision+(i==5 ? 1 : 0));
+            QCOMPARE(session.deletedTrackCount(),i==5 ? 1 : 3);
+        }
+        QCOMPARE(session.document()->tracks.size(),2);
+        QVERIFY(session.document()->tracks.last().identity==third);
+        QVERIFY(window.saveAsFile(dir.filePath("two.pcb")));
+        QFile two(dir.filePath("two.pcb"));
+        QVERIFY(two.open(QIODevice::ReadOnly));
+        QCOMPARE(two.readAll(),head+b+a+tail);
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QCOMPARE(session.deletedTrackCount(),3);
+        QVERIFY(session.document()->tracks.isEmpty());
+        window.findChild<QAction*>("edit.redo")->trigger();
+        QCOMPARE(session.deletedTrackCount(),1);
+        QVERIFY(!session.dirty());
+    }
+
     void currentTrackKey() {
         QTemporaryDir dir;
         QFile input(dir.filePath("current.pcb"));
@@ -1316,8 +1453,9 @@ private slots:
             auto* menu = window.findChild<QMenu*>(QStringLiteral("menu.") + spec.key);
             QVERIFY(menu);
             QTRY_VERIFY(menu->isVisible());
-            if (spec.key=="C" || spec.key=="J" || (spec.key=="R" && pt::trackPlacementUserEntryAvailable())) {
-                auto* entry=window.findChild<QAction*>(spec.key=="C" ? "current.via" : spec.key=="J" ? "jump.pad" : "edit.repeat");
+            if (spec.key=="C" || spec.key=="J" || spec.key=="U" || (spec.key=="R" && pt::trackPlacementUserEntryAvailable())) {
+                auto* entry=window.findChild<QAction*>(spec.key=="U" ? "edit.undelete" : spec.key=="C" ? "current.via"
+                                                       : spec.key=="J" ? "jump.pad" : "edit.repeat");
                 QVERIFY(entry && menu->actions().contains(entry));
                 const auto metrics=menu->fontMetrics();
                 const auto shortcut=spec.key=="J" ? window.findChild<QAction*>("jump.origin")->shortcut().toString(QKeySequence::NativeText) : QString();
