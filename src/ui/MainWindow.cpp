@@ -636,12 +636,16 @@ void MainWindow::createMenus() {
                 if (!command.implemented) {
                     action->setText(command.text + QStringLiteral("（未实现）"));
                     action->setToolTip(QStringLiteral("已保留命令入口，当前阶段尚未实现此业务。"));
-                } else if (command.id == QStringLiteral("edit.repeat")) {
+                } else if (command.id == QStringLiteral("edit.repeat") || command.id==QStringLiteral("jump.pad")) {
                     connect(menu,&QMenu::aboutToShow,menu,[menu,action] {
                         const auto font=menu->fontMetrics();
-                        menu->setMinimumWidth(font.horizontalAdvance(action->text())+5*font.height());
+                        int shortcutWidth=0;
+                        for (const auto* item : menu->actions())
+                            shortcutWidth=qMax(shortcutWidth,font.horizontalAdvance(item->shortcut().toString(QKeySequence::NativeText)));
+                        menu->setMinimumWidth(font.horizontalAdvance(action->text())+shortcutWidth+5*font.height());
                     });
-                    action->setToolTip(QStringLiteral("按上次放置的单段走线、自由丝印或隔离焊盘、过孔模板累计偏移。"));
+                    action->setToolTip(command.id=="jump.pad" ? QStringLiteral("按位号-脚名或自由焊盘名居中，不含过孔。")
+                        : QStringLiteral("按上次放置的单段走线、自由丝印或隔离焊盘、过孔模板累计偏移。"));
                     action->setStatusTip(action->toolTip());
                 } else if (command.id == QStringLiteral("file.studio")) {
                     action->setToolTip(QStringLiteral("打开与当前板图、网表和编辑历史隔离的独立画板项目。"));
@@ -702,12 +706,12 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
             StudioDialog::manageCatalog(this,id==QStringLiteral("library.add"));
         return;
     }
-    if (id=="jump.location" || id=="jump.string") {
+    if (id=="jump.location" || id=="jump.string" || id=="jump.pad") {
         if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
             && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()
             && selection==m_canvas->selection() && block==m_canvas->selectedTracks() && component==m_canvas->focusedComponent()) {
-            if (id=="jump.string") jumpStringDialog(values.text);
-            else jumpLocationDialog(values.numbers);
+            if (id=="jump.location") jumpLocationDialog(values.numbers);
+            else jumpNamedDialog(id=="jump.pad" ? PrimitiveKind::Pad : PrimitiveKind::Text,values.text);
         }
         return;
     }
@@ -1297,6 +1301,8 @@ void MainWindow::updateEditingActions() {
     const bool options=!m_loading && !placing && !m_libraryBrowser->isActiveWindow() && !m_canvas->measurementMode() && !m_canvas->definingBlock();
     const bool jump=options && doc && m_canvas->document()==doc.get();
     m_actions.value("jump.location")->setEnabled(jump);
+    if (generation!=m_editActionsGeneration) return;
+    m_actions.value("jump.pad")->setEnabled(jump && !doc->pads.isEmpty());
     if (generation!=m_editActionsGeneration) return;
     m_actions.value("jump.string")->setEnabled(jump && !doc->texts.isEmpty());
     if (generation!=m_editActionsGeneration) return;

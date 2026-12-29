@@ -90,7 +90,7 @@ private:
     KeyExpansion boardKeyPlan(const LegacyKeyTable& table, const LegacyKey& entry,CommandValues* values=nullptr) const;
     CommandValues m_keyValues;
     void jumpLocationDialog(const NumericValues& values);
-    void jumpStringDialog(const QString& exact);
+    void jumpNamedDialog(PrimitiveKind kind,const QString& exact);
     void confirmJump(const FileState& state,QDialog& dialog,QDialogButtonBox* buttons,
                      const std::function<std::optional<QPointF>()>& target);
     LegacyKeyTable m_boardKeys;
