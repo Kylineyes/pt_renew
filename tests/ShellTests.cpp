@@ -36,6 +36,86 @@ private:
     }
 
 private slots:
+    void repeatLandCapacity() {
+        if (!pt::trackPlacementUserEntryAvailable()) return;
+        QTemporaryDir dir;
+        QFile input(dir.filePath("limit.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        input.write("PCB FILE 4\n"+QByteArray("FF\n10 10 20 20 7\n").repeated(2046)+"ENDPCB\n");
+        input.close();
+        pt::MainWindow window;
+        expose(window);
+        auto* repeat=window.findChild<QAction*>("edit.repeat");
+        auto* place=window.findChild<QAction*>("place.via");
+        QVERIFY(repeat && place && window.inspectFile(input.fileName()));
+        for (auto* action : {place,repeat}) {
+            QVERIFY(action->isEnabled());
+            QTimer::singleShot(0,&window,[&] {
+                auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                if (action==repeat) {
+                    QCOMPARE(dialog->objectName(),QStringLiteral("repeatLandDialog"));
+                    QCOMPARE(dialog->findChild<QSpinBox*>("repeatCount")->maximum(),1);
+                }
+                dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            });
+            action->trigger();
+        }
+        QCOMPARE(window.editSession().document()->vias.size(),2);
+        QVERIFY(!repeat->isEnabled() && !place->isEnabled());
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QVERIFY(repeat->isEnabled() && place->isEnabled());
+    }
+    void repeatLandDialog() {
+        if (!pt::trackPlacementUserEntryAvailable()) return;
+        QTemporaryDir dir;
+        QFile input(dir.filePath("land.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        input.write("PCB FILE 4\nFV\n300 0 60 20\nENDPCB\n");
+        input.close();
+        pt::MainWindow window;
+        expose(window);
+        auto* repeat=window.findChild<QAction*>("edit.repeat");
+        auto* place=window.findChild<QAction*>("place.pad");
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QVERIFY(repeat && place && canvas && window.inspectFile(input.fileName()) && !repeat->isEnabled());
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            QCOMPARE(dialog->objectName(),QStringLiteral("boardLandDialog"));
+            dialog->findChild<QPushButton*>("landConfirm")->click();
+        });
+        place->trigger();
+        QVERIFY(repeat->isEnabled());
+        canvas->setLayerVisible(13,false);
+        QVERIFY(!repeat->isEnabled());
+        canvas->setLayerVisible(13,true);
+        const auto& s=window.editSession();
+        const auto rev=s.revision();
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            QCOMPARE(dialog->objectName(),QStringLiteral("repeatLandDialog"));
+            auto* buttons=dialog->findChild<QDialogButtonBox*>();
+            QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+            dialog->findChild<QSpinBox*>("repeatCount")->setValue(3);
+            buttons->button(QDialogButtonBox::Ok)->click();
+            QVERIFY(dialog->isVisible() && s.revision()==rev && s.document()->pads.size()==1);
+            dialog->findChild<QSpinBox*>("repeatX")->setValue(-90);
+            buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        repeat->trigger();
+        QCOMPARE(s.revision(),rev+1);
+        QCOMPARE(s.document()->pads.size(),4);
+        QCOMPARE(s.document()->pads.last().center,QPointF(-270,0));
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QCOMPARE(s.document()->pads.size(),1);
+        window.findChild<QAction*>("edit.redo")->trigger();
+        QCOMPARE(s.document()->pads.size(),4);
+    }
     void repeatSilkDialog() {
         if (!pt::trackPlacementUserEntryAvailable()) return;
         QTemporaryDir dir;

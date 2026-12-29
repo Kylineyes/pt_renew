@@ -1498,6 +1498,85 @@ private slots:
         QCOMPARE(s.deletedTrackCount(),0);
     }
 
+    void repeatLandHistory() {
+        const QByteArray head="PCB FILE 4\nFS\n+010 0 80 0 6 7\nFP\nFT\r\n0 0 1000 0 012 1 0\r\n",tail="ENDPCB\r\n\x1a";
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(head+tail).document);
+        QVERIFY(!s.repeatLand(s.revision(),1,{100,0}));
+        QVERIFY(s.addLand(s.revision(),pt::Pad{{500,500},80,50,2,0,0,6,"ENDPCB"},false));
+        QVERIFY(s.repeatLand(s.revision(),2,{-90,0}));
+        QCOMPARE(s.document()->pads.size(),3);
+        QCOMPARE(s.lastPlacedLand()->pad.center,QPointF(320,500));
+        QVERIFY(!s.lastPlacedLand()->via && !s.lastPlacedArtwork() && !s.lastPlacedTrack());
+        QVERIFY(s.addLand(s.revision(),pt::Pad{{300,300},50,50,1,20,0,13,{}},true));
+        s.markSaved();
+        QVERIFY(s.repeatLand(s.revision(),2,{60,0}));
+        QCOMPARE(s.document()->vias.size(),3);
+        QVERIFY(s.undo() && !s.dirty() && s.document()->vias.size()==1);
+        QVERIFY(s.lastPlacedLand()->via && s.lastPlacedLand()->pad.center==QPointF(300,300));
+        QVERIFY(s.redo() && s.repeatLand(s.revision(),1,{0,60}));
+        QCOMPARE(s.document()->vias.last().center,QPointF(420,360));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto saved=pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("land.pcb"),s,s.revision());
+        QCOMPARE(saved.bytes,head+"FP\r\n500 500 80 50 2 0 0 6\r\nENDPCB\r\nFP\r\n410 500 80 50 2 0 0 6\r\nENDPCB\r\n"
+            "FP\r\n320 500 80 50 2 0 0 6\r\nENDPCB\r\nFV\r\n300 300 50 20\r\nFV\r\n360 300 50 20\r\nFV\r\n420 300 50 20\r\nFV\r\n420 360 50 20\r\n"+tail);
+        QVERIFY(s.undo() && s.undo() && s.undo() && !s.lastPlacedLand()->via);
+        QVERIFY(s.repeatLand(s.revision(),1,{0,60}) && !s.canRedo());
+        QCOMPARE(s.document()->pads.last().center,QPointF(320,560));
+        QVERIFY(s.addArtwork(s.revision(),pt::Arc{{20,20},15,5,5,7}) && !s.lastPlacedLand());
+        QVERIFY(s.undo() && s.lastPlacedLand());
+        QCOMPARE(s.original()->sourceBytes,head+tail);
+        s.reset(pt::LegacyPcbReader::parse(saved.bytes).document);
+        QVERIFY(!s.lastPlacedLand() && !s.canUndo());
+    }
+
+    void repeatLandLimits() {
+        const QByteArray head="PCB FILE 4\n",tail="ENDPCB\n";
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(head+"FV\n300 500 50 20\n"+tail).document);
+        const pt::Pad pad{{0,500},80,80,1,30,0,13,"P"};
+        QVERIFY(s.addLand(s.revision(),pad,false));
+        QVERIFY(s.repeatLand(s.revision(),1,{100,0}) && s.undo());
+        const auto rev=s.revision();
+        const auto board=s.document();
+        QString error;
+        s.markSaved();
+        QVERIFY(!s.repeatLand(rev,3,{100,0},&error) && error.contains("第 3 份"));
+        QVERIFY(!s.repeatLand(rev,1,{89,0}) && !s.repeatLand(rev,1,{}));
+        QVERIFY(!s.repeatLand(rev,0,{90,0}) && !s.repeatLand(rev,1001,{90,0}));
+        QVERIFY(!s.repeatLand(rev-1,1,{100,0}) && !s.repeatLand(rev,1,{-10001,0}));
+        QVERIFY(!s.repeatLand(rev,101,{0,10000}));
+        QVERIFY(s.document()==board && !s.dirty() && s.revision()==rev && s.canRedo());
+        QVERIFY(s.removeLand(rev,{pt::PrimitiveKind::Pad,0}));
+        QVERIFY(!s.repeatLand(s.revision(),2,{0,89},&error) && error.contains("第 2 份"));
+        QVERIFY(s.document()->pads.isEmpty() && s.repeatLand(s.revision(),2,{0,90}));
+        const QByteArray silk="FF\n10 10 40 30 7\n";
+        s.reset(pt::LegacyPcbReader::parse(head+silk.repeated(1047)+tail).document);
+        QVERIFY(s.addLand(s.revision(),pad,false) && s.repeatLand(s.revision(),1000,{100,0}));
+        QCOMPARE(s.document()->primitiveCount(),2048);
+        QVERIFY(!s.repeatLand(s.revision(),1,{100,0},&error) && error.contains("2048"));
+        QVERIFY(s.undo() && s.document()->pads.size()==1);
+        s.reset(pt::LegacyPcbReader::parse(head+"FT\n0 0 1000 0 8 11\nFT\n1000 0 1000 1000 8 11\n"
+            "FT\n1000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\n"+tail).document);
+        auto through=pad;
+        through.center={150,500};
+        QVERIFY(s.addLand(s.revision(),through,false));
+        QVERIFY(!s.repeatLand(s.revision(),3,{270,0},&error) && error.contains("第 3 份"));
+        QVERIFY(!s.repeatLand(s.revision(),1,{801,0},&error) && error.contains("板边"));
+        QVERIFY(s.document()->pads.size()==1 && s.repeatLand(s.revision(),2,{400,0}));
+        const auto outline=head+"FT\n-500 -500 500 -500 8 11\nFT\n500 -500 500 0 8 11\n"
+            "FT\n500 0 0 0 8 11\nFT\n0 0 0 500 8 11\nFT\n0 500 -500 500 8 11\n";
+        s.reset(pt::LegacyPcbReader::parse(outline+"FT\n-500 500 -500 -500 8 11\n"+tail).document);
+        through.center={-350,200};
+        QVERIFY(s.addLand(s.revision(),through,false));
+        QVERIFY(!s.repeatLand(s.revision(),3,{110,0},&error) && error.contains("第 3 份"));
+        QVERIFY(s.repeatLand(s.revision(),3,{100,0}));
+        QCOMPARE(s.document()->pads.last().center,QPointF(-50,200));
+        s.reset(pt::LegacyPcbReader::parse(outline+tail).document);
+        QVERIFY(!s.addLand(s.revision(),through,false) && !s.lastPlacedLand());
+    }
+
     void repeatArtworkHistory() {
         const QByteArray head="PCB FILE 4\nFT\r\n+0010 30 100 30 0012 1 0\r\nFS\n0 0 90 2 6 7\nENDPCB\n";
         const QByteArray tail="ENDPCB\r\n\x1a";

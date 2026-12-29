@@ -548,7 +548,13 @@ std::optional<Track> BoardEditSession::lastPlacedTrack() const {
 
 std::optional<BoardEditSession::Artwork> BoardEditSession::lastPlacedArtwork() const {
     const auto* edit=std::get_if<RecordEdit>(lastPlacement());
-    if (edit && edit->artwork) return *edit->artwork;
+    if (const auto* art=edit ? std::get_if<Artwork>(edit->placed.get()) : nullptr) return *art;
+    return {};
+}
+
+std::optional<BoardEditSession::PlacedLand> BoardEditSession::lastPlacedLand() const {
+    const auto* edit=std::get_if<RecordEdit>(lastPlacement());
+    if (const auto* land=edit ? std::get_if<PlacedLand>(edit->placed.get()) : nullptr) return *land;
     return {};
 }
 

@@ -88,7 +88,8 @@ namespace {
 QRectF landBox(QPointF center,int width,int height) {
     return QRectF(center-QPointF(width/2.0,height/2.0),QSizeF(width,height));
 }
-QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={},const Track* connection=nullptr) {
+QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={},const Track* connection=nullptr,
+                     BoardBorder* batchBorder=nullptr) {
     if (board.primitiveCount()>2048) return QStringLiteral("隔离检查限 2048 个图元。");
     const auto keep=area.adjusted(-10,-10,10,10);
     bool framed=false;
@@ -137,8 +138,9 @@ QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={},
         if (keep.intersects(landBox(v.center,v.diameter,v.diameter))) return QStringLiteral("与过孔外框间距不足 10 mil。");
     }
     if (framed) {
-        BoardBorder border;
-        if (!border.collect(board) || border.shape.edgeClearance(area.translated(-border.origin))<10)
+        BoardBorder local;
+        auto& border=batchBorder ? *batchBorder : local;
+        if ((border.shape.outline.isEmpty() && !border.collect(board)) || border.shape.edgeClearance(area.translated(-border.origin))<10)
             return QStringLiteral("板框不完整、目标越界或距板边不足 10 mil。");
     }
     return {};
@@ -282,14 +284,47 @@ bool BoardEditSession::addBoardTrack(quint64 revision,QPoint start,QPoint end,in
     return spliceRecord(revision,"FT",0,"FT\r\n"+fields({start.x(),start.y(),end.x(),end.y(),width,layer}),error);
 }
 
+namespace {
+QByteArray landRecord(const Pad& p,bool via) {
+    const int x=int(p.center.x()),y=int(p.center.y());
+    if (via) return "FV\r\n"+fields({x,y,p.width,p.drill});
+    return "FP\r\n"+fields({x,y,p.width,p.height,p.shape,p.drill,0,p.layer})+p.name.toLatin1()+"\r\n";
+}
+}
+
 bool BoardEditSession::addLand(quint64 revision,const Pad& p,bool via,QString* error) {
     const auto fail=[&](const QString& why) { if (error) *error=why; return false; };
     if (!canEditRecords(revision) || m_current->primitiveCount()>=2048) return fail(QStringLiteral("修订不符或增添后超过 2048 图元。"));
     if (const auto reason=validateLand(p,via); !reason.isEmpty()) return fail(reason);
     if (const auto reason=isolatedArea(*m_current,landBox(p.center,p.width,p.height)); !reason.isEmpty()) return fail(reason);
-    const int x=int(p.center.x()),y=int(p.center.y());
-    if (via) return spliceRecord(revision,"FV",0,"FV\r\n"+fields({x,y,p.width,p.drill}),error);
-    return spliceRecord(revision,"FP",0,"FP\r\n"+fields({x,y,p.width,p.height,p.shape,p.drill,0,p.layer})+p.name.toLatin1()+"\r\n",error);
+    auto placed=PlacedLand{p,via};
+    placed.pad.source={};
+    if (via) placed.pad.name.clear();
+    return spliceRecord(revision,via ? "FV" : "FP",0,landRecord(p,via),error,1,std::make_shared<const RecordPlacement>(placed));
+}
+
+bool BoardEditSession::repeatLand(quint64 revision,int count,QPoint delta,QString* error) {
+    const auto fail=[&](const QString& why) { if (error) *error=why; return false; };
+    auto placed=lastPlacedLand();
+    if (!placed || !canEditRecords(revision)) return fail(QStringLiteral("没有有效的隔离盘孔模板，请检查板图和修订。"));
+    if (count<1 || count>1000 || delta.isNull() || delta.x() < -10000 || delta.x()>10000 || delta.y() < -10000 || delta.y()>10000)
+        return fail(QStringLiteral("新增数量限 1–1000，偏移每轴限 ±10000 mil，不能同时为零。"));
+    if (m_current->primitiveCount()+count>2048) return fail(QStringLiteral("新增后超过 2048 图元，整批未新增。"));
+    auto& p=placed->pad;
+    const bool via=placed->via;
+    auto candidate=*m_current;
+    BoardBorder border;
+    QByteArray bytes;
+    for (int i=1;i<=count;++i) {
+        p.center+=delta;
+        auto reason=validateLand(p,via);
+        if (reason.isEmpty()) reason=isolatedArea(candidate,landBox(p.center,p.width,p.height),{},nullptr,&border);
+        if (!reason.isEmpty()) return fail(QStringLiteral("第 %1 份：%2整批未新增。").arg(i).arg(reason));
+        if (via) candidate.vias.append(Via{p.center,p.width,p.drill});
+        else candidate.pads.append(p);
+        bytes+=landRecord(p,via);
+    }
+    return spliceRecord(revision,via ? "FV" : "FP",0,bytes,error,count,std::make_shared<const RecordPlacement>(*placed));
 }
 
 bool BoardEditSession::removeLand(quint64 revision,PrimitiveId id,QString* error) {
@@ -338,9 +373,9 @@ QByteArray artworkRecord(const BoardEditSession::Artwork& art,QString* error) {
 bool BoardEditSession::addArtwork(quint64 revision,const Artwork& art,QString* error) {
     const auto bytes=artworkRecord(art,error);
     if (bytes.isEmpty()) return false;
-    auto placed=std::make_shared<Artwork>(art);
-    std::visit([](auto& item){ item.source={}; },*placed);
-    return spliceRecord(revision,bytes.left(2),0,bytes,error,1,placed);
+    auto placed=art;
+    std::visit([](auto& item){ item.source={}; },placed);
+    return spliceRecord(revision,bytes.left(2),0,bytes,error,1,std::make_shared<const RecordPlacement>(placed));
 }
 
 bool BoardEditSession::repeatArtwork(quint64 revision,int count,QPoint delta,QString* error) {
@@ -358,7 +393,7 @@ bool BoardEditSession::repeatArtwork(quint64 revision,int count,QPoint delta,QSt
         if (item.isEmpty()) return fail(QStringLiteral("第 %1 份超出坐标范围，整批未新增。").arg(i));
         bytes+=item;
     }
-    return spliceRecord(revision,bytes.left(2),0,bytes,error,count,std::make_shared<const Artwork>(*prior));
+    return spliceRecord(revision,bytes.left(2),0,bytes,error,count,std::make_shared<const RecordPlacement>(*prior));
 }
 
 bool BoardEditSession::removeArtwork(quint64 revision,PrimitiveId id,QString* error) {
@@ -376,7 +411,7 @@ bool BoardEditSession::removeArtwork(quint64 revision,PrimitiveId id,QString* er
 }
 
 bool BoardEditSession::spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error,
-                                    int count,std::shared_ptr<const Artwork> artwork) {
+                                    int count,std::shared_ptr<const RecordPlacement> placed) {
     const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
     if (!canEditRecords(revision)) return fail(QStringLiteral("增删限 2 MiB 以内、无 NETDEF 的记录或属性历史。请检查板图和修订。"));
     const auto raw=recordInput();
@@ -421,7 +456,8 @@ bool BoardEditSession::spliceRecord(quint64 revision,const QByteArray& tag,qsize
     if (records.size()!=expected || result.layout.netdefCount)
         return fail(QStringLiteral("增删后顶层记录数量复核失败。"));
     if (!line) {
-        if (count<1 || count>1000 || records.size()<=count || (count>1 && !artwork)) return false;
+        if (count<1 || count>1000 || records.size()<=count || (count>1 && !placed))
+            return fail(QStringLiteral("新增数量或放置模板无效。"));
         auto cursor=offset;
         for (qsizetype i=records.size()-1-count;i<records.size()-1;++i) {
             const auto& row=records.at(i);
@@ -432,7 +468,7 @@ bool BoardEditSession::spliceRecord(quint64 revision,const QByteArray& tag,qsize
         if (cursor!=offset+addition.size()) return fail(QStringLiteral("新增图元的记录长度复核失败。"));
     }
     const auto network=hasRecordEdits() ? std::get<RecordEdit>(m_history.at(m_history.position()-1)).networkDigest : QString{};
-    return record(RecordEdit{offset,removed,addition,input.document->sha256,result.document->sha256,network,!line,std::move(artwork)},error);
+    return record(RecordEdit{offset,removed,addition,input.document->sha256,result.document->sha256,network,!line,std::move(placed)},error);
 }
 
 bool BoardEditSession::replayRecord(const RecordEdit& edit,bool forward,QString* error) {

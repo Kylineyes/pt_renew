@@ -36,7 +36,10 @@ public:
     bool removeIsolatedComponent(quint64 revision,qsizetype index,QString* error=nullptr);
     static QString validateLand(const Pad& pad,bool via);
     bool addBoardTrack(quint64 revision,QPoint start,QPoint end,int layer,int width,QString* error=nullptr);
+    struct PlacedLand { Pad pad; bool via; };
     bool addLand(quint64 revision,const Pad& pad,bool via,QString* error=nullptr);
+    std::optional<PlacedLand> lastPlacedLand() const;
+    bool repeatLand(quint64 revision,int count,QPoint delta,QString* error=nullptr);
     bool removeLand(quint64 revision,PrimitiveId id,QString* error=nullptr);
     using Artwork=std::variant<Arc,Fill,BoardText>;
     bool addArtwork(quint64 revision,const Artwork& art,QString* error=nullptr);
@@ -161,12 +164,13 @@ private:
         qsizetype index;
         Fill before,after;
     };
+    using RecordPlacement=std::variant<Artwork,PlacedLand>;
     struct RecordEdit {
         qsizetype offset;
         QByteArray before,after;
         QString beforeDigest,afterDigest,networkDigest;
         bool placement=false;
-        std::shared_ptr<const Artwork> artwork;
+        std::shared_ptr<const RecordPlacement> placed;
     };
     friend class BoardAutomation;
     size_t m_recordEdits=0,m_plainTracks=0;
@@ -175,7 +179,7 @@ private:
     bool changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error);
     QByteArray m_recordBytes;
     bool spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error,
-                      int count=1,std::shared_ptr<const Artwork> artwork={});
+                      int count=1,std::shared_ptr<const RecordPlacement> placed={});
     bool replayRecord(const RecordEdit& edit,bool forward,QString* error);
     using HistoryEntry = std::variant<Operation, BlockEdit, PolylineAddition, ComponentMove, BlockAddition, SilkEdit, ArcEdit, FillEdit, PadEdit, WidthEdit, ViaEdit, RecordEdit>;
     bool editBlock(BlockAction action, const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error);
