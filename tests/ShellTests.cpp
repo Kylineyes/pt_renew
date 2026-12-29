@@ -17,6 +17,7 @@
 #include <QTimer>
 #include <QCryptographicHash>
 #include <QFile>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
@@ -685,6 +686,109 @@ private slots:
         }
     }
 
+    void currentTrackKey() {
+        QTemporaryDir dir;
+        QFile input(dir.filePath("current.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        input.write("PCB FILE 4\nENDPCB\n");input.close();
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input.fileName()));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=window.findChild<QDialog*>("boardKeyDialog");
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            const QString c="<ESC>\n<ESC>\nC\n";
+            const auto layer=c+"L\n3\n<ENTER>";
+            const auto width=c+"T\n2\n0\n0\n<ENTER>";
+            addKey(dialog,"<F7>",layer+'\n'+width);
+            addKey(dialog,"<F8>",c+"T\n1\n<ENTER>\n"+c+"L\nB");
+            addKey(dialog,"<SHIFT-F7>",c+"L\nT");
+            addKey(dialog,"<SHIFT-F8>",c+"T");
+            addKey(dialog,"<F2>",layer+'\n'+c+"L\nB");
+            addKey(dialog,"<F4>","<PGUP>\n"+width);
+            addKey(dialog,"<SHIFT-F2>",c+"T\n2\n0\n1\n<ENTER>");
+            addKey(dialog,"<SHIFT-F4>",width+"\n<ESC>\n<ESC>\nP\nT");
+            auto* list=dialog->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(),8);
+            for (int i=0;i<8;++i) QVERIFY(list->item(i)->text().contains(i<4 ? "可绑定" : "仅保留"));
+            dialog->accept();
+        });
+        window.findChild<QAction*>("setup.keys")->trigger();
+        const auto zoom=canvas->zoom();
+        const auto revision=window.editSession().revision();
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        window.activateWindow();canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        bool opened=false;
+        QTimer stale;
+        connect(&stale,&QTimer::timeout,&window,[&] {
+            if (auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) { opened=true; d->reject(); }
+        });
+        stale.start(5);
+        QTest::keyClick(canvas,Qt::Key_F7);
+        canvas->setLayerVisible(7,false);
+        QTest::qWait(25);
+        QVERIFY(invoked.isEmpty());
+        const auto change=connect(&window,&pt::MainWindow::commandInvoked,&window,[&](const QString& id) {
+            if (id=="current.layer" || id=="current.track_width") canvas->setLayerVisible(7,!canvas->layerVisible(7));
+        });
+        QTest::keyClick(canvas,Qt::Key_F7);
+        QTRY_COMPARE(invoked.count(),1);
+        QTest::keyClick(canvas,Qt::Key_F8,Qt::ShiftModifier);
+        QTRY_COMPARE(invoked.count(),2);
+        disconnect(change);
+        stale.stop();
+        QVERIFY(!opened && !canvas->layerVisible(7));
+        canvas->setLayerVisible(7,true);
+        invoked.clear();
+        for (int i=0;i<9;++i) {
+            if (i==2) canvas->setLayerVisible(3,false);
+            if (i==3) canvas->setLayerVisible(3,true);
+            window.activateWindow();canvas->setFocus();
+            QTRY_VERIFY(canvas->hasFocus());
+            QTimer watch;
+            bool seen=false;
+            const bool bare=i==1 || i==4 || i==6 || i==8;
+            connect(&watch,&QTimer::timeout,&window,[&] {
+                auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                watch.stop();
+                auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                QCOMPARE(dialog->objectName(),QStringLiteral("boardTrackDialog"));
+                auto* side=dialog->findChild<QComboBox*>("boardTrackLayer");
+                auto* width=dialog->findChild<QSpinBox*>("boardTrackWidth");
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();
+                QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                QVERIFY(!dialog->findChild<QSpinBox*>("boardStartX"));
+                QCOMPARE(side->currentData().toInt(),i==1 || i==7 ? 1 : i>=5 ? 6 : 3);
+                QCOMPARE(width->value(),i==1 ? 12 : i>=5 ? 1 : 200);
+                QVERIFY(dialog->focusWidget()==(bare || i==5 ? static_cast<QWidget*>(width) : side));
+                if (i==0) QTest::keyClick(dialog,Qt::Key_Return);
+                else if (i==7) QVERIFY(window.saveAsFile(dir.filePath("saved.pcb")));
+                else if (bare) dialog->reject();
+                else buttons->button(QDialogButtonBox::Ok)->click();
+                if (i==2) {
+                    QVERIFY(dialog->isVisible());
+                    QVERIFY(dialog->findChild<QLabel*>("boardTrackNotice")->text().contains("显示目标图层"));
+                    canvas->setLayerVisible(3,true);
+                }
+                QVERIFY(!dialog->isVisible());
+                seen=true;
+            });
+            watch.start(5);
+            QTest::keyClick(canvas,Qt::Key_F4);
+            QTest::keyClick(canvas,bare || i==5 ? Qt::Key_F8 : Qt::Key_F7,bare || i==7 ? Qt::ShiftModifier : Qt::NoModifier);
+            if (i==3 || i==5) QTest::keyClick(canvas,i==3 ? Qt::Key_F8 : Qt::Key_F7);
+            QTRY_VERIFY(seen);
+            QCOMPARE(invoked.count(),i+1);
+            QCOMPARE(canvas->zoom(),zoom);
+            QCOMPARE(window.editSession().revision(),revision);
+            QVERIFY(!window.editSession().dirty() && !window.editSession().canUndo());
+        }
+    }
+
     void repeatKeyParameters() {
         if (!pt::trackPlacementUserEntryAvailable()) return;
         QTemporaryDir dir;
@@ -1212,8 +1316,8 @@ private slots:
             auto* menu = window.findChild<QMenu*>(QStringLiteral("menu.") + spec.key);
             QVERIFY(menu);
             QTRY_VERIFY(menu->isVisible());
-            if (spec.key=="J" || (spec.key=="R" && pt::trackPlacementUserEntryAvailable())) {
-                auto* entry=window.findChild<QAction*>(spec.key=="J" ? "jump.pad" : "edit.repeat");
+            if (spec.key=="C" || spec.key=="J" || (spec.key=="R" && pt::trackPlacementUserEntryAvailable())) {
+                auto* entry=window.findChild<QAction*>(spec.key=="C" ? "current.via" : spec.key=="J" ? "jump.pad" : "edit.repeat");
                 QVERIFY(entry && menu->actions().contains(entry));
                 const auto metrics=menu->fontMetrics();
                 const auto shortcut=spec.key=="J" ? window.findChild<QAction*>("jump.origin")->shortcut().toString(QKeySequence::NativeText) : QString();

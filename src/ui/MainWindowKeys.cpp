@@ -60,6 +60,28 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
             return plan;
         }
     }
+    // 放线参数只预填当前设置，绝不把原式 P T 解释为带板框的 P W。
+    const auto& start=plan.commands.first();
+    if (start=="chooseLayer" || start=="width" || start.startsWith("copper:") || start.startsWith("trackWidth:")) {
+        NumericValues settings;
+        const bool bare=start=="chooseLayer" || start=="width";
+        for (const auto& command : std::as_const(plan.commands)) {
+            if (bare && plan.commands.size()==1) break;
+            const auto field=command.section(':',0,0);
+            if ((field!="copper" && field!="trackWidth") || settings.contains(field)) {
+                plan.reason=QStringLiteral("当前信号层与线宽只能各指定一次，不能混入其它命令");
+                plan.commands.clear();
+                return plan;
+            }
+            settings.insert(field,command.section(':',1).toInt());
+        }
+        const bool layer=start=="chooseLayer" || start.startsWith("copper:");
+        plan.commands={layer ? QStringLiteral("current.layer") : QStringLiteral("current.track_width")};
+        plan.commandKeys={plan.keys.size()};
+        plan.exclusive=true;
+        if (values) values->numbers=settings;
+        return plan;
+    }
     // 带参数的重复放置只打开一个核对窗口；取消时不能留下已执行的设置前缀。
     NumericValues pending;
     QString first;
@@ -113,6 +135,7 @@ bool MainWindow::boardKeysActive() const {
 }
 
 void MainWindow::stopBoardKeys() {
+    ++m_keyContextGeneration;
     if (m_boardTimer) m_boardTimer->stop();
     m_boardQueue.clear();
     m_keyValues={};

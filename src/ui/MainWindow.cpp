@@ -612,6 +612,17 @@ void MainWindow::createMenus() {
         menu->setObjectName(QStringLiteral("menu.") + spec.key);
         menu->setToolTipsVisible(true);
         m_menus.insert(spec.key, menu);
+        if (spec.key=="C" || spec.key=="J" || spec.key=="R") {
+            connect(menu,&QMenu::aboutToShow,menu,[menu] {
+                const auto font=menu->fontMetrics();
+                int titleWidth=0,shortcutWidth=0;
+                for (const auto* item : menu->actions()) {
+                    titleWidth=qMax(titleWidth,font.horizontalAdvance(item->text()));
+                    shortcutWidth=qMax(shortcutWidth,font.horizontalAdvance(item->shortcut().toString(QKeySequence::NativeText)));
+                }
+                menu->setMinimumWidth(titleWidth+shortcutWidth+5*font.height());
+            });
+        }
         for (const auto& command : spec.commands) {
             QAction* action = m_actions.value(command.id, nullptr);
             if (!action) {
@@ -641,13 +652,6 @@ void MainWindow::createMenus() {
                     action->setText(command.text + QStringLiteral("（未实现）"));
                     action->setToolTip(QStringLiteral("已保留命令入口，当前阶段尚未实现此业务。"));
                 } else if (command.id == QStringLiteral("edit.repeat") || command.id==QStringLiteral("jump.pad")) {
-                    connect(menu,&QMenu::aboutToShow,menu,[menu,action] {
-                        const auto font=menu->fontMetrics();
-                        int shortcutWidth=0;
-                        for (const auto* item : menu->actions())
-                            shortcutWidth=qMax(shortcutWidth,font.horizontalAdvance(item->shortcut().toString(QKeySequence::NativeText)));
-                        menu->setMinimumWidth(font.horizontalAdvance(action->text())+shortcutWidth+5*font.height());
-                    });
                     action->setToolTip(command.id=="jump.pad" ? QStringLiteral("按位号-脚名或自由焊盘名居中，不含过孔。")
                         : QStringLiteral("按上次放置的单段走线、自由丝印或隔离焊盘、过孔模板累计偏移。"));
                     action->setStatusTip(action->toolTip());
@@ -702,7 +706,10 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     const auto component = m_canvas->focusedComponent();
     const auto network = m_netlistBrowser->activeFor(before.document.get());
     const auto networkGeneration=m_networkGeneration;
+    const auto keyContext=m_keyContextGeneration;
     emit commandInvoked(id);
+    // 带参宏已经出队，命令通知内清队也必须作废局部的建议值。
+    if (!values.isEmpty() && (keyContext!=m_keyContextGeneration || !boardKeysActive())) return;
     if (id==QStringLiteral("library.add") || id==QStringLiteral("library.merge")) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || m_libraryBrowser->isActiveWindow()
             || QApplication::activeModalWidget()) return;
@@ -711,6 +718,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
             StudioDialog::manageCatalog(this,id==QStringLiteral("library.add"));
         return;
     }
+    if ((id=="current.layer" || id=="current.track_width") && keyContext!=m_keyContextGeneration) return;
     if (id=="jump.net" && networkGeneration!=m_networkGeneration) return;
     const bool namedKey=!values.text.isEmpty() && (id=="jump.component" || id=="jump.net");
     if (id=="jump.location" || id=="jump.string" || id=="jump.pad" || namedKey) {
@@ -791,7 +799,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     if (id=="current.layer" || id=="current.track_width" || id=="place.board_track") {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || QApplication::activeModalWidget()
             || !m_actions.value(id)->isEnabled() || m_libraryBrowser->isActiveWindow()) return;
-        boardTrackDialog(id);
+        boardTrackDialog(id,values.numbers);
         return;
     }
     if (id=="place.component" || id=="delete.component") {
@@ -1712,9 +1720,10 @@ void MainWindow::restoreTracksDialog() {
         publishWorkingDocument(QStringLiteral("已恢复 %1 条自由走线，可一次撤销。").arg(count->value()));
 }
 
-void MainWindow::boardTrackDialog(const QString& command) {
+void MainWindow::boardTrackDialog(const QString& command,const NumericValues& values) {
     const auto state=fileState();
     const bool placing=command=="place.board_track";
+    if (placing && !values.isEmpty()) return;
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("boardTrackDialog"));
     dialog.setWindowTitle(placing ? QStringLiteral("按当前参数放置单段信号线") : QStringLiteral("当前放线参数 · 本窗口"));
@@ -1722,7 +1731,7 @@ void MainWindow::boardTrackDialog(const QString& command) {
     auto* layer=new QComboBox(&dialog);
     layer->setObjectName(QStringLiteral("boardTrackLayer"));
     for (int i=1;i<=6;++i) layer->addItem(layerName(i),i);
-    layer->setCurrentIndex(m_currentSignalLayer-1);
+    layer->setCurrentIndex(values.value("copper",m_currentSignalLayer)-1);
     form->addRow(QStringLiteral("信号层"),layer);
     const auto spin=[&](const char* id,const QString& title,int value,int low,int high) {
         auto* box=new QSpinBox(&dialog);
@@ -1731,7 +1740,7 @@ void MainWindow::boardTrackDialog(const QString& command) {
         form->addRow(title,box);
         return box;
     };
-    auto* width=spin("boardTrackWidth",QStringLiteral("线宽 (mil)"),m_currentWidth,1,200);
+    auto* width=spin("boardTrackWidth",QStringLiteral("线宽 (mil)"),values.value("trackWidth",m_currentWidth),1,200);
     QSpinBox *x=nullptr,*y=nullptr,*u=nullptr,*v=nullptr;
     if (placing) {
         x=spin("boardStartX",QStringLiteral("起点 X"),0,-1000000,1000000);
@@ -1740,8 +1749,11 @@ void MainWindow::boardTrackDialog(const QString& command) {
         v=spin("boardEndY",QStringLiteral("终点 Y"),0,-1000000,1000000);
         form->addRow(new QLabel(QStringLiteral("绝对坐标，单位 mil。仅在盘孔中心或同层简单线端连接。\n不检查网络，不允许放线后直接投产。请先核对目标引脚。"),&dialog));
     } else {
-        form->addRow(new QLabel(QStringLiteral("只用于 P → W 带板框放线。F3 的规范简单板仍使用固定 12 mil。"),&dialog));
-        if (command=="current.track_width") width->setFocus(); else layer->setFocus();
+        form->addRow(new QLabel(QStringLiteral("用于 P → W 带板框放线和自动布线初值（自动布线至少 8 mil）。\nF3 的规范简单板仍使用固定 12 mil。"),&dialog));
+        if (!values.isEmpty())
+            form->addRow(new QLabel(QStringLiteral("KEY 建议值，请核对后再应用。不会自动放线。"),&dialog));
+        if (command=="current.track_width") { width->setFocus(); width->selectAll(); }
+        else layer->setFocus();
     }
     auto* message=new QLabel(&dialog);
     message->setObjectName(QStringLiteral("boardTrackNotice"));
@@ -1757,6 +1769,15 @@ void MainWindow::boardTrackDialog(const QString& command) {
     connect(layer,&QComboBox::currentIndexChanged,message,&QLabel::clear);
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     bool applied=false;
+    if (!placing) {
+        const auto cancel=[&dialog] { if (dialog.isVisible()) dialog.reject(); };
+        connect(this,&MainWindow::editingContextRefreshed,&dialog,[&,cancel] {
+            if (!isCurrent(state) || m_loading || m_confirmingDiscard || m_canvas->measurementMode()
+                || m_canvas->definingBlock() || trackPlacement().state()!=TrackPlacementState::Idle) cancel();
+        });
+        connect(m_canvas,&BoardCanvas::selectionChanged,&dialog,cancel);
+        connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,cancel);
+    }
     connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
         if (!isCurrent(state) || m_loading || m_confirmingDiscard || QApplication::activeModalWidget()!=&dialog
             || !m_actions.value(command)->isEnabled() || m_libraryBrowser->isActiveWindow()

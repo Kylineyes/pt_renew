@@ -99,7 +99,7 @@ private:
     LegacyKeyQueue m_boardQueue;
     QTimer* m_boardTimer=nullptr;
     bool m_boardKeysEnabled=true;
-    quint64 m_keyRevision=0, m_keyLoad=0;
+    quint64 m_keyRevision=0, m_keyLoad=0, m_keyContextGeneration=0;
     std::optional<PrimitiveId> m_keySelection;
     bool m_askDeleteTrack=false;
     QStringList m_menuColors;
@@ -107,7 +107,7 @@ private:
     void menuColors();
     void editingOptions();
     int m_currentSignalLayer=1, m_currentWidth=12;
-    void boardTrackDialog(const QString& command);
+    void boardTrackDialog(const QString& command,const NumericValues& values);
     void editTrackWidth(PrimitiveId id);
     Pad m_defaultPad{{},80,80,1,30,0,13,QStringLiteral("P")};
     Pad m_defaultVia{{},50,50,1,20,0,13,{}};
