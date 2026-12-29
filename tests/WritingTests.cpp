@@ -418,10 +418,10 @@ private slots:
         auto keptBytes=prefix+a+v+parts+w+c+b+u+silk+tail;
         keptBytes.remove(keptBytes.indexOf(direct),direct.size());
         for (const auto& line : first.lines) {
-            preserve.keepLine=line.line;
+            preserve.keepLines={line.line};
             const auto protectedPlan=scan.reviewLoop(0,{},preserve);
             QVERIFY2(protectedPlan.preview(),qPrintable(protectedPlan.report()));
-            QVERIFY(protectedPlan.reviewedLoop() && protectedPlan.reviewedLoop()->keepLine==line.line);
+            QVERIFY(protectedPlan.reviewedLoop() && protectedPlan.reviewedLoop()->keepLines==preserve.keepLines);
             QCOMPARE(protectedPlan.loopLines().size(),1);
             const auto& cut=protectedPlan.loopLines().first();
             QVERIFY(cut.breaksLoop && cut.segment==QLineF(500,1100,500,1500));
@@ -431,7 +431,7 @@ private slots:
         }
         for (auto line : QList<qsizetype>{-1,0,2,12,18,second.lines.first().line,999}) {
             auto wrong=first;
-            wrong.keepLine=line;
+            wrong.keepLines={line};
             const auto denied=scan.reviewLoop(0,{},wrong);
             QVERIFY(!denied.preview() && !denied.reviewedLoop() && !denied.apply(s,net));
         }
@@ -452,7 +452,7 @@ private slots:
             }
             const auto bad=alternate.reviewLoop(0,{},wrong);
             QVERIFY(!bad.preview() && bad.loopLines().isEmpty() && bad.loopChoices().isEmpty() && !bad.apply(s,net));
-            wrong.keepLine=first.lines.first().line;
+            wrong.keepLines={first.lines.first().line};
             const auto denied=alternate.reviewLoop(0,{},wrong);
             QVERIFY(!denied.preview() && !denied.reviewedLoop() && !denied.apply(s,net));
         }
@@ -487,7 +487,7 @@ private slots:
         QVERIFY(s.undo() && !s.dirty() && !pt::BoardAutomation(s,net).reviewLoop(0,{},preserve).preview());
         const auto fresh=pt::BoardAutomation(s,net).reviewLoop(0);
         auto sameLoop=fresh.loopChoices().value(0);
-        sameLoop.keepLine=preserve.keepLine;
+        sameLoop.keepLines=preserve.keepLines;
         const auto protectedPlan=fresh.reviewLoop(0,spacing,sameLoop);
         QVERIFY2(protectedPlan.apply(s,net),qPrintable(protectedPlan.report()));
         QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("kept.pcb"),s,s.revision(),net.get()).bytes,keptBytes);
@@ -530,7 +530,7 @@ private slots:
         QCOMPARE(alternate.preview()->sourceBytes,build(first+branch+outer));
         QCOMPARE(alternate.loopLines(),second.lines);
         QVERIFY(alternate.report().contains(QStringLiteral("按所选方案")));
-        group.keepLine=group.lines.at(1).line;
+        group.keepLines={group.lines.at(1).line};
         const auto chosen=scan.reviewLoop(0,{},group);
         QVERIFY(chosen.preview() && chosen.reviewedLoop() && *chosen.reviewedLoop()==group);
         QCOMPARE(chosen.preview()->sourceBytes,alternate.preview()->sourceBytes);
@@ -548,7 +548,7 @@ private slots:
         QVERIFY2(blocked.report().contains(chosen.preview()->sha256),qPrintable(blocked.report()));
         QVERIFY(!blocked.preview() && !blocked.reviewedLoop() && !blocked.apply(s,net));
         auto keepOther=other;
-        keepOther.keepLine=second.lines.first().line;
+        keepOther.keepLines={second.lines.first().line};
         const auto protectedPath=scan.reviewLoop(0,strict,keepOther);
         QVERIFY2(protectedPath.preview(),qPrintable(protectedPath.report()));
         QCOMPARE(protectedPath.preview()->sourceBytes,firstPath.preview()->sourceBytes);
@@ -566,16 +566,65 @@ private slots:
             case 4: bad.alternatives.last().lines[0].breaksLoop=true; break;
             case 5: bad.alternatives.last().lines[1].segment.translate(1,0); break;
             case 6: bad.alternatives.swapItemsAt(0,1); break;
-            case 7: bad.keepLine=second.lines.first().line; break;
+            case 7: bad.keepLines.insert(second.lines.first().line); break;
             }
             const auto denied=chosen.reviewLoop(0,{},bad);
             QVERIFY(!denied.preview() && !denied.reviewedLoop() && denied.loopLines().isEmpty() && !denied.apply(s,net));
         }
-        QVERIFY(chosen.apply(s,net) && !firstPath.apply(s,net));
+        auto multi=group;
+        multi.keepLines.insert(group.alternatives.first().lines.first().line);
+        const auto only=scan.reviewLoop(0,{},multi);
+        QVERIFY2(only.preview() && only.reviewedLoop() && *only.reviewedLoop()==multi,qPrintable(only.report()));
+        QVERIFY(!(*only.reviewedLoop()==group));
+        QCOMPARE(only.preview()->sourceBytes,chosen.preview()->sourceBytes);
+        QCOMPARE(only.loopLines(),second.lines);
+        QVERIFY(only.report().contains(multi.protectionText()));
+        multi.alternativeCut.reset();
+        const auto automatic=scan.reviewLoop(0,{},multi);
+        QVERIFY(automatic.preview());
+        QCOMPARE(automatic.preview()->sourceBytes,only.preview()->sourceBytes);
+        const auto strictMulti=only.reviewLoop(0,strict,multi);
+        QVERIFY(!strictMulti.preview() && strictMulti.report().contains(only.preview()->sha256) && !strictMulti.apply(s,net));
+        for (auto row : {qsizetype(-1),second.lines.last().line}) {
+            auto invalid=multi;
+            invalid.keepLines.insert(row);
+            QVERIFY(!invalid.selectedPath());
+            const auto denied=only.reviewLoop(0,{},invalid);
+            QVERIFY(!denied.preview() && !denied.reviewedLoop() && denied.loopLines().isEmpty() && !denied.apply(s,net));
+            if (row>0) QVERIFY(denied.report().contains("全部路径均受保护"));
+        }
+        QVERIFY(only.apply(s,net) && !firstPath.apply(s,net));
         QTemporaryDir dir;
         QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("path.pcb"),s,s.revision(),net.get()).bytes,build(first+branch+outer));
-        QVERIFY(s.undo() && !pt::BoardAutomation(s,net).reviewLoop(0,{},group).preview());
+        QVERIFY(s.undo() && !pt::BoardAutomation(s,net).reviewLoop(0,{},multi).preview());
         QCOMPARE(s.original()->sourceBytes,input);
+    }
+    void keepManyLoopSegments() {
+        pt::StudioDocument board;
+        board.parts={{1,{500,500},0},{2,{500,1500},0},{3,{1200,1000},0}};
+        auto bytes=board.encode();
+        QByteArray outer="FT\n500 500 100 500 12 1\nFT\n100 500 100 1500 12 1\n";
+        for (int x=100;x<500;x+=50)
+            outer+="FT\n"+QByteArray::number(x)+" 1500 "+QByteArray::number(x+50)+" 1500 12 1\n";
+        bytes.insert(bytes.indexOf("ENDPCB"),outer+"FT\n500 500 500 1000 12 1\nFT\n500 1000 500 1500 12 1\n"
+            "FT\n500 1000 1200 1000 12 1\nFT\n800 500 800 1500 12 6\nFT\n800 1500 1500 1000 12 6\n");
+        const auto net=pt::LegacyNetlistReader::parse("(\nA\nR1-1\nR2-1\nR3-1\n)\n(\nB\nR1-2\nR2-2\nR3-2\n)\n").netlist;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        const auto scan=pt::BoardAutomation(s,net).reviewLoop(0);
+        QVERIFY2(scan.loopChoices().size()==1,qPrintable(scan.report()));
+        auto group=scan.loopChoices().first();
+        QCOMPARE(group.lines.size(),10);
+        QCOMPARE(group.alternatives.size(),2);
+        for (const auto& line : std::as_const(group.lines)) group.keepLines.insert(line.line);
+        group.keepLines.insert(group.alternatives.last().lines.first().line);
+        const auto plan=scan.reviewLoop(0,{},group);
+        QVERIFY2(plan.preview(),qPrintable(plan.report()));
+        QCOMPARE(plan.loopLines(),group.alternatives.first().lines);
+        QVERIFY(plan.preview()->sourceBytes.contains(outer));
+        QVERIFY(plan.report().section('\n',0,0).contains("保留指定的 11 段"));
+        QCOMPARE(plan.report().section('\n',-1),group.protectionText());
+        QVERIFY(!s.canUndo());
     }
     void keepLoopDoesNotFallBack() {
         pt::StudioDocument board;
@@ -595,7 +644,7 @@ private slots:
         spacing.gaps[0]=39;
         const auto normal=scan.reviewLoop(0,spacing,choice);
         QVERIFY2(normal.preview(),qPrintable(normal.report()));
-        choice.keepLine=choice.lines.last().line;
+        choice.keepLines={choice.lines.last().line};
         const auto blocked=normal.reviewLoop(0,spacing,choice);
         QVERIFY2(blocked.report().contains(QStringLiteral("异网净距")),qPrintable(blocked.report()));
         QVERIFY(!blocked.preview() && !blocked.reviewedLoop() && blocked.loopLines().isEmpty() && !blocked.apply(s,net));

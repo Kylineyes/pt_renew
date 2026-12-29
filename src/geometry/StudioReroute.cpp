@@ -326,11 +326,11 @@ static QList<RouteLoop> independentLoops(const std::vector<Edge>& edges,const To
 
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode,
                                  std::optional<RouteStubEnd> tip, std::optional<qsizetype> loopCut,
-                                 std::optional<qsizetype> keepRow, std::optional<qsizetype> alternativeCut) {
+                                 const QSet<qsizetype>& keepRows, std::optional<qsizetype> alternativeCut) {
     const auto fail = [](const QString& reason) { RoutePrunePlan result; result.error = reason; return result; };
     const bool single=mode==RoutePruneMode::SingleStub;
     const bool oneLoop=mode==RoutePruneMode::SingleLoop;
-    if ((keepRow || alternativeCut) && (!oneLoop || !loopCut)) return fail(QStringLiteral("请先选择一个独立回路，再指定保留线或断环方案。"));
+    if ((!keepRows.isEmpty() || alternativeCut) && (!oneLoop || !loopCut)) return fail(QStringLiteral("请先选择一个独立回路，再指定保留线或断环方案。"));
     if (loopCut && !oneLoop) return fail(QStringLiteral("只能在逐个去环时选择断环段。"));
     if (tip && (!single || !signalLayer(tip->layer) || tip->width<=0)) return fail(QStringLiteral("请指定单支路、有效的信号层和线宽。"));
     const auto board = session.snapshot();
@@ -442,24 +442,22 @@ RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsi
         }
         const auto choice=std::find_if(loops.cbegin(),loops.cend(),[&](const auto& item){ return item.cut==*loopCut; });
         if (choice==loops.cend()) return fail(QStringLiteral("所选回路已失效，请重新查找。"));
-        const RouteLoopPath* kept=nullptr;
-        if (keepRow) {
-            if (choice->rows.contains(*keepRow)) kept=&*choice;
-            else if (choice->alternatives.size()>1) {
-                for (const auto& path : choice->alternatives) if (path.rows.contains(*keepRow)) kept=&path;
-            }
-            if (!kept) return fail(QStringLiteral("保留线不属于所选回路的可保护路径。"));
-        }
-        const RouteLoopPath* removal=&*choice;
-        if (alternativeCut) {
-            const auto& paths=choice->alternatives;
-            const auto found=std::find_if(paths.cbegin(),paths.cend(),[&](const auto& path){ return path.cut==*alternativeCut; });
-            if (found==paths.cend()) return fail(QStringLiteral("该断环方案不属于所选回路，请重新查找。"));
-            removal=&*found;
-        } else if (kept==removal) {
-            removal=&choice->alternatives.first();
-        }
-        if (kept==removal) return fail(QStringLiteral("该方案会移除必须保留的路径，请改选断环方案。"));
+        qsizetype matched=0;
+        const RouteLoopPath* firstAllowed=nullptr;
+        const RouteLoopPath* requested=nullptr;
+        const auto consider=[&](const RouteLoopPath& path,bool isDefault) {
+            const auto count=std::count_if(path.rows.cbegin(),path.rows.cend(),[&](auto row){ return keepRows.contains(row); });
+            if (isDefault || choice->alternatives.size()>1) matched+=count;
+            if (count) return;
+            if (!firstAllowed) firstAllowed=&path;
+            if (!isDefault && alternativeCut==path.cut) requested=&path;
+        };
+        consider(*choice,true);
+        for (const auto& path : choice->alternatives) consider(path,false);
+        if (matched!=keepRows.size()) return fail(QStringLiteral("保留线不属于所选回路的可保护路径。"));
+        if (!firstAllowed) return fail(QStringLiteral("全部路径均受保护，无法断环。"));
+        const auto* removal=alternativeCut ? requested : firstAllowed;
+        if (!removal) return fail(QStringLiteral("该断环方案无效或会移除必须保留的路径，请改选方案。"));
         result.loops.append(*choice);
         result.loopBreaks.insert(removal->cut);
         result.rows=removal->rows;

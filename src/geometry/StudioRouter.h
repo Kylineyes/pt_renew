@@ -109,7 +109,7 @@ RoutePrunePlan removeViaPair(StudioSession session, const Netlist& nets, qsizety
 enum class RoutePruneMode { Loops, Stubs, SingleStub, SingleLoop };
 RoutePrunePlan pruneSimpleRoutes(StudioSession session, const Netlist& nets, qsizetype net, RoutePruneMode mode,
                                  std::optional<RouteStubEnd> tip = {}, std::optional<qsizetype> loopCut = {},
-                                 std::optional<qsizetype> keepRow = {}, std::optional<qsizetype> alternativeCut = {});
+                                 const QSet<qsizetype>& keepRows = {}, std::optional<qsizetype> alternativeCut = {});
 RouterResult previewNetRemoval(StudioSession session, const Netlist& nets, qsizetype net);
 RouterResult rerouteStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);
 RouterResult routeStudio(StudioSession session, const Netlist& nets, const RouterOptions& options);

@@ -30,8 +30,10 @@ struct BoardLoopChoice : BoardLoopPath {
     quint64 revision=0;
     QString boardDigest, networkDigest;
     QList<BoardLoopPath> alternatives;
-    std::optional<qsizetype> keepLine, alternativeCut;
-    const BoardLoopPath* protectedPath() const;
+    QSet<qsizetype> keepLines;
+    std::optional<qsizetype> alternativeCut;
+    bool protects(const BoardLoopPath& path) const;
+    QString protectionText() const;
     const BoardLoopPath* selectedPath() const;
     bool operator==(const BoardLoopChoice& other) const;
 };
