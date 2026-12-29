@@ -30,7 +30,7 @@ public:
     void zoomOut();
     void centerView();
     void resetView();
-    enum class Preview { None, Original, Candidate };
+    enum class Preview { None, Original, Candidate, ProtectedPath };
     void setDocument(std::shared_ptr<const BoardDocument> document, bool preserveView = false,
                      Preview preview = Preview::None);
     const BoardDocument* document() const { return m_document.get(); }

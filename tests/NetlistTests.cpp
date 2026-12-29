@@ -31,6 +31,7 @@
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QStyleOptionComboBox>
 #include <QTimer>
 #include <QTemporaryDir>
@@ -39,6 +40,10 @@
 #include <QtTest/QTest>
 
 namespace {
+bool highlighted(pt::BoardCanvas* view,const QImage& image,QPointF boardPoint) {
+    const auto point=(view->boardToScreen(boardPoint)*image.devicePixelRatio()).toPoint();
+    return image.rect().contains(point) && image.pixelColor(point)==view->boardColors().value(16);
+}
 QByteArray pcb(const QByteArray& suffix={}) {
     return "PCB FILE 4\nCOMP\nU1\nDIP\nValue\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\n"
            "CP\n0 0 60 60 1 20 1 13\n1\nCP\n100 0 60 60 1 20 1 13\n2\nENDCOMP\n"+suffix+"ENDPCB\n";
@@ -285,11 +290,14 @@ private slots:
 
     void reviewLoopLines_data() {
         QTest::addColumn<bool>("protect");
-        QTest::newRow("default")<<false;
-        QTest::newRow("keep")<<true;
+        QTest::addColumn<bool>("forceAccept");
+        QTest::newRow("default")<<false<<false;
+        QTest::newRow("keep")<<true<<false;
+        QTest::newRow("force-keep-view")<<false<<true;
     }
     void reviewLoopLines() {
         QFETCH(bool,protect);
+        QFETCH(bool,forceAccept);
         pt::StudioDocument board;
         board.parts={{1,{500,500},0},{2,{500,1500},0}};
         auto kept=board.encode();
@@ -381,8 +389,21 @@ private slots:
             keep->setCurrentIndex(1);
             QVERIFY(!apply->isEnabled() && !compare->isChecked() && !lines->count() && view->document()==main->document());
             QCOMPARE(compute->text(),QStringLiteral("重算去环"));
+            auto* focus=dlg->findChild<QComboBox*>("boardLoopKeepFocus");
+            QVERIFY(focus && focus->isVisible() && focus->count()==2 && focus->currentIndex()==0);
+            QVERIFY(focus->itemText(1).contains("3 段"));
+            const auto singleSegment=view->grab().toImage();
+            focus->setCurrentIndex(1);
+            QVERIFY(view->accessibleDescription().contains("亮线为保留路径") && !apply->isEnabled());
+            const auto whole=view->grab().toImage();
+            QVERIFY(highlighted(view,whole,{350,500}) && highlighted(view,whole,{200,1000}) && highlighted(view,whole,{350,1500}));
+            QVERIFY(!highlighted(view,whole,{500,1000}) && keep->currentIndex()==1 && compute->isEnabled());
+            focus->setCurrentIndex(0);
+            QCOMPARE(singleSegment,view->grab().toImage());
+            focus->setCurrentIndex(1);
             compute->click();
             QVERIFY(QTest::qWaitFor([&] { return scope->isEnabled(); }));
+            QVERIFY(focus->currentIndex()==0 && !view->accessibleDescription().contains("保留路径"));
             QVERIFY(compare->isChecked() && !apply->isEnabled() && lines->count()==2);
             lines->setCurrentIndex(1);
             QCOMPARE(keep->currentIndex(),1);
@@ -390,6 +411,20 @@ private slots:
             auto rerouted=bytes;
             rerouted.replace("FT\n500 500 500 1500 12 1\n","");
             QCOMPARE(view->document()->sourceBytes,rerouted);
+            if (forceAccept) {
+                focus->setCurrentIndex(1);
+                QVERIFY(compare->isChecked() && !apply->isEnabled() && view->document()==main->document());
+                QTimer::singleShot(0,&window,[] {
+                    if (auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                        box->reject();
+                        QFAIL("查看保留路径时不应进入确认框");
+                    }
+                });
+                seen=true;
+                close.dismiss();
+                dlg->accept();
+                return;
+            }
             auto* rules=dlg->findChild<QPushButton*>("boardRules");
             QVERIFY(rules && rules->isEnabled());
             QTimer::singleShot(0,dlg,[] {
@@ -513,6 +548,8 @@ private slots:
             clean->setCurrentText(QStringLiteral("逐个清除独立回路"));
             auto* groups=dlg->findChild<QComboBox*>("boardIndependentLoops");
             auto* keep=dlg->findChild<QListWidget*>("boardLoopKeeps");
+            auto* focus=dlg->findChild<QComboBox*>("boardLoopKeepFocus");
+            QVERIFY(focus && !focus->isVisible() && !focus->count());
             auto* paths=dlg->findChild<QComboBox*>("boardLoopPath");
             auto* lines=dlg->findChild<QComboBox*>("boardLoopLines");
             auto* report=dlg->findChild<QPlainTextEdit*>("automationReport");
@@ -559,10 +596,47 @@ private slots:
             QVERIFY(apply->isEnabled() && paths->count()==2);
             QTest::keyClick(keep,Qt::Key_Space);
             QVERIFY(!apply->isEnabled() && !lines->count() && paths->count()==1 && paths->currentText()==choice);
+            QVERIFY(focus->isVisible() && focus->count()==3 && focus->currentIndex()==0);
+            QVERIFY(QTest::qWaitFor([&] { return fits(focus); }));
+            QVERIFY(focus->itemText(1).contains("3 段 · 1800.0 mil") && focus->itemText(2).contains("1 段 · 500.0 mil"));
+            view->zoomIn();
+            view->centerOn({500,1000});
+            const auto anchor=view->boardToScreen({100,1000});
+            const auto lit=[&](const QImage& image,QPointF boardPoint) {
+                return highlighted(view,image,boardPoint);
+            };
+            focus->setCurrentIndex(1);
+            const auto outer=view->grab().toImage();
+            QVERIFY(lit(outer,{300,500}) && lit(outer,{100,1000}) && lit(outer,{300,1500}));
+            QVERIFY(!lit(outer,{500,750}) && !lit(outer,{500,1100}) && !lit(outer,{800,1000}));
+            focus->setCurrentIndex(2);
+            const auto straight=view->grab().toImage();
+            QVERIFY(lit(straight,{500,750}) && !lit(straight,{100,1000}) && !lit(straight,{500,1350}));
+            QCOMPARE(view->boardToScreen({100,1000}),anchor);
+            QCOMPARE(paths->currentText(),choice);
+            QVERIFY(keep->item(0)->checkState()==Qt::Checked && keep->item(3)->checkState()==Qt::Checked);
             QVERIFY(calc() && lines->count()==3 && compare->isChecked());
+            QCOMPARE(focus->currentIndex(),0);
+            lines->setCurrentIndex(2);
+            const auto segment=view->grab().toImage();
             compare->click();
             QVERIFY(apply->isEnabled());
+            const auto* candidate=view->document();
+            focus->setCurrentIndex(1);
+            QVERIFY(!apply->isEnabled() && compare->isChecked() && lines->currentIndex()==2);
+            QCOMPARE(view->document()->sourceBytes,bytes);
+            QCOMPARE(view->grab().toImage(),outer);
+            focus->setCurrentIndex(0);
+            QCOMPARE(view->grab().toImage(),segment);
+            focus->setCurrentIndex(2);
+            lines->setCurrentIndex(1);
+            QVERIFY(focus->currentIndex()==0 && !apply->isEnabled() && !view->documentNotice().contains("保留路径"));
+            focus->setCurrentIndex(1);
+            compare->click();
+            QVERIFY(focus->currentIndex()==0 && apply->isEnabled() && view->document()==candidate);
+            QCOMPARE(paths->currentText(),choice);
             keep->item(1)->setCheckState(Qt::Checked);
+            QCOMPARE(focus->count(),3);
             QVERIFY(!apply->isEnabled() && !lines->count() && paths->currentText()==choice);
             keep->item(0)->setCheckState(Qt::Unchecked);
             QCOMPARE(paths->count(),1);
@@ -573,14 +647,28 @@ private slots:
             QVERIFY(!paths->count() && !paths->isEnabled() && !compute->isEnabled() && !apply->isEnabled());
             QVERIFY(!lines->count() && !compare->isChecked() && report->toPlainText().contains("全部路径均受保护"));
             QCOMPARE(view->document()->sourceBytes,bytes);
+            QCOMPARE(focus->count(),4);
+            focus->setCurrentIndex(3);
+            const auto lower=view->grab().toImage();
+            QVERIFY(lit(lower,{500,1100}) && lit(lower,{500,1350}) && !lit(lower,{500,750}));
+            QVERIFY(!compute->isEnabled() && !apply->isEnabled() && report->toPlainText().contains("全部路径均受保护"));
+            focus->setCurrentIndex(0);
+            QVERIFY(!lit(view->grab().toImage(),{500,1100}));
+            focus->setCurrentIndex(3);
             keep->item(4)->setCheckState(Qt::Unchecked);
+            QVERIFY(focus->currentIndex()==0 && focus->count()==3);
             QVERIFY(paths->count()==1 && paths->currentText()==choice && compute->isEnabled() && !apply->isEnabled());
             keep->item(3)->setCheckState(Qt::Unchecked);
             keep->item(1)->setCheckState(Qt::Unchecked);
             QVERIFY(!apply->isEnabled() && paths->count()==3 && paths->currentText()==choice);
+            QVERIFY(!focus->isVisible() && !focus->count());
             keep->item(5)->setCheckState(Qt::Checked);
             QVERIFY(paths->count()==2 && paths->findText(choice)==-1 && paths->currentIndex()==0);
+            QCOMPARE(focus->count(),2);
+            focus->setCurrentIndex(1);
+            QVERIFY(report->toPlainText().contains("仅查看保留路径 3") && view->grab().toImage()==lower);
             paths->setCurrentIndex(1);
+            QCOMPARE(focus->currentIndex(),0);
             QVERIFY(calc() && lines->count()==2 && compare->isChecked());
             compare->click();
             QCOMPARE(view->document()->sourceBytes,QByteArray(bytes).replace(first,""));
@@ -589,7 +677,34 @@ private slots:
             keep->item(1)->setCheckState(Qt::Checked);
             QVERIFY(paths->count()==2 && paths->currentIndex()==0 && paths->currentText().contains("移除 1 段"));
             keep->item(4)->setCheckState(Qt::Checked);
+            auto* rules=dlg->findChild<QPushButton*>("boardRules");
+            QVERIFY(rules && rules->isEnabled());
+            QTimer::singleShot(0,dlg,[] {
+                auto* settings=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(settings);
+                auto* gap=settings->findChild<QSpinBox*>("boardGap5");
+                auto* buttons=settings->findChild<QDialogButtonBox*>();
+                if (!gap || !buttons) settings->reject();
+                QVERIFY(gap && buttons);
+                gap->setValue(500);
+                buttons->button(QDialogButtonBox::Ok)->click();
+            });
+            focus->setCurrentIndex(2);
+            rules->click();
+            QVERIFY(focus->currentIndex()==0 && focus->count()==3 && paths->count()==1);
+            QVERIFY(calc() && !apply->isEnabled() && !lines->count());
+            const auto failure=report->toPlainText();
+            QVERIFY2(failure.contains("异网净距"),qPrintable(failure));
+            const auto refused=view->grab().toImage();
+            QVERIFY(!lit(refused,{500,750}));
+            focus->setCurrentIndex(2);
+            QVERIFY(report->toPlainText().contains(failure) && !apply->isEnabled() && !compare->isEnabled());
+            focus->setCurrentIndex(0);
+            QCOMPARE(report->toPlainText(),failure);
+            QCOMPARE(view->grab().toImage(),refused);
+            focus->setCurrentIndex(2);
             scope->setCurrentIndex(2);
+            QVERIFY(!focus->isVisible() && !focus->count() && !view->documentNotice().contains("保留路径"));
             QVERIFY(!paths->count() && !paths->isVisible() && !keep->count() && !apply->isEnabled());
             seen=true;
         });

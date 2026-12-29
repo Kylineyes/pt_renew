@@ -70,7 +70,8 @@ Notice noticeFor(const BoardDocument& document,BoardCanvas::Preview preview) {
                 QStringLiteral("未放置到板图，不支持编辑或保存")};
     }
     if (preview!=BoardCanvas::Preview::None) {
-        const auto label=preview==BoardCanvas::Preview::Original ? QStringLiteral("改动前") : QStringLiteral("候选预览，尚未提交");
+        const auto label=preview==BoardCanvas::Preview::ProtectedPath ? QStringLiteral("改动前 · 亮线为保留路径")
+                        : preview==BoardCanvas::Preview::Original ? QStringLiteral("改动前") : QStringLiteral("候选预览，尚未提交");
         return {QStringLiteral("%1 · %2 个图元").arg(label).arg(document.primitiveCount()),
                 QStringLiteral("轮廓近似，不可用于生产输出")};
     }

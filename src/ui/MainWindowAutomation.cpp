@@ -175,6 +175,12 @@ void MainWindow::boardAutomationDialog(bool routing) {
     keepList->setToolTip(QStringLiteral("可多选。勾选任一段即保留整条路径；同一路径的勾选全部取消后才可移除。仅本次去环有效。"));
     keepList->setMaximumHeight(keepList->fontMetrics().height()*8);
     form->addRow(QStringLiteral("必须保留\n（可多选）"),keepList);
+    auto* keepFocus=new QComboBox(&dialog);
+    keepFocus->setObjectName("boardLoopKeepFocus");
+    keepFocus->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    keepFocus->setSizePolicy(QSizePolicy::MinimumExpanding,QSizePolicy::Fixed);
+    keepFocus->setToolTip(QStringLiteral("只在原板上查看整条保留路径，不改变勾选或断环方案。"));
+    form->addRow(QStringLiteral("查看保留"),keepFocus);
     auto* loopPath=new QComboBox(&dialog);
     loopPath->setObjectName("boardLoopPath");
     loopPath->setSizeAdjustPolicy(QComboBox::AdjustToContents);
@@ -197,6 +203,31 @@ void MainWindow::boardAutomationDialog(bool routing) {
     const auto selectedKeep=[&]() -> const BoardLoopLine* {
         const auto i=keepLine->currentIndex()-1;
         return activeLoop && i>=0 && i<activeLoop->lines.size() ? &activeLoop->lines.at(i) : nullptr;
+    };
+    const auto focusedPath=[&]() -> const BoardLoopPath* {
+        const auto* group=selectedLoop();
+        if (!group || keepFocus->currentIndex()<=0) return nullptr;
+        const auto number=keepFocus->currentData().toInt();
+        if (number<1 || number>group->alternatives.size()+1) return nullptr;
+        const BoardLoopPath* path=number==1 ? group : &group->alternatives.at(number-2);
+        return group->protects(*path) ? path : nullptr;
+    };
+    const auto resetFocus=[&] {
+        const QSignalBlocker blocked(keepFocus);
+        keepFocus->clear();
+        const auto* group=selectedLoop();
+        if (group && !group->keepLines.isEmpty()) {
+            keepFocus->addItem(QStringLiteral("不单独查看"));
+            const auto add=[&](const BoardLoopPath& path,int number) {
+                if (!group->protects(path)) return;
+                double length=0;
+                for (const auto& line : path.lines) length+=line.segment.length();
+                keepFocus->addItem(QStringLiteral("路径 %1 · %2 段 · %3 mil").arg(number).arg(path.lines.size()).arg(length,0,'f',1),number);
+            };
+            add(*group,1);
+            for (int i=0;i<group->alternatives.size();++i) add(group->alternatives.at(i),i+2);
+        }
+        form->setRowVisible(keepFocus,keepFocus->count()>1);
     };
     const auto selectedPath=[&]() -> const BoardLoopPath* {
         const auto* group=selectedLoop();
@@ -299,6 +330,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         choices->setEnabled(!running && choices->count()>0);
         keepLine->setEnabled(!running && selectedLoop() && !comparingPaths());
         keepList->setEnabled(!running && comparingPaths());
+        keepFocus->setEnabled(!running && keepFocus->count()>1);
         loopPath->setEnabled(!running && comparingPaths() && loopPath->count()>0);
         loopLines->setEnabled(!running && !plan.loopLines().isEmpty());
         isolate->setEnabled(!running && selectedLayer(false)!=0);
@@ -351,8 +383,26 @@ void MainWindow::boardAutomationDialog(bool routing) {
         }
     };
     const auto showOriginal=[&](bool preserveView) {
-        view->setDocument(state.document,preserveView,BoardCanvas::Preview::Original);
-        if (reviewingLoop()) highlightLoop();
+        const auto* kept=focusedPath();
+        view->setDocument(state.document,preserveView,kept ? BoardCanvas::Preview::ProtectedPath : BoardCanvas::Preview::Original);
+        if (kept) {
+            QList<QLineF> segments;
+            QStringList rows,marked;
+            for (const auto& line : kept->lines) {
+                segments.append(line.segment);
+                rows.append(QString::number(line.line));
+                if (activeLoop->keepLines.contains(line.line)) marked.append(rows.last());
+            }
+            view->setHighlightedSegments(kept->lines.first().layer,segments);
+            auto text=QStringLiteral("仅查看保留路径 %1：第 %2 行。\n指定保留第 %3 行，亮线为整条路径，不是待删线。")
+                .arg(keepFocus->currentData().toInt()).arg(rows.join(QStringLiteral("、")),marked.join(QStringLiteral("、")));
+            if (!mayPrune()) text+=QStringLiteral("\n全部路径均受保护，无法断环。");
+            else if (!plan.preview() && !plan.report().isEmpty()) text+='\n'+plan.report();
+            else if (plan.preview()) text+=QStringLiteral("\n选“不单独查看”可回到待删线对照。");
+            report->setPlainText(text);
+        } else if (selectedLoop() && !plan.preview() && !plan.report().isEmpty()) {
+            report->setPlainText(plan.report());
+        } else if (reviewingLoop()) highlightLoop();
         if (const auto* branch=selectedStub()) view->setHighlightedPath(branch->layer,branch->path);
         if (const auto* via=selectedVia()) {
             if (via->bridge) view->setHighlightedPath(via->layer,QPolygonF{via->start.center,via->bridge->end.center},true);
@@ -370,6 +420,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
     const auto invalidate=[&](bool keepView=false) {
         const QSignalBlocker blockLines(loopLines);
         loopLines->clear();
+        resetFocus();
         if (reviewingLoop()) apply->setText(QStringLiteral("确认去环…"));
         if (!keepView) isolate->setChecked(false);
         ++parameters;
@@ -450,7 +501,8 @@ void MainWindow::boardAutomationDialog(bool routing) {
         choices->setSizeAdjustPolicy(singleLoop() ? QComboBox::AdjustToContents : QComboBox::AdjustToContentsOnFirstShow);
         choices->setPlaceholderText(QStringLiteral("请先查找")+kind);
         choiceLabel->setText(singleLoop() ? QStringLiteral("回路（默认）") : selectingVia() ? kind : QStringLiteral("悬空端"));
-        compare->setText(reviewingLoop() ? QStringLiteral("对照去环前的待删线")
+        compare->setText(singleLoop() ? QStringLiteral("对照去环前的原板")
+            : reviewingLoop() ? QStringLiteral("对照去环前的待删线")
             : selectingVia() ? QStringLiteral("对照移除前的")+kind : QStringLiteral("对照剪除前的高亮支路"));
         form->setRowVisible(choices,inspecting());
         form->setRowVisible(loopLines,reviewingLoop());
@@ -555,13 +607,27 @@ void MainWindow::boardAutomationDialog(bool routing) {
         const auto& reviewed=plan.reviewedLoop();
         return selection && reviewed && *selection==*reviewed;
     };
+    connect(keepFocus,&QComboBox::currentIndexChanged,&dialog,[&] {
+        if (!keepFocus->isEnabled() || !selectedLoop()) return;
+        apply->setEnabled(false);
+        if (loopReviewReady() && !compare->isChecked()) compare->setChecked(true);
+        else showOriginal(true);
+    });
     connect(loopLines,&QComboBox::currentIndexChanged,&dialog,[&] {
         if (!loopReviewReady()) return;
-        if (compare->isChecked()) highlightLoop();
+        if (focusedPath()) keepFocus->setCurrentIndex(0);
+        else if (compare->isChecked()) highlightLoop();
         else compare->setChecked(true);
+    });
+    connect(loopLines,&QComboBox::activated,&dialog,[&] {
+        if (focusedPath() && loopReviewReady()) keepFocus->setCurrentIndex(0);
     });
     connect(compare,&QCheckBox::toggled,&dialog,[&](bool before) {
         if (reviewingLoop() ? !loopReviewReady() : !mayPrune() || !plan.preview() || calculated!=parameters) return;
+        if (!before && focusedPath()) {
+            const QSignalBlocker blocked(keepFocus);
+            keepFocus->setCurrentIndex(0);
+        }
         apply->setEnabled(!before);
         if (before) showOriginal(true);
         else showCandidate();
@@ -663,6 +729,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
             }
             loopLines->setCurrentIndex(0);
         }
+        if (selectedLoop() && !plan.preview()) showOriginal(true);
         busy(false);
         if (loopReviewReady()) {
             apply->setText(QStringLiteral("确认移除 %1 段…").arg(plan.loopLines().size()));
@@ -675,7 +742,7 @@ void MainWindow::boardAutomationDialog(bool routing) {
         }
     });
     if (dialog.exec()!=QDialog::Accepted || !current() || !apply->isEnabled() || calculated!=parameters) return;
-    if (cleaning() && (compare->isChecked() || view->document()!=plan.preview().get()
+    if (cleaning() && (focusedPath() || compare->isChecked() || view->document()!=plan.preview().get()
         || (reviewingLoop() ? !loopReviewReady() : !mayPrune()))) return;
     if (scope->currentData().toBool() && (!m_canvas->hasConnection() || m_canvas->netPads()!=connection)) return;
     if (replace->isChecked() || cleaning()) {
