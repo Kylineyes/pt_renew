@@ -25,6 +25,15 @@ namespace pt {
 KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKey& entry,CommandValues* values) const {
     auto plan=table.expand(entry.trigger);
     if (plan.commands.isEmpty()) return plan;
+    const auto direct=entry.tokens.mid(0,4).join('|').toUpper();
+    const bool rawText=(direct=="<ESC>|<ESC>|P|S" && entry.tokens.size()>4)
+        || (direct=="<ESC>|<ESC>|E|S" && entry.tokens.size()>6 && entry.tokens.at(4)=="<ENTER>"
+            && entry.tokens.at(5).toUpper()=="T");
+    if (rawText && plan.keys!=entry.tokens) {
+        plan.reason=QStringLiteral("丝印正文与嵌套宏冲突，请核对触发键");
+        plan.commands.clear();
+        return plan;
+    }
     const auto chord=QKeySequence::fromString(entry.shortcut(),QKeySequence::PortableText);
     for (const auto* action : m_actions) {
         if (action->shortcuts().contains(chord)) {
@@ -41,6 +50,38 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
         {"item:editText","edit.string"},{"item:editArc","edit.arc"},{"item:editFill","edit.fill"},
         {"item:editPad","edit.pad"},{"item:editVia","edit.via"},{"item:editPart","edit.component"}
     };
+    if (plan.commands.size()==1) {
+        const auto command=plan.commands.first();
+        const bool literal=command.startsWith("placeText:") || command.startsWith("item:valueText:");
+        if (literal && plan.keys!=entry.tokens) {
+            plan.reason=QStringLiteral("丝印正文不能由嵌套宏展开，请检查单字符触发键");
+            plan.commands.clear();
+            return plan;
+        }
+        if (command=="text" || command.startsWith("placeText:")) {
+            if (values) {
+                values->field="valueText";
+                values->text=command.section(':',1);
+            }
+            plan.commands={QStringLiteral("place.string")};
+            plan.exclusive=true;
+            return plan;
+        }
+        if (command.startsWith("item:")) {
+            const auto field=command.section(':',1,1);
+            const bool arc=field=="radiusArc" || field=="widthArc";
+            if (arc || field=="valueText" || field=="heightText" || field=="strokeText") {
+                if (values) {
+                    values->field=field;
+                    const auto value=command.section(':',2);
+                    if (field=="valueText") values->text=value;
+                    else if (!value.isEmpty()) values->numbers.insert(field,value.toInt());
+                }
+                plan.commands={arc ? QStringLiteral("edit.arc") : QStringLiteral("edit.string")};
+                return plan;
+            }
+        }
+    }
     // 无参数的各类跳转共用 jump，须从展开后的菜单键区分目标类型。
     if (plan.commands.size()==1 && (plan.commands.first()=="jump" || plan.commands.first().startsWith("jump:"))) {
         const auto command=plan.commands.first();
@@ -194,7 +235,8 @@ void MainWindow::configureBoardKeys() {
                 QStringList names;
                 for (const auto& id : plan.commands.mid(0,4)) names.append(m_actions.value(id)->text());
                 state=QStringLiteral("可绑定 · %1 步 · %2").arg(plan.commands.size()).arg(names.join(QStringLiteral("、")));
-                if (!values.isEmpty()) state+=QStringLiteral("（参数须核对）");
+                if (!values.numbers.isEmpty() || !values.text.isEmpty()) state+=QStringLiteral("（参数须核对）");
+                else if (!values.field.isEmpty()) state+=QStringLiteral("（定位字段）");
             }
             list->addItem(QStringLiteral("%1 · %2 · %3").arg(entry.trigger,entry.name,state));
         }

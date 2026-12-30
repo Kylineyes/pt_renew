@@ -84,8 +84,8 @@ private:
     using NumericValues=QMap<QString,int>;
     struct CommandValues {
         NumericValues numbers;
-        QString text;
-        bool isEmpty() const { return numbers.isEmpty() && text.isEmpty(); }
+        QString text,field;
+        bool isEmpty() const { return numbers.isEmpty() && text.isEmpty() && field.isEmpty(); }
     };
     KeyExpansion boardKeyPlan(const LegacyKeyTable& table, const LegacyKey& entry,CommandValues* values=nullptr) const;
     CommandValues m_keyValues;
@@ -114,7 +114,7 @@ private:
     void landDialog(bool via,bool defaults);
     void removeLand(PrimitiveId id);
     void editFreePad(PrimitiveId id,bool moveOnly);
-    void editSilk(PrimitiveId id,bool moveOnly=false,bool placing=false);
+    void editSilk(PrimitiveId id,bool moveOnly,bool placing,const CommandValues& values);
     void removeSilk(PrimitiveId id);
     void changeComponentList(bool adding);
     void editFocusedComponent();

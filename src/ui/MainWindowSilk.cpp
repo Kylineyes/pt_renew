@@ -38,7 +38,7 @@ void MainWindow::removeSilk(PrimitiveId id) {
     else statusBar()->showMessage(error,10000);
 }
 
-void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing) {
+void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const CommandValues& values) {
     const auto state=fileState();
     const auto current=[&] {
         return isCurrent(state) && state.document && m_canvas->document()==state.document.get()
@@ -140,6 +140,28 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing) {
         if (!committed && dialog.isVisible() && !current()) cancel();
     });
     if (moveOnly) { x->setFocus(); x->selectAll(); }
+    if (!values.field.isEmpty()) {
+        if (moveOnly || fill) return;
+        const auto& key=values.field;
+        const bool suggested=!values.text.isEmpty() || !values.numbers.isEmpty();
+        auto* hint=new QLabel(suggested ? QStringLiteral("KEY 建议值，请核对后再提交。")
+                                       : QStringLiteral("KEY 已定位到指定字段，尚未修改。"),&dialog);
+        hint->setObjectName(QStringLiteral("silkKeyHint"));
+        form->insertRow(0,hint);
+        if (!arc && key=="valueText") {
+            if (!values.text.isEmpty()) text->setText(values.text);
+            text->setFocus();
+            text->selectAll();
+        } else {
+            QSpinBox* input=nullptr;
+            if (key==(arc ? "radiusArc" : "heightText")) input=height;
+            if (key==(arc ? "widthArc" : "strokeText")) input=stroke;
+            if (!input || placing) return;
+            if (values.numbers.contains(key)) input->setValue(values.numbers.value(key));
+            input->setFocus();
+            input->selectAll();
+        }
+    }
     connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
         if (QApplication::activeModalWidget()!=&dialog || !current()) { dialog.reject(); return; }
         const QPointF target(x->value(),y->value());

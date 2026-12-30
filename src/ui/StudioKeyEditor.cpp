@@ -32,8 +32,8 @@ QString keyName(const QKeyEvent& e) {
     if (k == Qt::Key_PageUp) return "<PGUP>";
     if (k == Qt::Key_Home) return "<HOME>";
     if (k == Qt::Key_End) return "<END>";
-    if (k >= Qt::Key_A && k <= Qt::Key_Z) return QString(QChar(k));
     if (e.text().size() == 1 && e.text().at(0).unicode() >= 32 && e.text().at(0).unicode() <= 126) return e.text();
+    if (k >= Qt::Key_A && k <= Qt::Key_Z) return QString(QChar(k));
     return {};
 }
 class KeyInput final : public QPlainTextEdit {

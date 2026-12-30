@@ -86,9 +86,10 @@ QString LegacyKey::shortcut() const {
 
 QString LegacyKey::action(bool manual) const {
     if (!manual && shortcut().isEmpty()) return {};
-    if (manual && tokens == QStringList{"<ESC>","<ESC>","F","Q"}) return QStringLiteral("closeRequest");
-    if (manual && tokens == QStringList{"<ESC>","<ESC>","C","S"}) return QStringLiteral("defaults");
-    if (manual && tokens == QStringList{"<ESC>","<ESC>","M","S","<ENTER>"}) return QStringLiteral("item:moveText");
+    const auto sequence=tokens.join('|').toUpper();
+    if (manual && sequence=="<ESC>|<ESC>|F|Q") return QStringLiteral("closeRequest");
+    if (manual && sequence=="<ESC>|<ESC>|C|S") return QStringLiteral("defaults");
+    if (manual && sequence=="<ESC>|<ESC>|M|S|<ENTER>") return QStringLiteral("item:moveText");
     static const QMap<QString,QString> actions{
         {"<ESC>|<ESC>|P|P|<ENTER>|<ESC>","pad"}, {"<ESC>|<ESC>|P|T|<ENTER>","track"},
         {"<ESC>|<ESC>|P|A|<ENTER>","arc"}, {"<ESC>|<ESC>|P|F","fill"},
@@ -142,7 +143,7 @@ QString LegacyKey::action(bool manual) const {
         {"<ESC>|<ESC>|R|E","repeat"}, {"<ESC>|<ESC>|B|D","block"}, {"<ESC>|<ESC>|B|R","insertBlock"}
     };
     if (tokens.contains(QStringLiteral("|"))) return {};
-    return actions.value(tokens.join('|').toUpper());
+    return actions.value(sequence);
 }
 
 KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {

@@ -696,6 +696,12 @@ private slots:
         QCOMPARE(table.expand("<^S>",true).commands,QStringList({"defaults"}));
         QCOMPARE(table.expand("<^Q>",true).commands,QStringList({"closeRequest"}));
         QCOMPARE(table.expand("<^F1>",true).literal,QStringLiteral("a b<^F1>"));
+        QVERIFY(table.update(0,{"move","<ALT-F4>",{"<ESC>","<ESC>","m","s","<ENTER>"}}).isEmpty());
+        QVERIFY(table.update(1,{"defaults","<^S>",{"<ESC>","<ESC>","c","s"}}).isEmpty());
+        QVERIFY(table.update(2,{"quit","<^Q>",{"<ESC>","<ESC>","f","q"}}).isEmpty());
+        QCOMPARE(table.expand("<ALT-F4>",true).commands,QStringList({"item:moveText"}));
+        QCOMPARE(table.expand("<^S>",true).commands,QStringList({"defaults"}));
+        QCOMPARE(table.expand("<^Q>",true).commands,QStringList({"closeRequest"}));
         QVERIFY(table.update(-1,{"compound","<F2>",{"<^Q>","<ENTER>"}}).isEmpty());
         QVERIFY(table.expand("<F2>",true).commands.isEmpty());
     }

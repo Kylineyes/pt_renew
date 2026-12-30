@@ -1132,6 +1132,195 @@ private slots:
         window.findChild<QAction*>("edit.redo")->trigger();
         QCOMPARE(s.document()->pads.size(),4);
     }
+    void keySilkGuards() {
+        QTemporaryDir dir;
+        QFile input(dir.filePath("guard.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        input.write("PCB FILE 4\nFS\n100 200 80 0 6 8\nREF\nFA\n300 400 90 9 8 7\nENDPCB\n");
+        input.close();
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input.fileName()));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=window.findChild<QDialog*>("boardKeyDialog");
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            const QString ps="<ESC>\n<ESC>\np\ns\n";
+            const QString es="<ESC>\n<ESC>\ne\ns\n<ENTER>\nt\n";
+            addKey(dialog,"<F7>",ps+"+\n<ENTER>");
+            addKey(dialog,"<F8>",es+"+\n<ENTER>");
+            auto* list=dialog->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(),2);
+            for (int i=0;i<2;++i) QVERIFY(list->item(i)->text().contains("可绑定"));
+            addKey(dialog,"+","x");
+            QCOMPARE(list->count(),3);
+            for (int i=0;i<2;++i) QVERIFY(list->item(i)->text().contains("嵌套宏"));
+            addKey(dialog,"<F2>",es+"z\n<ENTER>");
+            addKey(dialog,"<F4>",ps+"y\n<ENTER>");
+            QCOMPARE(list->count(),5);
+            for (int i=3;i<5;++i) QVERIFY(list->item(i)->text().contains("可绑定"));
+            dialog->accept();
+        });
+        window.findChild<QAction*>("setup.keys")->trigger();
+        window.activateWindow();canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        const pt::PrimitiveId text{pt::PrimitiveKind::Text,0},arc{pt::PrimitiveKind::Arc,0};
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        bool opened=false;
+        QTimer guard;
+        connect(&guard,&QTimer::timeout,&window,[&] {
+            if (auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) { opened=true; d->reject(); }
+        });
+        guard.start(5);
+        QVERIFY(canvas->focusPrimitive(text));
+        QTest::keyClick(canvas,Qt::Key_F7);
+        QTest::keyClick(canvas,Qt::Key_F8);
+        QTest::qWait(25);
+        QVERIFY(canvas->focusPrimitive(arc));
+        QTest::keyClick(canvas,Qt::Key_F2);
+        QTest::qWait(25);
+        QVERIFY(canvas->focusPrimitive(text));
+        QVERIFY(window.findChild<QAction*>("edit.string")->isEnabled());
+        QTest::keyClick(canvas,Qt::Key_F2);
+        QVERIFY(canvas->focusPrimitive(arc));
+        QVERIFY(canvas->focusPrimitive(text));
+        QTest::qWait(25);
+        QTest::keyClick(canvas,Qt::Key_F2);
+        canvas->setLayerVisible(7,false);
+        canvas->setLayerVisible(7,true);
+        QTest::qWait(25);
+        QVERIFY(canvas->hasFocus());
+        QTest::keyClick(canvas,Qt::Key_F4);
+        const auto copy=dir.filePath("copy.pcb");
+        QVERIFY(window.saveAsFile(copy));
+        QTest::qWait(25);
+        canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        QTest::keyClick(canvas,Qt::Key_F4);
+        QVERIFY(window.inspectFile(copy));
+        QTest::qWait(25);
+        QVERIFY(!opened && invoked.isEmpty());
+        QVERIFY(!window.editSession().dirty() && !window.editSession().canUndo());
+    }
+
+    void keySilkFields() {
+        QTemporaryDir dir;
+        QFile input(dir.filePath("silk-key.pcb"));
+        QVERIFY(input.open(QIODevice::NewOnly|QIODevice::WriteOnly));
+        const QByteArray sample="PCB FILE 4\nFS\n0100  200 080 17 6 8\r\nREF\nFA\r\n300  +0400 090 9 08 7\nENDPCB\r\n\x1a";
+        input.write(sample);input.close();
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input.fileName()));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=window.findChild<QDialog*>("boardKeyDialog");
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            const QString start="<ESC>\n<ESC>\n";
+            const auto ps=start+"P\nS";
+            const auto es=start+"E\nS\n<ENTER>\n";
+            const auto ea=start+"E\nA\n<ENTER>\n";
+            QTimer::singleShot(0,dialog,[dialog] {
+                auto* edit=dialog->findChild<QDialog*>("keyEditor");
+                QVERIFY(edit);
+                auto cancel=qScopeGuard([&] { if (edit->isVisible()) edit->reject(); });
+                edit->findChild<QLineEdit*>("legacyName")->setText("record");
+                edit->findChild<QLineEdit*>("legacyTrigger")->setText("<F7>");
+                auto* keys=edit->findChild<QPlainTextEdit*>("legacyInput");
+                edit->findChild<QPushButton*>("recordLegacy")->click();
+                QTest::keyClick(keys,Qt::Key_Escape);
+                QTest::keyClick(keys,Qt::Key_Escape);
+                QTest::keyClicks(keys,"psa+ <F1>|:");
+                QTest::keyClick(keys,Qt::Key_Return);
+                QTest::keyClick(keys,Qt::Key_End,Qt::ControlModifier);
+                QCOMPARE(keys->toPlainText(),QStringLiteral("<ESC>\n<ESC>\np\ns\na\n+\n \n<\nF\n1\n>\n|\n:\n<ENTER>"));
+                edit->findChild<QPushButton*>("commitLegacy")->click();
+            });
+            dialog->findChild<QPushButton*>("boardKeyNew")->click();
+            addKey(dialog,"<F8>",es+"T\nA\n:\n \nB\n<ENTER>");
+            addKey(dialog,"<F2>",es+"S\n6\n0\n<ENTER>");
+            addKey(dialog,"<F4>",es+"L\n9\n0\n<ENTER>");
+            addKey(dialog,"<SHIFT-F7>",ea+"R\n1\n2\n0\n<ENTER>");
+            addKey(dialog,"<SHIFT-F8>",ea+"W\n1\n2\n<ENTER>");
+            addKey(dialog,"<SHIFT-F2>",ea+"W");
+            addKey(dialog,"<SHIFT-F4>",ps);
+            addKey(dialog,"<ALT-F2>","<PGUP>\n"+ps+"\nA\n<ENTER>");
+            addKey(dialog,"<ALT-F7>",ps+"\n \n<ENTER>");
+            addKey(dialog,"<ALT-F8>",ea+"R\n5\n0\n0\n0\n1\n<ENTER>");
+            auto* list=dialog->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(),11);
+            for (int i=0;i<11;++i) QVERIFY(list->item(i)->text().contains(i<8 ? "可绑定" : "仅保留"));
+            dialog->accept();
+        });
+        window.findChild<QAction*>("setup.keys")->trigger();
+        const auto& s=window.editSession();
+        const auto revision=s.revision();
+        const auto zoom=canvas->zoom();
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        const auto run=[&](Qt::Key key,bool shift,const char* id,QString value,bool apply,bool invalid=false) {
+            window.activateWindow();canvas->setFocus();
+            QTRY_VERIFY(canvas->hasFocus());
+            const auto before=s.revision();
+            const auto calls=invoked.count();
+            QTimer watch;
+            bool seen=false;
+            connect(&watch,&QTimer::timeout,&window,[&] {
+                auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                watch.stop();
+                auto close=qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                QCOMPARE(d->objectName(),QStringLiteral("silkDialog"));
+                QVERIFY(d->findChild<QLabel*>("silkKeyHint"));
+                QCOMPARE(d->focusWidget()->objectName(),QString::fromLatin1(id));
+                if (auto* box=d->findChild<QSpinBox*>(id)) QCOMPARE(box->value(),value.toInt());
+                else QCOMPARE(d->findChild<QLineEdit*>(id)->text(),value);
+                if (apply || invalid) d->findChild<QPushButton*>("silkApply")->click();
+                if (invalid) {
+                    QVERIFY(d->isVisible());
+                    QVERIFY(!d->findChild<QLabel*>("silkNotice")->text().isEmpty());
+                }
+                if (!apply) QTest::keyClick(d->focusWidget(),Qt::Key_Return);
+                QVERIFY(!d->isVisible());
+                seen=true;
+            });
+            watch.start(5);
+            for (auto invalidKey : {Qt::Key_F2,Qt::Key_F7,Qt::Key_F8})
+                QTest::keyClick(canvas,invalidKey,Qt::AltModifier);
+            QTest::keyClick(canvas,key,shift ? Qt::ShiftModifier : Qt::NoModifier);
+            QTRY_VERIFY(seen);
+            QCOMPARE(invoked.count(),calls+1);
+            QCOMPARE(s.revision(),before+(apply ? 1 : 0));
+            QCOMPARE(canvas->zoom(),zoom);
+        };
+        run(Qt::Key_F7,false,"silkValue","a+ <F1>|:",false);
+        run(Qt::Key_F4,true,"silkValue","",false);
+        QVERIFY(!s.dirty() && !s.canUndo());
+        const pt::PrimitiveId text{pt::PrimitiveKind::Text,0},arc{pt::PrimitiveKind::Arc,0};
+        QVERIFY(canvas->focusPrimitive(text));
+        run(Qt::Key_F4,false,"silkStroke","90",false,true);
+        run(Qt::Key_F8,false,"silkValue","A: B",true);
+        QVERIFY(canvas->focusPrimitive(text));
+        run(Qt::Key_F2,false,"silkHeight","60",true);
+        QVERIFY(canvas->focusPrimitive(arc));
+        run(Qt::Key_F2,true,"silkStroke","8",false);
+        run(Qt::Key_F7,true,"silkHeight","120",true);
+        QVERIFY(canvas->focusPrimitive(arc));
+        run(Qt::Key_F8,true,"silkStroke","12",true);
+        QCOMPARE(s.revision(),revision+4);
+        QVERIFY(window.saveAsFile(dir.filePath("edited.pcb")));
+        auto expected=sample;
+        expected.replace("080 17 6 8\r\nREF","60 17 6 8\r\nA: B").replace("090 9 08","120 9 12");
+        QFile copy(dir.filePath("edited.pcb"));
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        QCOMPARE(copy.readAll(),expected);
+        run(Qt::Key_F7,false,"silkValue","a+ <F1>|:",true);
+        QCOMPARE(s.document()->texts.last().value,"a+ <F1>|:");
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QVERIFY(!s.dirty() && s.canRedo());
+    }
+
     void moveSilkOnly() {
         QTemporaryDir dir;
         QFile input(dir.filePath("move-silk.pcb"));

@@ -820,7 +820,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || QApplication::activeModalWidget()
             || !m_actions.value(id)->isEnabled() || selection!=m_canvas->selection()) return;
         const auto kind=id.endsWith(".arc") ? PrimitiveKind::Arc : id.endsWith(".fill") ? PrimitiveKind::Fill : PrimitiveKind::Text;
-        if (id.startsWith("place.")) editSilk({kind,-1},false,true);
+        if (id.startsWith("place.")) editSilk({kind,-1},false,true,values);
         else if (selection && selection->kind==kind) removeSilk(*selection);
         return;
     }
@@ -852,7 +852,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !selection || !isCurrent(before)
             || m_canvas->selection()!=selection || QApplication::activeModalWidget() || !m_actions.value(id)->isEnabled()) return;
         const auto kind=id.endsWith(".arc") ? PrimitiveKind::Arc : id.endsWith(".fill") ? PrimitiveKind::Fill : PrimitiveKind::Text;
-        if (selection->kind==kind) editSilk(*selection,id.startsWith("move."));
+        if (selection->kind==kind) editSilk(*selection,id.startsWith("move."),false,values);
         return;
     }
     if (id == QStringLiteral("move.component") || id == QStringLiteral("edit.component")) {
