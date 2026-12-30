@@ -104,7 +104,7 @@ python -X utf8 -I -B tools/pve_recovery.py audit
 | `read_route.verify_build` 默认读取 | `read-store` |
 | `review_p1.py` | `read-store` 加 `read-p1-witness`；旧诊断路径改用 `read-p1-guard` 作为第二批 |
 | `review_p2.py` 与 P2 旧测试 | 按 `p2_plan.BUILDS` 选择 `live-select-initial`、`live-keys-modal`、`live-values`、`live-commit-pair`、`live-chain`、`live-discard-wait`、`live-continuation`、`live-finish` 或 `live-transition-late`；早期转场另有 `live-transition`、`live-transition-warm`。直接引用其他批 Node 的测试也须补回该批，例如 `test_chain.py` 读取 `live-values`。 |
-| 完整旧构建或重新编译时钟 | `--build-cache` 从固定原料还原 Bun、pnpm、Node 下载缓存及 GYP 头文件、导入库与版本标记。完整构建仍有 18 GiB 等原约束。 |
+| 完整旧构建或重新编译时钟 | `--build-cache` 从固定原料还原 Bun、pnpm、Node 下载缓存及 GYP 头文件、导入库与版本标记。完整旧构建还须按[第三阶段恢复说明](#pve-source-slim)补齐源码及依赖，仍有 18 GiB 等原约束。 |
 
 在无相关进程时按需执行一条，工具只补缺，已有文件不同即拒绝。Windows 下从同卷临时副本逐件移入，中断可再次执行，不是整体事务；不得以恢复为由重发旧命令或复用现场批准。
 
@@ -114,6 +114,34 @@ python -X utf8 -I -B tools/pve_recovery.py refill --build-cache
 ```
 
 本地结算见 `.local-analysis/pve-migration/retire-result.json` 及同目录清单与日志。移除 7276 个文件（分配 2647787576 字节），新增归档分配 240406528 字节，专用脚本和清单日志 2662400 字节，净减 2404718648 字节。14 项合成测试通过；隔离还原核对 5063 项与构建缓存 2818 项，另在隔离目录模拟补齐 `live-chain`、`read-store` 及全部工具缓存。保留 `select-p2`、`dist`、4 套 H2、79 个原始槽和 `bin/node.exe`。`src` 的固定源码及 `node_modules` 仍由旧策略预检、冻结比较器或重建工具读取，不能整树删除；离线源码复算不等于完整依赖可重装。
+
+<a id="pve-source-slim"></a>
+
+### 第三阶段：缩小第三方开发树
+
+`build/pve30/src` 是本机生成的独立浅层检出，**不是 PT Renew 的 `src/`**。只对 10 个与固定 Git 对象逐字节一致的目录（含 `src/renderer`、`docs`、`resources`、`config/patches`）使用非锥形稀疏检出，不删除 Git 对象。保留 CLI、主进程、共享代码、移动端、两份依赖锁、13 份本地源码差异和未跟踪的本地生成物。原 `check_source` 仍须通过，不能仅用 `git status` 推断可重建。
+
+[依赖恢复工具](../../tools/pve_modules.py)按固定清单处理已有 Windows pnpm 布局。保留旧 CLI 比较器、esbuild、策略检查直接依赖、四个工作区包入口和八个入站链接所需的传递依赖。原始 `node_modules` 59279 个文件、10061 个目录、3851 个相对链接；精简目标为 8607 个文件、1322 个目录、239 个相对链接。恢复时保持原路径、大小、字节与相对链接文本；普通文件独立写入，不承诺复刻原硬链接、时间戳或 NTFS 权限。
+
+**必须共同保留**精简树、`.local-analysis/pve-migration/modules.zip`（本机 SHA-256 `971deb3b3e3110c9a6572b09aa09951eecf974bea5829333ceddf63eef2ecd5a`）、`packages.zip` 以及第二阶段的固定原料。新包只保存尚无来源的独特内容，不是单独可用的安装包。受控代码以索引和逐内容摘要核验，不依赖 ZIP 时间戳或压缩器版本。日常产品开发不需要运行以下命令。
+
+```powershell
+python -X utf8 -I -B tools/pve_modules.py audit
+python -X utf8 -I -B tools/pve_workspace.py audit
+```
+
+[开发树核对](../../tools/pve_workspace.py)只运行固定编译器做策略静态打包，比对 571 项输入及产物摘要，不执行产物。`pve_workspace.py drill` 从独立源码对象包检出，在临时树验证稀疏、精简编译及 13901 项原样恢复。`pve_modules.py drill` 独立验证全量文件及相对链接恢复，结束自动回收。两项演练不改原仓库。不代表已执行 Windows 现场、完整重编或取得 H2 资格。
+
+仅在需要完整第三方开发环境，且已核实没有相关进程、原 Git 检出及精简依赖未发生其它改动时，才按需恢复。`refill` 要求能创建本地相对目录符号链接，预留 2 GiB 后另需 3 GiB，不覆盖已存在的差异，部分补回可重试。`sparse-checkout disable` 只用于此处的嵌套 Git 仓库；不要在项目根省略 `-C`。如还需旧编译工具，另按[第二阶段](#pve-retire)补回构建缓存。
+
+```powershell
+git -C build/pve30/src -c core.autocrlf=false -c core.longpaths=true sparse-checkout disable
+python -X utf8 -I -B tools/pve_modules.py refill
+python -X utf8 -I -B tools/pve_workspace.py audit
+python -X utf8 -I -B tools/pve_modules.py audit
+```
+
+`pve-offline-v3` 的本地记录在 `.local-analysis/pve-migration/source-plan.json`、`source-moves.txt`、`source-result.json` 及 `pi/`。指定 Pi `cyxbmw/gpt-6.2-sol` high（沿用 `01a2c53e-be33-7218-90c9-9998df8f8e78`）清理前后复核通过，含 21 项合成测试及清理后完整依赖还原。另在隔离副本从精简树和归档补回 1919 个缺项根，完整索引恢复为 `772551f5…`。本机清退 50672 个文件路径、3612 个相对链接，去重并排除仍被保留文件引用的空间后，依赖分配减少 1482945768 字节，稀疏文件分配减少 176399176 字节。新增归档分配 318898176 字节、专用工具和清单日志 127360 字节，按清理台账净减 1340319408 字节。未重编整个第三方环境，也未续用旧现场许可。
 
 ## 下一步怎样推进
 
