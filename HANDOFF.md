@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-**暂停复刻**于 `v0.165.0-alpha`。[空间治理](docs/topics/engineering.md#storage) 2/5 `storage-v2` 配置日志、旧生成物已归档；接续 0.150、历史交付包、验收与空间检查。
+**暂停复刻**于 `v0.165.0-alpha`。[空间治理](docs/topics/engineering.md#storage) 3/5 `storage-v3` 已归档历史生成物并保留 0.150 复现环境；接续历史交付包、验收与空间检查。
 
 <a id="plan"></a>
 

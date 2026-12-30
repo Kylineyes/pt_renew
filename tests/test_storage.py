@@ -9,6 +9,25 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import build_archive as archive
+import history_audit as history
+
+
+class HistoryTests(unittest.TestCase):
+    def test_repro_exclusions(self):
+        for key in ['alpha/pt_core.lib', 'dev/CMakeFiles/pt_ui.dir/src/a.obj']:
+            self.assertTrue(history.intermediate(Path(key)))
+        for key in ['fix/dev/pt_core.lib', 'alpha/pt-renew.exe', 'driver/generic/rcverify.dll',
+                    'dev/CMakeFiles/ShowIncludes/main.obj', 'alpha/other.lib', 'dev/receipt.json']:
+            self.assertFalse(history.intermediate(Path(key)))
+
+    def test_reject_missing_duplicate_and_skipped(self):
+        cases = ''.join(f'<testcase name="t{i}" status="run"/>' for i in range(30))
+        doc = f'<testsuite>{cases}</testsuite>'
+        history.junit(doc)
+        for text in [doc.replace('t29', 't28'), doc.replace('run', 'notrun', 1),
+                     doc.replace('/>', '><skipped/></testcase>', 1), '<testsuite/>']:
+            with self.assertRaises(ValueError):
+                history.junit(text)
 
 
 class ArchiveTests(unittest.TestCase):
