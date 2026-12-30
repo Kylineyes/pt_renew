@@ -59,6 +59,25 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             archive.pack('logs', self.file)
 
+    def test_deployment_rejects_changed_tree(self):
+        with zipfile.ZipFile(self.file, 'x') as z:
+            z.writestr('pkg/test', b'log')
+        with zipfile.ZipFile(self.file) as z:
+            for bad in [{}, {'pkg/test': [2, self.sha]}, {'pkg/test': [3, '0' * 64]}]:
+                with self.assertRaises(ValueError):
+                    history.deployment(z, bad)
+            files = {'pkg/test': [3, self.sha]}
+            history.deployment(z, files, self.root)
+            with self.assertRaises(FileExistsError):
+                history.deployment(z, files, self.root)
+
+    def test_deployment_no_escape(self):
+        for name in ('../other', 'D:/bad', 'pkg/../other', 'pkg/file:stream', '/bad'):
+            with zipfile.ZipFile(self.file, 'w') as z:
+                z.writestr(name, b'log')
+            with zipfile.ZipFile(self.file) as z, self.assertRaises(ValueError):
+                history.deployment(z, {name: [3, self.sha]}, self.root)
+
     def test_tampered_index_or_object(self):
         for index, body, extra in [(self.index.replace(b'first', b'../escape'), b'log', False),
                                    (self.index, b'bad', False), (self.index, b'log', True)]:

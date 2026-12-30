@@ -2,9 +2,13 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_archive import encode
@@ -91,8 +95,91 @@ def repro():
     return objects
 
 
+PACKAGES = ('alpha12-final', 'rc12', 'alpha13', 'alpha13-final', 'alpha14h')
+ASSETS = '65447a9ab49db4f127a951d97357970f76b66ad717f6339bcaed660e5d56032c'
+DEPLOYED = 'f43643b66ce5c083d1130d4b2dcdbbec84816c2aef7df78b13b2a850872a4af8'
+
+
+def reserved(part):
+    if hasattr(os.path, 'isreserved'):
+        return os.path.isreserved(part)
+    return Path(part).is_reserved()
+
+
+def deployment(z, expected, target=None):
+    # 路径来自已核对的部署清单，不采用 ZIP 提供的解包路径。
+    require(len(z.namelist()) == len(expected) and set(z.namelist()) == expected.keys()
+            and len({name.casefold() for name in expected}) == len(expected), '部署成员集合不符')
+    for name, (size, value) in expected.items():
+        require(z.getinfo(name).file_size == size, f'部署成员长度不符：{name}')
+        with z.open(name) as stream:
+            if target is None:
+                actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+            else:
+                require('\\' not in name and ':' not in name and all(
+                    part not in ('', '.', '..') and not part.endswith((' ', '.')) and not reserved(part)
+                    for part in name.split('/')), f'部署相对路径不符：{name}')
+                check_root(target)
+                path = target / name
+                folder = target
+                for part in name.split('/')[:-1]:
+                    folder /= part
+                    folder.mkdir(exist_ok=True)
+                    plain(folder, True)
+                with path.open('xb') as out:
+                    shutil.copyfileobj(stream, out)
+                actual = sha(path)
+        require(actual == value, f'部署成员摘要不符：{name}')
+
+
+def deliveries(drill=False):
+    base = LOCAL / 'priority-one'
+    work = LOCAL / 'storage'
+    rows, assets = {}, {}
+    for slot in PACKAGES:
+        directory = base / slot / 'artifacts'
+        check_root(directory)
+        for path in walk(directory):
+            name = path.relative_to(base).as_posix()
+            rows[name] = [plain(path), digest(path)]
+            if path.parent == directory:
+                assets[name] = rows[name]
+    require(fingerprint(assets) == ASSETS and fingerprint(rows) == DEPLOYED,
+            '外层交付附件或原部署集合与固定版本不符')
+    for slot in PACKAGES:
+        prefix = slot + '/artifacts/'
+        directory = base / prefix
+        result = json.loads((directory / 'package-result.json').read_bytes())
+        root = 'pt-renew-v' + result['version'] + '-windows-x64'
+        archive = directory / (root + '.zip')
+        files = {k.removeprefix(prefix): v for k, v in rows.items() if k.startswith(prefix + root + '/')}
+        require(len(files) == result['package_files'] == 122 and Path(result['package']) == directory / root
+                and Path(result['zip']) == archive and result['zip_sha256'] == sha(archive)
+                and result['build_receipt_sha256'] == files[root + '/release-build.json'][1]
+                and result['executable_sha256'] == files[root + '/pt-renew.exe'][1], f'构建回执不符：{slot}')
+        sums = {archive.name: result['zip_sha256']}
+        for module in ('qtbase', 'qtsvg'):
+            name = f'{module}-everywhere-src-6.12.0.tar.xz'
+            sums[name] = assets[prefix + name][1]
+            require(result['qt_source_sha256'][module] == sums[name], f'Qt 源码附件不符：{name}')
+        require((directory / 'SHA256SUMS.txt').read_text(encoding='utf8').splitlines() ==
+                [f'{value}  {name}' for name, value in sums.items()], f'交付校验清单不符：{slot}')
+        with zipfile.ZipFile(archive) as z:
+            if drill:
+                check_root(work)
+                require(shutil.disk_usage(work).free > 2**31 + 128 * 1024**2, '隔离恢复空间不足')
+                with tempfile.TemporaryDirectory(dir=work) as temp:
+                    deployment(z, files, Path(temp))
+            else:
+                deployment(z, files)
+        print(slot, '隔离恢复' if drill else '只读核对', len(files), '项及两份源码附件通过')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('scope', choices=['repro'])
-    parser.parse_args()
-    repro()
+    parser.add_argument('scope', choices=['repro', 'deliveries', 'drill'])
+    args = parser.parse_args()
+    if args.scope == 'repro':
+        repro()
+    else:
+        deliveries(args.scope == 'drill')

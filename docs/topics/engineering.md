@@ -167,6 +167,12 @@ python -X utf8 -I -B tools/pve_modules.py audit
 
 先在隔离副本压缩、解压一份静态库，再仅对首轮 `alpha`、`dev` 的 326 个目标文件和 6 个项目静态库做 NTFS 透明压缩。无需还原即可读取；不改目录压缩设置，不含程序、驱动、修复版、回执或日志。7 项合成测试通过，逐件核验压缩前后路径、身份、修改时间和内容。分配从 357408768 减至 125591552 字节，扣除本机 `repro.py`、`repro.json` 和 `repro-result.json` 77960 字节，净减 231739256 字节。
 
+### 4. 早期交付包与原部署（`storage-v4`）
+
+`.local-analysis/priority-one/` 的 `rc12`、`alpha12-final`、`alpha13`、`alpha13-final`、`alpha14h` 五个 `artifacts` 合计 741.95 MiB。原部署是历史验证输入，源码附件也在各自交付清单内；五份 ZIP 摘要互异，即使版本号相同也不能互换。按文件内容计的额外副本 441.37 MiB 与已在 ZIP 内的展开文件有重叠，不能相加或当作释放量。保持原位只读，未删除文件或新增长期副本，净释放为零。参见 [0.12](../releases/v0.12.0-alpha-verification.md)、[0.13](../releases/v0.13.0-alpha.md)、[0.14](../releases/v0.14.0-alpha.md)。
+
+`python -X utf8 -I -B tools/history_audit.py deliveries` 核对 30 个外层文件、部署与回执，`drill` 逐批从对应 ZIP 隔离恢复 122 项，共 610 项，另核 10 个 Qt 源码附件摘要，不解包源码、不执行程序。首轮合成测试因 Python 3.15 移除 `Path.is_reserved()` 两项报错，改为优先使用 `os.path.isreserved` 后 9 项全过，五批实测通过。该工具核对历史字节，不代替当前发行策略、签名或干净 Windows 运行验收。
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。
