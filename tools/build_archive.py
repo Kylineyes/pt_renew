@@ -4,25 +4,34 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pve_offline import ROOT, check_root, digest, plain, publish, require, restore
+from pve_offline import ROOT, check_root, digest, plain, publish, require, restore, walk
 
 WORK = ROOT / '.local-analysis/storage'
 SLOTS = tuple(prefix + str(i) for prefix, first, last in (
     ('router', 139, 154), ('repeat', 155, 157), ('jump', 158, 161),
     ('track', 162, 163), ('silk', 164, 164)) for i in range(first, last + 1) if i != 150)
-PINS = {'logs': '7e0c3cf9f5c9a5d45f5fdce630fe1bcf01de5bbb11f6a229db115344ca5abe64'}
+PINS = {
+    'logs': '7e0c3cf9f5c9a5d45f5fdce630fe1bcf01de5bbb11f6a229db115344ca5abe64',
+    'generated': '9741045a89aa6c0fb67c44d119493f78ccf7042607815834be4908bde1cdc995',
+}
+GENERATED = re.compile(
+    r'CMakeFiles/pt[-\w]+_autogen\.dir/(?:AutogenInfo\.json|AutogenUsed\.txt|ParseCache\.txt)'
+    r'|pt[-\w]+_autogen/(?:deps|mocs_compilation\.cpp|timestamp|include/\w+\.moc(?:\.d)?'
+    r'|[A-Z0-9]+/moc_\w+\.cpp(?:\.d)?)|\.ninja_deps')
 
 
 def paths(group):
-    require(group == 'logs', '未知的归档组')
+    require(group in PINS, '未知的归档组')
+    configs = ('alpha', 'dev', 'driver') if group == 'logs' else ('alpha', 'dev')
     for slot in SLOTS:
-        for config in ('alpha', 'dev', 'driver'):
+        for config in configs:
             directory = ROOT / 'build' / slot / config
             check_root(directory)
             cache = directory / 'CMakeCache.txt'
@@ -32,7 +41,12 @@ def paths(group):
             require('cmake_home_directory:internal=' + source.as_posix().casefold() in lines
                     and 'cmake_cachefile_dir:internal=' + directory.as_posix().casefold() in lines,
                     f'构建目录来源不符：{directory}')
-            yield directory / 'CMakeFiles/CMakeConfigureLog.yaml'
+            if group == 'logs':
+                yield directory / 'CMakeFiles/CMakeConfigureLog.yaml'
+            else:
+                for path in walk(directory):
+                    if GENERATED.fullmatch(path.relative_to(directory).as_posix()):
+                        yield path
 
 
 def encode(rows):

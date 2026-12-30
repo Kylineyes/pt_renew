@@ -155,6 +155,12 @@ python -X utf8 -I -B tools/pve_modules.py audit
 
 `python -X utf8 -I -B tools/build_archive.py audit logs` 核对归档；`drill logs` 逐版恢复再回收；`restore logs --slot router139` 仅在专用目录下新建 `logs-router139/build/...`，拒绝覆盖，恢复范围仅为相对路径及文件字节，不恢复时间戳和权限。`pack` 仅初始化使用，不能覆盖或以精简后的目录重打。原位操作记录见同名 `.json`、`.txt`；一次性结算脚本不重跑。
 
+### 2. Qt 自动生成物及 Ninja 缓存（`storage-v2`）
+
+同 25 版仅 `alpha`、`dev`，白名单及独立固定索引限定 14700 项 Qt 自动生成物和 50 份 `.ninja_deps`。没有把 `CMakeCache.txt`、`build.ninja`、QtTest/CTest 日志、EXE、DLL、驱动或手写源文件转储。`generated.zip` SHA-256 `5380423d975591a829befdb0546006b6161e73664258a5dde8475b3f66a17a49`。5 项测试及 25 版实际隔离恢复通过。分配减少 368929936 字节，归档 22986752，清单和逐件日志 3883008，净减 342060176 字节。7804 个保护路径复核一致。
+
+将上一节命令中的 `logs` 改为 `generated` 可核对或隔离恢复。两包不是可直接复编的构建树；旧版本完整重编应按对应 Git 提交另建隔离目录，不在旧回执目录运行 Ninja。若需原验收程序，使用 0.165 测试程序轮换记录，不能用重编结果替代。
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。

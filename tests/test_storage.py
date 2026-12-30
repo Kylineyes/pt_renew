@@ -57,6 +57,15 @@ class ArchiveTests(unittest.TestCase):
             archive.pack('logs', self.file)
         self.assertFalse(self.file.exists())
 
+    def test_only_generated_metadata(self):
+        for name in ['.ninja_deps', 'CMakeFiles/pt_ui_autogen.dir/AutogenInfo.json',
+                     'pt_ui_autogen/ABC123/moc_MainWindow.cpp.d', 'pt-shell-tests_autogen/include/ShellTests.moc']:
+            self.assertTrue(archive.GENERATED.fullmatch(name))
+        for name in ['build.ninja', 'CMakeCache.txt', 'Testing/Temporary/LastTest.log',
+                     'pt_ui_autogen/manual.cpp', 'pt_ui_autogen/include/../../main.moc',
+                     'CMakeFiles/pt_ui.dir/main.cpp.obj', 'pt-shell-tests.exe']:
+            self.assertFalse(archive.GENERATED.fullmatch(name))
+
     def test_excluded_versions(self):
         self.assertEqual(len(archive.SLOTS), 25)
         self.assertFalse({'router150', 'silk165'} & set(archive.SLOTS))
