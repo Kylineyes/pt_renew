@@ -72,19 +72,48 @@ $env:QT_QPA_PLATFORM='offscreen'
 ctest --test-dir build/pve-migration -R '^pt-(editing|mainwindow-reentry)-tests$' --no-tests=error --output-on-failure
 ```
 
-**历史复核与日常测试分开。** 下面的工具仅对已知批次生效，不从网络下载、不写旧目录、不启动历史程序、不签发现场许可。小包及临时副本位于忽略目录 `.local-analysis/pve-migration/`，不进 Git、不发布。下列子命令均用 `python -X utf8 -I -B` 调用。
+**历史复核与日常测试分开。** 下面的工具仅对已知批次生效，不从网络下载、不启动历史程序、不签发现场许可。只有显式 `refill` 才向旧目录补回缺件。正式归档、小包及临时副本位于忽略目录 `.local-analysis/pve-migration/`，不进 Git、不发布。下列子命令均用 `python -X utf8 -I -B` 调用。
 
 | 工具及子命令 | 输入和边界 |
 | --- | --- |
 | [pve_source_check.py](../../tools/pve_source_check.py) | Windows、Python 3.12+、Git 以及 `acceptance-wave/ex030-orca/runtime-kit/payload` 原输入。只导入临时 Git 对象，核验源码树、两份锁文件和 13 份项目覆盖项，不检出上游、不依赖原 `src`，不代表依赖能重装或可完整重编。 |
 | [pve_cli_check.py](../../tools/pve_cli_check.py) `prepare` / `check` | `prepare` 仅首次读取原两份 CLI 文本与五个固定解析依赖文件，生成 `cli-inputs.zip`。`check` 仅需该小包、仓库中的原静态比较器和支持权限限制的本机 Node（实测 26.15.0）。只调整比较器临时副本的模块根，重验 1299 处、464 种标识符；不加载待验 CLI，不修改 H2 原入口。初次依赖入口回退产生 DEP0128，按 `esrecurse` 声明的真实文件名还原后无警告。 |
-| [pve_offline.py](../../tools/pve_offline.py) `audit` / `drill` | `audit` 从只读原目录核对固定清单、实有路径和每份内容。`drill` 按 SHA-256 临时去重制包，再逐批还原到新目录，逐文件读回，结束自动回收。排除 H2、现场槽、`dist`、编译中间件及清单外的外部宿主，不是整机备份。 |
-| `pve_offline.py pack` / `verify` | 仅在确需保留时执行 `pack`，独占生成 `packages.zip`。`verify` 不读原树，按仓库固定摘要核对归档索引、清单与内容。无删除命令。 |
+| [pve_recovery.py](../../tools/pve_recovery.py) `audit` | 精简后用此入口。检查 `packages.zip`、32 批原位保留文件和离线原料；只有固定的 4458 个重复文件允许由归档代存。既不自动补件，也不接受原位文件被改写。 |
+| `pve_recovery.py drill` | 只从归档按迁移前实际文件集逐批隔离还原，并从已有原料还原 2818 个构建文件。核验后回收临时副本，不写入 `build/pve30`。 |
+| [pve_offline.py](../../tools/pve_offline.py) `verify` | 只读验证正式归档。旧 `audit`、`drill`、`pack` 都要求迁移前目录完整，精简后会拒绝；不应重建或覆盖已有归档。 |
 | `pve_offline.py restore --batch live-chain` | 只在新目录 `original-live-chain` 展开迁移时实有文件。加 `--complete` 按清单从其他批同摘要内容补齐到 `view-live-chain`，不能视为该批原始现场。两者均拒绝覆盖，先在同卷临时目录复核再交付。 |
 
 32 批 `read-*`、`live-*` 和 `select-p2` 的原有文件共 5063 份，其中 16 批是完整包；按清单构造的视图共 9842 份文件，含原清单在内只有 549 种内容。仅说明可以离线复核这些字节，不证明外置读取端、运行账户、宿主和计时条件可迁移。其他旧工具仍会使用原路径。移除任何原材料之前，须逐一解除路径依赖，另做留存决策与恢复核验。[H2 冻结资格](../verification/product/parallel-save-hardening-live.md#h2-renew-readiness)不得由本工具替代。
 
 本地验收 `.local-analysis/pve-migration/`：Pi `cyxbmw/gpt-6.2-sol` high（`01a2c53e-be33-7218-90c9-9998df8f8e78`）首轮 `check-a` 两套 Qt 离屏测试 201 + 63 项通过，无跳过。首轮发现单批还原中断可能留下半包，改为暂存校验后发布。二轮确认临时目录允许使用项目专用根后续验，11 项合成测试、源码复算、小包静态核验和 32 批还原均通过，临时包 240404709 字节已回收。没有重跑现场、覆写原目录或验证断电恢复。记录见 `pi/`，原 Qt 日志见 `check-a/`。
+
+<a id="pve-retire"></a>
+
+### 第二阶段：历史运行包和构建缓存按需恢复
+
+`pve-offline-v2`：正式归档 `packages.zip` 的 SHA-256 为 `eeab7d7a98c2e06d80cf214b1143a312a6d22ac3e3ed6082c0e749824ae7fee1`。它封存了第一阶段核对的 32 批实际文件，包括 16 批此前只保留部分文件的记录。**必须保留归档和 `.local-analysis/acceptance-wave/ex030-orca/runtime-kit/payload/` 固定原料**。Git 不含这些文件。只读核对不需要解包：
+
+```powershell
+python -X utf8 -I -B tools/pve_recovery.py audit
+```
+
+15 批已消费的旧构建只移除与 `select-p2` 同路径、同 SHA-256 的 `orcad/` 和 `runtimes/` 文件。版本差异、原清单、输入、探针、脚本、原 `.once` 记录和现场目录保留；没有更改冻结脚本使其跳过校验。下表仅用于旧工具确需原位材料时，**不是日常验证前置步骤**。
+
+| 旧用途 | 必须补齐的批次或材料 |
+| --- | --- |
+| `read_route.verify_build` 默认读取 | `read-store` |
+| `review_p1.py` | `read-store` 加 `read-p1-witness`；旧诊断路径改用 `read-p1-guard` 作为第二批 |
+| `review_p2.py` 与 P2 旧测试 | 按 `p2_plan.BUILDS` 选择 `live-select-initial`、`live-keys-modal`、`live-values`、`live-commit-pair`、`live-chain`、`live-discard-wait`、`live-continuation`、`live-finish` 或 `live-transition-late`；早期转场另有 `live-transition`、`live-transition-warm`。直接引用其他批 Node 的测试也须补回该批，例如 `test_chain.py` 读取 `live-values`。 |
+| 完整旧构建或重新编译时钟 | `--build-cache` 从固定原料还原 Bun、pnpm、Node 下载缓存及 GYP 头文件、导入库与版本标记。完整构建仍有 18 GiB 等原约束。 |
+
+在无相关进程时按需执行一条，工具只补缺，已有文件不同即拒绝。Windows 下从同卷临时副本逐件移入，中断可再次执行，不是整体事务；不得以恢复为由重发旧命令或复用现场批准。
+
+```powershell
+python -X utf8 -I -B tools/pve_recovery.py refill --batch live-chain
+python -X utf8 -I -B tools/pve_recovery.py refill --build-cache
+```
+
+本地结算见 `.local-analysis/pve-migration/retire-result.json` 及同目录清单与日志。移除 7276 个文件（分配 2647787576 字节），新增归档分配 240406528 字节，专用脚本和清单日志 2662400 字节，净减 2404718648 字节。14 项合成测试通过；隔离还原核对 5063 项与构建缓存 2818 项，另在隔离目录模拟补齐 `live-chain`、`read-store` 及全部工具缓存。保留 `select-p2`、`dist`、4 套 H2、79 个原始槽和 `bin/node.exe`。`src` 的固定源码及 `node_modules` 仍由旧策略预检、冻结比较器或重建工具读取，不能整树删除；离线源码复算不等于完整依赖可重装。
 
 ## 下一步怎样推进
 

@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import pve_offline as offline
 import pve_cli_check as cli
 import pve_source_check as source_check
+import pve_recovery as recovery
 
 
 def sha(data):
@@ -147,6 +148,64 @@ class OfflineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '内容摘要不符'):
             offline.pack(self.archive, rows, observed, objects)
         self.assertEqual(set(self.root.iterdir()), before)
+
+    def test_retired_files_require_same_path_and_reference(self):
+        offline.pack(self.archive, *offline.scan(self.source))
+        with zipfile.ZipFile(self.archive) as z:
+            rows, observed = offline.verify(z)
+            # 部分保留的批次即使含相同内容也不参与轮换。
+            reference = rows['read-store'].copy()
+            rows['baseline'] = reference
+            observed['baseline'] = sorted(reference)
+            for key in reference:
+                path = self.source / 'baseline' / key
+                path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(self.source / 'read-store' / key, path)
+            common = {'read-store/' + k: [z.getinfo(h).file_size, h] for k, h in reference.items()
+                      if k.startswith(('orcad/', 'runtimes/'))}
+            with patch.multiple(recovery, REFERENCE='baseline', COMMON_PIN=recovery.identity(common)):
+                self.assertEqual(recovery.duplicates(z, rows, observed), common)
+                reference['orcad/data/2'] = sha(b'node')
+                with self.assertRaisesRegex(ValueError, '集合不符'):
+                    recovery.duplicates(z, rows, observed)
+                reference['orcad/data/2'] = sha(b'common')
+            missing = 'read-store/orcad/data/2'
+            (self.source / missing).unlink()
+            self.assertEqual(recovery.state(self.source, rows, observed, common), {missing})
+            (self.source / 'baseline/orcad/data/2').unlink()
+            with self.assertRaisesRegex(ValueError, '原位保留'):
+                recovery.state(self.source, rows, observed, common)
+
+    def test_refill_only_missing_and_repeat(self):
+        stage = self.root / 'stage'
+        stage.mkdir()
+        files = {'sub/a': [1, sha(b'a')], 'sub/b': [1, sha(b'b')]}
+        (stage / 'sub').mkdir()
+        for n in files:
+            (stage / n).write_bytes(n[-1].encode())
+        (self.source / 'sub').mkdir()
+        b = self.source / 'sub/b'
+        b.write_bytes(b'x')
+        with self.assertRaisesRegex(ValueError, '拒绝替换'):
+            recovery.refill(self.source, stage, files)
+        self.assertFalse((self.source / 'sub/a').exists())
+        self.assertEqual(b.read_bytes(), b'x')
+        b.write_bytes(b'b')
+        before = b.stat()
+        self.assertEqual(recovery.refill(self.source, stage, files), 1)
+        self.assertEqual(b.stat().st_ino, before.st_ino)
+        self.assertEqual(b.stat().st_mtime_ns, before.st_mtime_ns)
+        self.assertEqual(recovery.missing_files(self.source, files), [])
+        (stage / 'sub/a').write_bytes(b'a')
+        self.assertEqual(recovery.refill(self.source, stage, files), 0)
+
+    def test_refill_rejects_escape_and_alias(self):
+        for name in ('../other', 'A:/file', '/abc', 'x/./y', 'a\\b', 'a:b'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, '非法相对路径'):
+                recovery.missing_files(self.source, {name: [1, sha(b'x')]})
+        os.link(self.source / 'read-store/inputs.json', self.source / 'alias')
+        with self.assertRaisesRegex(ValueError, '硬链接'):
+            recovery.missing_files(self.source, {'alias': [6, sha(b'inputs')]})
 
     def test_cli_pack_detached_from_source(self):
         data = {'read-store/inputs.json': ('sample.txt', sha(b'inputs'))}

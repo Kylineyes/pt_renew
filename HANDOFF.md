@@ -1,10 +1,10 @@
 # PT Renew 交接
 
-**暂停复刻**，产品停在本地 `v0.165.0-alpha`。`chore/pve-offline`：[PVE 离线迁移](docs/topics/engineering.md#pve-offline)，不升产品版本。仅工具及测试，不删原目录。
+**暂停复刻**于 `v0.165.0-alpha`。`chore/pve-retire`：[PVE 第二阶段](docs/topics/engineering.md#pve-retire) `pve-offline-v2` 通过，净减 2.24 GiB。
 
 <a id="plan"></a>
 
-常规回归脱离 PVE。历史包仅演练，清退前须另核固定路径消费者、冻结资格、独立留存及恢复；完整构建需 18 GiB。提交后清理本轮中间产物，留 2 GiB。EX-030 外部送达未验，PLIB3CON 缺设备不重试。
+保留 `packages.zip`、原料、`select-p2` 和 `pve30/src`。完整构建需 18 GiB。提交后清理，留 2 GiB。EX-030 未验外部送达，PLIB3CON 缺设备不重试。
 
 [H2](docs/verification/product/parallel-save-hardening-live.md#h2-renew-readiness) 未启动：冻结 3df5a7d0、签发候选 6100ef8。签发 Pi 01a27d90-4424-71d4-9a97-50d19823e1d9、唯一操作者 01a27d2f-33f5-725b-ab59-ef7c4cd33792。须当批原行双批准及 inspect 原回执，首守卫前 <500 ms 双读并发出。仅一次新槽 25 分钟，前 5 分钟未就绪停、末 7 分钟收尾；移动后自动请求 B。禁重发、回落、手开 B、重跑 control/H1、强激活、旧索引、换通道、改系统或策略。
 
@@ -12,7 +12,7 @@ win-pve 原工作区，Fable 5 主开发，验收 Pi `cyxbmw/gpt-6.2-sol` high�
 
 <a id="evidence"></a>
 
-`.local-analysis/pve-migration/`：`check-a/`、`pi/`、`dev*.log`、`cli-inputs.zip`。专项程序 `build/pve-migration/`。
+`.local-analysis/pve-migration/`：`retire-result.json`、`pi/`、`cli-inputs.zip`。`python -I -B tools/pve_recovery.py audit` 核对精简环境。
 
 <a id="history"></a>
 
