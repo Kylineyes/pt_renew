@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-**暂停复刻**于 `v0.165.0-alpha`。`chore/pve-source-slim`：[PVE 第三阶段](docs/topics/engineering.md#pve-source-slim) `pve-offline-v3`，净减 1.25 GiB。
+**暂停复刻**于 `v0.165.0-alpha`。[空间治理](docs/topics/engineering.md#storage) 1/5 `storage-v1` 配置日志已归档；接续旧生成物、0.150、历史交付包、验收与空间检查。
 
 <a id="plan"></a>
 
