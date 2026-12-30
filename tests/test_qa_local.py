@@ -67,10 +67,14 @@ class LocalTests(unittest.TestCase):
 
     def test_native_flows_are_required_even_if_total_stays_green(self):
         for suite, cases in {
-            'mainwindow-reentry': ['pendingReadRejectsArtworkDialog(' + row + ')' for row in
-                                   ('repeat-replace', 'repeat-failed', 'jump-replace', 'jump-failed')],
+            'mainwindow-reentry': [*('pendingReadRejectsArtworkDialog(' + row + ')' for row in
+                                     ('repeat-replace', 'repeat-failed', 'jump-replace', 'jump-failed')),
+                                   *('ownedSaveLosesAuthority(' + row + ')' for row in
+                                     ('replace', 'cancel', 'superseded', 'failed', 'pending'))],
             'netlist': ['protectedLoopThroughConfirmation(' + row + ')' for row in ('cancel', 'layer', 'apply')],
-            'shell': ['repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()'],
+            'shell': ['repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()', 'repeatLandSequence()',
+                      'jumpPinMenuAndExactKey()', 'jumpNetworkSourceRoundTrip()', 'restoreDeletedTracksInBatches()',
+                      'currentTrackAcrossBoards()'],
         }.items():
             rows = [f'PASS   : Suite::{case}' for case in qa.CHECKS[suite]]
             raw = '\n'.join([*rows, f'Totals: {len(rows)} passed, 0 failed, 0 skipped, 0 blacklisted, 1ms']).encode()

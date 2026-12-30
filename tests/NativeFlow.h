@@ -24,11 +24,15 @@ inline QByteArray readBytes(const QString& path) {
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
 }
 
-inline bool openMenu(QWidget* canvas, QMenu* menu, Qt::Key key) {
-    if (!canvas || !menu || QApplication::activePopupWidget()) return false;
+inline bool focusCanvas(QWidget* canvas) {
+    if (!canvas || QApplication::activePopupWidget() || QApplication::activeModalWidget()) return false;
     canvas->window()->activateWindow();
     canvas->setFocus();
-    if (!QTest::qWaitFor([&] { return canvas->hasFocus(); })) return false;
+    return QTest::qWaitFor([&] { return canvas->hasFocus(); });
+}
+
+inline bool openMenu(QWidget* canvas, QMenu* menu, Qt::Key key) {
+    if (!menu || !focusCanvas(canvas)) return false;
     QTest::keyClick(canvas, key);
     return QTest::qWaitFor([&] { return QApplication::activePopupWidget() == menu && menu->isVisible(); });
 }
@@ -65,5 +69,20 @@ bool withDialog(QWidget& owner, const char* name, Trigger trigger, Inspect inspe
     timer.start(5);
     trigger();
     return QTest::qWaitFor([&] { return !timer.isActive(); }) && finished && !QTest::currentTestFailed();
+}
+
+template<class Inspect>
+bool menuDialog(QWidget* canvas, Qt::Key menuKey, Qt::Key entry, const char* name, Inspect inspect) {
+    if (!canvas) return false;
+    auto* owner = canvas->window();
+    auto* menu = owner->findChild<QMenu*>(QStringLiteral("menu.") + QChar(ushort(menuKey)));
+    return openMenu(canvas, menu, menuKey)
+        && withDialog(*owner, name, [&] { QTest::keyClick(menu, entry); }, inspect);
+}
+
+template<class Inspect>
+bool keyDialog(QWidget* canvas, Qt::Key key, const char* name, Inspect inspect) {
+    return focusCanvas(canvas)
+        && withDialog(*canvas->window(), name, [&] { QTest::keyClick(canvas, key); }, inspect);
 }
 }

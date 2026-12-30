@@ -234,7 +234,7 @@ python -X utf8 -I -B tools/qa_local.py audit local1 --receipt "运行输出的�
 
 ## 菜单、模态与换板的 Qt 原生回归
 
-在原有 30 项 CTest 内增加 9 个必测数据行，不增产品菜单或发布依赖。[共用测试助手](../../tests/NativeFlow.h)用本进程真实菜单、模态对象的父级链和事件循环等待，不启动外部输入工具。板图、网表及另存副本均在 `QTemporaryDir` 内新建，旧场景仅提供合成数据与摘要，测试不读历史目录。
+在原有 30 项 CTest 内分两轮增加 9 + 10 个必测数据行，不增产品菜单或发布依赖。[共用测试助手](../../tests/NativeFlow.h)用本进程真实菜单、模态对象的父级链和事件循环等待，不启动外部输入工具。板图、网表及另存副本均在 `QTemporaryDir` 内新建，旧场景仅提供合成数据与摘要，测试不读历史目录。
 
 - [NetlistTests](../../tests/NetlistTests.cpp) `protectedLoopThroughConfirmation` 三行：通过 N → R 在交错的两个回路中保护第 18、42 行，查看保留路径并返回候选。核对默认取消、确认中隐藏已布层作废、221 mil 拒绝后改为 220 mil 重算并提交。只删除第 20、22 行，撤销、重做和重开逐字节核对；板图前后与网表摘要取自 `router154/gui-a`。
 - [ShellTests](../../tests/ShellTests.cpp) `repeatMixedArtworkFromMenu`：R → R 依次重复圆弧、填充和镜像文字，覆盖取消、隐藏层、零偏移、第 100 份越界整批拒绝、保存点、重做后继续按末份偏移及重开清模板。`jumpStringMenuAndExactKey`：J → S 键盘和菜单鼠标路径与 KEY 完整匹配对照，含元件备注、关键字正文、重名、隐藏图层，居中不改变缩放、选择及历史。基线为 `repeat155/gui-c` 和 `jump159/gui-a`。
@@ -255,6 +255,28 @@ python -X utf8 -I -B tools/qa_local.py audit native1 --receipt d2ff25a42f725b5bd
 ```
 
 Pi `cyxbmw/gpt-6.2-sol` high 同一会话（消息 `7b7b6bd5` 至 `d0acaf71`）实跑入口测试 8/8、208 项独立构建输入、Alpha CTest 30/30，QtTest 1971 条及 Python 71 项通过。新增用例见 `.local-analysis/qa-local/native1/` 的 `netlist`、`shell`、`mainwindow-reentry` 三份 `*-test-results.txt`。原移动和 KEY 两场景另验 27 张图，逐个核对实际图片返回，14 份板图与批次 `a` 一致；这些图不是新增九行的截图。未改产品版本或验收原件。独立批次 82 份材料分配 4689712 字节；开发阶段专用调试树确认可清理的 258 个文件分配 183878184 字节，非历史瘦身收益。
+
+<a id="qa-native-editing"></a>
+
+### 盘孔、定位、恢复、放线与保存确认
+
+在[主窗口测试](../../tests/ShellTests.cpp)和[重入测试](../../tests/MainWindowReentryTests.cpp)复用[原生测试助手](../../tests/NativeFlow.h)操作本进程菜单、快捷键、模态框和临时文件。历史批次仅用于核对合成输入与预期结果的固定摘要，执行时不从历史目录加载板图或程序。以下十行连同上一轮九行纳入[独立回归](../../tools/qa_local.py)的逐项检查，不能用其它通过行补数量。
+
+- `repeatLandSequence`：以 `repeat156/gui-a` 为基线，从 P 菜单放置通孔盘、过孔和底层矩形贴片，通过 R → R 重复。80 mil 盘中心间隔 89 mil 拒绝、90 mil 通过，另查边界越界、第三份碰线、零偏移、隐藏层、撤销重做和末份续放。失败后修正同一窗口并重试，整批不能部分写入；重开核对 7 盘、5 孔。
+- `jumpPinMenuAndExactKey`、`jumpNetworkSourceRoundTrip`：取 `jump160/gui-b` 和 `jump161/gui-a`。用 J → P 的片段查找与 KEY 完整匹配区分同名自由盘、引脚、无名盘和过孔；用 JC、JN 区分位号、网名和引脚名。对照大小写不同的网名、隐藏层与冲突引脚，在弹框中换网表再切回，核对旧框作废、视图中心、缩放和输入字节。未修改原有大小写歧义及 NETDEF 切换测试。
+- `restoreDeletedTracksInBatches`：取 `track163/gui-a`，实际点选三条走线并按 Delete，U → U 取消、KEY 5000 按剩余上限预填、隐藏层减量预览。分两次恢复 2 + 1 条，核对原行、走线身份、另存字节、撤销／重做保存点和重开后的空历史。
+- `currentTrackAcrossBoards`：对照 `track162/gui-b`。KEY 设置取消或隐藏目标层均不得提交；C → T 回读，P → W 先按第 3 层 24 mil 放线，再按第 6 层 40 mil 拒绝重叠后另放一线。新建简单板 F3 仍固定 12 mil，拒绝内层，明确选顶层后两段折线一次提交和撤销。不是电气连通或生产验证。
+- `ownedSaveLosesAuthority` 五行：Ctrl+S 更新自有副本确认期间，用线程池闸门控制下一次 `requestOpenFile`。成功换板、取消、第三次同步读取使换板失效、读取失败、结果尚未到达五种情况下，继续点击旧确认都不得更新原副本或生成备份。核对 watcher 回收、通知次数、修订、工作副本与保存点。保留原板时还要求重新聚焦画布后可发起全新 Ctrl+S 并默认取消。
+
+**未闭环**（[EX-030](../exploration-backlog.md#ex-030)）：`.local-analysis/qa-local/editing-dev/` A 轮在 `cancel`、`superseded` 两行发现保存动作未立即恢复；B 轮单独等待仍失败。`signals-a.txt`、原日志和 `failed-a.zip`、`failed-b.zip` 保留。C 轮区分了未聚焦和重新聚焦后的状态：仅上述两种分支允许旧框退出后画布尚未聚焦且保存禁用，明确告警；重新聚焦必须恢复且可重新打开确认。**不是自动恢复已修复**。与前一轮重复 `rejected` 的现象分开跟踪，均不改写历史失败结论。
+
+### 独立回归批次 native2（`qa-harness-v4`）
+
+`python -X utf8 -I -B tools/qa_local.py audit native2 --receipt 28e0b88e3786f40bc5cd3d98374357894764330ea1beeb2739af26160fca998b` 只读核对此版。历史 `native1` 和 `a` 分别以 `qa-harness-v3`、`qa-harness-v2` 的独立检出和对应材料复核通过。
+
+指定 Pi `cyxbmw/gpt-6.2-sol` high 同会话，执行入口测试 8/8、208 项源码快照编译、Alpha CTest 30/30（85.34 秒）、QtTest 1981 条及 Python 71 项。`shell` 50 条、`mainwindow-reentry` 72 条，新增十行均在原始日志通过；两条保存动作和四条重复拒绝告警仍在。首段 `bc9c472d` 至 `49f87a08` 完成三条正式命令和 18 图后外层超时停止；同一会话 `7a5db1ae` 至 `e3303d8f` 只补读 9 图并收尾。一次性辅助核对最初拒绝中间的恢复消息，核实两段边界后逐项比对全部工具配对与 27 张 PNG 字节。两组既有程序回放另核 14 份 PCB 与 `native1` 一致，不充当新增交互的截图证据。
+
+正式槽 `.local-analysis/qa-local/native2/` 共 82 份材料，分配 4702000 字节。`editing-dev/` 的两次失败候选、原日志、跟踪和专项复验记录共 3719632 字节，保留供复现。专用调试树 `build/qa-local/editing/` 的 240 个临时文件分配 179146696 字节，不计为历史瘦身收益。未改产品源码、能力门或现场证据。
 
 ## 下一步怎样推进
 

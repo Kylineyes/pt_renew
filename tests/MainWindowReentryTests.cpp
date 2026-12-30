@@ -1299,6 +1299,132 @@ private slots:
         QVERIFY(window.close());
     }
 
+    void ownedSaveLosesAuthority_data() {
+        QTest::addColumn<QString>("outcome");
+        for (const char* name : {"replace", "cancel", "superseded", "failed", "pending"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void ownedSaveLosesAuthority() {
+        QFETCH(QString, outcome);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a = dir.filePath("A.pcb"), b = dir.filePath("B.pcb"), c = dir.filePath("C.pcb");
+        const auto saved = dir.filePath("copy.pcb");
+        QVERIFY(create(a, board) && create(c, other));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(a) && move(window, {1, 0}) && window.saveAsFile(saved));
+        const auto checkpoint = bytesOf(saved);
+        QVERIFY(checkpoint.contains("601 100 901 100 12 6 42") && create(b, checkpoint));
+        QVERIFY(move(window, {20, 15}));
+        const auto& session = window.editSession();
+        const auto current = session.document();
+        const auto revision = session.revision();
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* save = action(window, "file.save");
+        QVERIFY(canvas && save && save->isEnabled() && session.dirty());
+        ReadGate gate;
+        QSignalSpy completed(&window, &pt::MainWindow::boardLoadFinished);
+        const bool pending = outcome == "pending";
+        const bool failed = pending || outcome == "failed";
+        const bool replaced = outcome == "replace";
+        const bool superseded = outcome == "superseded";
+        bool clicked = false;
+        const auto inspect = [&](QDialog* dialog) {
+            auto* prompt = qobject_cast<QMessageBox*>(dialog);
+            QVERIFY(prompt && prompt->text().contains(saved));
+            QCOMPARE(prompt->defaultButton(), prompt->button(QMessageBox::Cancel));
+            QVERIFY(gate.enter());
+            window.requestOpenFile(failed ? dir.filePath("missing.pcb") : b);
+            QVERIFY(!save->isEnabled() && completed.isEmpty());
+            QCOMPARE(session.document(), current);
+            auto* watcher = window.findChild<QFutureWatcherBase*>(QString(), Qt::FindDirectChildrenOnly);
+            QVERIFY(watcher);
+            QSignalSpy destroyed(watcher, &QObject::destroyed);
+            if (!failed) {
+                // 放弃框属于换板请求，不是仍在等待回答的旧保存确认。
+                QVERIFY(pt::test::withDialog(window, "discardChangesDialog", [&] { gate.release(); }, [&](QDialog* inner) {
+                    auto* discard = qobject_cast<QMessageBox*>(inner);
+                    QVERIFY(discard && discard != prompt && prompt->isVisible());
+                    QCOMPARE(discard->buttonRole(discard->defaultButton()), QMessageBox::RejectRole);
+                    if (outcome == "cancel") {
+                        QTest::keyClick(discard, Qt::Key_Return);
+                        return;
+                    }
+                    if (superseded) {
+                        QVERIFY(!window.inspectFile(c));
+                        QCOMPARE(QApplication::activeModalWidget(), discard);
+                    }
+                    for (auto* button : discard->buttons()) {
+                        if (discard->buttonRole(button) == QMessageBox::DestructiveRole) {
+                            button->click();
+                            return;
+                        }
+                    }
+                    QFAIL("换板未提供放弃操作");
+                }));
+            } else if (!pending) gate.release();
+            if (!pending) {
+                QTRY_COMPARE(destroyed.count(), 1);
+                QCOMPARE(completed.count(), superseded ? 0 : 1);
+                QCOMPARE(session.original()->filePath, replaced ? b : a);
+            }
+            QCOMPARE(QApplication::activeModalWidget(), prompt);
+            QVERIFY(prompt->button(QMessageBox::Yes)->isEnabled());
+            prompt->button(QMessageBox::Yes)->click();
+            clicked = prompt->clickedButton() == prompt->button(QMessageBox::Yes);
+        };
+        QVERIFY(pt::test::focusCanvas(canvas));
+        QVERIFY(pt::test::withDialog(window, "confirmBoardSave", [&] {
+            QTest::keyClick(canvas, Qt::Key_S, Qt::ControlModifier);
+        }, inspect));
+        QVERIFY(clicked);
+        if (pending) {
+            QVERIFY(completed.isEmpty() && !save->isEnabled());
+            gate.release();
+        }
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(completed.count(), superseded ? 0 : 1);
+        if (!superseded) QCOMPARE(completed.first().first().toBool(), replaced);
+        QCOMPARE(bytesOf(a), board);
+        QCOMPARE(bytesOf(b), checkpoint);
+        QCOMPARE(bytesOf(c), other);
+        QCOMPARE(bytesOf(saved), checkpoint);
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden).size(), 4);
+        QVERIFY(action(window, "file.open")->isEnabled());
+        if (replaced) {
+            QCOMPARE(session.original()->filePath, b);
+            QVERIFY(!session.dirty() && !session.canUndo() && !save->isEnabled());
+        } else {
+            QCOMPARE(session.document(), current);
+            QCOMPARE(session.revision(), revision);
+            QVERIFY(session.dirty() && session.canUndo());
+            if (!save->isEnabled()) {
+                QVERIFY(outcome == "cancel" || superseded);
+                QVERIFY(!QApplication::activeModalWidget());
+                QVERIFY(!canvas->hasFocus());
+                qWarning() << "放弃框返回后保存动作仍禁用，检查重新聚焦画布后的状态";
+            }
+            QVERIFY(pt::test::focusCanvas(canvas));
+            QVERIFY(save->isEnabled());
+            QVERIFY(pt::test::withDialog(window, "confirmBoardSave", [&] {
+                QTest::keyClick(canvas, Qt::Key_S, Qt::ControlModifier);
+            }, [&](QDialog* box) {
+                auto* fresh = qobject_cast<QMessageBox*>(box);
+                QVERIFY(fresh && fresh->text().contains(saved));
+                QCOMPARE(fresh->defaultButton(), fresh->button(QMessageBox::Cancel));
+                QTest::keyClick(fresh, Qt::Key_Return);
+            }));
+            QCOMPARE(bytesOf(saved), checkpoint);
+            QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden).size(), 4);
+            action(window, "edit.undo")->trigger();
+            QVERIFY(!session.dirty() && session.canRedo() && !save->isEnabled());
+        }
+        QVERIFY(window.close());
+    }
+
     void staleSaveCannotWriteReplacement_data() {
         QTest::addColumn<QString>("operation");
         for (const auto* name : {"synchronous", "asynchronous", "new-checkpoint"})

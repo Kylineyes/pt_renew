@@ -29,13 +29,18 @@ CHECKS = {
     'mainwindow-reentry': ['staleDiscardPreservesCheckpoint(successor)',
                            'staleSaveCannotWriteReplacement(asynchronous)',
                            'pendingReadRejectsArtworkDialog(repeat-replace)', 'pendingReadRejectsArtworkDialog(repeat-failed)',
-                           'pendingReadRejectsArtworkDialog(jump-replace)', 'pendingReadRejectsArtworkDialog(jump-failed)'],
+                           'pendingReadRejectsArtworkDialog(jump-replace)', 'pendingReadRejectsArtworkDialog(jump-failed)',
+                           'ownedSaveLosesAuthority(replace)', 'ownedSaveLosesAuthority(cancel)',
+                           'ownedSaveLosesAuthority(superseded)', 'ownedSaveLosesAuthority(failed)',
+                           'ownedSaveLosesAuthority(pending)'],
     'netlist': ['protectedLoopThroughConfirmation(cancel)', 'protectedLoopThroughConfirmation(layer)',
                 'protectedLoopThroughConfirmation(apply)'],
     'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
     'writing': ['reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()'],
     'shell': ['jumpKeyTargets()', 'restoreTrackKey()', 'currentTrackKey()', 'keySilkFields()', 'keySilkGuards()',
-              'repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()'],
+              'repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()', 'repeatLandSequence()',
+              'jumpPinMenuAndExactKey()', 'jumpNetworkSourceRoundTrip()', 'restoreDeletedTracksInBatches()',
+              'currentTrackAcrossBoards()'],
 }
 BINARIES = ('pt-renew.exe', 'pt-pcb-check.exe', 'generic/ptqa.dll')
 
