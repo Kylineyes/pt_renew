@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-**暂停复刻**于 `v0.165.0-alpha`。`fix/modal-reentry` [单次拒绝与保存恢复](docs/topics/engineering.md#modal-reentry) `fix-modal-reentry-v1`，双配置 30/30。
+**暂停复刻**于 `v0.165.0-alpha`。`chore/qa-storage` [历史验收与缓存](docs/topics/engineering.md#qa-storage) `qa-storage-v1`：167 批、27 版，原位压缩减 322 MiB。
 
 <a id="plan"></a>
 
@@ -12,7 +12,7 @@ win-pve 原工作区，Fable 5 主开发，验收 Pi `cyxbmw/gpt-6.2-sol` high�
 
 <a id="evidence"></a>
 
-保留 `.local-analysis/{storage,pve-migration,qa-local,qa-harness/a}` 及 `build/qa-harness/`。审计 `reentry1` 见专题；`native2/native1/a` 分别用 v4/v3/v2。
+留 `.local-analysis/{storage,pve-migration,qa-local,qa-harness/a}`、`build/qa-harness/`。`native2/native1/a` 用 v4/v3/v2。
 
 <a id="history"></a>
 
