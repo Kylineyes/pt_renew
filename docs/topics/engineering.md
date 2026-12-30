@@ -119,7 +119,7 @@ python -X utf8 -I -B tools/pve_recovery.py refill --build-cache
 
 ### 第三阶段：缩小第三方开发树
 
-`build/pve30/src` 是本机生成的独立浅层检出，**不是 PT Renew 的 `src/`**。只对 10 个与固定 Git 对象逐字节一致的目录（含 `src/renderer`、`docs`、`resources`、`config/patches`）使用非锥形稀疏检出，不删除 Git 对象。保留 CLI、主进程、共享代码、移动端、两份依赖锁、13 份本地源码差异和未跟踪的本地生成物。原 `check_source` 仍须通过，不能仅用 `git status` 推断可重建。
+`build/pve30/src` 是本机生成的独立浅层检出，**不是 PT Renew 的 `src/`**。`pve-offline-v3` 首次对 10 个与固定 Git 对象逐字节一致的目录（含 `src/renderer`、`docs`、`resources`、`config/patches`）使用非锥形稀疏检出；[现行精简范围](#qa-heavy)再排除 30 个目录，不删除 Git 对象。保留 CLI、静态策略依赖、两份依赖锁、13 份本地源码差异和未跟踪的本地生成物。原 `check_source` 仍须通过，不能仅用 `git status` 推断可重建。
 
 [依赖恢复工具](../../tools/pve_modules.py)按固定清单处理已有 Windows pnpm 布局。保留旧 CLI 比较器、esbuild、策略检查直接依赖、四个工作区包入口和八个入站链接所需的传递依赖。原始 `node_modules` 59279 个文件、10061 个目录、3851 个相对链接；精简目标为 8607 个文件、1322 个目录、239 个相对链接。恢复时保持原路径、大小、字节与相对链接文本；普通文件独立写入，不承诺复刻原硬链接、时间戳或 NTFS 权限。
 
@@ -130,7 +130,7 @@ python -X utf8 -I -B tools/pve_modules.py audit
 python -X utf8 -I -B tools/pve_workspace.py audit
 ```
 
-[开发树核对](../../tools/pve_workspace.py)只运行固定编译器做策略静态打包，比对 571 项输入及产物摘要，不执行产物。`pve_workspace.py drill` 从独立源码对象包检出，在临时树验证稀疏、精简编译及 13901 项原样恢复。`pve_modules.py drill` 独立验证全量文件及相对链接恢复，结束自动回收。两项演练不改原仓库。不代表已执行 Windows 现场、完整重编或取得 H2 资格。
+[开发树核对](../../tools/pve_workspace.py)只运行固定编译器做策略静态打包，比对 571 项输入及产物摘要，不执行产物。`pve_workspace.py drill` 从独立源码对象包检出，在临时树验证两级稀疏、精简编译及 13901 + 6842 项原样恢复。`pve_modules.py drill` 独立验证全量文件及相对链接恢复，结束自动回收。两项演练不改原仓库。不代表已执行 Windows 现场、完整重编或取得 H2 资格。
 
 仅在需要完整第三方开发环境，且已核实没有相关进程、原 Git 检出及精简依赖未发生其它改动时，才按需恢复。`refill` 要求能创建本地相对目录符号链接，预留 2 GiB 后另需 3 GiB，不覆盖已存在的差异，部分补回可重试。`sparse-checkout disable` 只用于此处的嵌套 Git 仓库；不要在项目根省略 `-C`。如还需旧编译工具，另按[第二阶段](#pve-retire)补回构建缓存。
 
@@ -213,6 +213,35 @@ NTFS 原位透明压缩从 468934656 降至 131170304 分配字节，减少 3377
 `audit` 只读；`drill` 在 `.local-analysis/storage/` 临时目录对四类各一份独立副本做压缩与解压往返。普通读取无需还原。仅确需变更压缩状态时，先停止相关构建和验收、核对引用及目录联接，确保留足 2 GiB 余量再预留清单逻辑大小；从最新 `audit` 核实完整状态，使用 `expand --state <状态摘要>` 解压或 `compress --state <状态摘要>` 压缩。仅对明确列出的普通文件调用系统 `compact.exe`；不递归、不改目录默认属性。进程检查不是独占锁，操作非事务；中断后重新核验再决定是否继续，不回放历史状态摘要。
 
 本轮验收沿用 Pi `cyxbmw/gpt-6.2-sol` high 会话 `01a2c53e-be33-7218-90c9-9998df8f8e78`。压缩前 `f3b0f6c7` 至 `f896bec6` 验 10 项及四类独立副本往返；压缩后 `1b049c6c` 至 `a7813fe5` 验 12 项、四类往返、驱动对应、早期结算、0.150 失败复现树、五份交付及两组回执链。主开发核对两段全部调用与返回；另验 QA 32 项（含上述 12 项）、存储 12 项、PVE 21 项，H2 147 项、PVE 5042 项保护材料仍与摘要一致。只做验证工具及存储治理，没有重编产品、发起现场请求或覆盖旧记录。
+
+<a id="qa-heavy"></a>
+
+### PVE 开发树和大板测试输入（`qa-storage-v2`）
+
+仅处理 `build/pve30` 与 `.local-analysis/priority-one`。先核对使用方、文件来源、活动进程和链接，再用固定源包隔离检出、按清单压缩独立副本并解压。两处合计减少 130274800 分配字节（124.24 MiB），未增永久归档。工程总量另计工具、Git 和验收会话变化。
+
+| 位置 | 原分配字节 | 现分配字节 | 实际减少 |
+| --- | ---: | ---: | ---: |
+| `build/pve30` | 2375781304 | 2265572808 | 105.10 MiB |
+| `.local-analysis/priority-one` | 1297394304 | 1277328000 | 19.14 MiB |
+
+[开发树](../../tools/pve_workspace.py)在非锥形 Git 稀疏规则中追加 30 个目录，主要是移动端静态资源、第三方桌面功能和测试夹具。仅省略与独立上游检出完全一致、无本地差异的 6842 个受控文件，分配 56677736 字节，扣除嵌套 Git 自身变化后净减 56661488 字节。核对原位规则为 `EXCLUDE + EXTRA`，跳过集合正好 20743 项。其他 17020 个普通文件（不含嵌套 Git 和顶层依赖）与 8 个相对链接不变。保留 11 份修改、2 份本地新增、5 个未跟踪生成物、原 Git 对象及固定原料。`audit` 接受原 10 目录、扩展 40 目录及完整检出，不接受任意混合；`drill` 在临时检出依次验证两级状态、571 项策略输入及静态产物，再分两步还原。需要完整源码时按[原恢复步骤](#pve-source-slim)在嵌套仓库禁用稀疏检出；不对本工程或嵌套仓库执行 reset、clean。完整构建仍需独立授权。
+
+[缓存工具](../../tools/qa_cache.py)的 `--development` 与上轮默认集合分开。只压缩精简依赖树内 273 个至少 32 KiB 的单链接普通文件、6 个指定第三方构建中间件和 9 个可再生输入。未处理两个多硬链接候选。288 项分配从 146202624 降至 72589312 字节，长度、内容、文件身份和修改时间不变，状态摘要由 `a9648ef9ba505367d6896f90a5f9f2510e10be78875cee91d1c1f94770044c68` 变为 `468a0492a32e09fb01dda77c05e586017c73f37b4ba09b013ba5c8026df816b8`。只有恢复精简依赖布局时才适用此固定集合；通常读取无需解压。需要解压时按[原位约束](#qa-storage)使用 `expand --development --state <刚核验的状态摘要>`。
+
+[合成输入工具](../../tools/qa_fixtures.py)提取 `v48/bench.py`、`v49/drive.py`、`v50/bench.py`、`v54/bench.py` 的大样本生成规则，不执行旧脚本。包括空行、5000 和 199999 条走线、1／500／20000 网、5000 和 199996 个焊盘及两段丝印，合计 27189032 逻辑字节。`drill` 无需旧输入，生成后回收；`create` 仅向全新的 `.local-analysis/storage/synthetic-boards/` 写出同一组文件，拒绝覆盖；`audit` 对照本机九份原输入。旧 v48–v54 测量脚本仍引用原始路径，因此保持原位，不能将新生成物用作旧现场证据。
+
+```powershell
+python -X utf8 -I -B tools/qa_fixtures.py drill
+python -X utf8 -I -B tools/qa_fixtures.py audit
+python -X utf8 -I -B tools/qa_cache.py audit --development
+python -X utf8 -I -B tools/qa_cache.py drill --development
+python -X utf8 -I -B tools/pve_workspace.py audit
+```
+
+**未清退的主要材料**：`read-*` 和 `live-*` 里 45 份大脚本有 37 种内容，虽在 `packages.zip` 中有对应字节，仍在原位保护集。`dist`、`select-p2`、四套 H2 和所有消费标记不动；5 批交付的 610 个展开文件及 10 份 Qt 源码附件仍属于[原始验收材料](#qa-storage)，不能把整套同版本程序视为可交换。没有修改任何验收脚本以接受原件缺失。
+
+同一 Pi `cyxbmw/gpt-6.2-sol` high 会话预验 `90a2bc33` 至 `15782021`、复验 `591dd10e` 至 `687503b6`。17 项专项单测、隔离恢复和静态核验均通过。主开发另核 QA 37 项（含专项）、存储 12 项、PVE 21 项，CLI 固定比对 1299/464，原位 5042 项保护文件和 H2 147 项匹配，早期 167 批与产品 110 份历史回执保持原判。未启动产品或现场。
 
 <a id="qa-harness"></a>
 

@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-**暂停复刻**于 `v0.165.0-alpha`。`chore/qa-storage` [历史验收与缓存](docs/topics/engineering.md#qa-storage) `qa-storage-v1`：167 批、27 版，原位压缩减 322 MiB。
+**暂停复刻**于 `v0.165.0-alpha`。`chore/qa-heavy` [两目录精简](docs/topics/engineering.md#qa-heavy) `qa-storage-v2`：减 124.24 MiB，嵌套 Git 稀疏 40 目录。
 
 <a id="plan"></a>
 

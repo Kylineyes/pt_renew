@@ -11,7 +11,53 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import qa_cache as cache
 import qa_drivers as drivers
+import qa_fixtures as fixtures
 import qa_parity as parity
+import pve_workspace as workspace
+
+
+class DevelopmentTests(unittest.TestCase):
+    def test_fixed_sample_geometry_and_line_endings(self):
+        self.assertEqual(fixtures.tracks(2, 1, 1), b'PCB FILE 4\r\n\nFT\r\n0 0 50 0 12 1 1\r\n'
+                         b'FT\r\n0 100 50 100 12 6 1\r\nENDPCB\r\n')
+        self.assertEqual(fixtures.nets(2, 2), b'(\nN00000\nU1-1\nU1-2\n)\n(\nN00001\nU1-3\nU1-4\n)\n')
+        self.assertEqual(fixtures.pads(2).count(b'CP\n'), 2)
+        self.assertEqual(fixtures.pads(1, labels=True).count(b'FS\n'), 2)
+
+    def test_rebuild_without_originals_and_no_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                fixtures, 'WORK', Path(tmp).resolve() / '.local-analysis/storage'):
+            dest = fixtures.WORK / 'synthetic-boards'
+            rows = fixtures.materialize(dest)
+            self.assertEqual((len(rows), sum(v[0] for v in rows.values())), (9, 27189032))
+            with self.assertRaises(ValueError):
+                fixtures.materialize(dest)
+            with self.assertRaises(ValueError):
+                fixtures.materialize(dest / 'other')
+            with patch.object(fixtures, 'ORIGINAL', dest):
+                self.assertEqual(fixtures.original(), rows)
+                (dest / 'v49/n1.NET').write_bytes(b'changed')
+                with self.assertRaises(ValueError):
+                    fixtures.original()
+
+    def test_bad_generation_not_published(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(fixtures, 'WORK', Path(tmp).resolve()):
+            with patch.object(fixtures, 'samples', return_value=[('simple.pcb', b'bad')]), self.assertRaises(ValueError):
+                fixtures.materialize(fixtures.WORK / 'synthetic-boards')
+            self.assertFalse(list(fixtures.WORK.iterdir()))
+
+    def test_sparse_rules_preserve_overlay_and_locks(self):
+        rules = workspace.patterns(workspace.EXCLUDE + workspace.EXTRA)
+        self.assertEqual(len(set(rules)), 41)
+        self.assertEqual(rules[:11], workspace.patterns(workspace.EXCLUDE))
+        for name in ('src/cli', 'src/main/orcad', 'src/main/computer', 'src/main/runtime/rpc',
+                     'src/packages/process-host', 'mobile/pnpm-lock.yaml', 'pnpm-lock.yaml', 'node_modules'):
+            self.assertFalse(any(name.startswith(line[2:]) for line in rules[1:]))
+
+    def test_unexpected_dependency_tree_rejected(self):
+        with patch.object(cache, 'protected', return_value=set()), patch.object(workspace.modules, 'inventory',
+                          return_value=[{}, [], {}]), self.assertRaises(ValueError):
+            cache.development(None)
 
 
 class CacheTests(unittest.TestCase):

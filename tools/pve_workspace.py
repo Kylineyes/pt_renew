@@ -21,6 +21,13 @@ from guest_runtime import TREE, checkout, simple_env
 EXCLUDE = ('src/renderer', 'docs', '.github', 'resources', 'config/patches', 'tests', 'examples',
            'cloud', 'src/preload', 'src/wsl-guest')
 EXCLUDED_PIN = 'a95f9f553b8671236bd0f8e203963a90282bfcd736602d2f5b25aeef02a51e68'
+EXTRA = ('mobile/assets', 'mobile/patches', 'mobile/rpc-foundation',
+         *('src/main/' + name for name in (
+             'acp agent-hooks ai-vault browser claude codex connector-cloud daemon git github ipc managed-server '
+             'mcp-servers pi plugins rate-limits skills ssh window workspaces wsl runtime/__fixtures__ '
+             'runtime/browser runtime/session-tabs runtime/terminal').split()),
+         'src/shared/bot-mascots', 'src/shared/git')
+EXTRA_PIN = '42ec1dbd3b29166278bf84053920866c33d51bae69f1a4fb7a4975448a6624f5'
 DIST = 'src/packages/process-host/dist'
 DIST_PIN = '51d8be26a420697d1e0bff996cee97a66afe9c9989f74f3a654c9a968e0c9359'
 BUILDER = 'node_modules/.pnpm/@esbuild+win32-x64@0.28.2/node_modules/@esbuild/win32-x64/esbuild.exe'
@@ -53,6 +60,10 @@ def pinned_files(repo, folders, pin):
     return result
 
 
+def patterns(folders):
+    return ['/*', *('!/' + name + '/' for name in folders)]
+
+
 def check_git(repo, env, sparse):
     check_root(repo / '.git')
     require(Path(git(repo, env, 'rev-parse', '--show-toplevel')) == repo and
@@ -62,11 +73,21 @@ def check_git(repo, env, sparse):
     skipped = {line[2:] for line in git(repo, env, '-c', 'core.quotePath=false', 'ls-files', '-t', '-z').split('\0')
                if line.startswith('S ')}
     expected = set(git(repo, env, 'ls-files', '-z', '--', *EXCLUDE).strip('\0').split('\0'))
-    require(len(expected) == 13901 and skipped == (expected if sparse else set()), '稀疏范围与预期不符')
+    extra = set(git(repo, env, 'ls-files', '-z', '--', *EXTRA).strip('\0').split('\0'))
+    require(len(expected) == 13901 and len(extra) == 6842 and not expected & extra, '固定目录范围变化')
     if sparse:
-        require(not any(os.path.lexists(repo / name) for name in EXCLUDE), '排除目录有额外内容')
+        config = repo / '.git/info/sparse-checkout'
+        check_root(config.parent)
+        plain(config)
+        folders = EXCLUDE + EXTRA if skipped == expected | extra else EXCLUDE
+        require(skipped == (expected | extra if folders != EXCLUDE else expected)
+                and config.read_text(encoding='utf8').splitlines() == patterns(folders), '稀疏范围与预期不符')
+        require(not any(os.path.lexists(repo / name) for name in folders), '排除目录有额外内容')
     else:
-        require(pinned_files(repo, EXCLUDE, EXCLUDED_PIN).keys() == expected, '候选未全部由 Git 跟踪')
+        require(not skipped and pinned_files(repo, EXCLUDE, EXCLUDED_PIN).keys() == expected,
+                '候选未全部由 Git 跟踪')
+    if not skipped & extra:
+        require(pinned_files(repo, EXTRA, EXTRA_PIN).keys() == extra, '扩展目录有改动或额外文件')
     check_source(repo, env)
     verify_overlay(overlay_files(repo, env))
 
@@ -100,8 +121,11 @@ def trial(root, env):
     repo = checkout(BASE, root, env)
     check_source(repo, env, apply=True)
     check_git(repo, env, False)
-    git(repo, env, 'sparse-checkout', 'set', '--no-cone', '/*', *('!/' + d + '/' for d in EXCLUDE))
+    git(repo, env, 'sparse-checkout', 'set', '--no-cone', *patterns(EXCLUDE))
     check_git(repo, env, True)
+    git(repo, env, 'sparse-checkout', 'set', '--no-cone', *patterns(EXCLUDE + EXTRA))
+    check_git(repo, env, True)
+    require(not any(os.path.lexists(repo / name) for name in EXTRA), '未应用扩展稀疏范围')
     with ExitStack() as stack:
         index, retained, packed = modules.verify_kit(stack, modules.KIT)
         current = modules.inventory(modules.MODULES)
@@ -112,9 +136,12 @@ def trial(root, env):
     shutil.copytree(modules.REPO / DIST, repo / DIST)
     pinned_files(repo, (DIST,), DIST_PIN)
     policy(repo, root)
+    git(repo, env, 'sparse-checkout', 'set', '--no-cone', *patterns(EXCLUDE))
+    check_git(repo, env, True)
+    pinned_files(repo, EXTRA, EXTRA_PIN)
     git(repo, env, 'sparse-checkout', 'disable')
     check_git(repo, env, False)
-    print('独立检出、稀疏及恢复核对通过：13901 个 Git 文件、13 个项目覆盖项')
+    print('独立检出、两级稀疏及恢复核对通过：13901 + 6842 个 Git 文件、13 个项目覆盖项')
 
 
 def main():

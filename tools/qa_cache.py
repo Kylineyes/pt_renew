@@ -94,11 +94,49 @@ def inventory(allocation):
     return rows, groups
 
 
+def development(allocation):
+    import pve_modules as modules
+    import qa_fixtures as fixtures
+
+    blocked = protected()
+    rows, groups = {}, {}
+
+    def add(path, group):
+        check_root(path.parent)
+        require(path not in blocked, f'与保护集相交：{path}')
+        key = path.relative_to(ROOT).as_posix()
+        groups[key] = group
+        rows[key] = inspect(path, allocation)
+
+    tree = modules.inventory(modules.MODULES)
+    require(fingerprint(tree) == '090298c0a016b5461ef8155e9d3b93eac94b1a098deeb8e329cdc65caa803768',
+            '必须是已验收的精简依赖树')
+    for name, (size, _) in tree[0].items():
+        path = modules.MODULES / name
+        if size >= 32768 and path.lstat().st_nlink == 1:
+            add(path, '第三方依赖')
+    require(fingerprint({k: v[:2] for k, v in rows.items()}) ==
+            '2777070e846a534c0a7e6099c3fa061420d37c5ab5fa22f3ec340caf6597ac27', '依赖候选变化')
+    build = modules.REPO / '.build/windows-security/x64/gyp/build/Release'
+    check_root(build)
+    for path in walk(build):
+        if path.suffix in ('.obj', '.iobj', '.pdb') and plain(path) > 65536:
+            add(path, '第三方中间件')
+    require(fingerprint({k: v[:2] for k, v in rows.items() if groups[k] == '第三方中间件'}) ==
+            'd9f6640b14d3e588af54fe268feececd36749dd89b50fd62ab4f2cb5fba44c95', '中间件候选变化')
+    for name, expected in fixtures.original().items():
+        path = fixtures.ORIGINAL / name
+        add(path, '合成样板')
+        require(rows[path.relative_to(ROOT).as_posix()][:2] == expected, '合成样板已变化')
+    return rows, groups
+
+
 def idle():
-    require(not subprocess.check_output(['git', '-C', ROOT, 'ls-files', '--', 'build']), '存在受控构建文件')
+    require(not subprocess.check_output(['git', '-C', ROOT, 'ls-files', '--', 'build', '.local-analysis/priority-one']),
+            '存在受控构建或本地测试文件')
     script = r'''$ErrorActionPreference='Stop'; $busy=Get-CimInstance Win32_Process | Where-Object {
-        $_.ProcessId -notin @($PID,OWNER) -and ($_.Name -match '^(pt-.*|ninja|cl|link|cmake|msbuild|ctest|moc|compact|lib)\.exe$' -or
-        $_.ExecutablePath -like '*\pt_renew\build\*' -or $_.CommandLine -match 'build[/\\](release|parity-alpha|acceptance-|priority-one|ex030-|router150)|qa_cache\.py')
+        $_.ProcessId -notin @($PID,OWNER) -and ($_.Name -match '^(pt-.*|ninja|cl|link|cmake|msbuild|ctest|moc|compact|lib|esbuild|orcad|pnpm|bun)\.exe$' -or
+        $_.ExecutablePath -like '*\pt_renew\build\*' -or $_.CommandLine -match 'build[/\\](release|parity-alpha|acceptance-|priority-one|ex030-|router150|pve30)|\.local-analysis[/\\]priority-one|qa_(cache|fixtures)\.py|pve_\w+\.py|ex030_provider[/\\]')
     }; if ($busy) { $busy | Select-Object Name,ProcessId; exit 1 }'''
     subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', script.replace('OWNER', str(os.getpid()))],
                    timeout=60, check=True)
@@ -130,7 +168,7 @@ def drill(rows, groups, allocation):
             print(kind, '独立副本压缩和解压通过')
 
 
-def apply(rows, state, compress, allocation):
+def apply(rows, state, compress, allocation, scan=inventory):
     require(state == fingerprint(rows), '预览状态已变化，拒绝操作')
     pending = sorted(k for k, v in rows.items() if v[4] != compress)
     if not pending:
@@ -144,7 +182,7 @@ def apply(rows, state, compress, allocation):
         compact([ROOT / k for k in batch], compress)
         for key in batch:
             verify_change(rows[key], inspect(ROOT / key, allocation), compress)
-    after, groups = inventory(allocation)
+    after, groups = scan(allocation)
     for key in rows:
         verify_change(rows[key], after[key], compress)
     print('操作文件', len(pending), '分配字节净减', sum(rows[k][-1] - after[k][-1] for k in rows))
@@ -161,19 +199,21 @@ def report(rows, groups):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('audit', 'drill', 'compress', 'expand'))
+    parser.add_argument('--development', action='store_true', help='只处理固定第三方开发缓存及可再生的大板输入')
     parser.add_argument('--state', help='原位操作必须提供刚核验的完整状态摘要')
     args = parser.parse_args()
     require(os.name == 'nt', '只支持项目 Windows 环境')
     require(bool(args.state) == (args.action in ('compress', 'expand')), '仅原位操作需要 --state')
     allocation = windows_allocator()
-    rows, groups = inventory(allocation)
+    scan = development if args.development else inventory
+    rows, groups = scan(allocation)
     report(rows, groups)
     if args.action != 'audit':
         require(shutil.disk_usage(ROOT).free > 2**31 + sum(v[0] for v in rows.values()), '独立操作空间不足')
         if args.action == 'drill':
             drill(rows, groups, allocation)
         else:
-            apply(rows, args.state, args.action == 'compress', allocation)
+            apply(rows, args.state, args.action == 'compress', allocation, scan)
 
 
 if __name__ == '__main__':
