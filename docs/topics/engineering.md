@@ -50,6 +50,42 @@
 
 [输入和前景来源判据](../verification/control/control-diagnostics-tools.md#source-evidence)：等待续期、按键保持和当前前景是不同事实。不能从 `user` 状态推定操作者，亦不能用相同的前后采样排除期间切换。诊断不是操作许可。
 
+<a id="pve-offline"></a>
+
+## 不启动 PVE 现场的验证
+
+**日常回归不需要 `build/pve30`。** [主窗编辑测试](../../tests/EditingTests.cpp)的 `identicalBoardRequestsAfterMove` 把[异步换板与嵌套读取](../verification/product/parallel-save-hardening-live.md#ex030-h2-late)移入普通 `pt-editing-tests`。使用独立合成的三个同内容文件，实际鼠标选中第二条自由线，M → T、X=20、Tab、Y=15、确认。核对三条线的身份、几何、层、线宽和附加字段，随后异步请求 B 和附带的 NET：
+
+| 放弃框内的操作 | 必须观察到的结果 |
+| --- | --- |
+| 明确放弃 | 换到 B，板和网表分别成功一次，清空旧历史 |
+| 默认回车 | 取消，板读取报告一次未替换，不启动 NET，A 的已修改工作副本仍可撤销 |
+| 在框内同步读取 C，再在原框点放弃 | C 被拒，B 的请求已失效，板和网表均不发完成通知；A 的原始对象、编辑后对象和修订不变 |
+
+每例还核对确认框关闭后同一读取观察者的完成、销毁，所有任务排空及输入原字节。开发自测 `dev1.log`、`dev2.log` 记录直接轮询时模态框内观察者提前销毁，改用外层 `QEventLoop` 交付完成事件，保留严格次序断言。只验证本进程 Qt 事件与业务结果，不能取代 [EX-030](../exploration-backlog.md#ex-030) 的真实外部送达、窗口前景和退出见证。
+
+在项目根运行，构建目录须与冻结版本分开。以下 Python 测试只用合成数据，不依赖本机历史材料；Qt 需要已构建相应目标并配置 Qt 运行环境。
+
+```powershell
+python -X utf8 -I -B -m unittest discover -s tests -p test_pve_offline.py
+$env:QT_QPA_PLATFORM='offscreen'
+ctest --test-dir build/pve-migration -R '^pt-(editing|mainwindow-reentry)-tests$' --no-tests=error --output-on-failure
+```
+
+**历史复核与日常测试分开。** 下面的工具仅对已知批次生效，不从网络下载、不写旧目录、不启动历史程序、不签发现场许可。小包及临时副本位于忽略目录 `.local-analysis/pve-migration/`，不进 Git、不发布。下列子命令均用 `python -X utf8 -I -B` 调用。
+
+| 工具及子命令 | 输入和边界 |
+| --- | --- |
+| [pve_source_check.py](../../tools/pve_source_check.py) | Windows、Python 3.12+、Git 以及 `acceptance-wave/ex030-orca/runtime-kit/payload` 原输入。只导入临时 Git 对象，核验源码树、两份锁文件和 13 份项目覆盖项，不检出上游、不依赖原 `src`，不代表依赖能重装或可完整重编。 |
+| [pve_cli_check.py](../../tools/pve_cli_check.py) `prepare` / `check` | `prepare` 仅首次读取原两份 CLI 文本与五个固定解析依赖文件，生成 `cli-inputs.zip`。`check` 仅需该小包、仓库中的原静态比较器和支持权限限制的本机 Node（实测 26.15.0）。只调整比较器临时副本的模块根，重验 1299 处、464 种标识符；不加载待验 CLI，不修改 H2 原入口。初次依赖入口回退产生 DEP0128，按 `esrecurse` 声明的真实文件名还原后无警告。 |
+| [pve_offline.py](../../tools/pve_offline.py) `audit` / `drill` | `audit` 从只读原目录核对固定清单、实有路径和每份内容。`drill` 按 SHA-256 临时去重制包，再逐批还原到新目录，逐文件读回，结束自动回收。排除 H2、现场槽、`dist`、编译中间件及清单外的外部宿主，不是整机备份。 |
+| `pve_offline.py pack` / `verify` | 仅在确需保留时执行 `pack`，独占生成 `packages.zip`。`verify` 不读原树，按仓库固定摘要核对归档索引、清单与内容。无删除命令。 |
+| `pve_offline.py restore --batch live-chain` | 只在新目录 `original-live-chain` 展开迁移时实有文件。加 `--complete` 按清单从其他批同摘要内容补齐到 `view-live-chain`，不能视为该批原始现场。两者均拒绝覆盖，先在同卷临时目录复核再交付。 |
+
+32 批 `read-*`、`live-*` 和 `select-p2` 的原有文件共 5063 份，其中 16 批是完整包；按清单构造的视图共 9842 份文件，含原清单在内只有 549 种内容。仅说明可以离线复核这些字节，不证明外置读取端、运行账户、宿主和计时条件可迁移。其他旧工具仍会使用原路径。移除任何原材料之前，须逐一解除路径依赖，另做留存决策与恢复核验。[H2 冻结资格](../verification/product/parallel-save-hardening-live.md#h2-renew-readiness)不得由本工具替代。
+
+本地验收 `.local-analysis/pve-migration/`：Pi `cyxbmw/gpt-6.2-sol` high（`01a2c53e-be33-7218-90c9-9998df8f8e78`）首轮 `check-a` 两套 Qt 离屏测试 201 + 63 项通过，无跳过。首轮发现单批还原中断可能留下半包，改为暂存校验后发布。二轮确认临时目录允许使用项目专用根后续验，11 项合成测试、源码复算、小包静态核验和 32 批还原均通过，临时包 240404709 字节已回收。没有重跑现场、覆写原目录或验证断电恢复。记录见 `pi/`，原 Qt 日志见 `check-a/`。
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。

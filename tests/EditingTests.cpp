@@ -14,6 +14,7 @@
 #include <QDialog>
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QEventLoop>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
@@ -3210,6 +3211,153 @@ private slots:
         QVERIFY(loaded.front().front().toBool());
         QCOMPARE(window.editSession().original()->filePath, other);
         QVERIFY(action(window, "file.open")->isEnabled());
+    }
+
+    void identicalBoardRequestsAfterMove_data() {
+        QTest::addColumn<QString>("decision");
+        QTest::newRow("放弃并换板") << QStringLiteral("replace");
+        QTest::newRow("默认取消") << QStringLiteral("cancel");
+        QTest::newRow("框内第三次读取使放弃失效") << QStringLiteral("stale");
+    }
+
+    void identicalBoardRequestsAfterMove() {
+        QFETCH(QString, decision);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto a=dir.filePath("A.PCB"), b=dir.filePath("B.PCB"), c=dir.filePath("C.PCB");
+        const auto net=dir.filePath("B.NET");
+        // 三个输入内容相同，不能靠文件摘要识别当前请求或工作副本。
+        for (const auto& path : {a,b,c}) QVERIFY(writeInput(path,boardBytes()));
+        QVERIFY(writeInput(net,netBytes()));
+        pt::MainWindow window;
+        window.show(); window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QVERIFY(window.inspectFile(a));
+        const auto& session=window.editSession();
+        const auto original=session.original();
+        const auto initial=session.revision();
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        auto* browser=window.findChild<pt::NetlistBrowser*>();
+        QVERIFY(canvas && browser && !canvas->selection());
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->boardToScreen({750,100}).toPoint());
+        const pt::PrimitiveId target{pt::PrimitiveKind::Track,1};
+        QVERIFY(canvas->selection()==target);
+        QSignalSpy moved(action(window,"move.track"),&QAction::triggered);
+        QTest::keyClick(canvas,Qt::Key_M);
+        auto* menu=window.findChild<QMenu*>("menu.M");
+        QVERIFY(menu);
+        QTRY_COMPARE(QApplication::activePopupWidget(),menu);
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto close=qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            QCOMPARE(dialog->objectName(),QStringLiteral("moveTrackDialog"));
+            auto* x=dialog->findChild<QLineEdit*>("moveDeltaX");
+            auto* y=dialog->findChild<QLineEdit*>("moveDeltaY");
+            auto* buttons=dialog->findChild<QDialogButtonBox*>();
+            QVERIFY(x && y && buttons && buttons->button(QDialogButtonBox::Ok));
+            QTRY_COMPARE(QApplication::focusWidget(),x);
+            x->selectAll(); QTest::keyClicks(x,"20");
+            QTest::keyClick(x,Qt::Key_Tab);
+            QCOMPARE(QApplication::focusWidget(),y);
+            y->selectAll(); QTest::keyClicks(y,"15");
+            buttons->button(QDialogButtonBox::Ok)->click();
+            QCOMPARE(dialog->result(),QDialog::Accepted);
+        });
+        QTest::keyClick(menu,Qt::Key_T);
+        QCOMPARE(moved.size(),1);
+        const auto edited=session.document();
+        QCOMPARE(session.revision(),initial+1);
+        QVERIFY(!canvas->selection() && session.dirty() && session.canUndo() && !session.canRedo());
+        QCOMPARE(edited->tracks.size(),3);
+        for (int i=0;i<3;++i) {
+            const auto& before=original->tracks.at(i);
+            const auto& after=edited->tracks.at(i);
+            const auto delta=i==1 ? QPointF(20,15) : QPointF();
+            QCOMPARE(after.start,before.start+delta);
+            QCOMPARE(after.end,before.end+delta);
+            QCOMPARE(after.identity,before.identity);
+            QCOMPARE(after.extra,before.extra);
+            QCOMPARE(after.layer,before.layer);
+            QCOMPARE(after.width,before.width);
+        }
+        QSignalSpy boards(&window,&pt::MainWindow::boardLoadFinished);
+        QSignalSpy networks(browser,&pt::NetlistBrowser::netlistLoaded);
+        QStringList events;
+        QTimer timer;
+        connect(&timer,&QTimer::timeout,&window,[&] {
+            auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            auto close=qScopeGuard([&] { if (box->isVisible()) box->reject(); });
+            QVERIFY2(events.isEmpty(),qPrintable(events.join(',')));
+            events << "discard";
+            QCOMPARE(box->objectName(),QStringLiteral("discardChangesDialog"));
+            QCOMPARE(box->parentWidget(),&window);
+            QVERIFY(box->defaultButton() && box->buttonRole(box->defaultButton())==QMessageBox::RejectRole);
+            connect(box,&QObject::destroyed,&timer,[&] { events << "closed"; });
+            if (decision=="stale") {
+                QVERIFY(!window.inspectFile(c));
+                QCOMPARE(QApplication::activeModalWidget(),box);
+                QCOMPARE(window.findChildren<QMessageBox*>().size(),1);
+            }
+            QCOMPARE(session.original(),original);
+            QCOMPARE(session.document(),edited);
+            if (decision=="cancel") QTest::keyClick(box,Qt::Key_Return);
+            else {
+                QAbstractButton* discard=nullptr;
+                for (auto* button : box->buttons())
+                    if (box->buttonRole(button)==QMessageBox::DestructiveRole) discard=button;
+                QVERIFY(discard && box->buttonRole(discard)==QMessageBox::DestructiveRole);
+                discard->click();
+                QCOMPARE(box->clickedButton(),discard);
+            }
+        });
+        window.requestOpenFileWithNetlist(b,net);
+        auto* watcher=window.findChild<QFutureWatcherBase*>(QString(),Qt::FindDirectChildrenOnly);
+        QVERIFY(watcher);
+        connect(watcher,&QFutureWatcherBase::finished,&timer,[&] { events << "finished"; });
+        connect(watcher,&QObject::destroyed,&timer,[&] { events << "destroyed"; });
+        // 实际主窗在外层事件循环中接收完成信号。仅用 processEvents 轮询时，
+        // 零层投递的 deleteLater 可能在首个模态循环中直接销毁信号发送者。
+        QEventLoop loop;
+        connect(watcher,&QObject::destroyed,&loop,&QEventLoop::quit);
+        QTimer::singleShot(5000,&loop,[&] {
+            if (auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())) dialog->reject();
+            loop.exit(1);
+        });
+        timer.start(5);
+        QCOMPARE(loop.exec(),0);
+        timer.stop();
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(events.join(','),QStringLiteral("discard,closed,finished,destroyed"));
+        QCOMPARE(canvas->document(),session.document().get());
+        QVERIFY(action(window,"file.open")->isEnabled());
+        if (decision=="replace") {
+            QCOMPARE(boards.size(),1); QVERIFY(boards.first().first().toBool());
+            QCOMPARE(networks.size(),1); QVERIFY(networks.first().first().toBool());
+            QVERIFY(browser->netlist()); QCOMPARE(browser->netlist()->filePath,net);
+            QVERIFY(session.original()!=original);
+            QCOMPARE(session.original()->filePath,b);
+            QCOMPARE(session.document()->tracks.at(1).start,QPointF(600,100));
+            QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        } else {
+            QCOMPARE(boards.size(),decision=="stale" ? 0 : 1);
+            if (!boards.isEmpty()) QVERIFY(!boards.first().first().toBool());
+            QVERIFY(networks.isEmpty() && !browser->netlist());
+            QCOMPARE(session.original(),original); QCOMPARE(session.original()->filePath,a);
+            QCOMPARE(session.document(),edited); QCOMPARE(session.revision(),initial+1);
+            QVERIFY(session.dirty() && session.canUndo() && !session.canRedo());
+            answerDiscard(false);
+            QVERIFY(!window.close());
+            QCOMPARE(session.document(),edited);
+            action(window,"edit.undo")->trigger();
+            QVERIFY(!session.dirty() && !session.canUndo() && session.canRedo());
+        }
+        QVERIFY(window.close());
+        for (const auto& path : {a,b,c,net}) {
+            QFile file(path); QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(),path==net ? netBytes() : boardBytes());
+        }
     }
 
     void invalidationInsideDiscardDialogCannotReplaceWork_data() {
