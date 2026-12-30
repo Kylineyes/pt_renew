@@ -230,6 +230,32 @@ python -X utf8 -I -B tools/qa_local.py audit local1 --receipt "运行输出的�
 
 另用 Git 索引独立检出上述 214 项，保留当前 Windows `core.autocrlf=true` 及项目属性，全部与回执一致。仅带本批材料、空 `PATH` 且无 `.git` 和 `build` 复核：第一次完全移除用户目录变量时，公共回放模块初始化 `Path.home()` 失败；指定空的临时 `USERPROFILE` 后仅用 Python 复核通过，未读取真实用户设置。7 项入口测试含这一条件下的源码加载检查。空环境结论限只读审计，不代表无 SDK 可以编译。
 
+<a id="qa-native-flows"></a>
+
+## 菜单、模态与换板的 Qt 原生回归
+
+在原有 30 项 CTest 内增加 9 个必测数据行，不增产品菜单或发布依赖。[共用测试助手](../../tests/NativeFlow.h)用本进程真实菜单、模态对象的父级链和事件循环等待，不启动外部输入工具。板图、网表及另存副本均在 `QTemporaryDir` 内新建，旧场景仅提供合成数据与摘要，测试不读历史目录。
+
+- [NetlistTests](../../tests/NetlistTests.cpp) `protectedLoopThroughConfirmation` 三行：通过 N → R 在交错的两个回路中保护第 18、42 行，查看保留路径并返回候选。核对默认取消、确认中隐藏已布层作废、221 mil 拒绝后改为 220 mil 重算并提交。只删除第 20、22 行，撤销、重做和重开逐字节核对；板图前后与网表摘要取自 `router154/gui-a`。
+- [ShellTests](../../tests/ShellTests.cpp) `repeatMixedArtworkFromMenu`：R → R 依次重复圆弧、填充和镜像文字，覆盖取消、隐藏层、零偏移、第 100 份越界整批拒绝、保存点、重做后继续按末份偏移及重开清模板。`jumpStringMenuAndExactKey`：J → S 键盘和菜单鼠标路径与 KEY 完整匹配对照，含元件备注、关键字正文、重名、隐藏图层，居中不改变缩放、选择及历史。基线为 `repeat155/gui-c` 和 `jump159/gui-a`。
+- [MainWindowReentryTests](../../tests/MainWindowReentryTests.cpp) `pendingReadRejectsArtworkDialog` 四行：在重复或文字跳转框准备提交时，以线程池闸门隔开请求和结果。读取与保存点相同字节的另一文件或不存在的文件。旧框不得接受、在途不得另存，只有一次读取完成；成功时清空模板与历史，失败时保留文档、中心和撤销／重做保存点。该测试经 `requestOpenFile` 发起读取，不证明桌面按键送达。
+
+### 已知边界与诊断
+
+`.local-analysis/qa-local/native-dev/`：首轮专项 `protectedLoopThroughConfirmation` 等待 90 秒超时，只留下编译日志。测试助手改为沿 `QObject` 父级链检查跨窗口归属，避免 `QWidget::isAncestorOf` 漏认顶层对话框。B 轮原失败日志及两份程序 `failed-b.zip` 保留。记录编辑后的 `sourceBytes` 仍描述冻结原件，修正测试分别核对来源字节、当前几何与另存字节，不改写入逻辑。
+
+另有[探索 EX-030](../exploration-backlog.md#ex-030) 未解决：Qt 6.12.0 离屏下，读取使旧框失效，关闭期间 `focusChanged` 又同步触发 `editingContextRefreshed`。`signal-b.txt` 和 `signals-c.txt` 记录同一框两次 `rejected` 和 `finished(0)`；四行均只有一次 `boardLoadFinished`，没有接受或误写。测试要求每次结束均为拒绝、最多两次，重复时明确告警；**单次拒绝尚未达成**。修复时应将拒绝次数收紧至一次并复验两类框，不能据此结案外部现场。
+
+### 独立回归批次 native1（`qa-harness-v3`）
+
+仍使用 `scripts/Test-LocalQA.ps1`，换用新批次名。`qa_local.py` 按套件逐行要求九项各通过一次，不能用其它用例凑总数。原批次 `a` 的审计绑定 `qa-harness-v2` 源码及脚本；不能拿新源码覆盖原证据或代替其复核。当前批次只读命令：
+
+```powershell
+python -X utf8 -I -B tools/qa_local.py audit native1 --receipt d2ff25a42f725b5bd3ad6d6f0858277aa8f0813bc959e0eaf1afe1e289327c55
+```
+
+Pi `cyxbmw/gpt-6.2-sol` high 同一会话（消息 `7b7b6bd5` 至 `d0acaf71`）实跑入口测试 8/8、208 项独立构建输入、Alpha CTest 30/30，QtTest 1971 条及 Python 71 项通过。新增用例见 `.local-analysis/qa-local/native1/` 的 `netlist`、`shell`、`mainwindow-reentry` 三份 `*-test-results.txt`。原移动和 KEY 两场景另验 27 张图，逐个核对实际图片返回，14 份板图与批次 `a` 一致；这些图不是新增九行的截图。未改产品版本或验收原件。独立批次 82 份材料分配 4689712 字节；开发阶段专用调试树确认可清理的 258 个文件分配 183878184 字节，非历史瘦身收益。
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。

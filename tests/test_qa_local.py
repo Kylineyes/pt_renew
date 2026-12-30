@@ -65,6 +65,20 @@ class LocalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 qa.qt_result('editing', invalid)
 
+    def test_native_flows_are_required_even_if_total_stays_green(self):
+        for suite, cases in {
+            'mainwindow-reentry': ['pendingReadRejectsArtworkDialog(' + row + ')' for row in
+                                   ('repeat-replace', 'repeat-failed', 'jump-replace', 'jump-failed')],
+            'netlist': ['protectedLoopThroughConfirmation(' + row + ')' for row in ('cancel', 'layer', 'apply')],
+            'shell': ['repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()'],
+        }.items():
+            rows = [f'PASS   : Suite::{case}' for case in qa.CHECKS[suite]]
+            raw = '\n'.join([*rows, f'Totals: {len(rows)} passed, 0 failed, 0 skipped, 0 blacklisted, 1ms']).encode()
+            self.assertEqual(qa.qt_result(suite, raw), len(rows))
+            for case in cases:
+                with self.subTest(case=case), self.assertRaisesRegex(ValueError, '关键用例'):
+                    qa.qt_result(suite, raw.replace(case.encode(), b'unrelated()'))
+
     def test_failure_keeps_exact_program(self):
         exe = self.root / 'pt-editing-tests.exe'
         exe.write_bytes(b'test fixture only')

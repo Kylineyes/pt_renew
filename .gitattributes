@@ -75,3 +75,4 @@ tools/build_archive.py text eol=lf
 tools/history_audit.py text eol=lf
 tools/pve_offline.py text eol=lf
 src/ui/MainWindowJump.cpp text eol=lf
+tests/NativeFlow.h text eol=lf

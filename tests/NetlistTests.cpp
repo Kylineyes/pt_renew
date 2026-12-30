@@ -1,3 +1,4 @@
+#include "NativeFlow.h"
 #include "io/LegacyNetlistReader.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
@@ -510,6 +511,181 @@ private slots:
             QCOMPARE(main->document()->sourceBytes,bytes);
         }
     }
+    void protectedLoopThroughConfirmation_data() {
+        QTest::addColumn<QString>("decision");
+        for (const char* name : {"cancel", "layer", "apply"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+    void protectedLoopThroughConfirmation() {
+        if (!pt::trackPlacementUserEntryAvailable()) return;
+        QFETCH(QString, decision);
+        const auto resistor = [](int id, int x, int y) {
+            return QStringLiteral("COMP\nR%1\nAXIAL300\nR\n%2 %3 10 0 1 7\n%2 %3 10 0 1 7\n%2 %3 2 2 2\n"
+                                  "CP\n%2 %3 80 80 1 30 0 13\n1\nCP\n%4 %3 80 80 1 30 0 13\n2\nENDCOMP\n")
+                .arg(id).arg(x).arg(y).arg(x + 300).toLatin1();
+        };
+        // 两个独立环的记录交错，丝印正文也为 FT，不能按关键字猜测删除范围。
+        const QByteArray head = "PCB FILE 4\nFT\n-100 -100 2900 -100 8 11\nFT\n2900 -100 2900 1900 8 11\n"
+            "FT\n2900 1900 -100 1900 8 11\nFT\n-100 1900 -100 -100 8 11\n"
+            "FT\n+0800  500 800 1500 012 6\nFT\n100 1700 300 1700 8 7\n"
+            "FT\n500 500 500 900 12 1\nFT\n500 900 500 1100 12 1\nFT\n500 1100 500 1350 12 1\n";
+        const QByteArray cut = "FT\n500 1450 500 1350 12 1\n FT \r\n500 1450 500 1500 012 +01\r\n";
+        const auto tail = "FT\n500 500 100 500 12 1\nFT\n200 1100 200 1500 12 1\n" + resistor(1, 500, 500)
+            + "FT\n200 1500 500 1500 12 1\nFT\n100 900 500 900 12 1\n" + resistor(2, 500, 1500)
+            + " FT \r\n+0100\t0900 100 500 012 +01\r\nFT\n500 1100 200 1100 12 1\n" + resistor(3, 1200, 1350)
+            + "FT\n500 1350 1200 1350 12 1\nFT\n800 1500 1500 1350 12 6\nFS\r\n1000 1700 80 0 6 7\r\nFT\r\nENDPCB\n\x1a";
+        const auto before = head + cut + tail;
+        const auto after = head + tail;
+        const QByteArray nets = "(\nA\nR1-1\nR2-1\nR3-1\n)\n(\nB\nR1-2\nR2-2\nR3-2\n)\n";
+        QCOMPARE(pt::test::boardDigest(before), "6c8dfbc7b4a81f04b07ed4c94d1fee6e97a94b86b6abb87e187c60bbe9a0b6a5");
+        QCOMPARE(pt::test::boardDigest(after), "62e61df2d517f4d7ce56e8e9615cbf8ddb7f9d6ba8d349496331cc92856f36cd");
+        QCOMPARE(pt::test::boardDigest(nets), "da8a8d40a4e21b0f7ee584be07d46230a52a98838e97e153b8f480db662b5b44");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto input = dir.filePath("input.pcb"), netPath = dir.filePath("test.net");
+        QVERIFY(pt::test::writeNew(input, before) && pt::test::writeNew(netPath, nets));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* menu = window.findChild<QMenu*>("menu.N");
+        QVERIFY(browser && canvas && window.inspectFile(input) && browser->loadFile(netPath));
+        const auto& session = window.editSession();
+        const auto revision = session.revision();
+        const auto source = session.original();
+        QVERIFY(pt::test::openMenu(canvas, menu, Qt::Key_N));
+        bool confirmed = false;
+        QObject confirmation;
+        const auto review = [&](QDialog* box) {
+            auto* scope = box->findChild<QComboBox*>("boardRouteScope");
+            auto* cleanup = box->findChild<QComboBox*>("boardRouteCleanup");
+            auto* preview = box->findChild<QPushButton*>("automationPreview");
+            auto* apply = box->findChild<QPushButton*>("automationApply");
+            auto* compare = box->findChild<QCheckBox*>("boardStubCompare");
+            auto* view = box->findChild<pt::BoardCanvas*>();
+            auto* report = box->findChild<QPlainTextEdit*>("automationReport");
+            QVERIFY(scope && cleanup && preview && apply && compare && view && report);
+            scope->setCurrentIndex(1);
+            cleanup->setCurrentText("逐个清除独立回路");
+            auto* groups = box->findChild<QComboBox*>("boardIndependentLoops");
+            auto* paths = box->findChild<QComboBox*>("boardLoopPath");
+            auto* lines = box->findChild<QComboBox*>("boardLoopLines");
+            auto* keep = box->findChild<QListWidget*>("boardLoopKeeps");
+            auto* focus = box->findChild<QComboBox*>("boardLoopKeepFocus");
+            QVERIFY(groups && paths && lines && keep && focus);
+            const auto calculate = [&] {
+                if (!preview->isEnabled()) return false;
+                QTest::mouseClick(preview, Qt::LeftButton);
+                return QTest::qWaitFor([&] { return scope->isEnabled(); });
+            };
+            QVERIFY(calculate());
+            QCOMPARE(groups->count(), 2);
+            QCOMPARE(groups->currentIndex(), -1);
+            QVERIFY(!apply->isEnabled() && groups->itemText(1).contains("1200.0 mil"));
+            groups->setCurrentIndex(0);
+            QCOMPARE(paths->count(), 3);
+            QCOMPARE(keep->count(), 6);
+            const auto choice = paths->itemText(2);
+            for (int row : {1, 3}) {
+                auto* item = keep->item(row);
+                QCOMPARE(item->data(Qt::UserRole).toInt(), row == 1 ? 42 : 18);
+                keep->setCurrentRow(row);
+                QTest::keyClick(keep, Qt::Key_Space);
+                QCOMPARE(item->checkState(), Qt::Checked);
+                QVERIFY(!apply->isEnabled() && !lines->count());
+            }
+            QCOMPARE(paths->count(), 1);
+            QCOMPARE(paths->currentText(), choice);
+            QCOMPARE(focus->count(), 3);
+            if (decision == "apply") {
+                auto* rules = box->findChild<QPushButton*>("boardRules");
+                QVERIFY(rules && rules->isEnabled());
+                for (int gap : {221, 220}) {
+                    focus->setCurrentIndex(2);
+                    QVERIFY(pt::test::withDialog(*box, "boardRoutingRules", [&] { rules->click(); }, [&](QDialog* settings) {
+                        auto* value = settings->findChild<QSpinBox*>("boardGap5");
+                        auto* buttons = settings->findChild<QDialogButtonBox*>();
+                        QVERIFY(value && buttons);
+                        value->setValue(gap);
+                        buttons->button(QDialogButtonBox::Ok)->click();
+                    }));
+                    QVERIFY(!apply->isEnabled() && !lines->count() && !compare->isChecked());
+                    QCOMPARE(focus->currentIndex(), 0);
+                    QCOMPARE(paths->currentText(), choice);
+                    if (gap == 221) {
+                        QVERIFY(calculate());
+                        const auto rejected = report->toPlainText();
+                        QVERIFY2(rejected.contains("异网净距"), qPrintable(rejected));
+                        focus->setCurrentIndex(1);
+                        QVERIFY(report->toPlainText().contains(rejected) && !apply->isEnabled());
+                        focus->setCurrentIndex(0);
+                        QCOMPARE(report->toPlainText(), rejected);
+                    }
+                }
+            }
+            QVERIFY(calculate());
+            QVERIFY2(lines->count() == 3 && compare->isChecked(), qPrintable(report->toPlainText()));
+            QVERIFY(lines->itemText(1).contains("第 20 行") && lines->itemText(2).contains("第 22 行"));
+            lines->setCurrentIndex(2);
+            compare->click();
+            QVERIFY(apply->isEnabled());
+            QCOMPARE(view->document()->sourceBytes, after);
+            focus->setCurrentIndex(1);
+            QVERIFY(!apply->isEnabled() && compare->isChecked() && lines->currentIndex() == 2);
+            QVERIFY(report->toPlainText().contains("第 26、42、62 行"));
+            compare->click();
+            QVERIFY(apply->isEnabled() && focus->currentIndex() == 0);
+            QCOMPARE(view->document()->sourceBytes, after);
+            const auto details = lines->itemData(1, Qt::ToolTipRole).toString() + '\n' + lines->itemData(2, Qt::ToolTipRole).toString();
+            QTimer::singleShot(0, &confirmation, [&, details] {
+                auto* prompt = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(prompt);
+                auto cancel = qScopeGuard([&] { if (prompt->isVisible()) prompt->reject(); });
+                auto* yes = prompt->button(QMessageBox::Yes);
+                auto* verified = prompt->checkBox();
+                QVERIFY(yes && verified && !yes->isEnabled() && !verified->isChecked());
+                QCOMPARE(prompt->defaultButton(), prompt->button(QMessageBox::Cancel));
+                QVERIFY(prompt->text().contains("保留第 18、42 行及所在路径，改在第 20 行断环"));
+                QCOMPARE(prompt->detailedText(), details);
+                QVERIFY(details.contains("第 20 行：断环") && details.contains("第 22 行：断环后悬空"));
+                if (decision == "cancel") QTest::keyClick(prompt, Qt::Key_Return);
+                else {
+                    verified->click();
+                    QVERIFY(yes->isEnabled());
+                    if (decision == "layer") canvas->setLayerVisible(6, false);
+                    else yes->click();
+                }
+                confirmed = !prompt->isVisible();
+            });
+            QTest::mouseClick(apply, Qt::LeftButton);
+        };
+        QVERIFY(pt::test::withDialog(window, "boardAutomation", [&] { QTest::keyClick(menu, Qt::Key_R); }, review));
+        QVERIFY(confirmed);
+        QCOMPARE(session.original(), source);
+        const bool applied = decision == "apply";
+        QCOMPARE(session.revision(), revision + (applied ? 1 : 0));
+        QCOMPARE(session.canUndo(), applied);
+        QCOMPARE(session.dirty(), applied);
+        QCOMPARE(session.document()->sourceBytes, before);
+        QCOMPARE(session.document()->tracks.size(), source->tracks.size() - (applied ? 2 : 0));
+        if (applied) {
+            const auto one = dir.filePath("one.pcb"), original = dir.filePath("undo.pcb"), project = dir.filePath("project.pcb");
+            QVERIFY(window.saveAsFile(one));
+            QCOMPARE(pt::test::readBytes(one), after);
+            window.findChild<QAction*>("edit.undo")->trigger();
+            QVERIFY(!session.canUndo() && session.canRedo() && window.saveAsFile(original));
+            QCOMPARE(pt::test::readBytes(original), before);
+            window.findChild<QAction*>("edit.redo")->trigger();
+            QVERIFY(window.saveAsFile(project));
+            QCOMPARE(pt::test::readBytes(project), after);
+            QVERIFY(window.inspectFile(project));
+            QCOMPARE(session.original()->sourceBytes, after);
+        }
+        QCOMPARE(pt::test::readBytes(input), before);
+        QCOMPARE(pt::test::readBytes(netPath), nets);
+    }
+
     void compareLoopPaths() {
         pt::StudioDocument board;
         board.parts={{1,{500,500},0},{2,{500,1500},0},{3,{1200,1000},0}};

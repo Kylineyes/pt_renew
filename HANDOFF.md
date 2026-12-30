@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-**暂停复刻**于 `v0.165.0-alpha`。`test/qa-standalone` [独立回归](docs/topics/engineering.md#qa-local) `qa-harness-v2` 已结算，Alpha 30/30、27 图、14 板。
+**暂停复刻**于 `v0.165.0-alpha`。`test/qa-native-flows` [Qt 原生回归](docs/topics/engineering.md#qa-native-flows) `qa-harness-v3`，新增 9 行，Alpha 30/30。EX-030 仍有模态框重复拒绝，未误提交。
 
 <a id="plan"></a>
 
@@ -12,7 +12,7 @@ win-pve 原工作区，Fable 5 主开发，验收 Pi `cyxbmw/gpt-6.2-sol` high�
 
 <a id="evidence"></a>
 
-保留 `.local-analysis/` 下 `storage/`、`pve-migration/`、`qa-local/a/`、`qa-harness/a/` 及 `build/qa-harness/`。`tools/qa_local.py audit` 只读核对，摘要见专题。
+保留 `.local-analysis/` 下 `storage/`、`pve-migration/`、`qa-local/`、`qa-harness/a/` 及 `build/qa-harness/`。`tools/qa_local.py audit native1` 摘要见专题，原 `a` 用 v2。
 
 <a id="history"></a>
 

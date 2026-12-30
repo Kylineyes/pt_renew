@@ -1,3 +1,4 @@
+#include "NativeFlow.h"
 #include "ui/StudioPrint.h"
 #include "application/StudioBoard.h"
 #include "application/CommandCatalog.h"
@@ -51,6 +52,13 @@ private:
             edit->findChild<QPushButton*>("commitLegacy")->click();
         });
         dialog->findChild<QPushButton*>("boardKeyNew")->click();
+    }
+
+    static QByteArray artworkFrame() {
+        // ENDPCB 是丝印正文，不是结束记录；混合换行、正号和前导零都须原样保留。
+        return "PCB FILE 4\nFT\r\n+0000 0 2000 0 8 11\r\nFT\n2000 0 2000 1400 8 11\n"
+               "FT\n2000 1400 0 1400 8 11\nFT\n0 1400 0 0 8 11\nFT\r\n100 100 1000 100 012 1 0\r\n"
+               "FS\n80 1100 60 0 6 7\nENDPCB\n";
     }
 
     static QByteArray jumpStrings() {
@@ -252,6 +260,116 @@ private slots:
         QFile copy(dir.filePath("copy.pcb"));
         QVERIFY(copy.open(QIODevice::ReadOnly));
         QCOMPARE(copy.readAll(),jumpStrings());
+    }
+
+    void jumpStringMenuAndExactKey() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto sample = artworkFrame() +
+            "FS\n380 700 72 0 6 7\nRef:A\nFS\n1450 900 72 17 6 8\nREF:A\nFS\n280 380 60 0 6 7\nRef:AB\n"
+            "FS\n0 0 60 0 6 7\n   \nCOMP\nU1\nDIP\nRef:A\n1150 400 60 0 6 7\n80 160 60 0 6 7\n"
+            "50 100 2 1 1\nCS\n650 1200 60 0 6 7\n<b>R1</b>\nENDCOMP\nENDPCB\r\n\x1a";
+        const auto input = dir.filePath("strings.pcb");
+        QCOMPARE(pt::test::boardDigest(sample), "0b4fba603ceea76fbd620d9800cb7ba4c3a53d93f510cde3d392a96d03fc1859");
+        QVERIFY(pt::test::writeNew(input, sample));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* jump = window.findChild<QAction*>("jump.string");
+        auto* menu = window.findChild<QMenu*>("menu.J");
+        auto* keys = window.findChild<QAction*>("setup.keys");
+        QVERIFY(canvas && jump && jump->isEnabled() && menu && keys);
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 0}));
+        const auto selection = canvas->selection();
+        canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        const auto initialZoom = canvas->zoom();
+        QTest::keyClick(canvas, Qt::Key_PageUp);
+        const auto zoom = canvas->zoom();
+        QVERIFY(zoom > initialZoom);
+        const auto center = [&] { return canvas->screenToBoard(canvas->rect().center()); };
+        const auto& session = window.editSession();
+        const auto revision = session.revision();
+        auto expected = center();
+        QVERIFY(pt::test::withDialog(window, "boardKeyDialog", [&] { keys->trigger(); }, [&](QDialog* box) {
+            addKey(box, "<F7>", "<ESC>\n<ESC>\nJ\nS\nr\ne\nf\n:\na\n<ENTER>");
+            box->accept();
+        }));
+        enum Step { Cancel, Comment, Keyword, Mirror, Visible, Hidden };
+        for (const auto step : {Cancel, Comment, Keyword, Mirror, Visible, Hidden}) {
+            if (step == Visible) canvas->setLayerVisible(8, false);
+            if (step == Hidden) canvas->setLayerVisible(7, false);
+            const bool exact = step >= Mirror;
+            if (exact) {
+                window.activateWindow();
+                canvas->setFocus();
+                QTRY_VERIFY(canvas->hasFocus());
+            } else {
+                QVERIFY(pt::test::openMenu(canvas, menu, Qt::Key_J));
+                QVERIFY(menu->actions().contains(jump));
+            }
+            const auto trigger = [&] {
+                if (exact) QTest::keyClick(canvas, Qt::Key_F7);
+                else if (step == Comment) QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(jump).center());
+                else QTest::keyClick(menu, Qt::Key_S);
+            };
+            QVERIFY(pt::test::withDialog(window, "jumpStringDialog", trigger, [&](QDialog* box) {
+                auto* search = box->findChild<QLineEdit*>("jumpStringSearch");
+                auto* body = box->findChild<QLineEdit*>("jumpStringBody");
+                auto* list = box->findChild<QListView*>("jumpStringList");
+                auto* buttons = box->findChild<QDialogButtonBox*>();
+                QVERIFY(search && body && list && buttons);
+                auto* ok = buttons->button(QDialogButtonBox::Ok);
+                QVERIFY(ok && buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                QCOMPARE(search->isReadOnly(), exact);
+                if (!exact) {
+                    QCOMPARE(list->model()->rowCount(), 6);
+                    QVERIFY(!ok->isEnabled());
+                    if (step == Cancel) {
+                        QTest::keyClicks(search, "u1");
+                        QCOMPARE(list->model()->rowCount(), 0);
+                        search->setText("<B>");
+                        QCOMPARE(body->text(), "<b>R1</b>");
+                        QVERIFY(ok->isEnabled());
+                        QTest::keyClick(search, Qt::Key_Return);
+                        return;
+                    }
+                    QTest::keyClicks(search, step == Keyword ? "endpcb" : "ref:a");
+                } else QCOMPARE(search->text(), "ref:a");
+                if (step == Hidden) {
+                    QCOMPARE(list->model()->rowCount(), 0);
+                    QVERIFY(!ok->isEnabled() && body->text().isEmpty());
+                    box->reject();
+                    return;
+                }
+                if (step == Comment || step == Mirror) {
+                    const int count = step == Comment ? 4 : 2;
+                    QCOMPARE(list->model()->rowCount(), count);
+                    QVERIFY(!ok->isEnabled());
+                    const auto index = list->model()->index(count - 1, 0);
+                    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, list->visualRect(index).center());
+                    QCOMPARE(list->currentIndex(), index);
+                    QVERIFY(index.data().toString().contains(step == Comment ? "元件 U1" : "自由文字"));
+                } else QCOMPARE(list->model()->rowCount(), 1);
+                QCOMPARE(body->text(), step == Keyword ? "ENDPCB" : step == Mirror ? "REF:A" : "Ref:A");
+                QVERIFY(ok->isEnabled());
+                ok->click();
+            }));
+            if (step == Comment) expected = {1150, 400};
+            if (step == Keyword) expected = {80, 1100};
+            if (step == Mirror) expected = {1450, 900};
+            if (step == Visible) expected = {380, 700};
+            QVERIFY(QLineF(center(), expected).length() < 0.001);
+            QCOMPARE(canvas->zoom(), zoom);
+            QVERIFY(selection && canvas->selection() == selection);
+            QCOMPARE(session.revision(), revision);
+            QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        }
+        const auto copy = dir.filePath("project.pcb");
+        QVERIFY(window.saveAsFile(copy));
+        QCOMPARE(pt::test::readBytes(copy), sample);
+        QCOMPARE(pt::test::readBytes(input), sample);
     }
 
     void jumpLongString() {
@@ -1439,6 +1557,138 @@ private slots:
         QCOMPARE(s.document()->fills.first().rectangle,QRectF(125,10,25,30));
         QCOMPARE(s.document()->arcs.first().quadrants,15);
         QCOMPARE(s.document()->texts.first().value,"NEW");
+    }
+
+    void repeatMixedArtworkFromMenu() {
+        if (!pt::trackPlacementUserEntryAvailable()) return;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto head = artworkFrame();
+        const QByteArray tail = "ENDPCB\r\n\x1a";
+        const auto input = dir.filePath("input.pcb");
+        QVERIFY(pt::test::writeNew(input, head + tail));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* menu = window.findChild<QMenu*>("menu.R");
+        auto* repeat = window.findChild<QAction*>("edit.repeat");
+        auto* undo = window.findChild<QAction*>("edit.undo");
+        auto* redo = window.findChild<QAction*>("edit.redo");
+        QVERIFY(canvas && menu && repeat && undo && redo && !repeat->isEnabled());
+        const auto& session = window.editSession();
+        const auto save = [&](const QString& name, const QByteArray& records) {
+            const auto path = dir.filePath(name + ".pcb");
+            QVERIFY(window.saveAsFile(path));
+            QCOMPARE(pt::test::readBytes(path), head + records + tail);
+            QVERIFY(!session.dirty());
+        };
+        const auto place = [&](const char* command, QPoint anchor, int height, int width) {
+            auto* action = window.findChild<QAction*>(command);
+            QVERIFY(action && action->isEnabled());
+            const auto before = session.revision();
+            QVERIFY(pt::test::withDialog(window, "silkDialog", [&] { action->trigger(); }, [&](QDialog* box) {
+                auto* x = box->findChild<QSpinBox*>("silkX");
+                auto* y = box->findChild<QSpinBox*>("silkY");
+                auto* size = box->findChild<QSpinBox*>("silkHeight");
+                auto* stroke = box->findChild<QSpinBox*>("silkStroke");
+                auto* apply = box->findChild<QPushButton*>("silkApply");
+                QVERIFY(x && y && size && stroke && apply);
+                x->setValue(anchor.x()); y->setValue(anchor.y());
+                size->setValue(height); stroke->setValue(width);
+                if (action->objectName() == "place.arc") {
+                    auto* mask = box->findChild<QSpinBox*>("silkQuadrants");
+                    QVERIFY(mask);
+                    mask->setValue(9);
+                } else if (action->objectName() == "place.string") {
+                    auto* layer = box->findChild<QComboBox*>("silkLayer");
+                    auto* text = box->findChild<QLineEdit*>("silkValue");
+                    auto* direction = box->findChild<QComboBox*>("silkDirection");
+                    auto* mirror = box->findChild<QCheckBox*>("silkMirror");
+                    QVERIFY(layer && text && direction && mirror);
+                    layer->setCurrentIndex(layer->findData(8));
+                    text->setText("FA");
+                    direction->setCurrentIndex(1);
+                    mirror->click();
+                }
+                apply->click();
+            }));
+            QCOMPARE(session.revision(), before + 1);
+            QVERIFY(repeat->isEnabled());
+        };
+        const auto batch = [&](int count, QPoint offset, bool checkLimit = false) {
+            const auto before = session.revision();
+            QVERIFY(pt::test::openMenu(canvas, menu, Qt::Key_R));
+            QVERIFY(repeat->isEnabled() && menu->actions().contains(repeat));
+            const auto trigger = [&] { QTest::keyClick(menu, Qt::Key_R); };
+            QVERIFY(pt::test::withDialog(window, "repeatArtworkDialog", trigger, [&](QDialog* box) {
+                auto* buttons = box->findChild<QDialogButtonBox*>();
+                auto* copies = box->findChild<QSpinBox*>("repeatCount");
+                auto* dx = box->findChild<QSpinBox*>("repeatX");
+                auto* dy = box->findChild<QSpinBox*>("repeatY");
+                auto* notice = box->findChild<QLabel*>("repeatTrackNotice");
+                QVERIFY(buttons && copies && dx && dy && notice);
+                auto* ok = buttons->button(QDialogButtonBox::Ok);
+                QVERIFY(ok && buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                if (!count) {
+                    QTest::keyClick(box, Qt::Key_Return);
+                    return;
+                }
+                if (checkLimit) {
+                    dx->setValue(0); dy->setValue(0);
+                    QVERIFY(!ok->isEnabled());
+                    copies->setValue(101); dx->setValue(10000);
+                    ok->click();
+                    QVERIFY(box->isVisible() && notice->text().contains("第 100 份"));
+                    QCOMPARE(session.revision(), before);
+                    QCOMPARE(session.document()->arcs.size(), 1);
+                }
+                if (count == 1) {
+                    QCOMPARE(copies->value(), 2);
+                    QCOMPARE(QPoint(dx->value(), dy->value()), offset);
+                }
+                copies->setValue(count); dx->setValue(offset.x()); dy->setValue(offset.y());
+                if (count == 1) QVERIFY(notice->text().contains("(320, 360)"));
+                QVERIFY(ok->isEnabled());
+                ok->click();
+            }));
+            QCOMPARE(session.revision(), before + (count ? 1 : 0));
+        };
+        place("place.arc", {300, 900}, 90, 10);
+        const QByteArray arc = "FA\r\n300 900 90 9 10 7\r\n";
+        batch(0, {});
+        save("original-arc", arc);
+        canvas->setLayerVisible(7, false);
+        QVERIFY(!repeat->isEnabled());
+        canvas->setLayerVisible(7, true);
+        batch(2, {300, 0}, true);
+        const auto arcs = arc + "FA\r\n600 900 90 9 10 7\r\nFA\r\n900 900 90 9 10 7\r\n";
+        save("arcs", arcs);
+        place("place.fill", {1450, 900}, 60, 180);
+        batch(3, {0, -140});
+        const auto fills = arcs + "FF\r\n1450 900 1630 960 7\r\nFF\r\n1450 760 1630 820 7\r\n"
+                                 "FF\r\n1450 620 1630 680 7\r\nFF\r\n1450 480 1630 540 7\r\n";
+        save("fills", fills);
+        place("place.string", {1100, 300}, 80, 6);
+        batch(2, {-260, 20});
+        const auto first = fills + "FS\r\n1100 300 80 17 6 8\r\nFA\r\n";
+        const auto texts = first + "FS\r\n840 320 80 17 6 8\r\nFA\r\nFS\r\n580 340 80 17 6 8\r\nFA\r\n";
+        save("text", texts);
+        undo->trigger();
+        QVERIFY(session.canRedo() && session.dirty());
+        save("undo", first);
+        redo->trigger();
+        save("redo", texts);
+        batch(1, {-260, 20});
+        save("project", texts + "FS\r\n320 360 80 17 6 8\r\nFA\r\n");
+        QCOMPARE(pt::test::readBytes(input), head + tail);
+        QCOMPARE(pt::test::boardDigest(head + tail), "df1cdc62751d03d8c769bf132a84be2ff294f5e817f219f9330bb06ac62d66f9");
+        QCOMPARE(pt::test::boardDigest(pt::test::readBytes(dir.filePath("project.pcb"))),
+                 "c8cab6dd241f794437edc8d4733d616e07a7b61bf25b0685f4bee5de2d8d5da0");
+        QVERIFY(window.inspectFile(dir.filePath("project.pcb")));
+        QVERIFY(!repeat->isEnabled() && !session.canUndo() && !session.canRedo());
+        QCOMPARE(session.document()->texts.last().value, "FA");
+        QCOMPARE(session.document()->texts.last().position, QPointF(320, 360));
     }
 
     void repeatSilkDialog() {

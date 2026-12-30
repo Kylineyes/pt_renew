@@ -27,10 +27,15 @@ CHECKS = {
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
     'mainwindow-reentry': ['staleDiscardPreservesCheckpoint(successor)',
-                           'staleSaveCannotWriteReplacement(asynchronous)'],
+                           'staleSaveCannotWriteReplacement(asynchronous)',
+                           'pendingReadRejectsArtworkDialog(repeat-replace)', 'pendingReadRejectsArtworkDialog(repeat-failed)',
+                           'pendingReadRejectsArtworkDialog(jump-replace)', 'pendingReadRejectsArtworkDialog(jump-failed)'],
+    'netlist': ['protectedLoopThroughConfirmation(cancel)', 'protectedLoopThroughConfirmation(layer)',
+                'protectedLoopThroughConfirmation(apply)'],
     'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
     'writing': ['reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()'],
-    'shell': ['jumpKeyTargets()', 'restoreTrackKey()', 'currentTrackKey()', 'keySilkFields()', 'keySilkGuards()'],
+    'shell': ['jumpKeyTargets()', 'restoreTrackKey()', 'currentTrackKey()', 'keySilkFields()', 'keySilkGuards()',
+              'repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()'],
 }
 BINARIES = ('pt-renew.exe', 'pt-pcb-check.exe', 'generic/ptqa.dll')
 
@@ -38,7 +43,8 @@ BINARIES = ('pt-renew.exe', 'pt-pcb-check.exe', 'generic/ptqa.dll')
 def sources(root):
     check_root(root / 'src')
     check_root(root / 'tests')
-    paths = [root / 'CMakeLists.txt', root / 'scripts/package-release.py', root / 'tests/FileDialogTestEnvironment.h']
+    paths = [root / 'CMakeLists.txt', root / 'scripts/package-release.py', root / 'tests/FileDialogTestEnvironment.h',
+             root / 'tests/NativeFlow.h']
     paths.extend(p for p in walk(root / 'src') if p.suffix in ('.h', '.in', '.cpp'))
     paths.extend((root / 'tests').glob('*Tests.cpp'))
     paths.extend(root / 'tests/gui_harness' / name for name in ('CMakeLists.txt', 'Driver.cpp', 'keys.json'))

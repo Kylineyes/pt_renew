@@ -1,4 +1,6 @@
 #include "FileDialogTestEnvironment.h"
+#include "NativeFlow.h"
+#include "application/CommandCatalog.h"
 #include "ui/BoardCanvas.h"
 #include "ui/MainWindow.h"
 #include "ui/NetlistBrowser.h"
@@ -24,6 +26,7 @@
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QThreadPool>
@@ -125,6 +128,117 @@ private slots:
             qInfo().noquote() << "本进程 Windows 平台插件：" << QString::fromWCharArray(path, length);
         }
 #endif
+    }
+
+    void pendingReadRejectsArtworkDialog_data() {
+        QTest::addColumn<bool>("repeat");
+        QTest::addColumn<bool>("replace");
+        QTest::newRow("repeat-replace") << true << true;
+        QTest::newRow("repeat-failed") << true << false;
+        QTest::newRow("jump-replace") << false << true;
+        QTest::newRow("jump-failed") << false << false;
+    }
+
+    void pendingReadRejectsArtworkDialog() {
+        if (!pt::trackPlacementUserEntryAvailable()) return;
+        QFETCH(bool, repeat);
+        QFETCH(bool, replace);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto input = dir.filePath("A.PCB"), saved = dir.filePath("saved.pcb");
+        const auto next = dir.filePath("B.PCB"), blocked = dir.filePath("blocked.pcb");
+        QVERIFY(create(input, board));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(input));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* place = action(window, "place.string");
+        QVERIFY(canvas && place && place->isEnabled());
+        QVERIFY(pt::test::withDialog(window, "silkDialog", [&] { place->trigger(); }, [](QDialog* box) {
+            auto* value = box->findChild<QLineEdit*>("silkValue");
+            auto* x = box->findChild<QSpinBox*>("silkX");
+            auto* ok = box->findChild<QPushButton*>("silkApply");
+            QVERIFY(value && x && ok);
+            value->setText("Probe");
+            x->setValue(1200);
+            ok->click();
+        }));
+        QVERIFY(window.saveAsFile(saved));
+        const auto checkpoint = bytesOf(saved);
+        QVERIFY(checkpoint.contains("Probe") && create(next, checkpoint));
+        const auto& session = window.editSession();
+        const auto working = session.document();
+        const auto revision = session.revision();
+        QVERIFY(!session.dirty() && session.canUndo() && session.lastPlacedArtwork());
+        canvas->centerOn({0, 0});
+        const auto center = canvas->screenToBoard(canvas->rect().center());
+        QSignalSpy loads(&window, &pt::MainWindow::boardLoadFinished);
+        ReadGate gate;
+        auto* menu = window.findChild<QMenu*>(repeat ? "menu.R" : "menu.J");
+        QVERIFY(pt::test::openMenu(canvas, menu, repeat ? Qt::Key_R : Qt::Key_J));
+        const auto trigger = [&] { QTest::keyClick(menu, repeat ? Qt::Key_R : Qt::Key_S); };
+        const auto prepareRead = [&](QDialog* box) {
+            if (repeat) {
+                auto* count = box->findChild<QSpinBox*>("repeatCount");
+                auto* dx = box->findChild<QSpinBox*>("repeatX");
+                QVERIFY(count && dx);
+                count->setValue(3);
+                dx->setValue(200);
+            } else {
+                auto* query = box->findChild<QLineEdit*>("jumpStringSearch");
+                auto* body = box->findChild<QLineEdit*>("jumpStringBody");
+                QVERIFY(query && body);
+                query->setText("probe");
+                QCOMPARE(body->text(), "Probe");
+            }
+            auto* buttons = box->findChild<QDialogButtonBox*>();
+            QVERIFY(buttons && buttons->button(QDialogButtonBox::Ok)->isEnabled());
+            QSignalSpy rejected(box, &QDialog::rejected);
+            QSignalSpy accepted(box, &QDialog::accepted);
+            QSignalSpy finished(box, &QDialog::finished);
+            // B 与保存点逐字节相同。先阻塞线程池，证明关闭旧框发生在读取开始而非替换完成时。
+            QVERIFY(gate.enter());
+            window.requestOpenFile(replace ? next : dir.filePath("missing.pcb"));
+            QVERIFY(!box->isVisible() && accepted.isEmpty() && !rejected.isEmpty());
+            QCOMPARE(finished.count(), rejected.count());
+            for (const auto& result : finished) QCOMPARE(result.first().toInt(), int(QDialog::Rejected));
+            // 关闭引起的焦点刷新可能再次拒绝同一个框，不能产生第二次实际读取。
+            QVERIFY(rejected.count() <= 2);
+            if (rejected.count() != 1) qWarning() << "焦点切换期间重复发出拒绝信号" << rejected.count();
+            QVERIFY(!action(window, "file.open")->isEnabled());
+        };
+        QVERIFY(pt::test::withDialog(window, repeat ? "repeatArtworkDialog" : "jumpStringDialog", trigger, prepareRead));
+        QVERIFY(loads.isEmpty() && !window.saveAsFile(blocked) && !QFile::exists(blocked));
+        QCOMPARE(session.document(), working);
+        QCOMPARE(session.revision(), revision);
+        QCOMPARE(canvas->screenToBoard(canvas->rect().center()), center);
+        gate.release();
+        QTRY_COMPARE(loads.count(), 1);
+        QTRY_VERIFY(window.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(loads.first().first().toBool(), replace);
+        QVERIFY(action(window, "file.open")->isEnabled() && !session.dirty() && !session.canRedo());
+        QCOMPARE(session.document()->texts.size(), 1);
+        QCOMPARE(session.document()->texts.first().position, QPointF(1200, 0));
+        QCOMPARE(session.canUndo(), !replace);
+        QCOMPARE(action(window, "edit.repeat")->isEnabled(), !replace);
+        if (replace) {
+            QVERIFY(session.document() != working && !session.lastPlacedArtwork());
+            QCOMPARE(session.original()->filePath, next);
+            QCOMPARE(session.document()->sourceBytes, checkpoint);
+        } else {
+            QCOMPARE(session.document(), working);
+            QCOMPARE(session.revision(), revision);
+            QCOMPARE(canvas->screenToBoard(canvas->rect().center()), center);
+            action(window, "edit.undo")->trigger();
+            QVERIFY(session.document()->texts.isEmpty() && session.dirty());
+            action(window, "edit.redo")->trigger();
+            QVERIFY(!session.dirty() && session.lastPlacedArtwork());
+        }
+        QCOMPARE(bytesOf(input), board);
+        QCOMPARE(bytesOf(saved), checkpoint);
+        QCOMPARE(bytesOf(next), checkpoint);
+        QVERIFY(window.close());
     }
 
     void staleDiscardPreservesCheckpoint_data() {
