@@ -2,6 +2,12 @@
 
 本次从 `0655a004a2772e3624f73eb9cb3341ded0f7ef74` 的独立分支 `fix/mainwindow-load-lifecycle` 开发，仅修改主窗及既有 EditingTests。普通新增走线能力门、显式新增编码和保存路径保持现有边界。
 
+## 确认框退出和动作刷新
+
+重复放置与跳转命令每次新建一个 [BoardCommandDialog](../../../src/ui/BoardCommandDialog.h)。`QDialog::done()` 隐藏窗口时可能同步触发焦点变化，`isVisible()` 此时仍可为真。因此第一次进入 `done()` 就标记结束，嵌套的关闭请求不再重复发布结果。该类不用于重复执行 `exec()` 的窗口。
+
+[主窗口](../../../src/ui/MainWindow.cpp)的 `confirmDiscard()` 在防递归期间取消放置、等待用户选择、销毁确认框并复核文件身份。若不放弃，先解除防递归再调用 `updateEditingActions()`，按最新文档、读取状态、所有权、修订和网表重新计算保存资格。不能直接启用保存，也不能用恢复焦点代替状态刷新。恢复资格仅允许新命令；旧保存确认仍按原代次和目标复核。见[专项回归](../../topics/engineering.md#modal-reentry)。
+
 <a id="reentrant-publication"></a>
 
 ## 后续修正：动作通知、旧确认与另存保存点

@@ -1,5 +1,6 @@
 #include "ui/MainWindow.h"
 #include "ui/BoardCanvas.h"
+#include "ui/BoardCommandDialog.h"
 #include "ui/LibraryBrowser.h"
 #include "ui/NetlistBrowser.h"
 #include <QAbstractListModel>
@@ -221,7 +222,7 @@ void MainWindow::jumpKeyTarget(bool net,const QString& exact) {
     const auto state=fileState();
     const auto network=m_netlistBrowser->activeFor(state.document.get());
     if (!state.document || (net && !network) || exact.isEmpty()) return;
-    QDialog dialog(this);
+    BoardCommandDialog dialog(this);
     dialog.setObjectName(QStringLiteral("jumpKeyTargetDialog"));
     dialog.setWindowTitle(net ? QStringLiteral("KEY 跳转到网络引脚") : QStringLiteral("KEY 跳转到元件原点"));
     dialog.resize(600,360);
@@ -269,7 +270,7 @@ void MainWindow::jumpNamedDialog(PrimitiveKind kind,const QString& exact) {
     const bool pads=kind==PrimitiveKind::Pad;
     if (!state.document || (pads ? state.document->pads.isEmpty() : state.document->texts.isEmpty())) return;
     const auto prefix=pads ? QStringLiteral("jumpPad") : QStringLiteral("jumpString");
-    QDialog dialog(this);
+    BoardCommandDialog dialog(this);
     dialog.setObjectName(prefix+"Dialog");
     dialog.setWindowTitle(pads ? QStringLiteral("按引脚或焊盘跳转") : QStringLiteral("按文字跳转"));
     dialog.resize(650,410);

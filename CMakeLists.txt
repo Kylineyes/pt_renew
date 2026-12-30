@@ -176,6 +176,7 @@ add_library(pt_ui STATIC
     src/ui/StudioLibraryDialog.cpp
     src/ui/BoardCanvas.cpp
     src/ui/BoardCanvas.h
+    src/ui/BoardCommandDialog.h
     src/ui/BoardRenderer.h
     src/ui/BoardRenderer.cpp
     src/ui/MainWindowPad.cpp

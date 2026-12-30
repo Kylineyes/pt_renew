@@ -244,7 +244,7 @@ python -X utf8 -I -B tools/qa_local.py audit local1 --receipt "运行输出的�
 
 `.local-analysis/qa-local/native-dev/`：首轮专项 `protectedLoopThroughConfirmation` 等待 90 秒超时，只留下编译日志。测试助手改为沿 `QObject` 父级链检查跨窗口归属，避免 `QWidget::isAncestorOf` 漏认顶层对话框。B 轮原失败日志及两份程序 `failed-b.zip` 保留。记录编辑后的 `sourceBytes` 仍描述冻结原件，修正测试分别核对来源字节、当前几何与另存字节，不改写入逻辑。
 
-另有[探索 EX-030](../exploration-backlog.md#ex-030) 未解决：Qt 6.12.0 离屏下，读取使旧框失效，关闭期间 `focusChanged` 又同步触发 `editingContextRefreshed`。`signal-b.txt` 和 `signals-c.txt` 记录同一框两次 `rejected` 和 `finished(0)`；四行均只有一次 `boardLoadFinished`，没有接受或误写。测试要求每次结束均为拒绝、最多两次，重复时明确告警；**单次拒绝尚未达成**。修复时应将拒绝次数收紧至一次并复验两类框，不能据此结案外部现场。
+`native1`、`native2` 的历史告警：Qt 6.12.0 离屏下，读取使旧框失效，关闭期间 `focusChanged` 又同步触发 `editingContextRefreshed`。`signal-b.txt` 和 `signals-c.txt` 记录同一框两次 `rejected` 和 `finished(0)`；四行均只有一次 `boardLoadFinished`，没有接受或误写。当时允许最多两次拒绝，现已改为[只允许一次](#modal-reentry)。
 
 ### 独立回归批次 native1（`qa-harness-v3`）
 
@@ -266,9 +266,9 @@ Pi `cyxbmw/gpt-6.2-sol` high 同一会话（消息 `7b7b6bd5` 至 `d0acaf71`）�
 - `jumpPinMenuAndExactKey`、`jumpNetworkSourceRoundTrip`：取 `jump160/gui-b` 和 `jump161/gui-a`。用 J → P 的片段查找与 KEY 完整匹配区分同名自由盘、引脚、无名盘和过孔；用 JC、JN 区分位号、网名和引脚名。对照大小写不同的网名、隐藏层与冲突引脚，在弹框中换网表再切回，核对旧框作废、视图中心、缩放和输入字节。未修改原有大小写歧义及 NETDEF 切换测试。
 - `restoreDeletedTracksInBatches`：取 `track163/gui-a`，实际点选三条走线并按 Delete，U → U 取消、KEY 5000 按剩余上限预填、隐藏层减量预览。分两次恢复 2 + 1 条，核对原行、走线身份、另存字节、撤销／重做保存点和重开后的空历史。
 - `currentTrackAcrossBoards`：对照 `track162/gui-b`。KEY 设置取消或隐藏目标层均不得提交；C → T 回读，P → W 先按第 3 层 24 mil 放线，再按第 6 层 40 mil 拒绝重叠后另放一线。新建简单板 F3 仍固定 12 mil，拒绝内层，明确选顶层后两段折线一次提交和撤销。不是电气连通或生产验证。
-- `ownedSaveLosesAuthority` 五行：Ctrl+S 更新自有副本确认期间，用线程池闸门控制下一次 `requestOpenFile`。成功换板、取消、第三次同步读取使换板失效、读取失败、结果尚未到达五种情况下，继续点击旧确认都不得更新原副本或生成备份。核对 watcher 回收、通知次数、修订、工作副本与保存点。保留原板时还要求重新聚焦画布后可发起全新 Ctrl+S 并默认取消。
+- `ownedSaveLosesAuthority` 五行：Ctrl+S 更新自有副本确认期间，用线程池闸门控制下一次 `requestOpenFile`。成功换板、取消、第三次同步读取使换板失效、读取失败、结果尚未到达五种情况下，继续点击旧确认都不得更新原副本或生成备份。核对 watcher 回收、通知次数、修订、工作副本与保存点。保留原板时还要求不重新聚焦即可用保存动作打开新确认，并独立检查画布获焦后的 Ctrl+S。
 
-**未闭环**（[EX-030](../exploration-backlog.md#ex-030)）：`.local-analysis/qa-local/editing-dev/` A 轮在 `cancel`、`superseded` 两行发现保存动作未立即恢复；B 轮单独等待仍失败。`signals-a.txt`、原日志和 `failed-a.zip`、`failed-b.zip` 保留。C 轮区分了未聚焦和重新聚焦后的状态：仅上述两种分支允许旧框退出后画布尚未聚焦且保存禁用，明确告警；重新聚焦必须恢复且可重新打开确认。**不是自动恢复已修复**。与前一轮重复 `rejected` 的现象分开跟踪，均不改写历史失败结论。
+**`native2` 历史告警**：`.local-analysis/qa-local/editing-dev/` A 轮在 `cancel`、`superseded` 两行发现保存动作未立即恢复；B 轮单独等待仍失败。`signals-a.txt`、原日志和 `failed-a.zip`、`failed-b.zip` 保留。C 轮只验证了重新聚焦后恢复，未修复产品；[后续修复](#modal-reentry)不改变旧批次结论。
 
 ### 独立回归批次 native2（`qa-harness-v4`）
 
@@ -277,6 +277,26 @@ Pi `cyxbmw/gpt-6.2-sol` high 同一会话（消息 `7b7b6bd5` 至 `d0acaf71`）�
 指定 Pi `cyxbmw/gpt-6.2-sol` high 同会话，执行入口测试 8/8、208 项源码快照编译、Alpha CTest 30/30（85.34 秒）、QtTest 1981 条及 Python 71 项。`shell` 50 条、`mainwindow-reentry` 72 条，新增十行均在原始日志通过；两条保存动作和四条重复拒绝告警仍在。首段 `bc9c472d` 至 `49f87a08` 完成三条正式命令和 18 图后外层超时停止；同一会话 `7a5db1ae` 至 `e3303d8f` 只补读 9 图并收尾。一次性辅助核对最初拒绝中间的恢复消息，核实两段边界后逐项比对全部工具配对与 27 张 PNG 字节。两组既有程序回放另核 14 份 PCB 与 `native1` 一致，不充当新增交互的截图证据。
 
 正式槽 `.local-analysis/qa-local/native2/` 共 82 份材料，分配 4702000 字节。`editing-dev/` 的两次失败候选、原日志、跟踪和专项复验记录共 3719632 字节，保留供复现。专用调试树 `build/qa-local/editing/` 的 240 个临时文件分配 179146696 字节，不计为历史瘦身收益。未改产品源码、能力门或现场证据。
+
+<a id="modal-reentry"></a>
+
+### 修复模态窗口重复拒绝与保存动作未恢复
+
+`fix/modal-reentry` 在 `qa-harness-v4` 上只修复[主窗重入](../reference/editing/mainwindow-load-lifecycle.md#确认框退出和动作刷新)，不改变 0.165 的版本和能力门。`native2` 的只读审计仍需使用 `qa-harness-v4` 检出和对应原始材料。
+
+[重入测试](../../tests/MainWindowReentryTests.cpp)三组共 14 行。`pendingReadRejectsArtworkDialog` 四行严格要求 `rejected` 和 `finished(Rejected)` 各一次，零接受。`ownedSaveLosesAuthority` 五行核对旧确认失效、无误写和备份；`staleDiscardPreservesCheckpoint` 五行核对修订变化、析构重入、保存点及后继任务。后继读取在途仍禁用保存，修改保留且可保存时不等焦点事件，不强制启用动作。
+
+`.local-analysis/qa-local/reentry-dev/` 保留 `baseline.txt` 及 `baseline.zip`（修前测试源码和程序）。首轮 11 行失败：4 行双拒绝、5 行保存错误禁用；另 2 行保存已启用但离屏窗口未激活时直接发送快捷键未打开确认，不能归为动作错误。修后先检查保存启用并直接触发动作、核实新确认，再聚焦测试 Ctrl+S。`fixed.txt` 共 16 项通过，含初始化与清理。
+
+真实程序专项 `gui-a/` 复用工程离屏驱动，`workflow.inc` 替换 `Workflow::run`，增加 `QSignalSpy`。在文字跳转与重复放置中用打开命令重读合成板，各一次拒绝、一次结束、零接受。另在 Ctrl+S 确认内触发关板并取消，继续点击旧确认未更新副本，未重新聚焦即可通过保存命令打开新确认。三份 PCB 按字节核对，四图与实际程序和驱动 `probe.zip` 绑定在 `probe.json`（SHA-256 `a9f780a761694037a74f519e6dd55c6c01d0a6b193c93896280b2572e4d93fae`）。这是进程内受控交互，不替代[EX-030](../exploration-backlog.md#ex-030) 外部送达。
+
+**完整回归**：同一组 209 个源码输入及 7 个运行器文件。Alpha `reentry1`（85.22 秒）和 Dev `reentry-dev/dev`（107.07 秒）各 CTest 30/30，QtTest 1981 条、Python 71 项，重入组 72 条。14 个专项行均已执行，不再出现两类旧告警。Dev 日志回执 `8240b66ae30d1249ca90613fcb58edd232c05999182bb4cadf04cb30d0512160`。正式 Alpha 与专项 Alpha 分开编译，不互换程序或回执。正式回放移动与 KEY 的 14 份 PCB 均与 `native2` 逐字节一致。
+
+Pi `cyxbmw/gpt-6.2-sol` high 同一会话：正式验收 `1910fb5a` 至 `31ac3920` 运行入口单测 8/8、独立 Alpha 构建回归及审计，核 27 张移动与 KEY 原图；`825dcc87` 至 `e31f42a8` 仅读取专项流程、事件、回执和四图。按实际任务边界排除之前的工具变更事件后，核实两段全部 42 + 7 次调用与返回，逐图比对原始 PNG 字节。Dev 为主开发单独执行。`reentry1` 保留 82 个文件，`reentry-dev` 保留 46 个文件，含修前失败程序、专项候选及 Dev 日志。修复标签 `fix-modal-reentry-v1`，不替换原 `v0.165.0-alpha` 正式材料。
+
+```powershell
+python -X utf8 -I -B tools/qa_local.py audit reentry1 --receipt 5ae378930f3c94df309a8b0694ee0439cfb498180b08200bcafb65abbe351b2d
+```
 
 ## 下一步怎样推进
 

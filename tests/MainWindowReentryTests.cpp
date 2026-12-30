@@ -200,12 +200,10 @@ private slots:
             // B 与保存点逐字节相同。先阻塞线程池，证明关闭旧框发生在读取开始而非替换完成时。
             QVERIFY(gate.enter());
             window.requestOpenFile(replace ? next : dir.filePath("missing.pcb"));
-            QVERIFY(!box->isVisible() && accepted.isEmpty() && !rejected.isEmpty());
-            QCOMPARE(finished.count(), rejected.count());
-            for (const auto& result : finished) QCOMPARE(result.first().toInt(), int(QDialog::Rejected));
-            // 关闭引起的焦点刷新可能再次拒绝同一个框，不能产生第二次实际读取。
-            QVERIFY(rejected.count() <= 2);
-            if (rejected.count() != 1) qWarning() << "焦点切换期间重复发出拒绝信号" << rejected.count();
+            QVERIFY(!box->isVisible() && accepted.isEmpty());
+            QCOMPARE(rejected.count(), 1);
+            QCOMPARE(finished.count(), 1);
+            QCOMPARE(finished.first().first().toInt(), int(QDialog::Rejected));
             QVERIFY(!action(window, "file.open")->isEnabled());
         };
         QVERIFY(pt::test::withDialog(window, repeat ? "repeatArtworkDialog" : "jumpStringDialog", trigger, prepareRead));
@@ -344,6 +342,7 @@ private slots:
         if (operation == "successor") {
             QCOMPARE(boards.size(), 0);
             QVERIFY(!action(window, "file.open")->isEnabled());
+            QVERIFY(!action(window, "file.save")->isEnabled());
             QVERIFY(!action(window, "file.save_as")->isEnabled());
             QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("正在后台读取")));
             const QString blocked = dir.filePath("BLOCKED.PCB");
@@ -360,6 +359,7 @@ private slots:
         QCOMPARE(session.original(), source); QCOMPARE(session.document(), current); QCOMPARE(session.revision(), revision);
         const bool savedAgain = operation == "checkpoint";
         QCOMPARE(session.dirty(), !savedAgain);
+        QCOMPARE(action(window, "file.save")->isEnabled(), !savedAgain);
         QVERIFY(session.canUndo() && session.canRedo());
         QCOMPARE(current->tracks.at(1).start, QPointF(621, 115));
         QCOMPARE(current->tracks.at(1).end, QPointF(921, 115));
@@ -1372,6 +1372,7 @@ private slots:
                 QCOMPARE(session.original()->filePath, replaced ? b : a);
             }
             QCOMPARE(QApplication::activeModalWidget(), prompt);
+            QCOMPARE(save->isEnabled(), !pending && !replaced);
             QVERIFY(prompt->button(QMessageBox::Yes)->isEnabled());
             prompt->button(QMessageBox::Yes)->click();
             clicked = prompt->clickedButton() == prompt->button(QMessageBox::Yes);
@@ -1401,22 +1402,20 @@ private slots:
             QCOMPARE(session.document(), current);
             QCOMPARE(session.revision(), revision);
             QVERIFY(session.dirty() && session.canUndo());
-            if (!save->isEnabled()) {
-                QVERIFY(outcome == "cancel" || superseded);
-                QVERIFY(!QApplication::activeModalWidget());
-                QVERIFY(!canvas->hasFocus());
-                qWarning() << "放弃框返回后保存动作仍禁用，检查重新聚焦画布后的状态";
-            }
-            QVERIFY(pt::test::focusCanvas(canvas));
+            QVERIFY(!QApplication::activeModalWidget());
             QVERIFY(save->isEnabled());
-            QVERIFY(pt::test::withDialog(window, "confirmBoardSave", [&] {
-                QTest::keyClick(canvas, Qt::Key_S, Qt::ControlModifier);
-            }, [&](QDialog* box) {
+            const auto cancelFresh = [&](QDialog* box) {
                 auto* fresh = qobject_cast<QMessageBox*>(box);
                 QVERIFY(fresh && fresh->text().contains(saved));
                 QCOMPARE(fresh->defaultButton(), fresh->button(QMessageBox::Cancel));
                 QTest::keyClick(fresh, Qt::Key_Return);
-            }));
+            };
+            // 离屏平台关闭模态框后不保证活动窗口；先验证动作本身无需焦点事件即可再次使用。
+            QVERIFY(pt::test::withDialog(window, "confirmBoardSave", [&] { save->trigger(); }, cancelFresh));
+            QVERIFY(pt::test::focusCanvas(canvas));
+            QVERIFY(pt::test::withDialog(window, "confirmBoardSave", [&] {
+                QTest::keyClick(canvas, Qt::Key_S, Qt::ControlModifier);
+            }, cancelFresh));
             QCOMPARE(bytesOf(saved), checkpoint);
             QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden).size(), 4);
             action(window, "edit.undo")->trigger();

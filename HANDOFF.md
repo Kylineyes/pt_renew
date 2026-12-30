@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-**暂停复刻**于 `v0.165.0-alpha`。`test/qa-native-editing` [五类原生回归](docs/topics/engineering.md#qa-native-editing) `qa-harness-v4`，新增 10 行，Alpha 30/30。EX-030 仍有重复拒绝、保存需重新聚焦；未误写。
+**暂停复刻**于 `v0.165.0-alpha`。`fix/modal-reentry` [单次拒绝与保存恢复](docs/topics/engineering.md#modal-reentry) `fix-modal-reentry-v1`，双配置 30/30。
 
 <a id="plan"></a>
 
@@ -12,7 +12,7 @@ win-pve 原工作区，Fable 5 主开发，验收 Pi `cyxbmw/gpt-6.2-sol` high�
 
 <a id="evidence"></a>
 
-保留 `.local-analysis/` 下 `storage/`、`pve-migration/`、`qa-local/`、`qa-harness/a/` 及 `build/qa-harness/`。`tools/qa_local.py audit native2` 摘要见专题；`native1` 用 v3，`a` 用 v2。
+保留 `.local-analysis/{storage,pve-migration,qa-local,qa-harness/a}` 及 `build/qa-harness/`。审计 `reentry1` 见专题；`native2/native1/a` 分别用 v4/v3/v2。
 
 <a id="history"></a>
 

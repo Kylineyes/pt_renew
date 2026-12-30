@@ -10,6 +10,7 @@
 #include <QIcon>
 #include <QPixmap>
 #include "ui/BoardCanvas.h"
+#include "ui/BoardCommandDialog.h"
 #include "ui/ComponentBrowser.h"
 #include "ui/ComponentPreviewDialog.h"
 #include "ui/LibraryBrowser.h"
@@ -1190,13 +1191,8 @@ void MainWindow::refreshBoardViews(bool editing) {
 
 bool MainWindow::confirmDiscard() {
     if (m_confirmingDiscard) return false;
-    QScopedValueRollback<bool> confirming(m_confirmingDiscard, true);
     const auto before = fileState();
-    cancelTrackPlacement();
-    if (!isCurrent(before)) return false;
-    if (!m_editSession.dirty()) return true;
-    bool discarded = false;
-    {
+    const auto ask = [this] {
         QMessageBox box(QMessageBox::Warning, QStringLiteral("放弃工作副本更改？"),
             QStringLiteral("工作副本有尚未另存为的更改。\n如需保留，请取消并使用“文件 → 另存为新 PCB”。\n放弃后无法恢复这些更改。"), QMessageBox::NoButton, this);
         box.setObjectName(QStringLiteral("discardChangesDialog"));
@@ -1204,10 +1200,20 @@ bool MainWindow::confirmDiscard() {
         auto* cancel = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
         box.setDefaultButton(cancel); box.setEscapeButton(cancel);
         box.exec();
-        discarded = box.clickedButton() == discard;
+        return box.clickedButton() == discard;
+    };
+    {
+        QScopedValueRollback<bool> confirming(m_confirmingDiscard, true);
+        cancelTrackPlacement();
+        if (isCurrent(before)) {
+            if (!m_editSession.dirty()) return true;
+            // 析构也会同步发出通知；保持防递归标志，直到最后一次核对完成。
+            if (ask() && isCurrent(before)) return true;
+        }
     }
-    // 析构也会同步发出通知；保持防递归标志，直到最后一次核对完成。
-    return discarded && isCurrent(before);
+    // 关闭确认框时焦点刷新仍处于防递归期。保留工作副本时须按当前读取状态重算动作。
+    updateEditingActions();
+    return false;
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
@@ -1834,7 +1840,7 @@ void MainWindow::boardTrackDialog(const QString& command,const NumericValues& va
 void MainWindow::jumpLocationDialog(const NumericValues& values) {
     const auto state=fileState();
     const auto center=m_canvas->screenToBoard(m_canvas->rect().center());
-    QDialog dialog(this);
+    BoardCommandDialog dialog(this);
     dialog.setObjectName(QStringLiteral("jumpLocationDialog"));
     dialog.setWindowTitle(QStringLiteral("按绝对坐标跳转"));
     auto* form=new QFormLayout(&dialog);
@@ -1891,7 +1897,7 @@ void MainWindow::repeatPlacementDialog(const QString& command,const NumericValue
             && (settings || (line ? trackPlacementEntryRejection(false).isEmpty() : m_editSession.canEditRecords(state.revision)));
     };
     if (!current()) return;
-    QDialog dialog(this);
+    BoardCommandDialog dialog(this);
     dialog.setObjectName(land ? QStringLiteral("repeatLandDialog") : art ? QStringLiteral("repeatArtworkDialog") : QStringLiteral("repeatTrackDialog"));
     dialog.setWindowTitle(land ? (land->via ? QStringLiteral("重复放置隔离自由过孔") : QStringLiteral("重复放置隔离自由焊盘"))
                                : art ? QStringLiteral("重复放置自由丝印") : QStringLiteral("重复放置单段走线"));
