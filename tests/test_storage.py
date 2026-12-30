@@ -1,5 +1,6 @@
 """历史构建归档的完整性与隔离边界。"""
 import hashlib
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -10,6 +11,54 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import build_archive as archive
 import history_audit as history
+import receipt_chain as chain
+import storage_report as storage
+
+
+class StorageTests(unittest.TestCase):
+    def test_count_once_and_skip_directory_links(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp).resolve()
+            root = base / 'project'
+            folder = root / 'build' / 'sample'
+            folder.mkdir(parents=True)
+            source = folder / 'data'
+            source.write_bytes(b'data' * 4000)
+            os.link(source, root / 'other')
+            (root / 'loop').symlink_to(root, target_is_directory=True)
+            result = storage.scan(root)
+            total = result['合计']
+            self.assertEqual(total['文件数'], 1)
+            self.assertEqual(total['逻辑字节'], 16000)
+            self.assertEqual(total['重复硬链接'], 1)
+            self.assertEqual(total['跳过重解析点或链接'], 1)
+            self.assertEqual(result['目录分配字节']['build/sample'], total['分配字节'])
+
+    def test_historical_failure_is_not_a_pass(self):
+        passed = ''.join(f'<testcase name="t{i}" status="run"/>' for i in range(29))
+        failed = '<testcase name="pt-shell-tests" status="fail"><failure/></testcase>'
+        doc = f'<testsuite>{passed}{failed}</testsuite>'
+        chain.check_ctest(doc, 8, 'silk164')
+        with self.assertRaises(ValueError):
+            chain.check_ctest(doc, 0, 'silk164')
+        with self.assertRaises(ValueError):
+            chain.check_ctest(doc, 8, 'router144')
+
+    def test_candidate_must_match_attempt_and_digest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / 'build/router152/alpha').mkdir(parents=True)
+            local = root / '.local-analysis'
+            candidate = local / 'router152/candidate-a.zip'
+            rows = {candidate: {'alpha/pt-renew.exe': [1, 'known']}}
+            with patch.object(chain, 'ROOT', root), patch.object(chain, 'LOCAL', local):
+                def lookup(batch, value):
+                    return chain.source('router152', batch, 'pt-renew.exe', value, {}, rows)
+                self.assertEqual(lookup('gui-a', 'known'), '候选')
+                with self.assertRaises(ValueError):
+                    lookup('gui-b', 'known')
+                with self.assertRaises(ValueError):
+                    lookup('gui-a', 'different')
 
 
 class HistoryTests(unittest.TestCase):

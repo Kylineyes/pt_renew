@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-**暂停复刻**于 `v0.165.0-alpha`。[空间治理](docs/topics/engineering.md#storage) 4/5 `storage-v4` 已保留 0.150 复现和五批交付原件；接续验收与空间检查。
+**暂停复刻**于 `v0.165.0-alpha`。[空间治理](docs/topics/engineering.md#storage) 5/5 已结算，`chore/storage-audit`、`storage-v5`，净减 1.04 GiB。
 
 <a id="plan"></a>
 
@@ -12,7 +12,7 @@ win-pve 原工作区，Fable 5 主开发，验收 Pi `cyxbmw/gpt-6.2-sol` high�
 
 <a id="evidence"></a>
 
-`.local-analysis/pve-migration/`：`source-result.json`、`pi/`、`cli-inputs.zip`。`tools/pve_modules.py audit` 核对依赖。
+保留 `.local-analysis/storage/` 两包及清单；`tools/receipt_chain.py`、`tools/storage_report.py` 只读复核。PVE 归档和 `pi/` 在 `.local-analysis/pve-migration/`。
 
 <a id="history"></a>
 
