@@ -221,4 +221,4 @@ AUTOTRAX在独立串行实例打开两板，实际Status分别显示 `SRC.PCB / 
 
 ## 本机回执定位
 
-协调证据在 `.local-analysis/project-review/`：三个 spec/start 回执、`node-integration.log`、`document-check.log`、`added-links.json`、`remote-refs-https.log`、`releases-https.json`。子树 `review-core-20261210`、`review-tools-20261210`、`review-history-20261210` 各自 `.local-analysis/project-*-audit/delivery.md` 保存详细盘点和原失败日志；本轮仅把结论及可复现回归入版控，不提交这些本机材料或原软件。历史派发与分支按 Git 追溯。
+协调证据在 `.local-analysis/project-review/`：三个 spec/start 回执、`node-integration.log`、`document-check.log`、`added-links.json`、`remote-refs-https.log`、`releases-https.json`。详细盘点和原失败日志原在三棵评审树各自的 `.local-analysis/project-*-audit/delivery.md` 及同目录材料。`review-core-20261210` 与 `review-history-20261210` 已按原相对路径[归档](../../topics/engineering.md#qa-orca)，`review-tools-20261210` 保持原位；本轮仅把结论及可复现回归入版控，不提交这些本机材料或原软件。历史派发与分支按 Git 追溯。

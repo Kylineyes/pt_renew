@@ -1,9 +1,11 @@
 """重建大板与网表合成输入。仅写新建的临时目录或明确指定的全新输出槽。"""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tempfile
 
@@ -42,6 +44,41 @@ def pads(count, labels=False):
     if labels:
         data.extend(b'FS\n24800 19800 150 0 10 7\nV54 TEST\nFS\n24000 20000 120 17 10 7\nPCB\n')
     return bytes(data) + b'ENDPCB\n'
+
+
+def priority_inputs():
+    """只构造合成板、网表和单线模型库，不读取安装包、用户库或现场输入。"""
+    board = (b'PCB FILE 4\nFT\n100 100 400 500 10 1\nFT\n600 100 900 100 12 6 42\n'
+             b'COMP\nU1\nDIP\nValue\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCT\n0 0 100 0 10 1\n'
+             b'CP\n100 100 60 60 1 20 1 13\n1\nCP\n400 500 60 60 1 20 1 13\n2\nENDCOMP\nENDPCB\n')
+    library = bytearray(6416)
+    library[:16] = b'\0\0\x0dPCB 4 LIBRARY'
+    library[18:27] = b'\x08OWN_TEST'
+    for slot in range(1, 200):
+        struct.pack_into('<HH', library, 34 + slot * 32, 65535, 65535)
+    struct.pack_into('<HH', library, 34, 1, 401)
+    library.extend(struct.pack('<BBhhhhh4x', 7, 5, -100, 0, 100, 0, 12))
+    return {
+        'A.PCB': board.replace(b'\n', b'\n' * 2**23, 1), 'B.PCB': board,
+        'A.NET': b'[\nU1\nDIP\nValue\n\n\n\n]\n(\nGND\nU1-1\nU1-2\n)\n',
+        'MIXED.PCB': (b'PCB FILE 4\r\nFT\r\n1000 1000 1000 1025 12 1 1\r\nFT\r\n1100 1000 1100 1025 12 1 1\r\n'
+                      b'FT\r\n1200 1000 1250 1000 12 6 1\r\nENDPCB\r\n'),
+        'OWN.LIB': bytes(library),
+    }
+
+
+@contextmanager
+def isolated_priority(base, pins):
+    check_root(base)
+    require(shutil.disk_usage(base).free > 2**31 + 16 * 1024**2, '合成输入空间不足')
+    with tempfile.TemporaryDirectory(dir=base, prefix='qa-inputs-') as tmp:
+        folder = Path(tmp)
+        for name, data in priority_inputs().items():
+            require(name in pins and hashlib.sha256(data).hexdigest() == pins[name], '合成输入摘要变化')
+            with (folder / name).open('xb') as out:
+                out.write(data)
+        require({p.name: sha(p) for p in walk(folder)} == pins, '合成输入集合不符')
+        yield folder
 
 
 def samples():

@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-**暂停复刻**于 `v0.165.0-alpha`。`chore/qa-heavy` [两目录精简](docs/topics/engineering.md#qa-heavy) `qa-storage-v2`：减 124.24 MiB，嵌套 Git 稀疏 40 目录。
+**暂停复刻**于 `v0.165.0-alpha`。`chore/qa-orca` [工作树归档](docs/topics/engineering.md#qa-orca) `qa-storage-v3`；续历史归档、独立画板原生测试。
 
 <a id="plan"></a>
 

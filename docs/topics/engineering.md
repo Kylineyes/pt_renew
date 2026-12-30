@@ -243,6 +243,21 @@ python -X utf8 -I -B tools/pve_workspace.py audit
 
 同一 Pi `cyxbmw/gpt-6.2-sol` high 会话预验 `90a2bc33` 至 `15782021`、复验 `591dd10e` 至 `687503b6`。17 项专项单测、隔离恢复和静态核验均通过。主开发另核 QA 37 项（含专项）、存储 12 项、PVE 21 项，CLI 固定比对 1299/464，原位 5042 项保护文件和 H2 147 项匹配，早期 167 批与产品 110 份历史回执保持原判。未启动产品或现场。
 
+<a id="qa-orca"></a>
+
+### 外部评审树与离屏输入（`qa-storage-v3`）
+
+主工程 [归档核验工具](../../tools/qa_orca.py) 只读 `.local-analysis/storage/` 中两份固定 ZIP 及现有五套部署的 10 个已核原件。`python -X utf8 -I -B tools/qa_orca.py drill` 在空槽中恢复 724 项并自动回收；`restore` 发布到全新 `orca-restored/`，按原树名和相对路径取用，不重新注册工作树、执行程序或覆盖文件。Git 跟踪的未修改文件按包内 `index.json` 的提交追溯。恢复的是历史材料而非新验收或重新许可。
+
+- `orca-retired-v1.zip`：原 v57/v58 四树，492 项和 10 个部署引用。`v58-track/.local-analysis/priority-one/board20/driver/steps.inc` 是含 0.20 项目检查的末版，非早期 0.15 摘要的替代品。0.14 候选由本地标签 `archive/orca-v0.14.0-alpha-rc1` 保留；原 EX-041 提交 `87e6ff8a` 已在当前历史中，不表示研究闭环。
+- `orca-reviews-v1.zip`：两棵[普通评审树](../verification/product/engineering-review.md#本机回执定位)的 222 项材料，包括 8 份工作区源文件原字节、原始补丁、失败记录及测试日志。`7ba93d73` 上 core 的 `--full-index` 与 history 的 `--abbrev=7` 差异均与当时交付补丁逐字节相同；改动已在 `ad64cb2c` 集成，不重复应用到主树。首轮临时 ZIP 未关闭读句柄导致 Windows 拒绝改名，关闭后在新临时目录重建并验收。
+
+`qa_orca.py inputs` 由[工程代码](../../tools/qa_fixtures.py)生成 A/B 板、A.NET、混合板和单轨 OWN_TEST 库，五项与旧原件摘要一致。[旧探针入口](../../tools/priority_windows.py)的新离屏批次使用私有临时输入并记录来源，禁止与现场混用。旧回执仍比对历史启动参数；不重签原候选，既有测试程序可能与当前源码不再匹配。日常回归用[独立入口](#qa-local)，不需要 Orca 或旧探针。
+
+`site` 是单独的原位审计，按工作树根相对路径核 `review-tools-20261210` 6831 项和 `ex030-h2-runner-resume` 318 项本地专项材料及 H2 147 项。首次核对少算 `.local-analysis/` 前缀被拒，按原清单路径修正，未改基线。冻结的 `h2_candidate.py` 及对应历史启动参数必须保留原路径；不把隔离恢复当作解除现场依赖。两棵现场树、原始参数和签发条件不变。
+
+指定 Pi `c02f4db2` 至 `2e505f0c` 复核 5 项专项、8 项历史回执、合成输入、隔离恢复与原位校验。主开发另验空用户目录、空 PATH、模拟启动参数与回放一致；隔离 Git 根按原补丁逆向还原 8 份源码与基线一致（不在主树子目录直接用 `--no-index`，否则可能跳过补丁）。仅对 1100 项身份及内容均未变化的两棵普通评审树收回已集成补丁，正常移除工作树及本地分支，再验 724 项。移除文件分配 11732824、管理文件 91040，新增 ZIP 分配 397312，材料净减 11426552 字节，不计源码、Git 增长和验收会话。
+
 <a id="qa-harness"></a>
 
 ## 真实程序离屏回放与证据核对（`qa-harness-v1`）

@@ -69,7 +69,7 @@ def worker_input(name):
     return BASE/'async/v1/net-delete'/name
 
 
-def cohort(version):
+def cohort(version, *, source=input_file):
     require(re.fullmatch(r'v[1-9][0-9]{0,3}',version), '版本号无效')
     exe = ROOT/'build/priority-one'/version/'priority.exe'
     slot = BASE/version
@@ -96,7 +96,7 @@ def cohort(version):
         require(reader.resolve()==reader and digest(reader)==read(slot/'observer.txt').decode().strip().lower(), '读端映像变化')
     require(len(files) in (13,16,17,19,21) and all(digest(Path(p['Path']))==p['Hash'].lower() for p in files), '构建来源变化')
     require(digest(exe)==read(slot/'image.txt').decode().strip().lower(), '探针摘要变化')
-    require(all(digest(input_file(k))==v for k,v in PINS.items()), '只读输入变化')
+    require(all(digest(source(k))==v for k,v in PINS.items()), '只读输入变化')
     deps = {str(p):digest(p) for p in [SELF, *sources(), SELF.parent/'ex030_provider/h2_late_offline.py']}
     if len(files)==19:
         deps[str(reader)]=digest(reader)
@@ -181,7 +181,11 @@ def audit(slot, mode, exe, materials, live):
     req = load(slot/'request.json')
     require(req['materials']==materials and req['live'] is live and req['mode']==mode and
             re.fullmatch('[a-f0-9]{32}',req['nonce']), '请求不符')
-    args = [str(exe), mode, req['nonce'], str(input_file('A.PCB'))]
+    board = input_file('A.PCB')
+    if 'synthetic' in req:
+        require(not live and re.fullmatch(r'qa-inputs-[a-z0-9_]{8}', req['synthetic']), '非离屏合成输入')
+        board = BASE / req['synthetic'] / 'A.PCB'
+    args = [str(exe), mode, req['nonce'], str(board)]
     launch, end = verify_wait(slot,'target',args,req,req['start']+12*HZ,0)
     rows = [parse(raw) for raw in read(slot/'events.jsonl').splitlines()]
     require(rows[0]['run']==req['nonce'] and rows[0]['mode']==mode and rows[0]['qt']=='6.12.0'
@@ -210,9 +214,19 @@ def audit(slot, mode, exe, materials, live):
 
 
 def run(version,batch,pin=None,offline_cases=OFFLINE):
+    if pin is not None:
+        return run_batch(version,batch,pin,offline_cases)
+    from qa_fixtures import isolated_priority
+    with isolated_priority(BASE, PINS) as folder:
+        return run_batch(version,batch,None,offline_cases,folder)
+
+
+def run_batch(version,batch,pin,offline_cases,folder=None):
     validate_clock()
-    exe,materials=cohort(version)
     live=pin is not None
+    require(live == (folder is None), '现场和离屏输入不得互换')
+    board_source = input_file if live else folder.joinpath
+    exe,materials=cohort(version,source=board_source)
     count=len(load(BASE/version/'files.json'))
     session_build,worker_build,cold=count==17,count==21,count==19
     selection=count==16
@@ -227,7 +241,7 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
     if not live:
         base.mkdir()
     stamp,cases=approve(base,batch,pin,materials,worker_build,cold,selection) if live else (0,offline_cases)
-    pins,source=(WORKER_PINS,worker_input) if worker_build else (PINS,input_file)
+    pins,source=(WORKER_PINS,worker_input) if worker_build else (PINS,board_source)
     if selection:
         def source(name):
             if name==LONG_NET:
@@ -252,8 +266,10 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
             active(stamp)
         nonce=uuid.uuid4().hex
         req=dict(start=tick(),nonce=nonce,mode=mode,materials=materials,live=live,stamp=stamp)
+        if not live:
+            req['synthetic'] = folder.name
         claim(slot/'request.json',req)
-        args=[str(exe),mode,nonce,str(input_file('A.PCB'))]
+        args=[str(exe),mode,nonce,str(board_source('A.PCB'))]
         def packet(proc,launch):
             if live:
                 active(stamp)
@@ -289,7 +305,7 @@ def run(version,batch,pin=None,offline_cases=OFFLINE):
             from priority_binding import audit_binding
             print(mode,audit_binding(slot,exe,req),flush=True)
         print(mode,phases,flush=True)
-        require(cohort(version)==(exe,materials), '探针或材料变化')
+        require(cohort(version,source=board_source)==(exe,materials), '探针或材料变化')
     if any(case in PROJECTIONS for case in cases):
         from priority_candidate import verify
         permit=read(base/'permit.json')
