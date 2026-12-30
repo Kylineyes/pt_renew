@@ -1,0 +1,308 @@
+#include "../FileDialogTestEnvironment.h"
+
+#include <QGenericPlugin>
+#include <QtTest/QTest>
+#include <QtWidgets>
+#include <cstdlib>
+
+namespace {
+void eventLine(const QString& text) {
+    QFile file("events.txt");
+    const auto bytes = text.toUtf8() + '\n';
+    if (!file.open(QIODevice::Append) || file.write(bytes) != bytes.size() || !file.flush())
+        std::exit(80);
+}
+
+#define CHECK(expr) do { if (!(expr)) { \
+    eventLine(QStringLiteral("第 %1 行失败：%2").arg(__LINE__).arg(QString::fromUtf8(#expr))); \
+    std::exit(81); } } while (false)
+
+template<class T>
+T* child(QObject* parent, const char* name = nullptr) {
+    auto* item = name ? parent->findChild<T*>(name) : parent->findChild<T*>();
+    CHECK(item);
+    return item;
+}
+
+void snap(const QString& name, QWidget* widget) {
+    QTest::qWait(30);
+    CHECK(widget && widget->isVisible());
+    const auto image = widget->grab();
+    QFile file(name + ".png");
+    CHECK(file.open(QIODevice::NewOnly | QIODevice::WriteOnly));
+    CHECK(!image.isNull() && image.save(&file, "PNG"));
+    file.close();
+    CHECK(QImage(file.fileName()).size() == image.size());
+    eventLine(name);
+}
+
+void number(QWidget* dialog, const char* name, int value) {
+    auto* box = child<QSpinBox>(dialog, name);
+    CHECK(box->isVisible() && box->isEnabled());
+    box->setValue(value);
+    CHECK(box->value() == value);
+}
+
+// 模态框可能在触发调用的嵌套事件循环中打开；定时器的寿命不能超过本次调用。
+template<class Trigger, class Inspect>
+void dialog(const char* name, Trigger trigger, Inspect inspect) {
+    auto* previous = qApp->activeModalWidget();
+    bool done = false;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
+        auto* current = qobject_cast<QDialog*>(qApp->activeModalWidget());
+        if (!current || current == previous) return;
+        timer.stop();
+        CHECK(name ? current->objectName() == name : qobject_cast<QFileDialog*>(current) != nullptr);
+        QPointer<QDialog> guard(current);
+        inspect(current);
+        CHECK(!guard || !guard->isVisible());
+        done = true;
+    });
+    timer.start(30);
+    trigger();
+    CHECK(QTest::qWaitFor([&] { return done; }, 5000));
+}
+
+class Workflow {
+    QMainWindow* main;
+    QWidget* canvas;
+
+    QAction* action(const char* id) const { return child<QAction>(main, id); }
+    void invoke(const char* id) const {
+        auto* command = action(id);
+        CHECK(command->isEnabled());
+        command->trigger();
+    }
+    void focus() const {
+        main->activateWindow();
+        canvas->setFocus();
+        CHECK(QTest::qWaitFor([&] { return canvas->hasFocus(); }));
+    }
+    void file(const QString& name, bool save) const {
+        CHECK(QFileInfo::exists(name) != save);
+        dialog(nullptr, [&] { invoke(save ? "file.save_as" : "file.open"); }, [&](QDialog* box) {
+            auto* edit = child<QLineEdit>(box, "fileNameEdit");
+            edit->setText(QDir::toNativeSeparators(QDir::current().absoluteFilePath(name)));
+            QTest::keyClick(edit, Qt::Key_Return);
+        });
+        CHECK(QTest::qWaitFor([&] {
+            return save ? QFileInfo(name).size() > 0 :
+                main->windowTitle().contains(name) && action("file.save_as")->isEnabled();
+        }, 5000));
+    }
+    void save(const QString& stage) const { file(stage + ".pcb", true); }
+    void pick(int x, int y) const {
+        dialog("jumpLocationDialog", [&] { invoke("jump.location"); }, [&](QDialog* box) {
+            child<QLineEdit>(box, "jumpX")->setText(QString::number(x));
+            child<QLineEdit>(box, "jumpY")->setText(QString::number(y));
+            child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
+        });
+        focus();
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, canvas->rect().center());
+    }
+    void move(bool arc, bool cancel) const {
+        focus();
+        auto* text = action("move.string");
+        CHECK(action("move.arc")->isEnabled() == arc && text->isEnabled() != arc);
+        QTest::keyClick(canvas, Qt::Key_M);
+        auto* menu = child<QMenu>(main, "menu.M");
+        CHECK(QTest::qWaitFor([&] { return menu->isVisible(); }));
+        if (cancel || arc) snap(arc ? "arc-menu" : "menu", menu);
+        dialog("silkDialog", [&] {
+            if (arc || cancel) QTest::keyClick(menu, arc ? Qt::Key_A : Qt::Key_S);
+            else QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(text).center());
+        }, [&](QDialog* box) {
+            auto* apply = child<QPushButton>(box, "silkApply");
+            CHECK(box->windowTitle().contains("移动自由丝印"));
+            CHECK(child<QDialogButtonBox>(box)->button(QDialogButtonBox::Cancel)->isDefault());
+            CHECK(child<QSpinBox>(box, "silkX")->hasFocus());
+            CHECK(!child<QSpinBox>(box, "silkHeight")->isEnabled());
+            CHECK(!child<QSpinBox>(box, "silkStroke")->isEnabled());
+            if (arc) {
+                auto* mask = child<QSpinBox>(box, "silkQuadrants");
+                CHECK(mask->value() == 9 && !mask->isEnabled());
+                number(box, "silkX", 850);
+                snap("arc", box);
+            } else {
+                auto* value = child<QLineEdit>(box, "silkValue");
+                auto* direction = child<QComboBox>(box, "silkDirection");
+                CHECK(value->isReadOnly() && value->text() == "FA");
+                CHECK(!direction->isEnabled() && direction->currentIndex() == 1);
+                if (cancel) {
+                    apply->click();
+                    CHECK(box->isVisible() && child<QLabel>(box, "silkNotice")->text().contains("没有变化"));
+                    snap("no-change", box);
+                }
+                number(box, "silkY", 350);
+                snap(cancel ? "cancel" : "text", box);
+            }
+            if (cancel) QTest::keyClick(box->focusWidget(), Qt::Key_Return);
+            else apply->click();
+        });
+    }
+    void moves() const {
+        CHECK(!action("move.string")->isEnabled() && !action("move.arc")->isEnabled());
+        pick(1420, 580);
+        snap("selected", main);
+        move(false, true);
+        CHECK(!action("edit.undo")->isEnabled());
+        save("cancel");
+        move(false, false);
+        save("text");
+        invoke("view.reset");
+        snap("text-result", main);
+        pick(590, 800);
+        snap("arc-selected", main);
+        move(true, false);
+        invoke("view.reset");
+        snap("result", main);
+        save("both");
+        invoke("edit.undo");
+        snap("undo", main);
+        save("undo");
+        invoke("edit.undo");
+        save("original");
+        invoke("edit.redo");
+        invoke("edit.redo");
+    }
+    void macros() const {
+        dialog("boardKeyDialog", [&] { invoke("setup.keys"); }, [&](QDialog* box) {
+            auto* list = child<QListWidget>(box, "boardKeyList");
+            auto add = [&](const QString& trigger, const QString& body) {
+                dialog("keyEditor", [&] { child<QPushButton>(box, "boardKeyNew")->click(); }, [&](QDialog* editor) {
+                    child<QLineEdit>(editor, "legacyName")->setText(trigger);
+                    child<QLineEdit>(editor, "legacyTrigger")->setText(trigger);
+                    child<QPlainTextEdit>(editor, "legacyInput")->setPlainText(body);
+                    child<QPushButton>(editor, "commitLegacy")->click();
+                });
+            };
+            const QString start = "<ESC>\n<ESC>\n";
+            const auto ps = start + "P\nS";
+            const auto es = start + "E\nS\n<ENTER>\n";
+            const auto ea = start + "E\nA\n<ENTER>\n";
+            add("<F7>", ps + "\na\n+\n \n<\nF\n1\n>\n|\n:\n<ENTER>");
+            add("<F8>", es + "T\nA\n:\n \nB\n<ENTER>");
+            add("<F2>", es + "S\n8\n0\n<ENTER>");
+            add("<F4>", es + "L\n9\n0\n<ENTER>");
+            add("<SHIFT-F7>", ea + "R\n1\n2\n0\n<ENTER>");
+            add("<SHIFT-F8>", ea + "W\n1\n2\n<ENTER>");
+            add("<SHIFT-F2>", ea + "W");
+            add("<SHIFT-F4>", ps);
+            add("<ALT-F2>", "<PGUP>\n" + ps + "\na\n<ENTER>");
+            CHECK(list->count() == 9);
+            for (int i = 0; i < 9; ++i) CHECK(list->item(i)->text().contains(i < 8 ? "可绑定" : "仅保留"));
+            snap("keys", box);
+            child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
+        });
+    }
+    enum Decision { Cancel, Apply, Invalid, Place };
+    void key(Qt::Key trigger, bool shift, const char* field, const QString& value,
+             const QString& shot, Decision decision) const {
+        focus();
+        dialog("silkDialog", [&] {
+            QTest::keyClick(canvas, trigger, shift ? Qt::ShiftModifier : Qt::NoModifier);
+        }, [&](QDialog* box) {
+            CHECK(box->focusWidget() && box->focusWidget()->objectName() == field);
+            CHECK(child<QLabel>(box, "silkKeyHint")->isVisible());
+            CHECK(child<QDialogButtonBox>(box)->button(QDialogButtonBox::Cancel)->isDefault());
+            if (auto* spin = box->findChild<QSpinBox*>(field)) CHECK(spin->value() == value.toInt());
+            else CHECK(child<QLineEdit>(box, field)->text() == value);
+            auto* apply = child<QPushButton>(box, "silkApply");
+            if (decision == Invalid) {
+                apply->click();
+                CHECK(box->isVisible() && !child<QLabel>(box, "silkNotice")->text().isEmpty());
+            }
+            if (decision == Place) {
+                number(box, "silkX", 1300);
+                number(box, "silkY", 500);
+            }
+            snap(shot, box);
+            if (decision == Apply || decision == Place) apply->click();
+            else QTest::keyClick(box->focusWidget(), Qt::Key_Return);
+        });
+    }
+    void keys() const {
+        macros();
+        key(Qt::Key_F7, false, "silkValue", "a+ <F1>|:", "cancel", Cancel);
+        key(Qt::Key_F4, true, "silkValue", "", "blank", Cancel);
+        CHECK(!action("edit.undo")->isEnabled());
+        save("cancel");
+        pick(110, 1120);
+        CHECK(action("edit.string")->isEnabled());
+        key(Qt::Key_F4, false, "silkStroke", "90", "invalid", Invalid);
+        key(Qt::Key_F8, false, "silkValue", "A: B", "body", Apply);
+        pick(110, 1120);
+        key(Qt::Key_F2, false, "silkHeight", "80", "height", Apply);
+        save("text");
+        pick(590, 800);
+        CHECK(action("edit.arc")->isEnabled());
+        key(Qt::Key_F2, true, "silkStroke", "8", "focus", Cancel);
+        key(Qt::Key_F7, true, "silkHeight", "120", "radius", Apply);
+        pick(620, 800);
+        key(Qt::Key_F8, true, "silkStroke", "12", "width", Apply);
+        save("edited");
+        invoke("view.reset");
+        snap("before-place", main);
+        key(Qt::Key_F7, false, "silkValue", "a+ <F1>|:", "place", Place);
+        save("placed");
+        snap("result", main);
+        invoke("edit.undo");
+        save("undo");
+        invoke("edit.redo");
+    }
+public:
+    explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
+    void run(const QString& scenario) const {
+        CHECK(qApp->applicationVersion() == "0.165.0-alpha");
+        eventLine(qApp->applicationVersion());
+        eventLine(scenario);
+        CHECK(child<QListWidget>(main, "layerList")->count() == 13);
+        file("silk.pcb", false);
+        CHECK(!action("edit.repeat")->isEnabled());
+        snap("input", main);
+        if (scenario == "move") moves();
+        else if (scenario == "keys") keys();
+        else CHECK(false);
+        save("project");
+        invoke("file.close");
+        file("project.pcb", false);
+        CHECK(!action("edit.repeat")->isEnabled() && !action("edit.undo")->isEnabled());
+        snap("reopened", main);
+        CHECK(main->close());
+        eventLine("PASS");
+    }
+};
+}
+
+class Driver final : public QGenericPlugin {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QGenericPluginFactoryInterface_iid FILE "keys.json")
+public:
+    QObject* create(const QString&, const QString&) override {
+        const auto scenario = qEnvironmentVariable("PT_QA_SCENARIO");
+        if (!qApp || qApp->platformName() != "offscreen" || (scenario != "move" && scenario != "keys")
+            || QDir::currentPath() != qEnvironmentVariable("PT_QA_ROOT")) return nullptr;
+        static pt::test::TestRegistry registry;
+        CHECK(registry.initialize());
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        auto* owner = new QObject;
+        QTimer::singleShot(45000, owner, [] { std::exit(82); });
+        QTimer::singleShot(0, owner, [scenario] {
+            const int font = QFontDatabase::addApplicationFont("C:/Windows/Fonts/msyh.ttc");
+            CHECK(font >= 0);
+            qApp->setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(), 10));
+            for (auto* widget : qApp->topLevelWidgets()) {
+                if (widget->objectName() != "mainWindow") continue;
+                auto* main = qobject_cast<QMainWindow*>(widget);
+                CHECK(main && main->isVisible());
+                Workflow(main).run(scenario);
+                return;
+            }
+            CHECK(false);
+        });
+        return owner;
+    }
+};
+
+#include "Driver.moc"

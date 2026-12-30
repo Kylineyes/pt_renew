@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.24)
+project(PtGuiHarness LANGUAGES CXX)
+if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+    message(FATAL_ERROR "离屏验收驱动需要 MSVC x64 Release")
+endif()
+find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS Widgets Test)
+add_library(ptqa MODULE Driver.cpp)
+set_target_properties(ptqa PROPERTIES AUTOMOC ON LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/generic"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/generic")
+target_compile_features(ptqa PRIVATE cxx_std_17)
+target_compile_options(ptqa PRIVATE /utf-8 /permissive- /W4)
+target_link_libraries(ptqa PRIVATE Qt6::Widgets Qt6::Test advapi32)

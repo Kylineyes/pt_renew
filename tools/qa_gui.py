@@ -1,0 +1,227 @@
+"""独立构建 Qt 离屏驱动，运行固定候选，或只读复查一批合成板证据。"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from history_audit import fingerprint, sha
+from pve_offline import ROOT, check_root, plain, publish, require, walk
+
+SOURCE = ROOT / 'tests/gui_harness'
+BUILD = ROOT / 'build/qa-harness'
+EVIDENCE = ROOT / '.local-analysis/qa-harness'
+QT = Path.home() / 'scoop/apps/qt6-msvc/current'
+ALPHA = ROOT / 'build/silk165/alpha'
+APP = ALPHA / 'pt-renew.exe'
+CHECKER = ALPHA / 'pt-pcb-check.exe'
+PINS = {
+    APP.name: 'd8e9c68ad784310b9f4d2ed1cf8c84750d2f78cf7258ed66479ec38c180c5e19',
+    CHECKER.name: 'ad3e71389c8f13564f1d848bef02721d18cffcaf1dd1192b47b1ab1dac504374',
+}
+SHOTS = {
+    'move': 'input selected menu no-change cancel text text-result arc-selected arc-menu arc result undo reopened'.split(),
+    'keys': 'input keys cancel blank invalid body height focus radius width before-place place result reopened'.split(),
+}
+
+
+def boards(scenario):
+    head = (b'PCB FILE 4\nFT\r\n+0000 0 2000 0 8 11\r\nFT\n2000 0 2000 1400 8 11\n'
+            b'FT\n2000 1400 0 1400 8 11\nFT\n0 1400 0 0 8 11\nFT\r\n100 100 1000 100 012 1 0\r\n'
+            b'FS\n80 1100 60 0 6 7\nENDPCB\n')
+    tail = b'ENDPCB\r\n\x1a'
+    if scenario == 'move':
+        extra = b'FS\n+01400  550 080 17 6 8\r\nFA\nFA\r\n500  +0800 090 9 08 7\n'
+        source = head + extra + tail
+        text = source.replace(b'+01400  550', b'+01400  350')
+        both = text.replace(b'500  +0800', b'850  +0800')
+        return dict(silk=source, cancel=source, text=text, both=both, undo=text, original=source, project=both)
+    require(scenario == 'keys', '未知的合成板场景')
+    source = head + b'FA\n500  +0800 090 9 08 7\n' + tail
+    text = source.replace(b'60 0 6 7\nENDPCB', b'80 0 6 7\nA: B')
+    arc = text.replace(b'090 9 08', b'120 9 12')
+    placed = arc.removesuffix(tail) + b'FS\r\n1300 500 100 0 6 7\r\na+ <F1>|:\r\n' + tail
+    return dict(silk=source, cancel=source, text=text, edited=arc, placed=placed, undo=arc, project=placed)
+
+
+def prepare(folder, reserve):
+    check_root(folder.parent)
+    require(shutil.disk_usage(folder.parent).free > 2**31 + reserve, '保留 2 GiB 后空间不足')
+    folder.mkdir(exist_ok=True)
+    check_root(folder)
+
+
+def driver_sources():
+    files = [SOURCE / name for name in ('Driver.cpp', 'keys.json', 'CMakeLists.txt')]
+    files.append(SOURCE.parent / 'FileDialogTestEnvironment.h')
+    return {p.relative_to(ROOT).as_posix(): sha(p) for p in files}
+
+
+def driver_id(folder, sources):
+    check_root(folder)
+    require({p.relative_to(folder).as_posix() for p in walk(folder)} == {'generic/ptqa.dll', 'build.json'},
+            '驱动目录不完整或有额外文件')
+    dll = sha(folder / 'generic/ptqa.dll')
+    require(json.loads((folder / 'build.json').read_bytes()) == {'sources': sources, 'dll': dll},
+            '构建回执与驱动或源码不符')
+    return dll
+
+
+def write(path, body):
+    with path.open('xb') as stream:
+        stream.write(body)
+
+
+def record(path, data):
+    write(path, json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True).encode('utf8'))
+    return sha(path)
+
+
+def build():
+    prepare(BUILD, 512 * 1024**2)
+    sources = driver_sources()
+    dest = BUILD / fingerprint(sources)
+    if not os.path.lexists(dest):
+        require(Path(os.environ.get('QTDIR', '')).resolve() == QT.resolve() and shutil.which('cl'),
+                '请用 Enter-QtEnv.ps1 启用项目的 Qt 和 MSVC 环境')
+        with tempfile.TemporaryDirectory(dir=BUILD) as temp:
+            scratch = Path(temp)
+            env = dict(os.environ, TEMP=temp, TMP=temp)
+            for args in (['cmake', '-S', SOURCE, '-B', scratch, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
+                          f'-DCMAKE_PREFIX_PATH={QT}'], ['cmake', '--build', scratch, '--target', 'ptqa']):
+                subprocess.run(args, cwd=ROOT, env=env, timeout=180, check=True)
+            staged = scratch / 'ready'
+            (staged / 'generic').mkdir(parents=True)
+            dll = scratch / 'generic/ptqa.dll'
+            value = sha(dll)
+            publish(dll, staged / 'generic/ptqa.dll')
+            record(staged / 'build.json', {'sources': sources, 'dll': value})
+            require(driver_sources() == sources and driver_id(staged, sources) == value, '构建期间输入变化')
+            publish(staged, dest)
+    print('驱动目录', dest.relative_to(ROOT), 'SHA-256', driver_id(dest, sources))
+
+
+def batch(slot):
+    require(re.fullmatch('[a-z][a-z0-9-]{0,30}', slot) and slot not in ('con', 'prn', 'aux', 'nul')
+            and not re.fullmatch('(?:lpt|com)[0-9]', slot), '非法验收批次名')
+    return EVIDENCE / slot
+
+
+def identity(driver):
+    sources = driver_sources()
+    folder = BUILD / fingerprint(sources)
+    require(driver_id(folder, sources) == driver, '不是指定的验收驱动')
+    files = {p.name: sha(p) for p in (APP, CHECKER)}
+    require(files == PINS, '不是已验收的 0.165 Alpha 候选和检查器')
+    return dict(files, driver=driver, sources=sources, script=sha(Path(__file__).absolute()))
+
+
+def environment(out, scenario):
+    env = {k: os.environ[k] for k in ('SystemRoot', 'WINDIR', 'SystemDrive', 'COMSPEC') if k in os.environ}
+    env.update(PATH=os.pathsep.join(map(str, [QT / 'bin', Path(env['SystemRoot']) / 'System32'])),
+               TEMP=str(out), TMP=str(out), QT_QPA_PLATFORM='offscreen', QT_FORCE_STDERR_LOGGING='1',
+               QT_PLUGIN_PATH=str(BUILD / fingerprint(driver_sources())), PT_QA_ROOT=out.as_posix(),
+               PT_QA_SCENARIO=scenario)
+    return env
+
+
+def inspect(out, scenario):
+    check_root(out)
+    expected = boards(scenario)
+    names = {'events.txt', 'stdout.txt', 'stderr.txt'} | {name + '.pcb' for name in expected}
+    names.update(name + '.png' for name in SHOTS[scenario])
+    require({p.name for p in out.iterdir()} == names, f'{scenario} 输出集合不符')
+    files = {name: sha(out / name) for name in sorted(names)}
+    for name, data in expected.items():
+        require((out / (name + '.pcb')).read_bytes() == data, f'{scenario}/{name} 板图字节不符')
+    events = (out / 'events.txt').read_text(encoding='utf8').splitlines()
+    require(events == ['0.165.0-alpha', scenario, *SHOTS[scenario], 'PASS'], '事件或截图顺序不符')
+    for name in SHOTS[scenario]:
+        with (out / (name + '.png')).open('rb') as image:
+            require(image.read(8) == b'\x89PNG\r\n\x1a\n', f'截图格式不符：{name}')
+    return files
+
+
+def exercise(out, scenario):
+    out.mkdir()
+    check_root(out)
+    write(out / 'silk.pcb', boards(scenario)['silk'])
+    env = environment(out, scenario)
+    try:
+        result = subprocess.run([APP, '-plugin', 'ptqa'], cwd=out, env=env, capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired as exc:
+        write(out / 'stdout.txt', exc.stdout or b'')
+        write(out / 'stderr.txt', exc.stderr or b'')
+        raise
+    write(out / 'stdout.txt', result.stdout)
+    write(out / 'stderr.txt', result.stderr)
+    require(result.returncode == 0, f'离屏程序退出 {result.returncode}：{out}')
+    files = inspect(out, scenario)
+    for name in boards(scenario):
+        path = out / (name + '.pcb')
+        data = json.loads(subprocess.run([CHECKER, path], cwd=out, env=env, capture_output=True,
+                                         timeout=20, check=True).stdout)
+        require(data['succeeded'] and data['sha256'] == files[path.name]
+                and data['originalSoftwareCompatibilityVerified'] is False, f'板图检查器结果不符：{name}')
+    require(inspect(out, scenario) == files, '重读期间输出变化')
+    print(scenario, '截图', len(SHOTS[scenario]), '板图', len(boards(scenario)), '检查通过')
+    return files
+
+
+def run(slot, driver):
+    root = batch(slot)
+    before = identity(driver)
+    prepare(EVIDENCE, 128 * 1024**2)
+    root.mkdir()
+    check_root(root)
+    receipt = dict(slot=slot, before=before, outputs={}, passed=False)
+    try:
+        for scenario in SHOTS:
+            receipt['outputs'][scenario] = exercise(root / scenario, scenario)
+        receipt['after'] = identity(driver)
+        require(before == receipt['after'], '运行期间身份变化')
+        receipt['passed'] = True
+    except Exception as error:
+        receipt['error'] = str(error)
+        raise
+    finally:
+        print('回执 SHA-256', record(root / 'receipt.json', receipt))
+
+
+def audit(slot, expected):
+    root = batch(slot)
+    check_root(root)
+    require({p.name for p in root.iterdir()} == set(SHOTS) | {'receipt.json'}, '场景集合不符')
+    path = root / 'receipt.json'
+    require(plain(path) < 1024**2 and sha(path) == expected, '回执与外部摘要不符')
+    receipt = json.loads(path.read_bytes())
+    require(receipt['slot'] == slot and receipt['passed'] is True and receipt['before'] == receipt['after']
+            and receipt['before'] == identity(receipt['before']['driver']), '回执未通过或输入身份变化')
+    require({scene: inspect(root / scene, scene) for scene in SHOTS} == receipt['outputs'], '输出摘要变化')
+    print('回执、候选、驱动、合成板及截图摘要一致：', slot)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('build')
+    for name, option in [('run', 'driver'), ('audit', 'receipt')]:
+        command = commands.add_parser(name)
+        command.add_argument('slot', help='独立批次名')
+        command.add_argument('--' + option, required=True, help='指定 SHA-256')
+    args = parser.parse_args()
+    if args.action == 'build':
+        build()
+    elif args.action == 'run':
+        run(args.slot, args.driver)
+    else:
+        audit(args.slot, args.receipt)
+
+
+if __name__ == '__main__':
+    main()

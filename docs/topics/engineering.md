@@ -181,6 +181,33 @@ python -X utf8 -I -B tools/pve_modules.py audit
 
 `python -X utf8 -I -B -m unittest discover -s tests -p "test_storage.py" -v` 12 项及原 `test_pve*.py` 21 项通过。指定 Pi `cyxbmw/gpt-6.2-sol` high（`01a2c53e-be33-7218-90c9-9998df8f8e78`）各阶段验收及末轮七条命令通过。本轮 14825 个散文件分配减少 934587536 字节，透明压缩减少 231817216 字节，新增两包分配 41086976、全部专用脚本及清单日志 3997832（含跨阶段复核脚本 4096），台账净减 1121319944 字节。工程约 7.77 → 6.73 GiB；完整工程实测另包括 Git、受控代码及验收会话变化。未更改 PVE 环境、冻结验证脚本或产品行为，未重跑 GUI 或 Windows 现场。
 
+<a id="qa-harness"></a>
+
+## 真实程序离屏回放与证据核对（`qa-harness-v1`）
+
+[独立 Qt 驱动](../../tests/gui_harness/Driver.cpp)和[回放工具](../../tools/qa_gui.py)不再依赖本机历史驱动源码、按版本拼装的 `workflow.inc` 或旧版菜单分支。只加载本机已验收的 `build/silk165/alpha/pt-renew.exe` 和同目录固定 `pt-pcb-check.exe`，不重建产品，不把插件加入发行程序或主工程的 30 项 CTest。旧驱动、失败包、截图和原回执仍供历史追溯，不能用新回放替换。Git 不含受验程序和旧材料。
+
+### 构建、运行和只读复查
+
+仅在 Windows 本机工程根目录执行。首次构建需要 Qt 6.12.0 MSVC x64、Ninja 和 CMake。驱动源码、元数据、注册表隔离头和独立 CMake 文件共同确定缓存目录，临时编译树自动回收，`build/qa-harness/` 只保留按内容标识的 DLL 和构建回执。重用时检查源码和 DLL 身份。首次构建后记下输出的驱动摘要，运行结束另行保留回执摘要；批次名使用未占用的小写字母开头的短名。以下 `b` 仅为示例，不属于已验收证据。
+
+```powershell
+& ./scripts/Enter-QtEnv.ps1 -QtPrefix "$HOME/scoop/apps/qt6-msvc/current" -BuildAction { python -X utf8 -I -B tools/qa_gui.py build }
+python -X utf8 -I -B tools/qa_gui.py run b --driver "构建输出的驱动摘要"
+python -X utf8 -I -B tools/qa_gui.py audit b --receipt "运行输出的回执摘要"
+```
+
+`run` 限定 Qt offscreen，使用进程私有 HKCU、非原生文件框、独立临时目录和新建合成板。两个场景各启动一次真实程序；拒绝复用证据槽，失败保留错误和已产生的输出。按事件顺序、完整文件集合、逐阶段预期字节和检查器重读核对；`audit` 不执行受验程序，要求回执绑定的工具、驱动、候选及输出仍一致。后续若改变工具，应使用对应 Git 版本复核旧批次，不能重签旧摘要。
+
+- `move` 对应 0.164 `gui-b` 的基线：键盘与鼠标选菜单，锁定其它属性，未变化拒绝、取消、分别移动文字和圆弧、撤销、重做及重开。13 图，含输入共 7 份 PCB。
+- `keys` 对应 0.165 `gui-a` 的基线：9 条 KEY 的绑定状态、字段焦点、建议、错误尺寸拒绝、字面文本、编辑和放置、历史及重开。14 图，含输入共 7 份 PCB。宏正文通过编辑器填入，不代替按键录制用例。
+
+### 本机已核验的批次 a
+
+`python -X utf8 -I -B tools/qa_evidence.py` 只读复核 `.local-analysis/qa-harness/a/receipt.json`（SHA-256 `70550aaea55576adab74d85968bb32b279ebe1b1b8eddfef22b2f31e1e9bca36`）、两份基线及 `.local-analysis/pve-migration/pi/` 既有会话的固定前缀。逐工具调用核对三条正式命令、返回、模型与 27 个真实 PNG 载荷；同名图片按场景区分。它复查原图身份与实际读取记录，不自动判断视觉质量，也不要求不同视口像素相同。
+
+Pi `cyxbmw/gpt-6.2-sol` high（`01a2c53e-be33-7218-90c9-9998df8f8e78`）实跑 0.165 Alpha 两个场景并逐图查看，14 个板图与对应历史原件逐字节一致。两组合成测试各 6 项通过，110 份旧回执和 1102 个输出复核通过，原有 7 份非零退出不改判。最初辅助查询只看第一个返回片段漏掉图片，现遍历全部片段。不是重验 0.164 程序、原 AUTOTRAX 兼容、Windows 桌面现场或生产放行。
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。

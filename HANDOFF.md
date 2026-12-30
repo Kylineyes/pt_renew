@@ -1,6 +1,6 @@
 # PT Renew 交接
 
-**暂停复刻**于 `v0.165.0-alpha`。[空间治理](docs/topics/engineering.md#storage) 5/5 已结算，`chore/storage-audit`、`storage-v5`，净减 1.04 GiB。
+**暂停复刻**于 `v0.165.0-alpha`。`test/qa-harness` [离屏回放](docs/topics/engineering.md#qa-harness) `qa-harness-v1` 已结算，移动与 KEY 共 27 图、14 板通过。
 
 <a id="plan"></a>
 
@@ -12,7 +12,7 @@ win-pve 原工作区，Fable 5 主开发，验收 Pi `cyxbmw/gpt-6.2-sol` high�
 
 <a id="evidence"></a>
 
-保留 `.local-analysis/storage/` 两包及清单；`tools/receipt_chain.py`、`tools/storage_report.py` 只读复核。PVE 归档和 `pi/` 在 `.local-analysis/pve-migration/`。
+保留 `.local-analysis/storage/`、`pve-migration/` 归档及 `pi/`。`tools/qa_evidence.py` 只读复查 `.local-analysis/qa-harness/a/` 和 `build/qa-harness/`，禁复写。
 
 <a id="history"></a>
 

@@ -60,3 +60,10 @@ tools/ex030_provider/test-cli-close-order.ps1 text eol=lf
 tools/Start-LegacyObservationOwner.ps1 -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 tools/Wait-LegacyFileStep.ps1 -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 tools/legacy_file_step.js -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+
+# 离屏回执绑定驱动、私有注册表头和运行器的原始字节。
+tests/gui_harness/CMakeLists.txt text eol=lf
+tests/gui_harness/Driver.cpp text eol=lf
+tests/gui_harness/keys.json text eol=lf
+tests/FileDialogTestEnvironment.h text eol=crlf
+tools/qa_gui.py text eol=lf

@@ -1,0 +1,89 @@
+"""合成板与离屏验收的隔离及回执契约，不启动历史程序。"""
+import hashlib
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import qa_gui as gui
+
+
+class GuiHarnessTests(unittest.TestCase):
+    def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(tmp).resolve()
+        self.enterContext(patch.object(gui, 'EVIDENCE', self.root))
+
+    def test_original_board_bytes(self):
+        # 两个摘要来自 0.164 gui-b 和 0.165 gui-a；不把截图像素当作 PCB 真值。
+        for scenario, expected in [('move', '794a95bdb7a9eaf725832400a7d685741c79cee8fe29500bb92c453c6b3cd96c'),
+                                   ('keys', '7aedffd46ca078f5213e3bb18e64da88aa1ca422516a2806407f8e5bfaf11886')]:
+            rows = {k + '.pcb': hashlib.sha256(data).hexdigest() for k, data in gui.boards(scenario).items()}
+            self.assertEqual(gui.fingerprint(rows), expected)
+
+    def test_batch_boundary_and_no_reuse(self):
+        for name in ('', 'a/b', '../old', 'D:', 'con', 'com1', 'a.', 'A', 'a' * 32):
+            with self.assertRaises(ValueError):
+                gui.batch(name)
+        with patch.object(gui, 'identity', return_value={}), patch.object(gui, 'exercise') as exercise:
+            gui.batch('used').mkdir()
+            with self.assertRaises(FileExistsError):
+                gui.run('used', 'driver')
+            exercise.assert_not_called()
+
+    def test_driver_hash_required_before_launch(self):
+        with patch.object(gui, 'driver_id', return_value='different'), patch.object(gui, 'exercise') as exercise:
+            with self.assertRaisesRegex(ValueError, '指定的验收驱动'):
+                gui.run('new', 'bound')
+            self.assertFalse(gui.batch('new').exists())
+            exercise.assert_not_called()
+
+    def test_isolated_environment(self):
+        with patch.dict(gui.os.environ, QT_QPA_PLATFORM='windows', QT_PLUGIN_PATH='unknown',
+                        QT_QPA_PLATFORM_PLUGIN_PATH='other', PT_TEST_SCREENSHOT_DIR='old', SystemRoot='C:/Windows'):
+            env = gui.environment(self.root, 'move')
+        self.assertEqual(env['QT_QPA_PLATFORM'], 'offscreen')
+        self.assertEqual(env['TEMP'], str(self.root))
+        self.assertNotIn('PT_TEST_SCREENSHOT_DIR', env)
+        self.assertNotIn('QT_QPA_PLATFORM_PLUGIN_PATH', env)
+        self.assertNotIn('unknown', env['QT_PLUGIN_PATH'])
+
+    def test_timeout_keeps_failure_without_success(self):
+        with patch.object(gui, 'identity', return_value={'driver': 'bound'}), \
+                patch.object(subprocess, 'run', side_effect=subprocess.TimeoutExpired('test', 60, stderr=b'failed')):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                gui.run('timeout', 'bound')
+        root = gui.batch('timeout')
+        self.assertEqual((root / 'move/stderr.txt').read_bytes(), b'failed')
+        self.assertIs(gui.json.loads((root / 'receipt.json').read_bytes())['passed'], False)
+
+    def test_audit_binds_receipt_and_output_set(self):
+        def fake(out, scene):
+            out.mkdir()
+            for key, value in gui.boards(scene).items():
+                gui.write(out / (key + '.pcb'), value)
+            for name in gui.SHOTS[scene]:
+                gui.write(out / (name + '.png'), b'\x89PNG\r\n\x1a\n')
+            for name in ('stdout.txt', 'stderr.txt'):
+                gui.write(out / name, b'')
+            lines = ['0.165.0-alpha', scene, *gui.SHOTS[scene], 'PASS']
+            gui.write(out / 'events.txt', '\n'.join(lines).encode())
+            return gui.inspect(out, scene)
+
+        with patch.object(gui, 'identity', return_value={'driver': 'bound'}), patch.object(gui, 'exercise', fake):
+            gui.run('case', 'bound')
+            root = gui.batch('case')
+            receipt = gui.sha(root / 'receipt.json')
+            gui.audit('case', receipt)
+            with self.assertRaisesRegex(ValueError, '外部摘要'):
+                gui.audit('case', 'wrong')
+            gui.write(root / 'keys/extra', b'')
+            with self.assertRaisesRegex(ValueError, '输出集合'):
+                gui.audit('case', receipt)
+            (root / 'keys/extra').unlink()
+            (root / 'move/cancel.pcb').write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, '板图字节'):
+                gui.audit('case', receipt)
