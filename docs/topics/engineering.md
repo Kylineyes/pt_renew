@@ -208,6 +208,28 @@ python -X utf8 -I -B tools/qa_gui.py audit b --receipt "运行输出的回执摘
 
 Pi `cyxbmw/gpt-6.2-sol` high（`01a2c53e-be33-7218-90c9-9998df8f8e78`）实跑 0.165 Alpha 两个场景并逐图查看，14 个板图与对应历史原件逐字节一致。两组合成测试各 6 项通过，110 份旧回执和 1102 个输出复核通过，原有 7 份非零退出不改判。最初辅助查询只看第一个返回片段漏掉图片，现遍历全部片段。不是重验 0.164 程序、原 AUTOTRAX 兼容、Windows 桌面现场或生产放行。
 
+<a id="qa-local"></a>
+
+## 独立源码回归（`qa-harness-v2`）
+
+日常验证用[独立入口](../../scripts/Test-LocalQA.ps1)，不是重放冻结候选。需要 Windows x64、PowerShell 7、Python 3.12+、MSVC、CMake、Ninja、Qt 6.12.0 MSVC（含 Test 和 offscreen 插件）及驱动使用的微软雅黑字体。本次为 0.165 Alpha、Release、走线能力开启；不包含 Dev、真实桌面输入、原软件往返或 H2。无须旧版构建、PVE、Node、代理会话或网络。保留 2 GiB 后另预留 2 GiB。默认 Qt 位于 Scoop，其他位置用 `-QtPrefix`。
+
+```powershell
+# 在工程根目录使用未占用的批次名。保存实际输出的回执摘要，不从待验目录自行重算作为信任来源。
+pwsh -NoProfile -NonInteractive -File scripts/Test-LocalQA.ps1 -Slot local1
+python -X utf8 -I -B tools/qa_local.py audit local1 --receipt "运行输出的回执摘要"
+```
+
+[执行器](../../tools/qa_local.py)按当前工作树内容拷贝源码、测试和必要脚本，前后核对输入。只在 `build/qa-local/` 的新临时目录编译和测试，不对原构建目录执行 Ninja。校验 30 个测试名称与通过状态、4 组 Python 实际运行数量、26 份 QtTest 日志以及同内容换板三种决策、过期保存、回路、重复放置、跳转及 KEY 的关键行。实际 GUI 复用[两个场景与预期板图](#qa-harness)，但主程序、检查器、插件全部从本批源码生成。QtTest 计数含初始化和清理，不能与 CTest 数量相加。
+
+每批仅在 `.local-analysis/qa-local/<批次>/` 留构建日志、测试结果、场景证据、回执和三份 GUI 程序文件的 `candidate.zip`。不把普通测试 EXE 当作正式版本交付；CTest 返回失败或超时另存 `failed-tests.zip`。临时构建树自动回收。拒绝复写批次；失败记录不可作成功回执。`audit` 只读，依赖运行时源码与脚本原字节、该批证据和独立保存的摘要，不执行归档、不重评截图。复核旧批时按对应 Git 版本及换行配置检出，不用新版本重签回执。
+
+### 独立回归批次 a
+
+`qa-local/a` 回执 SHA-256 `f3952ebd3bc3ca5093f95eafc855101d3e614abf5e1bb5d662fad7e7c0e4eb21`。207 个构建输入共 3472730 字节，另绑定 7 个运行脚本。CTest 30/30、QtTest 1962 条、Python 71 项；移动 13 图、KEY 14 图共 27 图，含输入在内的 14 份 PCB 均经新编译检查器重读，另与第一版逐字节对照一致。所有临时构建文件已回收，82 份本批材料分配 4673328 字节。指定 Pi `cyxbmw/gpt-6.2-sol` high 同会话实际执行并逐图检查；核对工具返回及 PNG 载荷通过（消息 `b5568453` 至 `e373969f`）。自动回归自身无需 Pi；指定模型验收仍按分工执行。
+
+另用 Git 索引独立检出上述 214 项，保留当前 Windows `core.autocrlf=true` 及项目属性，全部与回执一致。仅带本批材料、空 `PATH` 且无 `.git` 和 `build` 复核：第一次完全移除用户目录变量时，公共回放模块初始化 `Path.home()` 失败；指定空的临时 `USERPROFILE` 后仅用 Python 复核通过，未读取真实用户设置。7 项入口测试含这一条件下的源码加载检查。空环境结论限只读审计，不代表无 SDK 可以编译。
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。

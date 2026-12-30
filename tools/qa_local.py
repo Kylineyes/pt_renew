@@ -1,0 +1,284 @@
+"""从当前源文件独立构建并离屏回归；不读历史程序、现场材料或代理会话。"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qa_gui as gui
+from history_audit import deployment, junit, sha
+from pve_offline import ROOT, check_root, plain, require, walk
+
+BUILD = ROOT / 'build/qa-local'
+WORK = ROOT / '.local-analysis/qa-local'
+PYTHON = {'overlay': 17, 'legacy-text': 14, 'drill-compare': 14, 'package-release': 26}
+QT = '''studio studio-workflow pcb-check pcb-layout track-placement free-track-codec track-insertion-plan
+track-placement-controller track-preflight-workflow track-created-writing track-placement-ui
+track-created-workflow mainwindow-created-save mainwindow-reentry product-track-creation track-creation
+writing editing shell pcb selection navigation endpoint-snap library netlist copper'''.split()
+CHECKS = {
+    'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
+                'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
+    'mainwindow-reentry': ['staleDiscardPreservesCheckpoint(successor)',
+                           'staleSaveCannotWriteReplacement(asynchronous)'],
+    'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
+    'writing': ['reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()'],
+    'shell': ['jumpKeyTargets()', 'restoreTrackKey()', 'currentTrackKey()', 'keySilkFields()', 'keySilkGuards()'],
+}
+BINARIES = ('pt-renew.exe', 'pt-pcb-check.exe', 'generic/ptqa.dll')
+
+
+def sources(root):
+    check_root(root / 'src')
+    check_root(root / 'tests')
+    paths = [root / 'CMakeLists.txt', root / 'scripts/package-release.py', root / 'tests/FileDialogTestEnvironment.h']
+    paths.extend(p for p in walk(root / 'src') if p.suffix in ('.h', '.in', '.cpp'))
+    paths.extend((root / 'tests').glob('*Tests.cpp'))
+    paths.extend(root / 'tests/gui_harness' / name for name in ('CMakeLists.txt', 'Driver.cpp', 'keys.json'))
+    paths.extend(root / 'tests' / f'test_{name}.py' for name in (
+        'legacy_overlays', 'legacy_text', 'compare_drill', 'package_release'))
+    paths.extend(root / 'tools' / name for name in (
+        'InspectLibrary.cpp', 'InspectNetlist.cpp', 'InspectCopper.cpp', 'InspectPcb.cpp', 'StudioNetConvert.cpp',
+        'StudioKeyCheck.cpp', 'StudioV3Convert.cpp', 'StudioPadsConvert.cpp', 'inspect_legacy_overlays.py',
+        'inspect_legacy_text.py', 'compare_drill.py'))
+    return {p.relative_to(root).as_posix(): sha(p) for p in sorted(paths)}
+
+
+def runner():
+    return {name: sha(ROOT / name) for name in (
+        'tools/qa_local.py', 'tools/qa_gui.py', 'tools/history_audit.py', 'tools/build_archive.py',
+        'tools/pve_offline.py', 'scripts/Test-LocalQA.ps1', 'scripts/Enter-QtEnv.ps1')}
+
+
+def snapshot(dest, manifest):
+    check_root(dest.parent)
+    dest.mkdir()
+    for name, value in manifest.items():
+        require(not Path(name).anchor and ':' not in name and '\\' not in name
+                and all(part not in ('', '.', '..') for part in name.split('/')), '输入必须是工程相对路径')
+        require(sha(ROOT / name) == value, f'快照来源变化：{name}')
+        target = dest / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        check_root(target.parent)
+        with (ROOT / name).open('rb') as source, target.open('xb') as stream:
+            shutil.copyfileobj(source, stream)
+    check_snapshot(dest, manifest)
+
+
+def check_snapshot(dest, manifest):
+    check_root(dest)
+    require({p.relative_to(dest).as_posix(): sha(p) for p in walk(dest)} == manifest, '隔离构建输入发生变化')
+
+
+def runtime(qt, temp):
+    system = Path(os.environ['SystemRoot'])
+    env = {key: os.environ[key] for key in ('SystemRoot', 'WINDIR', 'SystemDrive', 'COMSPEC') if key in os.environ}
+    env.update(PATH=os.pathsep.join(map(str, (qt / 'bin', system / 'System32'))),
+               TEMP=str(temp), TMP=str(temp), QT_QPA_PLATFORM='offscreen', QT_FORCE_STDERR_LOGGING='1',
+               QT_QPA_PLATFORM_PLUGIN_PATH=str(qt / 'plugins/platforms'), PYTHONDONTWRITEBYTECODE='1',
+               PYTHONNOUSERSITE='1', PYTHONUTF8='1')
+    return env
+
+
+def execute(cmd, cwd, env, log, timeout):
+    print('执行', Path(cmd[0]).name, log.name, flush=True)
+    with log.open('xb') as stream:
+        result = subprocess.run(cmd, cwd=cwd, env=env, timeout=timeout, stdout=stream, stderr=subprocess.STDOUT)
+    if result.returncode:
+        print(log.read_bytes()[-2500:].decode('utf8', errors='replace'))
+        raise RuntimeError(f'{log.name} 退出 {result.returncode}')
+
+
+def compile_project(src, build, driver, qt, temp, out):
+    env = dict(os.environ, TEMP=str(temp), TMP=str(temp), CMAKE_PREFIX_PATH=str(qt))
+    for key in ('CMAKE_TOOLCHAIN_FILE', 'CMAKE_PROJECT_INCLUDE', 'CMAKE_GENERATOR', 'CMAKE_BUILD_TYPE',
+                'CMAKE_CXX_COMPILER_LAUNCHER', 'CMAKE_C_COMPILER_LAUNCHER', 'CMAKE_INSTALL_PREFIX'):
+        env.pop(key, None)
+    common = ['cmake', '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', f'-DCMAKE_PREFIX_PATH={qt}',
+              '-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF', '-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF']
+    execute([*common, '-S', src, '-B', build, '-DPT_RENEW_RELEASE_BUILD=ON', '-DBUILD_TESTING=ON',
+             f'-DPython3_EXECUTABLE={sys.executable}'], src, env, out / 'configure.log', 180)
+    execute([*common, '-S', src / 'tests/gui_harness', '-B', driver], src, env, out / 'plugin-configure.log', 180)
+    execute(['cmake', '--build', driver, '--parallel', '2'], src, env, out / 'plugin-build.log', 300)
+    targets = [f'pt-{name}-tests' for name in QT]
+    execute(['cmake', '--build', build, '--parallel', '4', '--target', 'pt-renew', *targets],
+            src, env, out / 'build.log', 1200)
+    shutil.copyfile(build / 'generated/release-config.txt', out / 'release-config.txt')
+
+
+def qt_result(name, raw):
+    # QtTest 日志可能混合本机代码页的诊断与 UTF-8 测试名。
+    totals = re.findall(rb'(?m)^Totals: (\d+) passed, (\d+) failed, (\d+) skipped, (\d+) blacklisted,', raw)
+    passed = [line for line in raw.splitlines() if line.startswith(b'PASS   : ')]
+    require(len(totals) == 1 and tuple(map(int, totals[0])) == (len(passed), 0, 0, 0)
+            and len(passed) > 2 and not re.search(rb'(?m)^(?:FAIL!|SKIP |XFAIL|XPASS)', raw),
+            f'QtTest 结果缺失、失败或跳过：{name}')
+    for check in CHECKS.get(name, []):
+        require(sum(line.endswith(b'::' + check.encode('utf8')) for line in passed) == 1,
+                f'关键用例未唯一通过：{check}')
+    return len(passed)
+
+
+def results(out):
+    config = (out / 'release-config.txt').read_text(encoding='utf8').splitlines()
+    require({'version=0.165.0-alpha', 'configuration=Release', 'qt_version=6.12.0', 'track_creation=ON'}
+            <= set(config), '版本或能力配置不符')
+    raw = (out / 'ctest.xml').read_bytes()
+    junit(raw)
+    cases = {case.get('name'): case for case in ET.fromstring(raw).findall('testcase')}
+    require(set(cases) == {f'pt-{name}-tests' for name in [*PYTHON, *QT]}, '实际 CTest 集合不符')
+    python = 0
+    for name, minimum in PYTHON.items():
+        output = cases[f'pt-{name}-tests'].findtext('system-out') or ''
+        match = re.search(r'Ran (\d+) tests in [^\n]+\n\s*OK\s*\Z', output)
+        require(match and int(match[1]) >= minimum, f'Python 测试缺失或跳过：{name}')
+        python += int(match[1])
+    qt = {name: qt_result(name, (out / f'{name}-test-results.txt').read_bytes()) for name in QT}
+    return {'ctest': len(cases), 'python': python, 'qt': qt}
+
+
+def run_tests(build, out, env, ctest):
+    try:
+        execute([ctest, '--test-dir', build, '--no-tests=error', '--output-on-failure', '--output-junit',
+                 out / 'ctest.xml', '-j', '1'], build, env, out / 'ctest.log', 900)
+    except (RuntimeError, subprocess.TimeoutExpired):
+        # 测试失败时保留当批精确程序；不能用之后的重编结果替代。
+        failed = {p.name: p for p in build.glob('pt-*.exe') if p.name not in BINARIES}
+        if failed:
+            package(out, failed, inventory(failed), 'failed-tests.zip')
+        raise
+    finally:
+        for path in build.glob('*-test-results.txt'):
+            plain(path)
+            shutil.copyfile(path, out / path.name)
+    totals = results(out)
+    print('CTest', totals['ctest'], 'QtTest', sum(totals['qt'].values()), 'Python', totals['python'], flush=True)
+    return totals
+
+
+def images(build, driver):
+    return {name: (driver if '/' in name else build) / name for name in BINARIES}
+
+
+def inventory(paths):
+    return {name: [plain(path), sha(path)] for name, path in paths.items()}
+
+
+def package(out, paths, expected, filename='candidate.zip'):
+    path = out / filename
+    with zipfile.ZipFile(path, 'x', compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, image in paths.items():
+            archive.write(image, name)
+    with zipfile.ZipFile(path) as archive:
+        deployment(archive, expected)
+
+
+def replay(out, paths, driver, env):
+    for scene in gui.SHOTS:
+        dest = out / scene
+        dest.mkdir()
+        check_root(dest)
+        data = gui.boards(scene)
+        gui.write(dest / 'silk.pcb', data['silk'])
+        child = dict(env, QT_PLUGIN_PATH=str(driver), PT_QA_SCENARIO=scene, PT_QA_ROOT=dest.as_posix())
+        with (dest / 'stdout.txt').open('xb') as stdout, (dest / 'stderr.txt').open('xb') as stderr:
+            proc = subprocess.run([paths['pt-renew.exe'], '-plugin', 'ptqa'], cwd=dest, env=child,
+                                  stdout=stdout, stderr=stderr, timeout=60)
+        require(proc.returncode == 0, f'{scene} 离屏程序退出 {proc.returncode}')
+        files = gui.inspect(dest, scene)
+        for name in data:
+            board = dest / (name + '.pcb')
+            report = json.loads(subprocess.run([paths['pt-pcb-check.exe'], board], env=env, cwd=dest,
+                                               capture_output=True, timeout=20, check=True).stdout)
+            require(report['succeeded'] and report['sha256'] == files[board.name]
+                    and report['originalSoftwareCompatibilityVerified'] is False, f'检查器结果不符：{board.name}')
+        require(gui.inspect(dest, scene) == files, '板图重读期间输出变化')
+        print(scene, '截图', len(gui.SHOTS[scene]), '板图', len(data), flush=True)
+
+
+def outputs(out):
+    check_root(out)
+    return {p.relative_to(out).as_posix(): sha(p) for p in walk(out) if p != out / 'receipt.json'}
+
+
+def location(slot):
+    return WORK / gui.batch(slot).name
+
+
+def run(slot):
+    out = location(slot)
+    qt = Path(os.environ.get('QTDIR', '')).resolve()
+    ctest = shutil.which('ctest')
+    require(os.name == 'nt' and ctest and shutil.which('cl') and (qt / 'plugins/platforms/qoffscreen.dll').is_file(),
+            '请使用 scripts/Test-LocalQA.ps1 启用 Qt 和 MSVC')
+    for parent in (WORK.parent, BUILD.parent):
+        gui.prepare(parent, 2**31)
+    gui.prepare(WORK, 2**31)
+    gui.prepare(BUILD, 2**31)
+    out.mkdir()
+    check_root(out)
+    receipt = {'slot': slot, 'passed': False}
+    try:
+        receipt['sources'] = sources(ROOT)
+        receipt['runner'] = runner()
+        with tempfile.TemporaryDirectory(dir=BUILD) as temp:
+            scratch = Path(temp)
+            src, build, driver, private = (scratch / name for name in ('source', 'product', 'driver', 'private'))
+            private.mkdir()
+            snapshot(src, receipt['sources'])
+            print('独立源码快照', len(receipt['sources']), '项', flush=True)
+            compile_project(src, build, driver, qt, private, out)
+            paths = images(build, driver)
+            receipt['images'] = inventory(paths)
+            package(out, paths, receipt['images'])
+            env = runtime(qt, private)
+            receipt['tests'] = run_tests(build, out, env, ctest)
+            replay(out, paths, driver, env)
+            require(inventory(paths) == receipt['images'], '运行期间候选身份变化')
+            check_snapshot(src, receipt['sources'])
+            require(sources(ROOT) == receipt['sources'] and runner() == receipt['runner'], '运行期间源文件变化')
+        receipt['outputs'] = outputs(out)
+        receipt['passed'] = True
+    except Exception as error:
+        receipt['error'] = str(error)
+        raise
+    finally:
+        print('本批回执 SHA-256', gui.record(out / 'receipt.json', receipt))
+
+
+def audit(slot, expected):
+    out = location(slot)
+    path = out / 'receipt.json'
+    require(sha(path) == expected, '回执与外部摘要不符')
+    row = json.loads(path.read_bytes())
+    require(row['passed'] is True and row['slot'] == slot and row['outputs'] == outputs(out), '批次失败或输出变化')
+    require(row['sources'] == sources(ROOT) and row['runner'] == runner(), '工程代码与回执不符')
+    require(set(row['images']) == set(BINARIES), '候选清单不符')
+    with zipfile.ZipFile(out / 'candidate.zip') as archive:
+        deployment(archive, row['images'])
+    require(results(out) == row['tests'], '测试统计变化')
+    for scene in gui.SHOTS:
+        gui.inspect(out / scene, scene)
+    print('独立回归证据通过：', slot, 'CTest', row['tests']['ctest'], 'QtTest', sum(row['tests']['qt'].values()),
+          'Python', row['tests']['python'], '截图', sum(map(len, gui.SHOTS.values())))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('run').add_argument('slot', help='全新批次名')
+    verify = commands.add_parser('audit')
+    verify.add_argument('slot', help='批次名')
+    verify.add_argument('--receipt', required=True, help='运行输出的回执 SHA-256')
+    args = parser.parse_args()
+    if args.action == 'run':
+        run(args.slot)
+    else:
+        audit(args.slot, args.receipt)

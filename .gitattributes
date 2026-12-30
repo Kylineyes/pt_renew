@@ -67,3 +67,11 @@ tests/gui_harness/Driver.cpp text eol=lf
 tests/gui_harness/keys.json text eol=lf
 tests/FileDialogTestEnvironment.h text eol=crlf
 tools/qa_gui.py text eol=lf
+
+# 独立回归按工作树字节记录输入；这些文件在 Windows 默认 CRLF 检出中仍须使用 LF。
+scripts/Test-LocalQA.ps1 text eol=lf
+tools/qa_local.py text eol=lf
+tools/build_archive.py text eol=lf
+tools/history_audit.py text eol=lf
+tools/pve_offline.py text eol=lf
+src/ui/MainWindowJump.cpp text eol=lf
