@@ -1,4 +1,5 @@
 """按生成规则复核本机旧驱动共享关系，对照指定的 Qt 回归批次，不执行旧脚本。"""
+import argparse
 from collections import defaultdict
 import json
 from pathlib import Path
@@ -96,7 +97,55 @@ def compare():
             native((ROOT / source).read_text(encoding='utf8'), (base / log).read_bytes(), method, values.values(), tags)
 
 
+STUDIO = 'dc08d0489034a534d8dae9a25bae2ed908a02cb15e1c963f35bef441defdcef9'
+
+
+def studio_baselines():
+    base = LOCAL / 'priority-one/board20'
+    paths = {f'v{n}a-gui': base / f'v{n}a-gui/receipt.json' for n in range(15, 21)}
+    require(fingerprint({k: sha(p) for k, p in paths.items()}) == STUDIO, '独立画板历史回执变化')
+    sources = {name: sha(base.parent / 'rc12/inputs' / name) for name in ('internal.pcb', 'editing.net')}
+    boards = {}
+    for folder, path in paths.items():
+        row = json.loads(path.read_bytes())
+        require(row['code'] == 0 and row['before'] == row['after'] and sources.items() <= row['before'].items(),
+                f'独立画板启动输入或结果变化：{folder}')
+        require(all(sha(path.parent / name) == h for name, h in row['outputs'].items()), f'旧输出变化：{folder}')
+        boards[folder.removesuffix('-gui')] = row['outputs']['project.pcb']
+    return sources, boards
+
+
+def studio_rows(source, log, sources, boards):
+    data = re.search(r'(?ms)^    void studioProjectIsolation_data\(\) \{(.*?)^    \}', source)
+    require(data, '缺少独立画板数据方法')
+    for tag, value in boards.items():
+        match = re.search(r'QTest::newRow\("' + re.escape(tag) + r'"\) << (\d+) << ([^;]+);', data[1])
+        require(match and tag == 'v' + match[1] + 'a', f'画板阶段不符：{tag}')
+        expression = match[2]
+        if expression == 'clean':
+            require(f'const QByteArray clean("{value}");' in data[1], '清理后未回到历史板图')
+        else:
+            require(expression == f'QByteArray("{value}")', f'画板摘要与数据行不符：{tag}')
+    native(source, log, 'studioProjectIsolation', sources.values(), boards.keys())
+
+
+def studio(slot, receipt):
+    import qa_local
+    qa_local.audit(slot, receipt)
+    sources, boards = studio_baselines()
+    log = qa_local.location(slot) / 'mainwindow-reentry-test-results.txt'
+    code = ROOT / 'tests/MainWindowReentryTests.cpp'
+    studio_rows(code.read_text(encoding='utf8'), log.read_bytes(), sources, boards)
+    print('独立画板历史输入 2 份、原输出 6 份、必测数据行 6 项一致')
+
+
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--studio', nargs=2, metavar=('批次', '回执摘要'), help='仅对照独立画板六轮离屏基线')
+    args = parser.parse_args()
+    if args.studio:
+        studio(*args.studio)
+        sys.exit(0)
     graph = dependencies()
     compare()
     for owner, users in sorted(graph.items()):

@@ -396,6 +396,34 @@ Pi `cyxbmw/gpt-6.2-sol` high 同一会话：正式验收 `1910fb5a` 至 `31ac392
 python -X utf8 -I -B tools/qa_local.py audit reentry1 --receipt 5ae378930f3c94df309a8b0694ee0439cfb498180b08200bcafb65abbe351b2d
 ```
 
+<a id="qa-studio"></a>
+
+## 独立画板原生回归（`qa-harness-v5`）
+
+[主窗口重入套件](../../tests/MainWindowReentryTests.cpp) `studioProjectIsolation` 接手[退役工作树驱动](#qa-orca)中的交互。用 `F → I` 进入实际对话框，每行从相同的合成主板（含内嵌网络）及外部网表开始，额外先移动主板走线，核对独立操作期间和退出后主板的原始及工作文档、修订、撤销、网表、视图和另存入口不变。父窗另存框实际弹出并取消，最后主板仍可撤销到原保存点。输入和成品均在私有临时目录，文件框用进程私有设置。无需旧版程序、原始样板或 Orca 工作树。
+
+六行按[原始六阶段](board.md#独立画板验收)累加：
+
+- `v15a`：Esc 取消起点、顶层 12 mil 与底层 20 mil、撤销重做、按钮和标题栏关闭默认取消。
+- `v16a`：通孔焊盘和过孔；`v17a`：R1 放置、旋转、移动、删除、撤销。
+- `v18a`：25 mil 直角走线，第二点前竖段区域发生绘制变化但未提交，点击后两段整笔撤销和重做。使用画板坐标投影，不依赖旧窗口的百分比位置。
+- `v19a`：底层矩形铜区与撤销重做；`v20a`：增加 4 mil 线、核对 8 mil 下限、选中删除、撤销重做并复查零告警。此处只测基本几何。两行成品相同，不能以摘要相同替代独立交互。
+
+每行通过文件框另存，按原回执 SHA-256 核对成品、解码，再新建清空和重开。[独立入口](#qa-local)逐行要求唯一 PASS，另验 `studio/` 下 `v20a-{preview,violation,clean,reopened}.png` 四份不同截图。它们来自 QtTest，不是 `pt-renew.exe` 的 `move`、`keys` 两场景 27 张图。前一批 `reentry1` 需在 `fix-modal-reentry-v1` 或 `qa-storage-v4` 对应检出下审计，不用新代码重签。
+
+开发证据为 `.local-analysis/qa-local/studio-dev/`。首次测试六行在末尾均因主窗口文件框实际名为 `QFileDialog` 而非空串被拒，`failed-a.zip` 保留程序、当时源码与日志；改正测试定位后专项 8/8（含初始化和清理），主窗口全套 78/78。复用专用树转 Dev 时首次预检因读到残留 `release-config.txt` 停在 CTest 之前，原记录另存为 `dev/stale-alpha-release-config.txt`，按[实际版本检查](../qt-development.md#配置构建与测试)区分配置。未改产品实现。
+
+首轮 Dev 实测 `pt-renew 0.165.0-dev`，30/30 组 CTest（111.82 秒）、QtTest 1987 条（含初始化清理）、Python 71 项。`dev/receipt.json` SHA-256 `bcaa3a959e647b28c36a21a004981fb2a7df29fff1c8a3f2148469a9c484cb20`。首轮 Alpha `studio1` 自动核验通过（回执 `8b5389a87b4557f221a616122542b1b1421467b5a57cd80f6e950e6efd7f9763`），但四张原生图的文字显示为方框，**不作视觉通过依据**。仅在新 `v20a` 采图行给当前进程加载本机微软雅黑，并核对关键字形；结束恢复原字体。首轮源码差异仅 `tests/MainWindowReentryTests.cpp`，已在独立检出用 `studio-dev/studio1-source.zip`（`2be90a0cb85493c3b6e05a1250f8c865d7406a2d098261240ddf0979ca659453`）恢复核对，不覆盖原批。本次与旧 `reentry1` 的 216 个回归输入只有 `tests/MainWindowReentryTests.cpp` 和 `tools/qa_local.py` 两项字节变化。旧批已在 `qa-storage-v4` 独立检出、空 PATH 下复核通过。
+
+采图修正后的 Dev `studio-dev/dev-final/receipt.json` SHA-256 `306f5522496e5656d59f699c92b5069f22bc767228189740641b22152b257b3f`，30/30 组 CTest（63.15 秒），QtTest 1987 条、Python 71 项，主窗重入 78 条，原生四图已核。实际暂存检出 209 个源码输入与 7 个运行器文件的联合指纹 `672117c5b98ad8e2d8749905e994d4074ac99548fb2db6e9c7fcb1d9e3f26fb5`。普通 QtTest 不传 `PT_QA_STUDIO_SHOTS` 时不采图也不加载额外字体；独立回归仅传入本批的新截图目录。
+
+指定 Pi `cyxbmw/gpt-6.2-sol` high 首轮 `6f31460b` 至 `2cf472d6` 明确指出文字不可读；独立 Alpha 终验 `studio2`（`92468f1d` 至 `f1e15128`）50 项 QA 单测、30/30 组 CTest（80.11 秒）、QtTest 1987 条、Python 71 项、主窗重入 78 条。逐图查看 31 张原件：黄色直角虚线、线宽 `4.000 < 8 mil`、复查 0 项、重开 4 条走线且无未保存修改。两轮各核 35 次工具配对和 31 份实际图像载荷。终验四图与最终 Dev 逐张相同；14 份实际程序回放板图与 `reentry1` 相同。另验存储 12 项和 PVE 21 项。未执行现场。下列命令前者只需对应工程输入及本批 86 份记录；后者再核对旧 `board20` 六份成功回执和 `rc12` 两输入。
+
+```powershell
+python -X utf8 -I -B tools/qa_local.py audit studio2 --receipt be5984534a9104a33b17b99453b38aea930cefbad5f9a9b6f6f540ab51990f05
+python -X utf8 -I -B tools/qa_drivers.py --studio studio2 be5984534a9104a33b17b99453b38aea930cefbad5f9a9b6f6f540ab51990f05
+```
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。

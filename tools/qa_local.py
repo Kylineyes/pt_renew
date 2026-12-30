@@ -23,6 +23,7 @@ QT = '''studio studio-workflow pcb-check pcb-layout track-placement free-track-c
 track-placement-controller track-preflight-workflow track-created-writing track-placement-ui
 track-created-workflow mainwindow-created-save mainwindow-reentry product-track-creation track-creation
 writing editing shell pcb selection navigation endpoint-snap library netlist copper'''.split()
+STUDIO_SHOTS = {'v20a-' + name + '.png' for name in ('preview', 'violation', 'clean', 'reopened')}
 CHECKS = {
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
@@ -32,7 +33,8 @@ CHECKS = {
                            'pendingReadRejectsArtworkDialog(jump-replace)', 'pendingReadRejectsArtworkDialog(jump-failed)',
                            'ownedSaveLosesAuthority(replace)', 'ownedSaveLosesAuthority(cancel)',
                            'ownedSaveLosesAuthority(superseded)', 'ownedSaveLosesAuthority(failed)',
-                           'ownedSaveLosesAuthority(pending)'],
+                           'ownedSaveLosesAuthority(pending)',
+                           *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
     'netlist': ['protectedLoopThroughConfirmation(cancel)', 'protectedLoopThroughConfirmation(layer)',
                 'protectedLoopThroughConfirmation(apply)'],
     'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
@@ -137,7 +139,17 @@ def qt_result(name, raw):
     return len(passed)
 
 
+def studio_shots(folder):
+    check_root(folder)
+    require({p.relative_to(folder).as_posix() for p in walk(folder)} == STUDIO_SHOTS, '画板回归图缺失或多余')
+    for name in STUDIO_SHOTS:
+        with (folder / name).open('rb') as f:
+            require(f.read(8) == b'\x89PNG\r\n\x1a\n', f'画板截图格式不符：{name}')
+    require(len({sha(folder / name) for name in STUDIO_SHOTS}) == len(STUDIO_SHOTS), '画板截图重复')
+
+
 def results(out):
+    studio_shots(out / 'studio')
     config = (out / 'release-config.txt').read_text(encoding='utf8').splitlines()
     require({'version=0.165.0-alpha', 'configuration=Release', 'qt_version=6.12.0', 'track_creation=ON'}
             <= set(config), '版本或能力配置不符')
@@ -156,6 +168,10 @@ def results(out):
 
 
 def run_tests(build, out, env, ctest):
+    shots = out / 'studio'
+    shots.mkdir()
+    check_root(shots)
+    env = dict(env, PT_QA_STUDIO_SHOTS=str(shots))
     try:
         execute([ctest, '--test-dir', build, '--no-tests=error', '--output-on-failure', '--output-junit',
                  out / 'ctest.xml', '-j', '1'], build, env, out / 'ctest.log', 900)
@@ -278,7 +294,8 @@ def audit(slot, expected):
     for scene in gui.SHOTS:
         gui.inspect(out / scene, scene)
     print('独立回归证据通过：', slot, 'CTest', row['tests']['ctest'], 'QtTest', sum(row['tests']['qt'].values()),
-          'Python', row['tests']['python'], '截图', sum(map(len, gui.SHOTS.values())))
+          'Python', row['tests']['python'], '程序回放截图', sum(map(len, gui.SHOTS.values())),
+          '原生画板截图', len(STUDIO_SHOTS))
 
 
 if __name__ == '__main__':

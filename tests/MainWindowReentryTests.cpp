@@ -1,6 +1,8 @@
 #include "FileDialogTestEnvironment.h"
 #include "NativeFlow.h"
 #include "application/CommandCatalog.h"
+#include "application/StudioBoard.h"
+#include "ui/StudioViewport.h"
 #include "ui/BoardCanvas.h"
 #include "ui/MainWindow.h"
 #include "ui/NetlistBrowser.h"
@@ -9,6 +11,11 @@
 #include <QAction>
 #include <QStatusTipEvent>
 #include <QApplication>
+#include <QComboBox>
+#include <QFontDatabase>
+#include <QFontMetrics>
+#include <QListWidget>
+#include <QMouseEvent>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
@@ -52,8 +59,8 @@ QAction* action(pt::MainWindow& window, const char* id) {
 }
 
 // 只截本测试进程自己的控件。文件名带数据行，重复执行不能覆盖旧图。
-void capture(QWidget& widget, const QString& stage) {
-    const QString dir = qEnvironmentVariable("PT_TEST_SCREENSHOT_DIR");
+void capture(QWidget& widget, const QString& stage, const char* variable = "PT_TEST_SCREENSHOT_DIR") {
+    const QString dir = qEnvironmentVariable(variable);
     if (dir.isEmpty()) return;
     const QString name = QString::fromLatin1(QTest::currentDataTag()) + '-' + stage + ".png";
     QFile file(QDir(dir).filePath(name));
@@ -128,6 +135,231 @@ private slots:
             qInfo().noquote() << "本进程 Windows 平台插件：" << QString::fromWCharArray(path, length);
         }
 #endif
+    }
+
+    void studioProjectIsolation_data() {
+        QTest::addColumn<int>("stage");
+        QTest::addColumn<QByteArray>("expected");
+        QTest::newRow("v15a") << 15 << QByteArray("d979e3f5e33845d3ca1de08482c95d9691e04123ed4ab86104af7edf8d60d1f9");
+        QTest::newRow("v16a") << 16 << QByteArray("50d7b4533d86efa172b587315cc3ffeddcf58d59d9088151904754d32e873102");
+        QTest::newRow("v17a") << 17 << QByteArray("c7e4badf62d6d4c1d911ed46fc0e3ce67099286b8a9c8d2546eaa0a9c996d115");
+        QTest::newRow("v18a") << 18 << QByteArray("c1213176ef5d7b9e5c9cfa5f9e5f0358a070210228011a0f3f79b659a44f2968");
+        const QByteArray clean("e778f54c7b99e5f48963a31e8822b6583c245ded5cd4c8275d327c0a734ae48a");
+        QTest::newRow("v19a") << 19 << clean;
+        QTest::newRow("v20a") << 20 << clean;
+    }
+
+    void studioProjectIsolation() {
+        QFETCH(int, stage);
+        QFETCH(QByteArray, expected);
+        // 私有设置下的 offscreen 后端不一定能发现系统中文字体。仅在采图行加载并恢复。
+        const auto previousFont = QApplication::font();
+        int font = -1;
+        auto restoreFont = qScopeGuard([&] {
+            if (font >= 0) {
+                QApplication::setFont(previousFont);
+                QFontDatabase::removeApplicationFont(font);
+            }
+        });
+        if (stage == 20 && !qEnvironmentVariableIsEmpty("PT_QA_STUDIO_SHOTS")) {
+            font = QFontDatabase::addApplicationFont(QDir(qEnvironmentVariable("SystemRoot")).filePath("Fonts/msyh.ttc"));
+            QVERIFY(font >= 0 && !QFontDatabase::applicationFontFamilies(font).isEmpty());
+            QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(), 10));
+            const QFontMetrics metrics(QApplication::font());
+            for (QChar c : QStringLiteral("几何告警线宽重开048")) QVERIFY(metrics.inFont(c));
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto input = dir.filePath("internal.pcb"), net = dir.filePath("editing.net");
+        const auto output = dir.filePath("project.pcb");
+        const QByteArray bytes = "PCB FILE 4\nFT\n100 100 400 500 10 1\nFT\n600 100 900 100 12 6 42\n"
+            "COMP\nU1\nDIP\nValue\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCT\n0 0 100 0 10 1\n"
+            "CP\n100 100 60 60 1 20 1 13\n1\nCP\n400 500 60 60 1 20 1 13\n2\nENDCOMP\n"
+            "NETDEF\nINTERNAL\n(\nU1-1\nU1-2\n)\nENDPCB\n";
+        const QByteArray nets = "[\nU1\nDIP\nValue\n\n\n\n]\n(\nGND\nU1-1\nU1-2\n)\n";
+        QCOMPARE(pt::test::boardDigest(bytes), QByteArray("bc2bdafb982f93fc69a7a17ed865824d58fadb2e9698f5b861887a1bca19ec9d"));
+        QCOMPARE(pt::test::boardDigest(nets), QByteArray("9eb138d421f9f3af744fdefec48a4624a3154f3bf28d34bd6a08ac21db088a87"));
+        QVERIFY(create(input, bytes) && create(net, nets));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(input));
+        auto* browser = window.findChild<pt::NetlistBrowser*>();
+        auto* mainCanvas = window.findChild<pt::BoardCanvas*>();
+        auto* mainSave = action(window, "file.save_as");
+        auto* entry = action(window, "file.studio");
+        QVERIFY(browser && mainCanvas && mainSave && entry && browser->loadFile(net));
+        QVERIFY(move(window, {20, 15}));
+        const auto& session = window.editSession();
+        const auto original = session.original(), working = session.document();
+        const auto revision = session.revision();
+        const auto active = browser->activeFor(working.get());
+        auto* netStatus = browser->findChild<QLabel*>("netlistStatus");
+        QVERIFY(active && netStatus && session.dirty() && session.canUndo());
+        const auto title = window.windowTitle(), mapping = netStatus->text();
+        const auto unchanged = [&] {
+            return session.original() == original && session.document() == working && session.revision() == revision
+                && session.dirty() && session.canUndo() && !session.canRedo() && window.windowTitle() == title
+                && browser->activeFor(working.get()) == active && netStatus->text() == mapping
+                && window.findChild<pt::BoardCanvas*>() == mainCanvas && mainSave->isEnabled();
+        };
+        QVERIFY(unchanged() && entry->isEnabled());
+        const auto exercise = [&](QDialog* studio) {
+            // 断言失败时跳过放弃交互，避免失败路径再弹出无接收者的模态框。
+            auto cleanup = qScopeGuard([&] { if (studio->isVisible()) studio->done(QDialog::Rejected); });
+            const auto snapshot = [stage](QWidget* widget, const QString& name) {
+                if (stage == 20) capture(*widget, name, "PT_QA_STUDIO_SHOTS");
+            };
+            studio->resize(1450, 1150);
+            auto* canvas = studio->findChild<QWidget*>("studioCanvas");
+            auto* tools = studio->findChild<QComboBox*>("studioTool");
+            auto* layer = studio->findChild<QComboBox*>("studioLayer");
+            auto* grid = studio->findChild<QComboBox*>("studioGrid");
+            auto* width = studio->findChild<QSpinBox*>("studioWidth");
+            auto* parts = studio->findChild<QComboBox*>("studioParts");
+            auto* status = studio->findChild<QLabel*>("studioStatus");
+            QVERIFY(canvas && tools && layer && grid && width && parts && status);
+            const auto button = [&](const char* name) { return studio->findChild<QPushButton*>(name); };
+            for (const char* name : {"studioUndo", "studioRedo", "studioRotate", "studioRemove", "studioClose",
+                                     "studioInspect", "studioNew", "studioSave", "studioOpen"}) QVERIFY2(button(name), name);
+            auto* undo = button("studioUndo");
+            auto* redo = button("studioRedo");
+            auto* close = button("studioClose");
+            const auto tracks = [&](int n) { return status->text().contains(QStringLiteral(" · %1 条自由走线").arg(n)); };
+            const auto pixel = [canvas](int x, int y) {
+                pt::StudioViewport view;
+                view.configure(QRectF(canvas->rect()).adjusted(24, 30, -24, -24), {3000, 2000});
+                return view.project({qreal(x), qreal(y)}).toPoint();
+            };
+            const auto click = [&](int x, int y) { QTest::mouseClick(canvas, Qt::LeftButton, {}, pixel(x, y)); };
+            QTRY_VERIFY(canvas->isVisible() && canvas->height() >= 500);
+            QVERIFY(tracks(0) && !undo->isEnabled());
+            click(400, 300);
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QVERIFY(tracks(0) && !undo->isEnabled() && studio->isVisible());
+            click(900, 1400); click(2100, 1400);
+            QVERIFY(tracks(1));
+            layer->setCurrentIndex(layer->findData(6));
+            width->setValue(20);
+            click(900, 1200); click(2100, 1200);
+            QVERIFY(tracks(2));
+            undo->click(); QVERIFY(tracks(1));
+            redo->click(); QVERIFY(tracks(2));
+            for (bool titleBar : {false, true}) {
+                const auto cancel = [&](QDialog* dialog) {
+                    auto* prompt = qobject_cast<QMessageBox*>(dialog);
+                    QVERIFY(prompt && prompt->text().contains(QStringLiteral("放弃独立画板")));
+                    QCOMPARE(prompt->defaultButton(), prompt->button(QMessageBox::Cancel));
+                    QTest::keyClick(prompt, Qt::Key_Return);
+                };
+                QVERIFY(pt::test::withDialog(*studio, "", [&] {
+                    if (titleBar) studio->close(); else close->click();
+                }, cancel));
+                QVERIFY(studio->isVisible() && tracks(2) && status->text().contains(QStringLiteral(" · 未保存")));
+            }
+            if (stage >= 16) {
+                tools->setCurrentIndex(1); click(1000, 800);
+                tools->setCurrentIndex(2); click(1700, 800);
+                QVERIFY(status->text().contains(QStringLiteral("焊盘与过孔 2")));
+            }
+            if (stage >= 17) {
+                tools->setCurrentIndex(3); click(1900, 500);
+                QCOMPARE(parts->currentText(), QStringLiteral("R1"));
+                button("studioRotate")->click();
+                tools->setCurrentIndex(4); click(2200, 500);
+                button("studioRemove")->click(); QCOMPARE(parts->count(), 0);
+                undo->click(); QCOMPARE(parts->currentText(), QStringLiteral("R1"));
+            }
+            if (stage >= 18) {
+                tools->setCurrentIndex(5);
+                grid->setCurrentIndex(grid->findData(25));
+                click(950, 800);
+                const QPoint end = pixel(1325, 450);
+                const QRect leg = QRect(pixel(1325, 725), pixel(1325, 525)).normalized().adjusted(-3, 0, 3, 0);
+                const auto before = canvas->grab(leg).toImage();
+                QMouseEvent hover(QEvent::MouseMove, end, canvas->mapToGlobal(end), Qt::NoButton, {}, {});
+                QApplication::sendEvent(canvas, &hover);
+                QVERIFY(canvas->grab(leg).toImage() != before && tracks(2));
+                snapshot(canvas, "preview");
+                click(1325, 450); QVERIFY(tracks(4));
+                undo->click(); QVERIFY(tracks(2));
+                redo->click(); QVERIFY(tracks(4));
+            }
+            if (stage >= 19) {
+                tools->setCurrentIndex(6); click(400, 1450); click(950, 1675);
+                QVERIFY(status->text().contains(QStringLiteral("铜区 1")));
+                undo->click(); QVERIFY(status->text().contains(QStringLiteral("铜区 0")));
+                redo->click(); QVERIFY(status->text().contains(QStringLiteral("铜区 1")));
+            }
+            if (stage == 20) {
+                tools->setCurrentIndex(0); width->setValue(4);
+                click(650, 300); click(1100, 300); QVERIFY(tracks(5));
+                const auto inspect = [&] { button("studioInspect")->click(); };
+                QVERIFY(pt::test::withDialog(*studio, "studioInspection", inspect, [&](QDialog* dialog) {
+                    auto* items = dialog->findChild<QListWidget*>("studioItems");
+                    auto* findings = dialog->findChild<QPlainTextEdit*>("studioFindings");
+                    auto* remove = dialog->findChild<QPushButton*>("studioRemoveItem");
+                    QVERIFY(items && findings && remove && items->count() == 9);
+                    QVERIFY(findings->toPlainText().contains(QStringLiteral("线宽 4.000 < 8 mil")));
+                    QVERIFY(items->item(4)->text().endsWith(QStringLiteral("宽 4")));
+                    items->setCurrentRow(4);
+                    snapshot(dialog, "violation");
+                    remove->click();
+                }));
+                QVERIFY(tracks(4));
+                undo->click(); QVERIFY(tracks(5));
+                redo->click(); QVERIFY(tracks(4));
+                QVERIFY(pt::test::withDialog(*studio, "studioInspection", inspect, [&](QDialog* dialog) {
+                    auto* findings = dialog->findChild<QPlainTextEdit*>("studioFindings");
+                    QVERIFY(findings && findings->toPlainText().startsWith(QStringLiteral("几何告警 0 项")));
+                    snapshot(dialog, "clean");
+                    dialog->reject();
+                }));
+            }
+            const auto select = [&](QDialog* dialog) {
+                auto* file = qobject_cast<QFileDialog*>(dialog);
+                QVERIFY(file);
+                file->setDirectory(dir.path());
+                auto* edit = file->findChild<QLineEdit*>("fileNameEdit");
+                QVERIFY(edit);
+                edit->setText("project.pcb");
+                QCOMPARE(file->selectedFiles(), QStringList{output});
+                dialog->accept();
+            };
+            QVERIFY(pt::test::withDialog(*studio, "studioSaveDialog", [&] { button("studioSave")->click(); }, select));
+            const auto saved = bytesOf(output);
+            QCOMPARE(pt::test::boardDigest(saved), expected);
+            const auto doc = pt::StudioDocument::decode(saved);
+            QVERIFY(doc && doc->tracks.size() == (stage >= 18 ? 4 : 2));
+            QCOMPARE(doc->holes.size(), stage >= 16 ? 2 : 0);
+            QCOMPARE(doc->parts.size(), stage >= 17 ? 1 : 0);
+            QCOMPARE(doc->zones.size(), stage >= 19 ? 1 : 0);
+            QVERIFY(status->text().contains(QStringLiteral("无未保存修改")) && unchanged());
+            button("studioNew")->click();
+            QVERIFY(tracks(0) && parts->count() == 0 && !undo->isEnabled() && !redo->isEnabled());
+            QVERIFY(pt::test::withDialog(*studio, "studioOpenDialog", [&] { button("studioOpen")->click(); }, select));
+            QVERIFY(status->text().contains(QStringLiteral("已重开")) && tracks(int(doc->tracks.size())));
+            QVERIFY(!undo->isEnabled() && !redo->isEnabled() && unchanged());
+            QCOMPARE(parts->count(), int(doc->parts.size()));
+            snapshot(studio, "reopened");
+            close->click();
+            QVERIFY(!studio->isVisible());
+        };
+        QVERIFY(pt::test::menuDialog(mainCanvas, Qt::Key_F, Qt::Key_I, "studioDialog", exercise));
+        QVERIFY(unchanged());
+        QVERIFY(pt::test::withDialog(window, "QFileDialog", [&] { mainSave->trigger(); }, [](QDialog* box) {
+            auto* file = qobject_cast<QFileDialog*>(box);
+            QVERIFY(file && file->acceptMode() == QFileDialog::AcceptSave);
+            QVERIFY(file->windowTitle().contains(QStringLiteral("另存为新 PCB")));
+            file->reject();
+        }));
+        QVERIFY(unchanged());
+        QCOMPARE(bytesOf(input), bytes);
+        QCOMPARE(bytesOf(net), nets);
+        QCOMPARE(pt::test::boardDigest(bytesOf(output)), expected);
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden).size(), 3);
+        action(window, "edit.undo")->trigger();
+        QVERIFY(!session.dirty() && session.canRedo());
     }
 
     void pendingReadRejectsArtworkDialog_data() {

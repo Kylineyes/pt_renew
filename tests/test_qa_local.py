@@ -70,7 +70,8 @@ class LocalTests(unittest.TestCase):
             'mainwindow-reentry': [*('pendingReadRejectsArtworkDialog(' + row + ')' for row in
                                      ('repeat-replace', 'repeat-failed', 'jump-replace', 'jump-failed')),
                                    *('ownedSaveLosesAuthority(' + row + ')' for row in
-                                     ('replace', 'cancel', 'superseded', 'failed', 'pending'))],
+                                     ('replace', 'cancel', 'superseded', 'failed', 'pending')),
+                                   *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
             'netlist': ['protectedLoopThroughConfirmation(' + row + ')' for row in ('cancel', 'layer', 'apply')],
             'shell': ['repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()', 'repeatLandSequence()',
                       'jumpPinMenuAndExactKey()', 'jumpNetworkSourceRoundTrip()', 'restoreDeletedTracksInBatches()',
@@ -82,6 +83,19 @@ class LocalTests(unittest.TestCase):
             for case in cases:
                 with self.subTest(case=case), self.assertRaisesRegex(ValueError, '关键用例'):
                     qa.qt_result(suite, raw.replace(case.encode(), b'unrelated()'))
+
+    def test_studio_requires_four_distinct_images(self):
+        names = ['v20a-' + n + '.png' for n in ('preview', 'violation', 'clean', 'reopened')]
+        for name in names:
+            (self.root / name).write_bytes(b'\x89PNG\r\n\x1a\n' + name.encode())
+        qa.studio_shots(self.root)
+        target = self.root / names[-1]
+        target.write_bytes((self.root / names[0]).read_bytes())
+        with self.assertRaisesRegex(ValueError, '重复'):
+            qa.studio_shots(self.root)
+        target.unlink()
+        with self.assertRaisesRegex(ValueError, '缺失'):
+            qa.studio_shots(self.root)
 
     def test_failure_keeps_exact_program(self):
         exe = self.root / 'pt-editing-tests.exe'

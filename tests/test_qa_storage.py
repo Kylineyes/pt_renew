@@ -148,6 +148,23 @@ class DriverTests(unittest.TestCase):
                 drivers.native(src + other, raw, 'run', [key], tags)
 
 
+    def test_studio_stage_cannot_borrow_another_digest_or_pass(self):
+        source = ('    void studioProjectIsolation_data() {\n'
+                  '        QTest::newRow("v15a") << 15 << QByteArray("one");\n'
+                  '        const QByteArray clean("two");\n'
+                  '        QTest::newRow("v20a") << 20 << clean;\n    }\n'
+                  '    void studioProjectIsolation() {\n        boardDigest("input");\n    }\n')
+        log = b'PASS   : Case::studioProjectIsolation(v15a)\nPASS   : Case::studioProjectIsolation(v20a)\n'
+        inputs = {'sample': 'input'}
+        boards = {'v15a': 'one', 'v20a': 'two'}
+        drivers.studio_rows(source, log, inputs, boards)
+        for old, new in [('one', 'two'), ('20 <<', '19 <<'), ('two', 'one'), ('input', 'unrelated')]:
+            with self.assertRaises(ValueError):
+                drivers.studio_rows(source.replace(old, new), log, inputs, boards)
+        with self.assertRaises(ValueError):
+            drivers.studio_rows(source, log.replace(b'v20a', b'v15a'), inputs, boards)
+
+
 class ParityTests(unittest.TestCase):
     def test_totals_alone_do_not_pass(self):
         names = ['pt-studio-workflow-tests'] + [f'case-{n}' for n in range(2, 31)]
