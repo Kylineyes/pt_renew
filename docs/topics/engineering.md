@@ -258,6 +258,27 @@ python -X utf8 -I -B tools/pve_workspace.py audit
 
 指定 Pi `c02f4db2` 至 `2e505f0c` 复核 5 项专项、8 项历史回执、合成输入、隔离恢复与原位校验。主开发另验空用户目录、空 PATH、模拟启动参数与回放一致；隔离 Git 根按原补丁逆向还原 8 份源码与基线一致（不在主树子目录直接用 `--no-index`，否则可能跳过补丁）。仅对 1100 项身份及内容均未变化的两棵普通评审树收回已集成补丁，正常移除工作树及本地分支，再验 724 项。移除文件分配 11732824、管理文件 91040，新增 ZIP 分配 397312，材料净减 11426552 字节，不计源码、Git 增长和验收会话。
 
+<a id="qa-archives"></a>
+
+### 归档直接读取与按批恢复（`qa-storage-v4`）
+
+[统一归档入口](../../tools/qa_archives.py) 不导入旧批次脚本或启动其中程序。归档视图与现场原件是两种证明：前者用于日常核对、按需取样，后者仍须全部在原位且字节一致。保留至少 2 GiB 空间；`restore` 仅接受下列两类选择，先隔离逐项核对，再发布到 `.local-analysis/storage/` 下的新目录，不覆盖已有目录。
+
+```powershell
+python -X utf8 -I -B tools/qa_archives.py audit
+python -X utf8 -I -B tools/qa_archives.py drill
+python -X utf8 -I -B tools/qa_archives.py restore --batch read-store
+python -X utf8 -I -B tools/qa_archives.py restore --slot rc12
+python -X utf8 -I -B tools/qa_archives.py originals
+```
+
+- `audit` 从 `pve-migration/packages.zip` 的固定原始清单推导 26 批 45 项脚本（37 种内容），排除原本缺失项和 `read-store` 等 3 批已结算的 CLI 重复件。`--batch` 仅交付 `scripts-<批次>/` 下的这些差异脚本，不能据此启动现场。完整旧包还原见[离线工具](#pve-offline)。
+- 五批交付各保留其独立 ZIP、`package-result.json`、`SHA256SUMS.txt` 与 `windeployqt.log`。Qt Base/SVG 源码统一只从 `alpha14h/artifacts` 各读一份，用 22 个实物复算原 30 项外层指纹，不按版本号替换候选。ZIP 内 610 项（135 种内容）连同 30 项外层必须匹配旧全树指纹。`--slot` 交付 `delivery-<批次>/` 下完整 128 项。`drill` 逐批恢复后回收。[工作树恢复](#qa-orca)的 10 个引用也改为按批从原 ZIP 直接读取并对照归档的固定摘要。
+- 空 PATH、空用户目录、11 个工程脚本和 25 个源文件（22 个交付来源、1 个 PVE 包、2 个 Orca 包，共 495076786 字节），无需原展开部署、`build`、外部工作树或其余 Qt 附件，隔离恢复 45、640、724 项。实际发布临时 `rc12` 和 `read-store`，二次发布被拒；无原始清单不能通过 `originals`。无长期新归档。
+- `originals` 另核原位保护 5042 项（含 34 个消费标记）和[五套交付原件](#qa-storage)，不从包中补缺或修改原验收器；完整原位 PVE 与离线原料仍用 `pve_recovery.py audit`。45 份脚本、原展开交付和各批 Qt 附件仍是保护材料；本阶段解除的是归档读取依赖，未解除原件保护，释放量为零。
+
+指定 Pi `894ed96b` 至 `61f81dad` 五条命令通过。主开发另验 QA 48、存储 12、PVE 21，确认错用同版本 0.12 包时交付和工作树恢复均拒绝。隔离检出不需要的原脚本、展开部署与 8 份重复附件共占 1118563688 分配字节；不是已释放空间。
+
 <a id="qa-harness"></a>
 
 ## 真实程序离屏回放与证据核对（`qa-harness-v1`）

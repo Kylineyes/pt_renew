@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_archive import WORK
 from history_audit import LOCAL, ROOT, sha, fingerprint
 from pve_offline import check_root, plain, publish, require, walk
+from qa_archives import archived_member
 from qa_cache import COHORT
 from qa_fixtures import isolated_priority
 
@@ -53,8 +54,7 @@ def unpack(archive, pin, folder):
         expected = items.copy()
         sources = index.get('existing_in_main', {})
         for key, (name, size, value) in sources.items():
-            path = ROOT / name
-            require(key not in expected and sha(path) == value and plain(path) == size, '原交付引用不符')
+            require(key not in expected, '交付引用与归档成员重叠')
             expected[key] = [size, value]
         for key in expected:
             require('\\' not in key and ':' not in key and all(s not in ('', '.', '..') for s in key.split('/')),
@@ -62,9 +62,10 @@ def unpack(archive, pin, folder):
             path = folder / key
             path.parent.mkdir(parents=True, exist_ok=True)
             check_root(path.parent)
-            source = (ROOT / sources[key][0]).open('rb') if key in sources else z.open(key)
-            with source, path.open('xb') as stream:
-                shutil.copyfileobj(source, stream)
+            source = archived_member(sources[key][0]) if key in sources else z.open(key)
+            with source as src, path.open('xb') as stream:
+                shutil.copyfileobj(src, stream)
+            require([plain(path), sha(path)] == expected[key], '交付引用或归档成员字节不符')
     return expected
 
 
