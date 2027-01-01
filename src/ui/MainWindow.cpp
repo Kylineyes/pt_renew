@@ -726,7 +726,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
             StudioDialog::manageCatalog(this,id==QStringLiteral("library.add"));
         return;
     }
-    if ((id=="current.layer" || id=="current.track_width") && keyContext!=m_keyContextGeneration) return;
+    if (id.startsWith("current.") && keyContext!=m_keyContextGeneration) return;
     if (id=="jump.net" && networkGeneration!=m_networkGeneration) return;
     const bool namedKey=!values.text.isEmpty() && (id=="jump.component" || id=="jump.net");
     if (id=="jump.location" || id=="jump.string" || id=="jump.pad" || namedKey) {
@@ -820,7 +820,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || QApplication::activeModalWidget()
             || !m_actions.value(id)->isEnabled() || selection!=m_canvas->selection()) return;
         const bool via=id.endsWith(".via");
-        if (!id.startsWith("delete.")) landDialog(via,id.startsWith("current."));
+        if (!id.startsWith("delete.")) landDialog(via,id.startsWith("current."),values);
         else if (selection && selection->kind==(via ? PrimitiveKind::Via : PrimitiveKind::Pad)) removeLand(*selection);
         return;
     }

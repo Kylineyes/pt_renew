@@ -108,16 +108,20 @@ class LocalTests(unittest.TestCase):
 
     def test_native_flows_are_required_even_if_total_stays_green(self):
         for suite, cases in {
-            'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()'],
+            'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()'],
             'writing': ['isolatedWidthPatch()'],
-            'mainwindow-reentry': ['widthKeyProperties()', 'landKeyProperties(pad)', 'landKeyProperties(via)',
+            'mainwindow-reentry': ['currentLandProperties(pad)', 'currentLandProperties(via)',
+                                   'widthKeyProperties()', 'landKeyProperties(pad)', 'landKeyProperties(via)',
                                    *('pendingReadRejectsArtworkDialog(' + row + ')' for row in
                                      ('repeat-replace', 'repeat-failed', 'jump-replace', 'jump-failed')),
                                    *('ownedSaveLosesAuthority(' + row + ')' for row in
                                      ('replace', 'cancel', 'superseded', 'failed', 'pending')),
                                    *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
             'netlist': ['protectedLoopThroughConfirmation(' + row + ')' for row in ('cancel', 'layer', 'apply')],
-            'shell': ['nestedFieldAllowed()', 'nestedFieldGuards(track-alias)', 'nestedFieldGuards(track-depth)',
+            'shell': ['currentLandBindings()', 'currentLandShapes()', 'currentLandGuards(pad)', 'currentLandGuards(via)',
+                      'nestedFieldGuards(current-bare)', 'nestedFieldGuards(current-axis)', 'nestedFieldGuards(current-via)',
+                      'nestedFieldGuards(current-drill)', 'nestedFieldGuards(current-tail)',
+                      'nestedFieldAllowed()', 'nestedFieldGuards(track-alias)', 'nestedFieldGuards(track-depth)',
                       'nestedFieldGuards(split-T)', 'nestedFieldGuards(split-P)', 'nestedFieldGuards(split-V)',
                       'nestedFieldGuards(pad-height)', 'nestedFieldGuards(via-drill)',
                       'nestedFieldGuards(text-body)', 'nestedFieldGuards(place-body)',
@@ -162,6 +166,20 @@ class LocalTests(unittest.TestCase):
         target.unlink()
         with self.assertRaisesRegex(ValueError, '缺失'):
             qa.check_shots(self.root, qa.LAND_SHOTS)
+
+    def test_current_land_shots_are_required_and_distinct(self):
+        expected = {'pad-suggestion.png', 'via-ring.png', 'pad-placement.png', 'via-placement.png'}
+        self.assertEqual(qa.NATIVE_GROUPS['current'], expected)
+        for name in expected:
+            (self.root / name).write_bytes(b'\x89PNG\r\n\x1a\n' + name.encode())
+        qa.check_shots(self.root, expected)
+        target = self.root / 'via-ring.png'
+        target.write_bytes((self.root / 'via-placement.png').read_bytes())
+        with self.assertRaisesRegex(ValueError, '重复'):
+            qa.check_shots(self.root, expected)
+        target.unlink()
+        with self.assertRaisesRegex(ValueError, '缺失'):
+            qa.check_shots(self.root, expected)
 
     def test_native_shot_groups_are_bound_to_test_environment_and_results(self):
         self.assertEqual(qa.NATIVE_GROUPS['width'], {'ft-focus.png', 'ft-suggestion.png', 'ft-rejected.png', 'ft-reopened.png'})

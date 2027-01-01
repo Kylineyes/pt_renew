@@ -112,7 +112,7 @@ private:
     void editTrackWidth(PrimitiveId id,const CommandValues& values);
     Pad m_defaultPad{{},80,80,1,30,0,13,QStringLiteral("P")};
     Pad m_defaultVia{{},50,50,1,20,0,13,{}};
-    void landDialog(bool via,bool defaults);
+    void landDialog(bool via,bool defaults,const CommandValues& values);
     void removeLand(PrimitiveId id);
     void editFreePad(PrimitiveId id,bool moveOnly,const CommandValues& values);
     void editSilk(PrimitiveId id,bool moveOnly,bool placing,const CommandValues& values);

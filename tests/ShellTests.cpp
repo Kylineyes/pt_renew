@@ -1867,6 +1867,232 @@ private slots:
         QVERIFY(!window.editSession().dirty());
     }
 
+    void currentLandBindings() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("defaults.pcb");
+        QVERIFY(pt::test::writeNew(path,"PCB FILE 4\nENDPCB\n"));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const QString c="<ESC>\n<ESC>\nC\n", pad=c+"P\nX\n9\n0\n<ENTER>", via=c+"V\n6\n0\n<ENTER>";
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_S,Qt::Key_K,"boardKeyDialog",[&](QDialog* box) {
+            addKey(box,"<F2>","<ESC>\n<ESC>\nS\nP"); // 独立画板也将 S P 映射为 pads，主窗不能据此设置焊盘。
+            addKey(box,"<F4>",c+"A");
+            addKey(box,"<SHIFT-F2>","<PGUP>\n"+pad);
+            addKey(box,"<SHIFT-F4>",via+"\n<ENTER>");
+            addKey(box,"<SHIFT-F7>",pad+'\n'+via);
+            addKey(box,"<SHIFT-F8>",pad+'\n'+c+"P\nY\n4\n0\n1\n<ENTER>");
+            addKey(box,"<ALT-F2>",via+'\n'+via);
+            addKey(box,"<ALT-F7>",via+"\n<ESC>\n<ESC>\nP\nV");
+            addKey(box,"<F1>",pad);
+            addKey(box,"<ALT-F4>","0\n0\n9\n0");
+            addKey(box,"<F7>",c+"P\nY\n<ALT-F4>\n<ENTER>");
+            addKey(box,"K","<F7>");
+            addKey(box,"<F8>","K");
+            auto* list=box->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(),13);
+            for (int i=0;i<10;++i) QVERIFY2(list->item(i)->text().contains("仅保留"),qPrintable(list->item(i)->text()));
+            QVERIFY(list->item(8)->text().contains("占用"));
+            for (int i : {10,12}) QVERIFY(list->item(i)->text().contains("可绑定"));
+            addKey(box,"9","8");
+            for (int i : {10,12}) QVERIFY(list->item(i)->text().contains("单字符嵌套宏"));
+            list->setCurrentRow(13);
+            box->findChild<QPushButton*>("boardKeyRemove")->click();
+            for (int i : {10,12}) QVERIFY(list->item(i)->text().contains("参数须核对"));
+            box->accept();
+        }));
+        const auto zoom=canvas->zoom();
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        QTimer guard;
+        connect(&guard,&QTimer::timeout,&window,[] {
+            if (auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->reject();
+        });
+        guard.start(5);
+        QVERIFY(pt::test::focusCanvas(canvas));
+        for (auto k : {Qt::Key_F2,Qt::Key_F4}) QTest::keyClick(canvas,k);
+        for (auto k : {Qt::Key_F2,Qt::Key_F4,Qt::Key_F7,Qt::Key_F8}) QTest::keyClick(canvas,k,Qt::ShiftModifier);
+        for (auto k : {Qt::Key_F2,Qt::Key_F7}) QTest::keyClick(canvas,k,Qt::AltModifier);
+        QTest::qWait(35);
+        guard.stop();
+        QVERIFY(invoked.isEmpty());
+        QCOMPARE(canvas->zoom(),zoom);
+        QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F8,"boardLandDialog",[](QDialog* box) {
+            auto* height=box->findChild<QSpinBox*>("landHeight");
+            QCOMPARE(height->value(),90);
+            QCOMPARE(box->focusWidget(),height);
+            QCOMPARE(box->findChild<QSpinBox*>("landWidth")->value(),80);
+            box->reject();
+        }));
+        QCOMPARE(invoked.size(),1);
+        QCOMPARE(invoked.first().first().toString(),"current.pad");
+        QVERIFY(!window.editSession().dirty());
+    }
+
+    void currentLandShapes() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("shape.pcb");
+        const QByteArray original="PCB FILE 4\nENDPCB\r\n\x1a";
+        QVERIFY(pt::test::writeNew(path,original));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto& session=window.editSession();
+        const auto revision=session.revision();
+        const QString p="<ESC>\n<ESC>\nC\nP\n";
+        QVERIFY(bindKeys(window,{{"<F7>",p+"X\n4\n0\n0\n<ENTER>\n"+p+"Y\n2\n<ENTER>"},
+                                 {"<F8>",p+"Y\n6\n0\n<ENTER>"}}));
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_C,Qt::Key_P,"boardLandDialog",[](QDialog* box) {
+            box->findChild<QLineEdit*>("landName")->setText("S1");
+            box->findChild<QComboBox*>("landShape")->setCurrentIndex(1);
+            auto* layer=box->findChild<QComboBox*>("landLayer");
+            layer->setCurrentIndex(layer->findData(6));
+            box->findChild<QPushButton*>("landConfirm")->click();
+        }));
+        QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F7,"boardLandDialog",[](QDialog* box) {
+            auto* layer=box->findChild<QComboBox*>("landLayer");
+            auto* drill=box->findChild<QSpinBox*>("landDrill");
+            auto* ok=box->findChild<QPushButton*>("landConfirm");
+            QCOMPARE(layer->currentData().toInt(),6);
+            QCOMPARE(box->findChild<QComboBox*>("landShape")->currentIndex(),1);
+            QCOMPARE(box->findChild<QLineEdit*>("landName")->text(),"S1");
+            QVERIFY(!drill->isEnabled() && drill->value()==0);
+            QCOMPARE(box->findChild<QSpinBox*>("landWidth")->value(),400);
+            QCOMPARE(box->findChild<QSpinBox*>("landHeight")->value(),2);
+            layer->setCurrentIndex(layer->findData(13));
+            QVERIFY(drill->isEnabled() && drill->value()==30);
+            ok->click();
+            QVERIFY(box->isVisible() && box->findChild<QLabel*>("landNotice")->text().contains("5 mil"));
+            layer->setCurrentIndex(layer->findData(6));
+            QVERIFY(!drill->isEnabled() && drill->value()==0);
+            ok->click();
+        }));
+        QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F8,"boardLandDialog",[](QDialog* box) {
+            QCOMPARE(box->findChild<QSpinBox*>("landWidth")->value(),400);
+            QCOMPARE(box->findChild<QSpinBox*>("landHeight")->value(),60);
+            box->reject();
+        }));
+        QCOMPARE(session.revision(),revision);
+        QVERIFY(!session.dirty() && !session.canUndo());
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,Qt::Key_P,"boardLandDialog",[](QDialog* box) {
+            QCOMPARE(box->findChild<QSpinBox*>("landHeight")->value(),2);
+            box->findChild<QPushButton*>("landConfirm")->click();
+        }));
+        QVERIFY(saveMatches(window,dir.filePath("placed.pcb"),"PCB FILE 4\nFP\r\n0 0 400 2 2 0 0 6\r\nS1\r\nENDPCB\r\n\x1a"));
+        QCOMPARE(pt::test::readBytes(path),original);
+    }
+
+    void currentLandGuards_data() {
+        QTest::addColumn<bool>("via");
+        QTest::newRow("pad") << false;
+        QTest::newRow("via") << true;
+    }
+
+    void currentLandGuards() {
+        QFETCH(bool,via);
+        QTemporaryDir dir;
+        const auto path=dir.filePath("guard.pcb"), other=dir.filePath("other.pcb");
+        const QByteArray source="PCB FILE 4\nFT\n0 0 900 0 10 1\nENDPCB\r\n\x1a";
+        QVERIFY(pt::test::writeNew(path,source) && pt::test::writeNew(other,source));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto& session=window.editSession();
+        const auto original=session.document();
+        const auto revision=session.revision();
+        const auto id=via ? "current.via" : "current.pad";
+        const QString bare=QStringLiteral("<ESC>\n<ESC>\nC\n")+(via ? "V" : "P");
+        const auto suggestion=bare+(via ? "" : "\nX")+"\n9\n0\n<ENTER>";
+        QVERIFY(bindKeys(window,{{"<F7>",suggestion},{"<F8>",bare},{"<F2>","<PGUP>"}}));
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        bool opened=false;
+        QTimer guard;
+        connect(&guard,&QTimer::timeout,&window,[&] {
+            if (auto* box=qobject_cast<QDialog*>(QApplication::activeModalWidget())) { opened=true; box->reject(); }
+        });
+        guard.start(5);
+        QVERIFY(pt::test::focusCanvas(canvas));
+        QTest::keyClick(canvas,Qt::Key_F7);
+        canvas->clearFocus(); canvas->setFocus();
+        QTest::qWait(20);
+        QTest::keyClick(canvas,Qt::Key_F8);
+        canvas->setLayerVisible(7,false); canvas->setLayerVisible(7,true);
+        QTest::keyClick(canvas,Qt::Key_F7);
+        canvas->setMeasurementMode(true);
+        QTest::keyClick(canvas,Qt::Key_F7);
+        canvas->setMeasurementMode(false);
+        canvas->beginBlockSelection();
+        QTest::keyClick(canvas,Qt::Key_F7);
+        canvas->clearSelection();
+        QTest::qWait(25);
+        QVERIFY(invoked.isEmpty() && !opened);
+        for (int i=0;i<3;++i) {
+            QVERIFY(pt::test::focusCanvas(canvas));
+            connect(&window,&pt::MainWindow::commandInvoked,&window,[&] {
+                if (i==0) { canvas->clearFocus(); canvas->setFocus(); }
+                if (i==1) window.findChild<QAction*>(id)->trigger();
+                if (i==2) { QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0})); canvas->clearSelection(); }
+            },Qt::SingleShotConnection);
+            QTest::keyClick(canvas,i==0 ? Qt::Key_F8 : Qt::Key_F7);
+            QTRY_COMPARE(invoked.size(),1);
+            QCOMPARE(invoked.takeFirst().first().toString(),QString::fromLatin1(id));
+            QVERIFY(!opened);
+        }
+        guard.stop();
+        const auto zoom=canvas->zoom();
+        QVERIFY(pt::test::focusCanvas(canvas));
+        QVERIFY(pt::test::withDialog(window,"boardLandDialog",[&] {
+            QTest::keyClick(canvas,Qt::Key_F7);
+            QTest::keyClick(canvas,Qt::Key_F2);
+        },[](QDialog* box) {
+            auto* w=box->findChild<QSpinBox*>("landWidth");
+            QTRY_VERIFY_WITH_TIMEOUT(w->hasFocus(),2000);
+            QCOMPARE(w->value(),90);
+            QTest::keyClick(w,Qt::Key_Escape);
+        }));
+        QCOMPARE(canvas->zoom(),zoom);
+        QCOMPARE(invoked.size(),1);
+        QSignalSpy loads(&window,&pt::MainWindow::boardLoadFinished);
+        for (int i=0;i<7;++i) {
+            QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F7,"boardLandDialog",[&](QDialog* box) {
+                auto* ok=box->findChild<QPushButton*>("landConfirm");
+                QSignalSpy finished(box,&QDialog::finished);
+                connect(box,&QDialog::rejected,box,[ok] { ok->click(); });
+                if (i==0) { QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0})); canvas->clearSelection(); }
+                if (i==1) { canvas->setLayerVisible(7,false); canvas->setLayerVisible(7,true); }
+                if (i==2) { QVERIFY(saveMatches(window,dir.filePath("save.pcb"),source)); }
+                if (i==3) {
+                    QDialog nested(box);
+                    nested.open();
+                    QVERIFY(QApplication::activeModalWidget()==&nested);
+                    ok->click();
+                    nested.reject();
+                }
+                if (i==4) { window.requestOpenFile(dir.filePath("absent.pcb")); QVERIFY(loads.isEmpty()); }
+                if (i==5) {
+                    connect(box,&QDialog::accepted,box,[&] { QVERIFY(saveMatches(window,dir.filePath("on-close.pcb"),source)); });
+                    ok->click(); // 关闭时才出现的新保存点也不能落下旧参数。
+                }
+                if (i==6) QVERIFY(window.inspectFile(other));
+                QVERIFY(!box->isVisible());
+                ok->click();
+                QCOMPARE(finished.size(),1);
+                QCOMPARE(finished.first().first().toInt(),int(i==5 ? QDialog::Accepted : QDialog::Rejected));
+            }));
+            if (i==4) { QTRY_COMPARE(loads.size(),1); QVERIFY(!loads.first().first().toBool()); }
+            if (i<6) { QCOMPARE(session.revision(),revision); QCOMPARE(session.document(),original); }
+            QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+            QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F8,"boardLandDialog",[&](QDialog* box) {
+                QCOMPARE(box->findChild<QSpinBox*>("landWidth")->value(),via ? 50 : 80);
+                box->reject();
+            }));
+        }
+        QVERIFY(session.document()!=original && session.document()->filePath==other);
+        QCOMPARE(pt::test::readBytes(path),source);
+    }
+
     void nestedFieldGuards_data() {
         QTest::addColumn<QStringList>("definitions");
         const QString edit = "<ESC>\n<ESC>\nE\n", value = "\n4\n5\n<ENTER>";
@@ -1886,6 +2112,12 @@ private slots:
         QTest::newRow("via-drill") << QStringList{"K", edit + "V", "V", "S", "H", "S", "<F8>", "K\n<ENTER>\nH" + value};
         QTest::newRow("text-body") << QStringList{"K", edit + "S\n<ENTER>", "S", "A", "T", "W", "<F8>", "K\nT" + value};
         QTest::newRow("place-body") << QStringList{"K", "<ESC>\n<ESC>\nP", "P", "C", "S", "T", "<F8>", "K\nS" + value};
+        const QString current="<ESC>\n<ESC>\nC\n";
+        QTest::newRow("current-bare") << QStringList{"P","V","<F7>",current+"p","K","<F7>","<F8>","K"};
+        QTest::newRow("current-axis") << QStringList{"<F7>",current+"p","K","<F7>","X","Y","<F8>","K\nX"+value};
+        QTest::newRow("current-via") << QStringList{"<F7>","<ESC>\n<ESC>\nc","K","<F7>","J","v","V","T","<F8>","K\nJ"+value};
+        QTest::newRow("current-drill") << QStringList{"K",current+"V","4","3","<F8>","K\nH\n4\n0\n0\n<ENTER>"};
+        QTest::newRow("current-tail") << QStringList{"<F7>",current+"V","K","<F7>","V","L","<F8>",current+"T"+value+"\nK\n2\n<ENTER>"};
     }
 
     void nestedFieldGuards() {

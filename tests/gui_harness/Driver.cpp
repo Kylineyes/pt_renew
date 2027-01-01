@@ -197,6 +197,12 @@ class Workflow {
                 add("<ALT-F7>", start + "E\nT\n<ENTER>\nW\n4\n5\n<ENTER>");
                 CHECK(list->count() == 10 && list->item(9)->text().contains("参数须核对"));
             }
+            if (hasCurrentLandKey()) {
+                add("<ALT-F8>", start + "C\nP\nX\n9\n5\n<ENTER>");
+                add("<ALT-F3>", start + "C\nV\n6\n0\n<ENTER>\n" + start + "C\nV\nH\n5\n1\n<ENTER>");
+                CHECK(list->count() == 12);
+                for (int i : {10, 11}) CHECK(list->item(i)->text().contains("参数须核对"));
+            }
             child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
         });
     }
@@ -286,6 +292,38 @@ class Workflow {
         CHECK(!action("edit.undo")->isEnabled() && action("edit.redo")->isEnabled());
         eventLine("width-key:45->48->12");
     }
+    bool hasCurrentLandKey() const {
+        return QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 168);
+    }
+    void currentLandKey() const {
+        for (bool via : {false, true}) {
+            focus();
+            dialog("boardLandDialog", [&] {
+                QTest::keyClick(canvas, via ? Qt::Key_F3 : Qt::Key_F8, Qt::AltModifier);
+            }, [&](QDialog* box) {
+                auto* w = child<QSpinBox>(box, "landWidth");
+                CHECK(QTest::qWaitFor([&] { return w->hasFocus(); }, 2000));
+                CHECK(w->value() == (via ? 60 : 95) && child<QLabel>(box, "landKeyHint")->isVisible());
+                CHECK(child<QDialogButtonBox>(box)->button(QDialogButtonBox::Cancel)->isDefault());
+                auto* ok = child<QPushButton>(box, "landConfirm");
+                if (via) {
+                    CHECK(child<QSpinBox>(box, "landDrill")->value() == 51);
+                    ok->click();
+                    CHECK(box->isVisible() && child<QLabel>(box, "landNotice")->text().contains("5 mil"));
+                    number(box, "landDrill", 50);
+                } else QTest::keyClicks(w, "96");
+                ok->click();
+            });
+            dialog("boardLandDialog", [&] { invoke(via ? "place.via" : "place.pad"); }, [&](QDialog* box) {
+                CHECK(!box->findChild<QLabel*>("landKeyHint") && child<QSpinBox>(box, "landX")->isVisible());
+                CHECK(child<QSpinBox>(box, "landWidth")->value() == (via ? 60 : 96));
+                CHECK(child<QSpinBox>(box, via ? "landDrill" : "landHeight")->value() == (via ? 50 : 80));
+                box->reject();
+            });
+            CHECK(!action("edit.undo")->isEnabled() && action("edit.redo")->isEnabled() && !action("edit.repeat")->isEnabled());
+        }
+        eventLine("current-land:95->96x80,60/51->60/50");
+    }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
@@ -305,6 +343,7 @@ public:
         CHECK(!action("edit.repeat")->isEnabled() && !action("edit.undo")->isEnabled());
         snap("reopened", main);
         if (scenario == "keys" && hasWidthKey()) widthKey();
+        if (scenario == "keys" && hasCurrentLandKey()) currentLandKey();
         CHECK(main->close());
         eventLine("PASS");
     }

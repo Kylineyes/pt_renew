@@ -739,6 +739,71 @@ private slots:
         QVERIFY(table.expand("<F9>").commands.isEmpty());
     }
 
+    void currentLandGrammar() {
+        pt::LegacyKeyTable table;
+        const auto define=[&](const QStringList& body) {
+            QVERIFY(table.update(table.entries().isEmpty() ? -1 : 0,{"defaults","<F7>",body}).isEmpty());
+        };
+        const auto expand=[&] { return table.expand("<F7>",false,pt::LegacyKeyTable::Target::MainCanvas); };
+        const QStringList pad{"<ESC>","<ESC>","c","P"}, via{"<ESC>","<ESC>","C","v"};
+        const auto x=pad+QStringList{"x"}, y=pad+QStringList{"Y"}, drill=via+QStringList{"h"};
+        const auto number=[](QStringList keys,const QString& text) {
+            for (auto digit : text) keys.append(QString(digit));
+            keys.append("<ENTER>");
+            return keys;
+        };
+        define(pad);
+        QCOMPARE(table.expand("<F7>").commands,QStringList{"pads"});
+        QCOMPARE(expand().commands,QStringList{"padWidth"});
+        define(via);
+        QCOMPARE(table.expand("<F7>").commands,QStringList{"openDefaults"});
+        define(number(via,"0081"));
+        QCOMPARE(table.expand("<F7>").commands,QStringList{"viaOuter:81"});
+        struct Field { QStringList keys; QString name; int low,high; };
+        for (const auto& f : {Field{x,"padWidth",2,400}, Field{y,"padHeight",2,400},
+                              Field{via,"viaOuter",2,400}, Field{drill,"viaDrill",1,399}}) {
+            for (const auto& value : {QString{}, QString::number(f.low), QString::number(f.high), QString("0023")}) {
+                const auto keys=value.isEmpty() ? f.keys : number(f.keys,value);
+                define(keys);
+                if (f.keys!=via) QVERIFY(table.expand("<F7>").commands.isEmpty());
+                const auto plan=expand();
+                QVERIFY(plan.exclusive && plan.reason.isEmpty());
+                QCOMPARE(plan.commands,QStringList{value.isEmpty() ? f.name : f.name+':'+QString::number(value.toInt())});
+                QCOMPARE(plan.commandKeys,QList<qsizetype>{keys.size()});
+            }
+            for (const auto& value : QStringList{"","00002","+3","-4","3.5"," 2","3 0",QString::number(f.low-1),
+                                                  QString::number(f.high+1),"999999999999999999999"}) {
+                define(number(f.keys,value));
+                const auto invalid=expand();
+                QVERIFY2(invalid.commands.isEmpty() && !invalid.reason.isEmpty(),qPrintable(f.name+':'+value));
+            }
+        }
+        const auto w=number(x,"140"), h=number(y,"60"), d=number(via,"40"), hole=number(drill,"30");
+        for (const auto& pair : QList<QStringList>{w+h,h+w,d+hole,hole+d}) {
+            define(pair);
+            const auto plan=expand();
+            QVERIFY(plan.exclusive && plan.reason.isEmpty());
+            QCOMPARE(plan.commands.size(),2);
+            pt::LegacyKeyQueue queue;
+            QVERIFY(queue.enqueue(plan).isEmpty() && !queue.enqueue(plan).isEmpty());
+            QCOMPARE(queue.remainingKeys(),pair.size());
+        }
+        for (const auto& bad : QList<QStringList>{pad+QStringList{"1","2","<ENTER>"},pad+QStringList{"H"},via+QStringList{"X"},
+                 x+QStringList{"2","3"},w+QStringList{"<ENTER>"},w+x,y+w,w+w,d+d,hole+via,w+d,hole+h,w+h+w,
+                 QStringList{"<PGUP>"}+w,d+QStringList{"<HOME>"},w+number(y,"401"),w+QStringList{"<ESC>","<ESC>","P","P"},
+                 QStringList{"<ESC>","<ESC>","C","T","1","<ENTER>"}+d,d+QStringList{"<ESC>","<ESC>","C","L","T"}}) {
+            define(bad);
+            const auto plan=expand();
+            QVERIFY2(plan.commands.isEmpty() && !plan.reason.isEmpty(),qPrintable(bad.join(' ')));
+        }
+        define(d+QStringList{"<F8>"});
+        QVERIFY(table.update(-1,{"loop","<F8>",{"<F8>"}}).isEmpty());
+        QVERIFY(expand().depthLimit && expand().commands.isEmpty());
+        QVERIFY(table.update(-1,{"digits","<F9>",QStringList(100,"2")}).isEmpty());
+        QVERIFY(table.update(1,{"many","<F8>",QStringList(20,"<F9>")}).isEmpty());
+        QVERIFY(expand().queueFull && expand().commands.isEmpty());
+    }
+
     void widthKeyGrammar() {
         pt::LegacyKeyTable table;
         const QStringList head{"<ESC>","<ESC>","e","t","<ENTER>","w"};

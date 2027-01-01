@@ -43,19 +43,35 @@ struct ValueCommand {
     int minimum,maximum;
 };
 // 参数占用至本次 Enter。命令字母不区分大小写，不能把参数内的键解释成下一条指令。
-QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used,QString& reason) {
-    if (index+4>=keys.size() || keys[index]!="<ESC>" || keys[index+1]!="<ESC>") return {};
+QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used,QString& reason,
+                         LegacyKeyTable::Target target) {
+    if (index+3>=keys.size() || keys[index]!="<ESC>" || keys[index+1]!="<ESC>") return {};
     static const QMap<QString,ValueCommand> parameters{
         {"CT",{"trackWidth",1,200}}, {"CA",{"arcWidth",0,200}}, {"CS",{"textHeight",1,1000}},
-        {"CV",{"viaOuter",2,400}}, {"GS",{"snap",1,1000}}, {"CG",{"snap",1,1000}}, {"CL",{"copper",1,6}},
+        {"CV",{"viaOuter",2,400}}, {"CPX",{"padWidth",2,400}}, {"CPY",{"padHeight",2,400}}, {"CVH",{"viaDrill",1,399}},
+        {"GS",{"snap",1,1000}}, {"CG",{"snap",1,1000}}, {"CL",{"copper",1,6}},
         {"U",{"restore",1,5000}}, {"GV",{"visible",0,1000}}, {"RC",{"repeatCount",1,1000}}, {"RE",{"repeat",1,1000}},
         {"RX",{"repeatX",-10000,10000}}, {"RY",{"repeatY",-10000,10000}}
     };
     const bool restore=keys[index+2].compare(QStringLiteral("U"),Qt::CaseInsensitive)==0;
-    const auto command=restore ? QStringLiteral("U") : (keys[index+2]+keys[index+3]).toUpper();
+    auto command=restore ? QStringLiteral("U") : (keys[index+2]+keys[index+3]).toUpper();
+    const bool land=target==LegacyKeyTable::Target::MainCanvas && (command=="CP" || command=="CV");
+    qsizetype cursor=index+(restore ? 3 : 4);
+    if (land) {
+        // 主画布沿用 C V 数字指定外径；X、Y、H 是 PT Renew 专用字段，不改独立画板的命令。
+        const auto field=keys.value(cursor).toUpper();
+        if ((command=="CP" && (field=="X" || field=="Y")) || (command=="CV" && field=="H")) {
+            command+=field;
+            ++cursor;
+        } else if (command=="CP" && cursor==keys.size()) command="CPX";
+        if (!parameters.contains(command)) { reason=QStringLiteral("焊盘尺寸须以 X 或 Y 指定宽高。"); return {}; }
+    } else if (index+4>=keys.size()) return {};
     const auto it=parameters.constFind(command);
     if (it==parameters.cend()) return {};
-    qsizetype cursor=index+(restore ? 3 : 4);
+    if (land && cursor==keys.size()) {
+        used=cursor-index;
+        return QString::fromLatin1(it->name);
+    }
     const bool signedOffset=it->minimum<0;
     const bool negative=signedOffset && keys.at(cursor)=="-";
     if (negative || (signedOffset && keys.at(cursor)=="+")) ++cursor;
@@ -66,7 +82,8 @@ QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used
         digits+=keys.at(cursor++);
     }
     if (digits.isEmpty()) {
-        if (signedOffset || command=="RC") reason=QStringLiteral("重复放置参数缺少整数。");
+        if (land) reason=QStringLiteral("当前盘孔参数缺少整数或含多余按键。");
+        else if (signedOffset || command=="RC") reason=QStringLiteral("重复放置参数缺少整数。");
         return {};
     }
     const int value=negative ? -digits.toInt() : digits.toInt();
@@ -147,7 +164,7 @@ QString LegacyKey::action(bool manual) const {
     return actions.value(sequence);
 }
 
-KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
+KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual, Target target) const {
     QMap<QString,qsizetype> bindings;
     for (qsizetype i = 0; i < m_entries.size(); ++i) bindings.insert(m_entries.at(i).trigger,i);
     KeyExpansion result;
@@ -204,10 +221,32 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
     }
     static const QSet<QString> terminal{"split","jump","grid","width","inspect","planes","reroute","pads","netlist","restore",
         "chooseLayer","openDefaults","viewSettings","lengths","placement","drc","autoRoute","spacing","layers","repeat"};
+    QString pairedField;
     for (qsizetype i = 0; i < result.keys.size();) {
         qsizetype count=0;
-        auto action=parameterCommand(result.keys,i,count,result.reason);
+        auto action=parameterCommand(result.keys,i,count,result.reason,target);
         if (!result.reason.isEmpty()) { result.commands.clear(); return result; }
+        if (target==Target::MainCanvas) {
+            // 一个窗口只接收同组、互异的两项数值。定位、前缀和后续命令均不得混入。
+            static const QMap<QString,QString> pairs{
+                {"padWidth","padHeight"}, {"padHeight","padWidth"}, {"viaOuter","viaDrill"}, {"viaDrill","viaOuter"}
+            };
+            const auto field=action.section(':',0,0);
+            if (!pairedField.isEmpty() || pairs.contains(field)) {
+                if (i && (result.commands.size()!=1 || pairedField!=field || !action.contains(':'))) {
+                    result.reason=QStringLiteral("只能同时建议焊盘宽高或过孔外径与孔径，不能重复字段或混入其它命令。");
+                    result.commands.clear();
+                    result.commandKeys.clear();
+                    return result;
+                }
+                pairedField=pairs.value(field);
+                result.exclusive=true;
+                result.commands.append(action);
+                result.commandKeys.append(count);
+                i+=count;
+                continue;
+            }
+        }
         if (action.isEmpty()) {
             count=qMin<qsizetype>(7,result.keys.size()-i);
             for (; count>0; --count) {

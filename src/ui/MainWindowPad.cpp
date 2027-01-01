@@ -15,16 +15,30 @@
 #include <QStatusBar>
 
 namespace pt {
-void MainWindow::landDialog(bool via,bool defaults) {
+void MainWindow::landDialog(bool via,bool defaults,const CommandValues& values) {
     const auto state=fileState();
+    const auto keyContext=m_keyContextGeneration;
+    const bool fromKey=!values.isEmpty();
+    const QString first=via ? "viaOuter" : "padWidth", second=via ? "viaDrill" : "padHeight";
+    if (fromKey) {
+        if (!defaults || !values.text.isEmpty() || (values.field!=first && values.field!=second)
+            || (!values.numbers.isEmpty() && !values.numbers.contains(values.field))) return;
+        // 不能让 QSpinBox 把越界的建议静默限幅；孔环等组合条件留给确认时统一核对。
+        for (auto it=values.numbers.cbegin();it!=values.numbers.cend();++it) {
+            if (it.key()!=first && it.key()!=second) return;
+            const bool drill=via && it.key()==second;
+            if (it.value()<(drill ? 1 : 2) || it.value()>(drill ? 399 : 400)) return;
+        }
+    }
     const auto current=[&] {
         return isCurrent(state) && !m_loading && !m_confirmingDiscard && !m_libraryBrowser->isActiveWindow()
+            && (!fromKey || (keyContext==m_keyContextGeneration && state.document && m_canvas->document()==state.document.get()))
             && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
             && (defaults || (m_editSession.canEditRecords(state.revision) && m_canvas->document()==state.document.get()));
     };
     if (!current() || QApplication::activeModalWidget()) return;
     auto& saved=via ? m_defaultVia : m_defaultPad;
-    QDialog dialog(this);
+    BoardCommandDialog dialog(this);
     dialog.setObjectName(QStringLiteral("boardLandDialog"));
     dialog.setWindowTitle((defaults ? QStringLiteral("设置默认参数 · ") : QStringLiteral("放置隔离自由图元 · "))
         +(via ? QStringLiteral("过孔") : QStringLiteral("焊盘")));
@@ -62,7 +76,28 @@ void MainWindow::landDialog(bool via,bool defaults) {
         const bool through=side->currentData().toInt()==13;
         drill->setEnabled(through); drill->setValue(through ? (saved.drill ? saved.drill : 30) : 0);
     });
-    form->addRow(new QLabel(defaults ? QStringLiteral("只影响本窗口后续放置，不更改现有对象。")
+    if (fromKey) {
+        auto* other=via ? drill : h;
+        auto* selected=values.field==first ? w : other;
+        const auto label=[&](const QString& field) {
+            if (via) return field==first ? QStringLiteral("外径") : QStringLiteral("孔径");
+            return field==first ? QStringLiteral("宽度") : QStringLiteral("高度");
+        };
+        QStringList suggestions;
+        for (const auto& field : {first,second}) {
+            const auto it=values.numbers.constFind(field);
+            if (it==values.numbers.cend()) continue;
+            (field==first ? w : other)->setValue(*it);
+            suggestions.append(QStringLiteral("%1 %2 mil").arg(label(field)).arg(*it));
+        }
+        auto* hint=new QLabel(suggestions.isEmpty() ? QStringLiteral("KEY · 已定位到%1，尚未修改。").arg(label(values.field))
+            : QStringLiteral("KEY · 建议%1，可修改后再应用。").arg(suggestions.join(QStringLiteral("、"))),&dialog);
+        hint->setObjectName(QStringLiteral("landKeyHint"));
+        form->insertRow(0,hint);
+        selected->setFocus();
+        selected->selectAll();
+    }
+    form->addRow(new QLabel(defaults ? QStringLiteral("只影响本窗口后续放置，不更改现有对象。\n通孔单侧孔环至少 5 mil，贴片无孔。")
         : QStringLiteral("绝对坐标，外框隔离至少 10 mil。未指定网络或内平面。\n不用于连接已有铜。仅修改工作副本。"),&dialog));
     auto* notice=new QLabel(&dialog);
     notice->setObjectName(QStringLiteral("landNotice")); notice->setTextFormat(Qt::PlainText);
@@ -80,14 +115,22 @@ void MainWindow::landDialog(bool via,bool defaults) {
     connect(name,&QLineEdit::textChanged,notice,&QLabel::clear);
     connect(side,&QComboBox::currentIndexChanged,notice,&QLabel::clear);
     connect(shape,&QComboBox::currentIndexChanged,notice,&QLabel::clear);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     bool committed=false;
-    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
-        if (!current() || QApplication::activeModalWidget()!=&dialog) { dialog.reject(); return; }
+    std::optional<Pad> pending;
+    QObject guard;
+    const auto cancel=[&] { if (!committed && dialog.isVisible()) dialog.reject(); };
+    if (defaults) {
+        connect(m_canvas,&BoardCanvas::selectionChanged,&guard,cancel);
+        connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&guard,cancel);
+        connect(this,&MainWindow::editingContextRefreshed,&guard,[&] { if (!current()) cancel(); });
+    }
+    connect(buttons,&QDialogButtonBox::rejected,&guard,cancel);
+    connect(buttons,&QDialogButtonBox::accepted,&guard,[&] {
+        if (committed || pending || !dialog.isVisible() || !current() || QApplication::activeModalWidget()!=&dialog) { cancel(); return; }
         Pad p{{qreal(x->value()),qreal(y->value())},w->value(),via ? w->value() : h->value(),shape->currentIndex()+1,
               drill->value(),0,side->currentData().toInt(),name->text()};
         if (const auto reason=BoardEditSession::validateLand(p,via); !reason.isEmpty()) { notice->setText(reason); return; }
-        if (defaults) saved=p;
+        if (defaults) pending=p;
         else {
             if (!m_canvas->layerVisible(p.layer)) { notice->setText(QStringLiteral("目标图层已隐藏。")); return; }
             QString error;
@@ -96,7 +139,8 @@ void MainWindow::landDialog(bool via,bool defaults) {
         }
         dialog.accept();
     });
-    dialog.exec();
+    if (!current()) return;
+    if (dialog.exec()==QDialog::Accepted && pending && current()) saved=*pending;
     if (committed && m_editSession.original()==state.original && m_editSession.revision()==state.revision+1) publishWorkingDocument();
 }
 

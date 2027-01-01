@@ -153,8 +153,12 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
         require((out / (name + '.pcb')).read_bytes() == data, f'{scenario}/{name} 板图字节不符')
     events = (out / 'events.txt').read_text(encoding='utf8').splitlines()
     steps = [version, scenario, *SHOTS[scenario]]
-    if scenario == 'keys' and tuple(map(int, version.partition('-')[0].split('.'))) >= (0, 167, 0):
-        steps.append('width-key:45->48->12')
+    if scenario == 'keys':
+        number = tuple(map(int, version.partition('-')[0].split('.')))
+        if number >= (0, 167, 0):
+            steps.append('width-key:45->48->12')
+        if number >= (0, 168, 0):
+            steps.append('current-land:95->96x80,60/51->60/50')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:

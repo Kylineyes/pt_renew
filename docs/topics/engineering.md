@@ -486,7 +486,31 @@ python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b002
 
 同一开发会话、同一构建目录，新槽 `full4` → `ui7`（28 条含初始化清理）→ `dev2`。`dev2/receipt.json` SHA-256 `6bd7fe053511a0211a8ebf7e435deefbbec11127e2d00ba5799be2867857b2e1`，实际 `0.167.0-dev`，CTest 30/30（87.79 秒）、QtTest 2015 条、Python 71 项；十条嵌套专项各唯一通过。`qa4.log` 54 项、`doc-tests2.log` 12 项通过。`verify2.log` 核对 209 项源码及 7 项运行器检出字节，联合指纹 `32c7652e29a5ad1d70b052453361daac0908438bbae51a1fbdd91d76f45ece16`。实际 EXE 两场景通过，14 份 PCB 与首次 Dev 相同。47 图中 36 图相同（含全部原生专项），11 张主窗图显示新槽路径，差异范围见 `dev2-pixel-check.log`。已查看本批四张线宽图。
 
-独验 Pi `c63d1b2d-4fce-41a0-b5c9-ed9a476d778b` 同会话复验 `astra167b` 通过。`.local-analysis/qa-local/astra167b/receipt.json` SHA-256 `b168500e5a9ac1e1099b36c1727e93cd1df6b5545355ca2af2fc6583beaee24b`。CTest 30/30（88.77 秒），QtTest 2015 条、Python 71 项、QA 单测 54 项通过，原图 47/47、PCB 14/14 核对通过。保留 `astra167a` 未通过结论及修前失败证据。下版 0.168 为当前焊盘、过孔参数。
+独验 Pi `c63d1b2d-4fce-41a0-b5c9-ed9a476d778b` 同会话复验 `astra167b` 通过。`.local-analysis/qa-local/astra167b/receipt.json` SHA-256 `b168500e5a9ac1e1099b36c1727e93cd1df6b5545355ca2af2fc6583beaee24b`。CTest 30/30（88.77 秒），QtTest 2015 条、Python 71 项、QA 单测 54 项通过，原图 47/47、PCB 14/14 核对通过。保留 `astra167a` 未通过结论及修前失败证据。
+
+<a id="qa-current-land"></a>
+
+## 当前盘孔参数 KEY 回归（0.168 起）
+
+[操作](../usage.md#主画布当前盘孔参数-key) · [语法与范围](interaction.md#原式键盘宏表) · [设置与放置](editing.md#当前盘孔参数-key)。在[上版检查](#qa-width-key)上追加十二条唯一 PASS 行，原命令、截图及板图对照不减：
+
+- `studio-workflow::currentLandGrammar`：分开主窗与独立画板，检查定位、边界、前导零、双字段顺序、非法数字、重复、混用、缺回车、循环和超长。合法双字段只在主窗合成一次调度。
+- `shell::currentLandBindings`、`currentLandShapes`：实按拒绝混组、`C A`、`S P` 和多余指令；核内置 F1、完整别名、功能键片段及移除冲突后恢复。底层矩形 400×2 切通孔被拒，切回底层无孔成功，核对新增 FP 原字节。
+- `shell::nestedFieldGuards` 的 `current-bare`、`current-axis`、`current-via`、`current-drill`、`current-tail`：单字符嵌套不得换对象、轴、数字或将尾部 `C V` 偷换成 `C L`。按 F8 必须无命令、无窗口、有冲突提示。
+- `shell::currentLandGuards(pad/via)`：排队、通知内失焦回焦、模式、选择、重入、Esc、切层、另存、嵌套窗口、在途读取失败和同内容换板；拒绝时重入及接受信号中另存也不能改默认值。
+- `mainwindow-reentry::currentLandProperties(pad/via)`：S → K 载入、改 401 为 0090、录制双字段、另存并重载。核对输入焦点、默认取消、孔环拒绝及修正。菜单检查设置与放置，先试重叠再放至 (600,300)。原对象、模板、修订、脏标记及重做不随设置改变，放置可撤销、重做；逐字节核对 KEY、混合换行、旧词拼写、追加记录和 DOS 尾，重开非原件。
+
+`NATIVE_GROUPS` 新增 `current`，单跑用空目录 `PT_QA_CURRENT_SHOTS`。`pad-suggestion.png` 选中高 39，`via-ring.png` 显示 50/41 被拒，`pad-placement.png`、`via-placement.png` 核对修正后的 120×40 孔 30、50/40。真实 EXE 在 `keys` 线宽回放后，Alt+F8 建议宽 95 手改 96，Alt+F3 先拒 60/51 再改 60/50，检查放置初值并取消，保留重做。强制事件 `current-land:95->96x80,60/51->60/50`，不要求旧版产生新事件。QA 自测覆盖缺行、缺图、重复图及事件缺失、重复和错序。
+
+### 0.168.0-alpha Dev 与独立 Alpha 均通过
+
+开发 Pi `5ae06357-f741-44ff-b3bb-9a4709780aed`，`cyxbmw/gpt-6.3-astra` xhigh。证据 `.local-analysis/astra-mainline/v168/`；`build/astra168/dev` 实跑 `0.168.0-dev`，Release 优化、发行 OFF、走线 ON。首批 `full1` → `ui1` → `dev1` 通过，构建有两处测试变量遮蔽警告 C4459；更名并在列表标专用语法、明确字段配对后复验。
+
+最终 `full2` → `ui2`（28 条含初始化清理）→ `dev2`。`dev2/receipt.json` SHA-256 `d4e8cbf71f951f8390b3322b387f000797808a093765fd4de7157fcc387e1379`。CTest 30/30（91.37 秒）、QtTest 2027 条、Python 71 项。实际 EXE 两场景通过。`dev2-pixel-check.log` 对照首批：PCB 14/14、原图 40/51 同字节，另 11 张主窗图显示不同槽名；已查看本批新增四图。`qa1.log` 55 项、`doc-tests1.log` 12 项通过。`verify2.log` 暂存检出核对 209 项源码与 7 项运行器，联合指纹 `ac51926cbc418b8cd49922241d2ac5b675d1767703e9b997a3a8b7e7ca7e5746`。
+
+独验 Pi `89aa3367-9fdc-47da-bda3-d2f6b5615fe8`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra168a` 实跑 `0.168.0-alpha`，`.local-analysis/qa-local/astra168a/receipt.json` SHA-256 `92dc0de4d60e7031aaa7d6e1751a2d628e34749ee36a483c2ce4b3cabc4d678c`。CTest 30/30（85.58 秒）、QtTest 2027 条、Python 71 项、QA 单测 55 项、必测 82 行通过，原图 51/51、PCB 14/14 核对通过。两批源码及运行器清单一致，仅覆盖合成板离屏验证，不代表原机兼容或生产放行。
+
+前轮开发工具记录：一次 `git grep` 把位置错误的 `-E` 当成修订，调整参数后查得结果；一次进程查询返回非零，收尾复核本版残留程序为 0。两次均非构建或测试失败。下版 0.169 为丝印填充、圆弧参数。
 
 ## 下一步怎样推进
 

@@ -35,7 +35,8 @@ private:
 };
 class LegacyKeyTable {
 public:
-    KeyExpansion expand(const QString& trigger, bool manual = false) const;
+    enum class Target { Studio, MainCanvas };
+    KeyExpansion expand(const QString& trigger, bool manual = false, Target target = Target::Studio) const;
     QString update(qsizetype index, const LegacyKey& macro);
     QString mergeDefinition(const LegacyKeyTable& source, qsizetype index);
     void erase(qsizetype index) { if (index >= 0 && index < m_entries.size()) m_entries.removeAt(index); }

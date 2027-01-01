@@ -10,12 +10,12 @@
 
 ## 17 个菜单逐项对照
 
-0.167 主窗口的[命令目录](../../src/application/CommandCatalog.cpp)有 101 个不同的命令标识。默认开启 `PT_RENEW_TRACK_CREATION` 时均有入口，关闭后其中 19 项受限。这个数量不含独立画板、面板按钮和命令行工具，也不表示与 DOS 命令一一等价。使用条件见[操作指南](../usage.md)。
+0.168 主窗口的[命令目录](../../src/application/CommandCatalog.cpp)有 101 个不同的命令标识。默认开启 `PT_RENEW_TRACK_CREATION` 时均有入口，关闭后其中 19 项受限。这个数量不含独立画板、面板按钮和命令行工具，也不表示与 DOS 命令一一等价。使用条件见[操作指南](../usage.md)。
 
 | 菜单 | 命令数 | 当前主要操作与边界 |
 | --- | ---: | --- |
 | B 块操作 | 7 | 规范走线框选、移动、复制、合并、删除和块读写 |
-| C 当前 | 4 | 信号层、线宽、焊盘与过孔默认值 |
+| C 当前 | 4 | 信号层、线宽、[焊盘与过孔默认值及 KEY](../usage.md#主画布当前盘孔参数-key) |
 | D 删除 | 7 | 自由走线、丝印、隔离盘孔与隔离元件 |
 | E 编辑 | 12 | 历史、选择、受限图元属性和元件变换；支持[丝印](../usage.md#主画布丝印-key-参数)、[盘孔](../usage.md#主画布盘孔属性-key)和[线宽 KEY 字段](../usage.md#主画布走线宽度-key) |
 | F 文件 | 7 | 新建、打开、关闭、另存、独立项目、退出；只更新本窗口自建副本 |
@@ -155,6 +155,10 @@
 0.96 [草图重绘](../usage.md#草图重绘)按 `SETUP_REDRAW1/2` 的六类设置独立选择，当前窗口持有草图类别，普通绘制和索引绘制默认仍采用完整样式。独立自由图元及库封装绘制只改画笔和填充方式；文字用轮廓框表示。`96a` 两配置各 30/30，逐类像素测试检查其它选项不干扰目标。九张离屏图验证只简化走线、六类全开、取消及恢复后画布像素相同；草图另存、正常另存及输入 PCB 逐字节一致。未对照原机像素。
 
 ## 原式键盘宏表
+
+0.168 [主画布当前盘孔参数](../usage.md#主画布当前盘孔参数-key)。[原版静态证据](../research/legacy/legacy-menu-keypath.md#绘制调用与菜单入口)支持菜单首字母分派、[宏录制与展开](../research/legacy/legacy-command-dispatch-static.md#macro-recording)，不能证明原机的字段输入次序和确认方式。`C P`、`C V` 和 `C V 数值 <ENTER>` 外径来自[既有解释器](../../src/application/StudioMacros.cpp)。独立画板将 `C P` 与 `S P` 都解释成 `pads`，`C V` 与 `C A` 都可打开 `openDefaults`；主窗不能直接映射这些通用名字。仅 `Target::MainCanvas` 区分实际按键，并开放 PT Renew 专用的 `C P X/Y`、`C V H` 与同组双值写法。默认解释目标不变。
+
+[主画布绑定](../../src/ui/MainWindowKeys.cpp)复用下述跨调用检查。`C P`、`C V` 自身即可定位，匹配时不要求后续字段，且在每键后保留从零开始的路径，防止第二段的 `C V` 经单字替换混入 `C T`、`C L` 组合。单项或互补双项合成一次独占的 `current.pad` 或 `current.via`，按展开后的总键数计费；定位也带字段标识，不能绕过调度失效检查。见[设置与放置边界](editing.md#当前盘孔参数-key)及[必测行](engineering.md#qa-current-land)。
 
 0.167 [主画布走线宽度 KEY](../usage.md#主画布走线宽度-key)：[原版菜单选择器](../research/legacy/legacy-menu-keypath.md#绘制调用与菜单入口)按首字母、Enter 等键分派；[宏展开与消费](../research/legacy/legacy-command-dispatch-static.md#macro-recording)分离。已记录的 [Edit → Track 属性](../verification/legacy/native-ft-created-roundtrip.md)含层和 Width，但不能据此宣称原机已验证整条带参 KEY。两个 Esc 后 `E T <ENTER> W` 的定位和数值语法来自[既有原式命令表](../../src/application/StudioMacros.cpp)。主窗把 `item:widthTrack[:数值]` 作为独占字段命令映射到 `edit.width`，不走 `item:editTrack` 的端点框或 `C T` 的 `trackWidth` 默认设置。`item:layerTrack` 不开放。
 

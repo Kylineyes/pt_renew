@@ -24,19 +24,23 @@
 
 namespace pt {
 namespace {
-// 只在同一张表已完整展开（无环、未超深度和容量）后调用。每个前缀还须有后续字段或正文。
+// 只在同一张表已完整展开（无环、未超深度和容量）后调用。
 QString protectedKeyPrefix(const LegacyKeyTable& table,const LegacyKey& entry) {
     static const QList<QStringList> prefixes{
         {"<ESC>","<ESC>","E","T","<ENTER>"},
         {"<ESC>","<ESC>","E","P","<ENTER>"},
         {"<ESC>","<ESC>","E","V","<ENTER>"},
         {"<ESC>","<ESC>","E","S","<ENTER>","T"},
-        {"<ESC>","<ESC>","P","S"}
+        {"<ESC>","<ESC>","P","S"},
+        {"<ESC>","<ESC>","C","P"},
+        {"<ESC>","<ESC>","C","V"}
     };
     QHash<QString,const LegacyKey*> bindings;
     for (const auto& definition : table.entries()) bindings.insert(definition.trigger,&definition);
     for (const auto& prefix : prefixes) {
-        const auto matched=prefix.size()+1;
+        // C P/V 本身即可定位，也可能作为第二项被改成线宽或层设置；其余前缀还须有字段或正文。
+        const bool current=prefix[2]=="C";
+        const auto matched=prefix.size()+(current ? 0 : 1);
         // 同一触发键既可能是原命令字面键，也可能是引入命令片段的调用。
         // 跨调用保留两种路径能匹配的长度，合并等价状态，不枚举所有中间字符串。
         using Offsets=QSet<qsizetype>;
@@ -48,6 +52,7 @@ QString protectedKeyPrefix(const LegacyKeyTable& table,const LegacyKey& entry) {
                 auto next=child ? self(self,*child,offsets) : Offsets{};
                 for (auto n : std::as_const(offsets))
                     if (n==prefix.size() || prefix[n]==key) next.insert(n+1);
+                if (current) next.insert(0);
                 offsets=std::move(next);
             }
             return offsets;
@@ -59,7 +64,7 @@ QString protectedKeyPrefix(const LegacyKeyTable& table,const LegacyKey& entry) {
 }
 
 KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKey& entry,CommandValues* values) const {
-    auto plan=table.expand(entry.trigger);
+    auto plan=table.expand(entry.trigger,false,LegacyKeyTable::Target::MainCanvas);
     if (!plan.depthLimit && !plan.queueFull && !plan.substitutedCharacter.isEmpty() && !entry.shortcut().isEmpty()) {
         const auto prefix=protectedKeyPrefix(table,entry);
         if (!prefix.isEmpty()) {
@@ -161,6 +166,18 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
     if (plan.commands.size()==1 && plan.commands.first().startsWith("restore:")) {
         if (values) values->numbers.insert("restore",plan.commands.first().section(':',1).toInt());
         plan.commands={QStringLiteral("edit.undelete")};
+        return plan;
+    }
+    // 解释器已核准整条同组序列。合成一次独占调度，取消或失效时不留下第一项。
+    const auto firstField=plan.commands.first().section(':',0,0);
+    if (firstField=="padWidth" || firstField=="padHeight" || firstField=="viaOuter" || firstField=="viaDrill") {
+        if (values) {
+            values->field=firstField;
+            for (const auto& command : std::as_const(plan.commands))
+                if (command.contains(':')) values->numbers.insert(command.section(':',0,0),command.section(':',1).toInt());
+        }
+        plan.commands={firstField.startsWith("via") ? QStringLiteral("current.via") : QStringLiteral("current.pad")};
+        plan.commandKeys={plan.keys.size()};
         return plan;
     }
     // 放线参数只预填当前设置，绝不把原式 P T 解释为带板框的 P W。
@@ -294,6 +311,9 @@ void MainWindow::configureBoardKeys() {
                 state=QStringLiteral("可绑定 · %1 步 · %2").arg(plan.commands.size()).arg(names.join(QStringLiteral("、")));
                 if (!values.numbers.isEmpty() || !values.text.isEmpty()) state+=QStringLiteral("（参数须核对）");
                 else if (!values.field.isEmpty()) state+=QStringLiteral("（定位字段）");
+                if ((plan.commands.first()=="current.pad" && plan.keys.size()>4)
+                    || values.field=="viaDrill" || values.numbers.contains("viaDrill"))
+                    state+=QStringLiteral(" · PT Renew 专用");
             }
             list->addItem(QStringLiteral("%1 · %2 · %3").arg(entry.trigger,entry.name,state));
         }
