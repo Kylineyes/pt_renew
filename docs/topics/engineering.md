@@ -550,7 +550,27 @@ python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b002
 
 独验 Pi `f08c82de-143b-4473-a472-20e50e816a6f`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra170a` 实跑 `0.170.0-alpha`，`.local-analysis/qa-local/astra170a/receipt.json` SHA-256 `007be4c15fbea8e02144b59ea3aeaba048c4df4c7bf06f4d6ce2d45c6d8f8bb9`。CTest 30/30（90.16 秒）、QtTest 2059、Python 71、QA 单测 57、必测 114 行通过。首轮看图时工具路径误填，读到第 48 张后中止；原会话续办只读审计，重新查看全部 59 张原图并核对 16 份 PCB 字节，通过。
 
-两批回执的 209 项源码、7 项运行器及 16 份回放 PCB 摘要一致。仅验证离屏合成板和工作副本，未专项量化接近 2 MiB 或 2048 图元上限时的悬停延迟，不代表原机兼容或生产验收。下一版 0.171 为丝印鼠标放置。
+两批回执的 209 项源码、7 项运行器及 16 份回放 PCB 摘要一致。仅验证离屏合成板和工作副本，未专项量化接近 2 MiB 或 2048 图元上限时的悬停延迟，不代表原机兼容或生产验收。
+
+<a id="qa-silk-pointer"></a>
+
+## 旧板鼠标放置丝印回归（0.171 起）
+
+[操作](../usage.md#主画布连续放置丝印) · [取点与绘制](interaction.md#旧板画布取点) · [记录与历史](editing.md#丝印连续放置)。在[盘孔回归](#qa-land-pointer)的 114 条唯一 PASS 上增加 18 条，合计 132 条。
+
+- `mainwindow-reentry::silkPointerFlow(arc/fill/text)`：实际按 P → A/F/S，选择底层双象限弧、顶层 200×125 填充、底层 90° 镜像 F7R。检查无效参数、越界与触边拒绝、吸附、两次点击、Esc、逐笔撤销重做、原件拒绝覆盖、另存和重开。逐字节核对混合换行、旧数字格式、正文 ENDPCB、FA/FF/FS 及 DOS 尾。`NATIVE_GROUPS` 增加 `silk_pointer`，单跑指定空目录 `PT_QA_SILK_POINTER_SHOTS`，必有 `arc-preview.png`、`fill-preview.png`、`text-preview.png`、`fill-rejected.png`。
+- `shell::silkPointerKey`、`silkPointerLimits`：KEY 与默认弧宽、同层重复模板、滚轮和中键、失去悬停、非法点击保留重做；伪造铜层、隐藏层、残框、超界不拉回、负坐标和跨全坐标范围填充。`silkPointerInvalidation` 复用 13 个盘孔失效场景，覆盖层切换、失焦、模态、测量、异步读板成败、对话框接受与发布中重入。
+- 从 0.171 起，真实 EXE 在 `keys` 场景的盘孔板重开后复用 KEY 参数。拒绝贴边填充，同点弧放两次撤销一次，再放矩形、镜像文字。`silk-pointer-undo.pcb` 含弧和填充，`silk-pointer.pcb` 重做后多一条方向码 19 的 FS。重开逐项选中，检查器和独立预期字节均须通过。旧版不增加事件或输出。
+
+### 0.171.0 开发 Dev 与独立 Alpha 均通过
+
+开发 Pi `776005b2-e955-4f04-90a1-ef62ff79b72d`，`cyxbmw/gpt-6.3-astra` xhigh。`build/astra171/dev` 实跑 `0.171.0-dev`，Release 优化、发行 OFF、走线 ON。证据 `.local-analysis/astra-mainline/v171/`；`full1/dev1` 回执 SHA-256 `178783597f9ed68ab26e1c1c1bddb797b87efb60df5444aac2105acbc19cacd9`，联合输入指纹 `63eaa0cdece31f50862e9b5c4821f003b072388d64462a0bf8b6e7fc9dc8d627`。CTest 30/30（101.99 秒）、QtTest 2077、Python 71。原生图 36、真实程序图 27，已查看四张新增原生图。`compare1.log` 核对原 16 份板图与 0.170 预期相同，另核两份新板。
+
+`qa1.log`：单测提前移除两份新板，旧板篡改反例先报集合不符。保留原日志，仅调整单测夹具移除顺序，`qa2.log` 58 项通过。
+
+独验 Pi `dadaa4d8-2bf6-420b-aa79-b61c439f4144`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra171a` 实跑 `0.171.0-alpha`，`.local-analysis/qa-local/astra171a/receipt.json` SHA-256 `6b800ada51cad5b3057f6754e102914c5531898b7d52e49d42c973bde97d126a`。CTest 30/30（94.14 秒）、QtTest 2077、Python 71、QA 单测 58、必测 132 行通过，核对 63 张图和 18 份 PCB。
+
+两批回执的 209 项源码、7 项运行器及 18 份回放 PCB 摘要一致。仅验证隔离离屏合成板和工作副本，不代表原机兼容或生产验收。下版 0.172 为鼠标移动与动态预览。
 
 ## 下一步怎样推进
 

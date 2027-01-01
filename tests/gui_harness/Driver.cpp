@@ -427,6 +427,58 @@ class Workflow {
         CHECK(action("delete.via")->isEnabled());
         eventLine("land-pointer:800,600+1300,800");
     }
+    void silkPointer() const {
+        // 复用已录入的 KEY 建议和 C S 字高。先拒绝贴边填充，再放置弧、填充和镜像文字。
+        for (int step : {0, 1, 2, 3}) {
+            const bool arc = step == 1, text = step == 3;
+            pick(step == 0 ? 1895 : arc ? 445 : text ? 1495 : 895, text ? 795 : 395);
+            dialog("silkDialog", [&] {
+                QTest::keyClick(canvas, text ? Qt::Key_F7 : arc ? Qt::Key_F10 : Qt::Key_F9,
+                                text ? Qt::NoModifier : Qt::ShiftModifier);
+            }, [&](QDialog* box) {
+                CHECK(child<QLabel>(box, "silkKeyHint")->isVisible());
+                CHECK(child<QDialogButtonBox>(box)->button(QDialogButtonBox::Cancel)->isDefault());
+                CHECK(child<QSpinBox>(box, "silkHeight")->value() == (arc ? 70 : text ? 64 : 40));
+                CHECK(child<QSpinBox>(box, "silkStroke")->value() == (arc ? 12 : text ? 6 : 120));
+                if (arc) CHECK(child<QSpinBox>(box, "silkQuadrants")->value() == 9);
+                if (text) {
+                    CHECK(child<QLineEdit>(box, "silkValue")->text() == "a+ <F1>|:");
+                    child<QComboBox>(box, "silkDirection")->setCurrentIndex(3);
+                    child<QCheckBox>(box, "silkMirror")->click();
+                }
+                auto* layer = child<QComboBox>(box, "silkLayer");
+                layer->setCurrentIndex(layer->findData(arc || text ? 8 : 7));
+                number(box, "silkX", 999999);
+                QTest::mouseClick(child<QPushButton>(box, "silkPointer"), Qt::LeftButton);
+            });
+            focus();
+            const auto center = canvas->rect().center();
+            CHECK(canvas->hasMouseTracking() && !action("place.pad")->isEnabled());
+            QTest::mouseMove(canvas, center + QPoint(35, 20));
+            QTest::mouseMove(canvas, center);
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
+            CHECK(canvas->hasMouseTracking() && !action("place.arc")->isEnabled());
+            if (arc) QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            CHECK(!canvas->hasMouseTracking() && action("edit.repeat")->isEnabled() == (step != 0));
+            if (arc) invoke("edit.undo"); // 同点丝印不查重叠，两次点击是两笔，撤销后应还留一笔。
+            CHECK(action("edit.undo")->isEnabled() == (step != 0));
+        }
+        invoke("edit.undo");
+        save("silk-pointer-undo");
+        invoke("edit.redo");
+        save("silk-pointer");
+        invoke("file.close");
+        file("silk-pointer.pcb", false);
+        CHECK(!action("edit.undo")->isEnabled() && !action("edit.repeat")->isEnabled());
+        pick(520, 400);
+        CHECK(action("delete.arc")->isEnabled());
+        pick(950, 420);
+        CHECK(action("delete.fill")->isEnabled());
+        pick(1480, 770);
+        CHECK(action("delete.string")->isEnabled());
+        eventLine("silk-pointer:reject,450,400+900,400+1500,800/19");
+    }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
@@ -449,6 +501,7 @@ public:
         if (scenario == "keys" && hasCurrentLandKey()) currentLandKey();
         if (scenario == "keys" && hasSilkPlaceKey()) silkPlaceKey();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 170)) landPointer();
+        if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 171)) silkPointer();
         CHECK(main->close());
         eventLine("PASS");
     }

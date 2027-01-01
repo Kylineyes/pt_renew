@@ -43,6 +43,9 @@ public:
     bool repeatLand(quint64 revision,int count,QPoint delta,QString* error=nullptr);
     bool removeLand(quint64 revision,PrimitiveId id,QString* error=nullptr);
     using Artwork=std::variant<Arc,Fill,BoardText>;
+    using RecordPlacement=std::variant<Artwork,PlacedLand>;
+    static QString validateArtworkParameters(const Artwork& art);
+    QString artworkRejection(quint64 revision,const Artwork& art) const;
     bool addArtwork(quint64 revision,const Artwork& art,QString* error=nullptr);
     std::optional<Artwork> lastPlacedArtwork() const;
     bool repeatArtwork(quint64 revision,int count,QPoint delta,QString* error=nullptr);
@@ -165,7 +168,6 @@ private:
         qsizetype index;
         Fill before,after;
     };
-    using RecordPlacement=std::variant<Artwork,PlacedLand>;
     struct RecordEdit {
         qsizetype offset;
         QByteArray before,after;
@@ -179,6 +181,7 @@ private:
     QList<Track> m_prefixTracks;
     bool changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error);
     QByteArray m_recordBytes;
+    bool prepareArtwork(RecordEdit& edit,quint64 revision,const Artwork& art,QString* error) const;
     bool prepareLand(RecordEdit& edit,quint64 revision,const Pad& pad,bool via,QString* error) const;
     bool prepareSplice(RecordEdit& edit,quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,
                        QString* error,int count,std::shared_ptr<const RecordPlacement> placed) const;

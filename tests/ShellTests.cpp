@@ -1693,7 +1693,12 @@ private slots:
             QTest::newRow(edge) << QByteArray(edge);
     }
 
-    void landPointerInvalidation() {
+    void landPointerInvalidation() { pointerInvalidation(false); }
+    void silkPointerInvalidation_data() { landPointerInvalidation_data(); }
+    void silkPointerInvalidation() { pointerInvalidation(true); }
+
+private:
+    void pointerInvalidation(bool silk) {
         QFETCH(QByteArray,edge);
         QTemporaryDir dir;
         const auto path=dir.filePath("input.pcb"),saved=dir.filePath("copy.pcb");
@@ -1706,13 +1711,13 @@ private slots:
         auto* canvas=window.findChild<pt::BoardCanvas*>();
         const auto& session=window.editSession();
         const auto original=session.document();
-        const auto layer=[&] { canvas->setLayerVisible(13,false); canvas->setLayerVisible(13,true); };
-        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,Qt::Key_V,"boardLandDialog",[&](QDialog* box) {
+        const auto layer=[&] { canvas->setLayerVisible(silk ? 7 : 13,false); canvas->setLayerVisible(silk ? 7 : 13,true); };
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,silk ? Qt::Key_A : Qt::Key_V,silk ? "silkDialog" : "boardLandDialog",[&](QDialog* box) {
             if (edge.startsWith("dialog-")) connect(box,&QDialog::accepted,&window,[&] {
                 if (edge=="dialog-save") QVERIFY(saveMatches(window,saved,head+tail));
                 else layer();
             });
-            box->findChild<QPushButton*>("landPointer")->click();
+            box->findChild<QPushButton*>(silk ? "silkPointer" : "landPointer")->click();
         }));
         QVERIFY(pt::test::focusCanvas(canvas));
         const auto pos=canvas->boardToScreen({800,600}).toPoint();
@@ -1745,8 +1750,8 @@ private slots:
             connect(canvas,&pt::BoardCanvas::selectionChanged,&window,[&] {
                 nested=true;
                 if (edge=="publish-layer") layer();
-                else if (edge=="publish-focus") QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Via,0}));
-                else if (edge=="publish-save") QVERIFY(saveMatches(window,saved,head+"FV\r\n800 600 50 20\r\n"+tail));
+                else if (edge=="publish-focus") QVERIFY(canvas->focusPrimitive({silk ? pt::PrimitiveKind::Arc : pt::PrimitiveKind::Via,0}));
+                else if (edge=="publish-save") QVERIFY(saveMatches(window,saved,head+(silk ? "FA\r\n800 600 100 15 8 7\r\n" : "FV\r\n800 600 50 20\r\n")+tail));
                 else if (edge=="publish-undo") window.findChild<QAction*>("edit.undo")->trigger();
                 else QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->boardToScreen({1400,600}).toPoint());
             },Qt::SingleShotConnection);
@@ -1756,14 +1761,169 @@ private slots:
                 QVERIFY(canvas->pointerMode() && !canvas->selection());
                 QTest::keyClick(canvas,Qt::Key_Escape);
             }
-            QCOMPARE(session.document()->vias.size(),edge=="publish-undo" ? 0 : 1);
+            QCOMPARE(silk ? session.document()->arcs.size() : session.document()->vias.size(),edge=="publish-undo" ? 0 : 1);
             QCOMPARE(session.canRedo(),edge=="publish-undo");
         }
         QVERIFY(!canvas->pointerMode() && !canvas->pointerPreview());
         const auto after=session.revision();
         QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->boardToScreen({1200,300}).toPoint());
         QCOMPARE(session.revision(),after);
-        if (!edge.startsWith("publish-")) QVERIFY(!session.canUndo() && !session.dirty() && !session.lastPlacedLand());
+        if (!edge.startsWith("publish-"))
+            QVERIFY(!session.canUndo() && !session.dirty() && !session.lastPlacedLand() && !session.lastPlacedArtwork());
+        QCOMPARE(pt::test::readBytes(path),head+tail);
+    }
+
+private slots:
+    void silkPointerKey() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("input.pcb");
+        const auto head=artworkFrame();
+        const QByteArray tail="ENDPCB\r\n\x1a";
+        QVERIFY(pt::test::writeNew(path,head+tail));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto& session=window.editSession();
+        const auto rev=session.revision();
+        const QString p="<ESC>\n<ESC>\nP\nA\n";
+        QVERIFY(bindKeys(window,{{"<F7>",p+"R\n9\n0\n<ENTER>\n"+p+"Q\n1\n<ENTER>"},{"<F8>","<PGUP>"}}));
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_C,Qt::Key_A,"silkDefaultDialog",[](QDialog* box) {
+            box->findChild<QSpinBox*>("arcWidth")->setValue(18);
+            box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        }));
+        QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F7,"silkDialog",[](QDialog* box) {
+            QVERIFY(box->findChild<QLabel*>("silkKeyHint")->isVisible());
+            QCOMPARE(box->findChild<QSpinBox*>("silkHeight")->value(),90);
+            QCOMPARE(box->findChild<QSpinBox*>("silkQuadrants")->value(),1);
+            QCOMPARE(box->findChild<QSpinBox*>("silkStroke")->value(),18);
+            box->findChild<QSpinBox*>("silkStroke")->setValue(16);
+            box->findChild<QPushButton*>("silkPointer")->click();
+        }));
+        QVERIFY(pt::test::focusCanvas(canvas) && canvas->pointerMode());
+        const auto zoom=canvas->zoom();
+        QTest::keyClick(canvas,Qt::Key_F8);
+        QTest::qWait(40);
+        QCOMPARE(canvas->zoom(),zoom);
+        const auto pos=canvas->boardToScreen({805,595}).toPoint();
+        const auto anchor=canvas->boardToScreen({1204,398}).toPoint();
+        QTest::mouseMove(canvas,anchor);
+        QTest::mouseMove(canvas,pos);
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->point==QPointF(800,600));
+        QWheelEvent wheel(anchor,canvas->mapToGlobal(anchor),{},{0,120},Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(canvas,&wheel);
+        QCOMPARE(canvas->zoom(),zoom*1.25);
+        QCOMPARE(canvas->pointerPreview()->point,QPointF(1200,400));
+        QTest::mouseClick(canvas,Qt::RightButton,Qt::NoModifier,anchor);
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::ControlModifier,anchor);
+        QTest::mousePress(canvas,Qt::MiddleButton,Qt::NoModifier,anchor);
+        QVERIFY(!canvas->pointerPreview());
+        QTest::mouseMove(canvas,anchor+QPoint(40,30));
+        QTest::mouseRelease(canvas,Qt::MiddleButton,Qt::NoModifier,anchor+QPoint(40,30));
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->point==QPointF(1200,400));
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(canvas,&leave);
+        QVERIFY(!canvas->pointerPreview() && canvas->pointerMode());
+        canvas->resetView();
+        const auto click=[&](QPointF target) { QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->boardToScreen(target).toPoint()); };
+        click({1900,600}); // 右端 1998，允许；左边靠近边框也不能按整圆误拒。
+        QCOMPARE(session.revision(),rev+1);
+        click({1925,600});
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("板边"));
+        QCOMPARE(session.revision(),rev+1);
+        QVERIFY(session.lastPlacedArtwork());
+        QCOMPARE(std::get<pt::Arc>(*session.lastPlacedArtwork()).center,QPointF(1900,600));
+        click({25,600});
+        QCOMPARE(session.revision(),rev+2);
+        QTest::keyClick(canvas,Qt::Key_Escape);
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,Qt::Key_A,"silkDialog",[](QDialog* box) {
+            QCOMPARE(box->findChild<QSpinBox*>("silkStroke")->value(),18);
+            QCOMPARE(box->findChild<QSpinBox*>("silkQuadrants")->value(),15);
+            QTest::keyClick(box,Qt::Key_Return);
+        }));
+        QVERIFY(!canvas->pointerMode());
+        const auto records=head+"FA\r\n1900 600 90 1 16 7\r\nFA\r\n25 600 90 1 16 7\r\n";
+        if (pt::trackPlacementUserEntryAvailable()) {
+            QVERIFY(pt::test::menuDialog(canvas,Qt::Key_R,Qt::Key_R,"repeatArtworkDialog",[](QDialog* box) {
+                box->findChild<QSpinBox*>("repeatCount")->setValue(1);
+                box->findChild<QSpinBox*>("repeatX")->setValue(200);
+                box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            }));
+            QVERIFY(saveMatches(window,dir.filePath("repeat.pcb"),records+"FA\r\n225 600 90 1 16 7\r\n"+tail));
+            window.findChild<QAction*>("edit.undo")->trigger();
+        }
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QVERIFY(session.canRedo());
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,Qt::Key_F,"silkDialog",[](QDialog* box) {
+            box->findChild<QPushButton*>("silkPointer")->click();
+        }));
+        QVERIFY(pt::test::focusCanvas(canvas));
+        click({1900,600});
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("板边"));
+        QVERIFY(saveMatches(window,dir.filePath("preview.pcb"),head+"FA\r\n1900 600 90 1 16 7\r\n"+tail));
+        QVERIFY(!canvas->pointerMode() && session.canRedo());
+        QCOMPARE(std::get<pt::Arc>(*session.lastPlacedArtwork()).center,QPointF(1900,600));
+        window.findChild<QAction*>("edit.redo")->trigger();
+        QVERIFY(saveMatches(window,dir.filePath("redo.pcb"),records+tail));
+        QCOMPARE(pt::test::readBytes(path),head+tail);
+    }
+
+    void silkPointerLimits() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("limits.pcb");
+        const QByteArray head="PCB FILE 4\nFT\n0 0 500 0 8 11\n",tail="ENDPCB\n";
+        QVERIFY(pt::test::writeNew(path,head+tail));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto& session=window.editSession();
+        canvas->setLayerVisible(7,false); canvas->setLayerVisible(8,false);
+        for (const auto* id : {"place.arc","place.fill","place.string"}) QVERIFY(!window.findChild<QAction*>(id)->isEnabled());
+        canvas->setLayerVisible(8,true);
+        for (bool forge : {true,false}) {
+            QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,Qt::Key_F,"silkDialog",[&](QDialog* box) {
+                auto* layer=box->findChild<QComboBox*>("silkLayer");
+                QCOMPARE(layer->count(),1);
+                QCOMPARE(layer->currentData().toInt(),8);
+                if (forge) layer->setItemData(0,1);
+                box->findChild<QPushButton*>("silkPointer")->click();
+            }));
+            QCOMPARE(canvas->pointerMode(),!forge);
+        }
+        const auto click=[&](QPointF target) {
+            canvas->centerOn(target);
+            QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->rect().center());
+        };
+        QVERIFY(pt::test::focusCanvas(canvas));
+        click({100,100});
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("板框"));
+        QTest::keyClick(canvas,Qt::Key_Escape);
+        QVERIFY(!session.canUndo() && !session.lastPlacedArtwork());
+        // 文字仅检查基准点坐标，不借用弧和填充的板框条件。
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,Qt::Key_S,"silkDialog",[](QDialog* box) {
+            box->findChild<QLineEdit*>("silkValue")->setText("X");
+            box->findChild<QComboBox*>("silkDirection")->setCurrentIndex(3);
+            box->findChild<QPushButton*>("silkPointer")->click();
+        }));
+        QVERIFY(pt::test::focusCanvas(canvas));
+        click({-1000001,0});
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("1000000"));
+        click({-999999,-76});
+        QVERIFY(saveMatches(window,dir.filePath("text.pcb"),head+"FS\r\n-1000000 -75 100 3 6 8\r\nX\r\n"+tail));
+        const auto bare=dir.filePath("bare.pcb");
+        const QByteArray data="PCB FILE 4\nFV\n0 0 50 20\n";
+        QVERIFY(pt::test::writeNew(bare,data+tail) && window.inspectFile(bare));
+        canvas->setLayerVisible(7,true);
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,Qt::Key_F,"silkDialog",[](QDialog* box) {
+            box->findChild<QSpinBox*>("silkStroke")->setValue(2000000);
+            box->findChild<QPushButton*>("silkPointer")->click();
+        }));
+        QVERIFY(pt::test::focusCanvas(canvas));
+        click({-999975,0});
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("1000000"));
+        click({-1000000,0});
+        QVERIFY(saveMatches(window,dir.filePath("fill.pcb"),data+"FF\r\n-1000000 0 1000000 100 7\r\n"+tail));
         QCOMPARE(pt::test::readBytes(path),head+tail);
     }
 

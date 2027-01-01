@@ -11,6 +11,7 @@
 #include <QAction>
 #include <QStatusTipEvent>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFontDatabase>
 #include <QFontMetrics>
@@ -294,6 +295,147 @@ private slots:
         QCOMPARE(session.document()->vias.size(),via ? 2 : 0);
         if (via) QCOMPARE(session.document()->vias.last().drill,44);
         else QCOMPARE(session.document()->pads.last().name,QStringLiteral("pv"));
+        QCOMPARE(bytesOf(input),head+tail);
+    }
+
+    void silkPointerFlow_data() {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<QByteArray>("one");
+        QTest::addColumn<QByteArray>("two");
+        QTest::newRow("arc") << int(Qt::Key_A) << QByteArray("FA\r\n800 600 150 5 20 8\r\n") << QByteArray("FA\r\n1400 450 150 5 20 8\r\n");
+        QTest::newRow("fill") << int(Qt::Key_F) << QByteArray("FF\r\n800 600 1000 725 7\r\n") << QByteArray("FF\r\n1400 450 1600 575 7\r\n");
+        QTest::newRow("text") << int(Qt::Key_S) << QByteArray("FS\r\n800 600 150 17 7 8\r\nF7R\r\n") << QByteArray("FS\r\n1400 450 150 17 7 8\r\nF7R\r\n");
+    }
+
+    void silkPointerFlow() {
+        QFETCH(int,key);
+        QFETCH(QByteArray,one);
+        QFETCH(QByteArray,two);
+        const bool arc=key==Qt::Key_A, fill=key==Qt::Key_F;
+        constexpr auto shots="PT_QA_SILK_POINTER_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots,QStringLiteral("画布圆弧象限填充左下角文字基准点水平镜像不可放置"));
+        QTemporaryDir dir;
+        const auto input=dir.filePath("source.pcb"),saved=dir.filePath("two.pcb");
+        const QByteArray head="PCB FILE 4\nFT\r\n+0000 0 2000 0 8 11\r\nFT\n2000 0 2000 1400 8 11\n"
+            "FT\n2000 1400 0 1400 8 11\nFT\n0 1400 0 0 8 11\nFS\n80 1100 060 0 6 7\nENDPCB\n";
+        const QByteArray tail="ENDPCB\r\n\x1a";
+        QVERIFY(create(input,head+tail));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window) && window.inspectFile(input));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto& session=window.editSession();
+        const auto original=session.document();
+        const auto rev=session.revision();
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,Qt::Key(key),"silkDialog",[&](QDialog* box) {
+            auto* pointer=box->findChild<QPushButton*>("silkPointer");
+            QVERIFY(pointer && pointer->isVisible() && !pointer->autoDefault() && !pointer->isDefault());
+            QVERIFY(box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->isDefault());
+            auto* layer=box->findChild<QComboBox*>("silkLayer");
+            layer->setCurrentIndex(layer->findData(fill ? 7 : 8));
+            box->findChild<QSpinBox*>("silkX")->setValue(999999);
+            box->findChild<QSpinBox*>("silkY")->setValue(-999999);
+            box->findChild<QSpinBox*>("silkHeight")->setValue(fill ? 125 : 150);
+            auto* stroke=box->findChild<QSpinBox*>("silkStroke");
+            const auto reject=[&](const QString& reason) {
+                QTest::mouseClick(pointer,Qt::LeftButton);
+                QVERIFY(box->isVisible() && box->findChild<QLabel*>("silkNotice")->text().contains(reason));
+                QVERIFY(!canvas->pointerMode() && session.document()==original);
+            };
+            if (arc) {
+                box->findChild<QSpinBox*>("silkQuadrants")->setValue(5);
+                stroke->setValue(300);
+                reject("直径");
+            } else if (!fill) {
+                auto* value=box->findChild<QLineEdit*>("silkValue");
+                value->setText("   "); reject("正文");
+                value->setText(QStringLiteral("丝印")); reject("ASCII");
+                value->selectAll(); QTest::keyClicks(value,"F7R");
+                QCOMPARE(value->text(),QString("F7R"));
+                stroke->setValue(151); reject("笔画");
+                box->findChild<QComboBox*>("silkDirection")->setCurrentIndex(1);
+                box->findChild<QCheckBox*>("silkMirror")->click();
+            }
+            stroke->setValue(fill ? 200 : arc ? 20 : 7);
+            QTest::mouseClick(pointer,Qt::LeftButton);
+        }));
+        QCOMPARE(invoked.size(),1);
+        QCOMPARE(invoked.first().first().toString(),arc ? "place.arc" : fill ? "place.fill" : "place.string");
+        QVERIFY(pt::test::focusCanvas(canvas) && canvas->pointerMode() && canvas->hasMouseTracking());
+        for (const auto* id : {"place.arc","place.fill","place.string","place.pad","place.track","edit.repeat","current.arc_width"})
+            QVERIFY(!action(window,id)->isEnabled());
+        const auto pos=[&](int x,int y) { return canvas->boardToScreen({qreal(x),qreal(y)}).toPoint(); };
+        const auto click=[&](int x,int y) { QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,pos(x,y)); };
+        canvas->zoomIn(); canvas->zoomIn();
+        QTest::mouseMove(canvas,pos(700,700));
+        QTest::mouseMove(canvas,pos(806,595));
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.isEmpty());
+        const auto preview=*canvas->pointerPreview();
+        QCOMPARE(preview.point,QPointF(800,600));
+        QVERIFY(canvas->pointerNotice().contains("(800, 600) mil · 可放置"));
+        QVERIFY(canvas->pointerNotice().contains(fill ? "顶层丝印" : "底层丝印"));
+        if (arc) {
+            QVERIFY(canvas->pointerNotice().contains("象限 5"));
+            QVERIFY(preview.outline.contains({906,706}) && preview.outline.contains({694,494}));
+            QVERIFY(!preview.outline.contains({694,706}) && !preview.outline.contains({906,494}));
+            QVERIFY(preview.outline.contains({959,600}) && !preview.outline.contains({961,600}));
+        } else if (fill) {
+            QVERIFY(canvas->pointerNotice().contains("左下角 · 200 × 125"));
+            QCOMPARE(preview.outline.boundingRect(),QRectF(800,600,200,125));
+        } else {
+            QVERIFY(canvas->pointerNotice().contains("基准点 · 90° · 水平镜像"));
+            const auto box=preview.outline.boundingRect();
+            QVERIFY(box.center().x()>800 && box.center().y()>600 && box.height()>box.width());
+            if (!qEnvironmentVariableIsEmpty(shots)) QVERIFY(preview.glyphs && preview.outline.elementCount()>10);
+        }
+        capture(*canvas,"preview",shots);
+        canvas->resetView();
+        if (arc || fill) {
+            click(fill ? 1800 : 150,600);
+            QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("板边"));
+            if (fill) capture(*canvas,"rejected",shots);
+        } else {
+            canvas->centerOn({1000001,500});
+            QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->rect().center());
+            QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("1000000"));
+            canvas->resetView();
+        }
+        QCOMPARE(session.document(),original);
+        QCOMPARE(session.revision(),rev);
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.lastPlacedArtwork());
+        click(806,595);
+        QCOMPARE(session.revision(),rev+1);
+        QVERIFY(canvas->pointerMode() && canvas->pointerPreview() && canvas->pointerPreview()->rejection.isEmpty());
+        QVERIFY(session.dirty() && session.lastPlacedArtwork());
+        click(1396,454);
+        QCOMPARE(session.revision(),rev+2);
+        QVERIFY(canvas->pointerMode());
+        QTest::keyClick(canvas,Qt::Key_Escape);
+        QVERIFY(!canvas->pointerMode() && !canvas->pointerPreview() && !canvas->hasMouseTracking());
+        QVERIFY(!window.saveAsFile(input) && window.saveAsFile(saved));
+        QCOMPARE(bytesOf(saved),head+one+two+tail);
+        action(window,"edit.undo")->trigger();
+        QVERIFY(session.canRedo() && session.lastPlacedArtwork());
+        QVERIFY(window.saveAsFile(dir.filePath("one.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("one.pcb")),head+one+tail);
+        action(window,"edit.undo")->trigger();
+        QVERIFY(!session.canUndo() && !session.lastPlacedArtwork());
+        QVERIFY(window.saveAsFile(dir.filePath("zero.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("zero.pcb")),head+tail);
+        action(window,"edit.redo")->trigger();
+        action(window,"edit.redo")->trigger();
+        QVERIFY(window.saveAsFile(dir.filePath("redo.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("redo.pcb")),head+one+two+tail);
+        QVERIFY(window.inspectFile(saved));
+        QVERIFY(!session.canUndo() && !session.lastPlacedArtwork());
+        if (arc) QCOMPARE(session.document()->arcs.last().quadrants,5);
+        else if (fill) QCOMPARE(session.document()->fills.last().rectangle,QRectF(1400,450,200,125));
+        else {
+            const auto& t=session.document()->texts.last();
+            QVERIFY(t.mirrored && t.direction==1 && t.value=="F7R" && t.layer==8);
+        }
         QCOMPARE(bytesOf(input),head+tail);
     }
 

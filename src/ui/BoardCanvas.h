@@ -80,6 +80,7 @@ public:
         QPointF point;
         QPainterPath outline;
         QString rejection;
+        bool glyphs=false;
     };
     void setPointerTool(const QString& caption);
     bool pointerMode() const { return !m_pointerCaption.isEmpty(); }

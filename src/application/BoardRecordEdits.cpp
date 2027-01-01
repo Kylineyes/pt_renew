@@ -357,34 +357,61 @@ bool BoardEditSession::removeLand(quint64 revision,PrimitiveId id,QString* error
     return spliceRecord(revision,via ? "FV" : "FP",p.source.line,{},error);
 }
 
+QString BoardEditSession::validateArtworkParameters(const Artwork& art) {
+    // 取点前只检查与位置无关的参数。宽超过 1000000 的填充仍可从负坐标起放。
+    const auto layer=std::visit([](const auto& a) { return a.layer; },art);
+    if (layer!=7 && layer!=8) return QStringLiteral("仅支持新增顶底丝印图元。");
+    if (const auto* arc=std::get_if<Arc>(&art)) {
+        if (arc->radius<1 || arc->radius>1000000 || arc->width<1 || arc->width>1000000
+            || arc->width>=2*arc->radius || arc->quadrants<1 || arc->quadrants>15)
+            return QStringLiteral("请检查半径和象限，线宽必须小于直径。");
+    } else if (const auto* fill=std::get_if<Fill>(&art)) {
+        for (auto size : {fill->rectangle.width(),fill->rectangle.height()})
+            if (!(size>=1 && size<=2000000 && std::trunc(size)==size)) return QStringLiteral("填充宽高须为 1–2000000 mil 的整数。");
+    } else {
+        const auto& text=std::get<BoardText>(art);
+        if (text.height<1 || text.height>1000 || text.stroke<1 || text.stroke>text.height
+            || text.direction<0 || text.direction>3 || text.value.trimmed().isEmpty() || text.value.size()>32)
+            return QStringLiteral("请检查方向及字高，正文限 1–32 个非全空格字符，笔画不能大于字高。");
+        for (auto c : text.value) if (c.unicode()<32 || c.unicode()>126) return QStringLiteral("正文限可打印 ASCII 字符。");
+    }
+    return {};
+}
+
 namespace {
 QByteArray artworkRecord(const BoardEditSession::Artwork& art,QString* error) {
     const auto fail=[&](const QString& reason) { if (error) *error=reason; return QByteArray{}; };
-    const auto layer=std::visit([](const auto& a) { return a.layer; },art);
-    if (layer!=7 && layer!=8) return fail(QStringLiteral("仅支持新增顶底丝印图元。"));
+    if (const auto reason=BoardEditSession::validateArtworkParameters(art); !reason.isEmpty()) return fail(reason);
     if (const auto* arc=std::get_if<Arc>(&art)) {
-        if (!validPoint(arc->center) || arc->radius<1 || arc->radius>1000000 || arc->width<1
-            || arc->width>1000000 || arc->width>=2*arc->radius || arc->quadrants<1 || arc->quadrants>15)
-            return fail(QStringLiteral("请检查圆心、半径和象限，线宽必须小于直径。"));
-        return "FA\r\n"+fields({int(arc->center.x()),int(arc->center.y()),arc->radius,arc->quadrants,arc->width,layer});
+        if (!validPoint(arc->center)) return fail(QStringLiteral("圆心须在 ±1000000 mil 整数坐标内。"));
+        return "FA\r\n"+fields({int(arc->center.x()),int(arc->center.y()),arc->radius,arc->quadrants,arc->width,arc->layer});
     }
     if (const auto* fill=std::get_if<Fill>(&art)) {
         const auto& box=fill->rectangle;
-        if (!box.isValid() || !validPoint(box.topLeft()) || !validPoint(box.bottomRight()))
-            return fail(QStringLiteral("矩形须有正宽高且角点为 ±1000000 mil 内的整数。"));
-        return "FF\r\n"+fields({int(box.left()),int(box.top()),int(box.right()),int(box.bottom()),layer});
+        if (!validPoint(box.topLeft()) || !validPoint(box.bottomRight()))
+            return fail(QStringLiteral("矩形角点须为 ±1000000 mil 内的整数。"));
+        return "FF\r\n"+fields({int(box.left()),int(box.top()),int(box.right()),int(box.bottom()),fill->layer});
     }
     const auto& text=std::get<BoardText>(art);
-    if (!validPoint(text.position) || text.height<1 || text.height>1000 || text.stroke<1 || text.stroke>text.height
-        || text.direction<0 || text.direction>3 || text.value.trimmed().isEmpty() || text.value.size()>32)
-        return fail(QStringLiteral("请检查坐标、方向及字高，正文限 1–32 个非全空格字符，笔画不能大于字高。"));
-    for (auto c : text.value) if (c.unicode()<32 || c.unicode()>126) return fail(QStringLiteral("正文限可打印 ASCII 字符。"));
+    if (!validPoint(text.position)) return fail(QStringLiteral("文字基准点须在 ±1000000 mil 整数坐标内。"));
     return "FS\r\n"+fields({int(text.position.x()),int(text.position.y()),text.height,
-        text.direction+(text.mirrored ? 16 : 0),text.stroke,layer})+text.value.toLatin1()+"\r\n";
+        text.direction+(text.mirrored ? 16 : 0),text.stroke,text.layer})+text.value.toLatin1()+"\r\n";
 }
 }
 
+QString BoardEditSession::artworkRejection(quint64 revision,const Artwork& art) const {
+    RecordEdit candidate;
+    QString error;
+    if (prepareArtwork(candidate,revision,art,&error)) return {};
+    return error.isEmpty() ? QStringLiteral("无法复核丝印记录。") : error;
+}
+
 bool BoardEditSession::addArtwork(quint64 revision,const Artwork& art,QString* error) {
+    RecordEdit edit;
+    return prepareArtwork(edit,revision,art,error) && record(std::move(edit),error);
+}
+
+bool BoardEditSession::prepareArtwork(RecordEdit& edit,quint64 revision,const Artwork& art,QString* error) const {
     const auto bytes=artworkRecord(art,error);
     if (bytes.isEmpty()) return false;
     // 只校验本次新增的 FF/FA。弧只取实际象限，外扩半个线宽，不以整圆误拒靠边的四分之一弧。
@@ -410,7 +437,7 @@ bool BoardEditSession::addArtwork(quint64 revision,const Artwork& art,QString* e
     }
     auto placed=art;
     std::visit([](auto& item){ item.source={}; },placed);
-    return spliceRecord(revision,bytes.left(2),0,bytes,error,1,std::make_shared<const RecordPlacement>(placed));
+    return prepareSplice(edit,revision,bytes.left(2),0,bytes,error,1,std::make_shared<const RecordPlacement>(placed));
 }
 
 bool BoardEditSession::repeatArtwork(quint64 revision,int count,QPoint delta,QString* error) {

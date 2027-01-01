@@ -16,6 +16,7 @@ inline constexpr std::array<int,13> boardLayerDrawOrder{11,12,9,10,5,4,3,2,6,1,1
 void setPadOutline(QPainterPath& path, const Pad& pad);
 QPainterPath padOutline(const Pad& pad);
 QPainterPath arcCenterline(const Arc& arc);
+QPainterPath arcOutline(const Arc& arc);
 QFont boardTextFont();
 bool boardTextFontAvailable();
 QTransform boardTextTransform(const BoardText& text);

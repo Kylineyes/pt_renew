@@ -103,8 +103,9 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
     const auto keyContext=m_keyContextGeneration;
     const auto current=[&] {
         return isCurrent(state) && state.document && m_canvas->document()==state.document.get()
-            && (values.isEmpty() || keyContext==m_keyContextGeneration)
-            && (placing || m_canvas->selection()==id) && !m_libraryBrowser->isActiveWindow() && !m_loading && !m_confirmingDiscard
+            && ((!placing && values.isEmpty()) || keyContext==m_keyContextGeneration)
+            && !m_pointer && !m_pointerBusy && (placing || m_canvas->selection()==id)
+            && !m_libraryBrowser->isActiveWindow() && !m_loading && !m_confirmingDiscard
             && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
             && (placing ? m_editSession.canEditRecords(state.revision)
                         : m_editSession.silkEditable(id,state.revision) && m_canvas->layerVisible(primitiveLayer(*state.document,id)));
@@ -137,7 +138,7 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
         form->addRow(QStringLiteral("丝印面"),side);
         if (!fill && !arc) form->addRow(mirror);
         form->addRow(new QLabel(arc || fill ? QStringLiteral("只改副本。有板框时核对外框，不检查丝印重叠。")
-                                             : QStringLiteral("按绝对坐标新增。只改副本，不检查板边或丝印重叠。"),&dialog));
+                                             : QStringLiteral("只改副本，不检查板边或丝印重叠。"),&dialog));
     } else form->addRow(new QLabel(title));
     side->setVisible(placing);
     mirror->setVisible(placing && !fill && !arc);
@@ -185,13 +186,22 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
     notice->setObjectName(QStringLiteral("silkNotice"));
     notice->setWordWrap(true);
     notice->setTextFormat(Qt::PlainText);
-    if (placing && (arc || fill)) notice->setMinimumHeight(2*notice->fontMetrics().lineSpacing()+4);
+    if (placing) notice->setMinimumHeight(2*notice->fontMetrics().lineSpacing()+4);
     form->addRow(notice);
     for (auto* spin : {x,y,height,stroke,mask}) connect(spin,&QSpinBox::valueChanged,notice,&QLabel::clear);
+    connect(text,&QLineEdit::textChanged,notice,&QLabel::clear);
+    connect(side,&QComboBox::currentIndexChanged,notice,&QLabel::clear);
+    QPushButton* pointer=nullptr;
+    if (placing) {
+        pointer=new QPushButton(QStringLiteral("在画布连续放置（25 mil 网格）"),&dialog);
+        pointer->setObjectName(QStringLiteral("silkPointer"));
+        pointer->setAutoDefault(false);
+        form->addRow(QStringLiteral("不使用上方 X、Y"),pointer);
+    }
     auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
     auto* ok=buttons->button(QDialogButtonBox::Ok);
     ok->setObjectName(QStringLiteral("silkApply"));
-    ok->setText(QStringLiteral("检查并提交到副本"));
+    ok->setText(placing ? QStringLiteral("按坐标检查并新增") : QStringLiteral("检查并提交到副本"));
     ok->setAutoDefault(false);
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
@@ -249,16 +259,22 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
             input->selectAll();
         }
     }
-    connect(buttons,&QDialogButtonBox::accepted,&guard,[&] {
-        if (committed || !dialog.isVisible() || QApplication::activeModalWidget()!=&dialog || !current()) { cancel(); return; }
-        for (const auto* input : {x,y,height,stroke,mask})
+    std::optional<BoardEditSession::Artwork> pending;
+    const auto confirm=[&](bool onCanvas) {
+        if (committed || pending || !dialog.isVisible() || QApplication::activeModalWidget()!=&dialog || !current()) { cancel(); return; }
+        for (const auto* input : {x,y,height,stroke,mask}) {
+            if (onCanvas && (input==x || input==y)) continue;
             if (input->isVisible() && input->isEnabled() && !input->hasAcceptableInput()) return;
-        const QPointF target(x->value(),y->value());
+        }
+        const auto target=onCanvas ? QPointF() : QPointF(x->value(),y->value());
         QString error;
         const int layer=side->currentData().toInt();
         if (placing && ((layer!=7 && layer!=8) || !m_canvas->layerVisible(layer))) { cancel(); return; }
-        const auto submit=[&](const auto& value) {
-            return m_editSession.addArtwork(state.revision,value,&error);
+        const auto submit=[&](const BoardEditSession::Artwork& value) {
+            if (!onCanvas) return m_editSession.addArtwork(state.revision,value,&error);
+            error=BoardEditSession::validateArtworkParameters(value);
+            if (error.isEmpty()) pending=value;
+            return false; // 仅保存以原点为锚的参数，尚未提交。
         };
         if (fill) {
             const auto size=moveOnly ? rect.rectangle.size() : QSizeF(stroke->value(),height->value());
@@ -282,11 +298,38 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
             if (placing) { value.layer=layer; value.mirrored=mirror->isChecked(); }
             committed=placing ? submit(value) : m_editSession.changeSilkText(id,state.revision,value,&error);
         }
-        if (!committed) { notice->setText(error); return; }
+        if (!committed && !pending) { notice->setText(error); return; }
         dialog.accept();
-    });
+    };
+    connect(buttons,&QDialogButtonBox::accepted,&guard,[&] { confirm(false); });
+    if (pointer) connect(pointer,&QPushButton::clicked,&guard,[&] { confirm(true); });
     if (!current()) return;
-    dialog.exec();
+    if (dialog.exec()==QDialog::Accepted && pending && current()) {
+        const auto layer=std::visit([](const auto& item){ return item.layer; },*pending);
+        QString caption;
+        QPainterPath outline;
+        bool glyphs=false;
+        if (const auto* a=std::get_if<Arc>(&*pending)) {
+            caption=QStringLiteral("圆弧 · %1 · 圆心 · 半径 %2 / 弧宽 %3 mil · 象限 %4")
+                .arg(layerName(layer)).arg(a->radius).arg(a->width).arg(a->quadrants);
+            outline=arcOutline(*a);
+        } else if (const auto* f=std::get_if<Fill>(&*pending)) {
+            caption=QStringLiteral("填充 · %1 · 左下角 · %2 × %3 mil")
+                .arg(layerName(layer)).arg(f->rectangle.width()).arg(f->rectangle.height());
+            outline.addRect(f->rectangle);
+        } else {
+            const auto& t=std::get<BoardText>(*pending);
+            caption=QStringLiteral("文字 · %1 · 基准点 · %2° · %3 · 字高 %4 / 笔画 %5 mil · ")
+                .arg(layerName(layer)).arg(t.direction*90).arg(t.mirrored ? QStringLiteral("水平镜像") : QStringLiteral("非镜像"))
+                .arg(t.height).arg(t.stroke)+t.value;
+            // 和板图显示共用字体、基线、旋转与镜像顺序；无字体时保留变换后的近似框。
+            if (boardTextFontAvailable()) outline.addText(QPointF(),boardTextFont(),t.value);
+            glyphs=!outline.isEmpty();
+            if (!glyphs) outline.addRect(boardTextLocalBounds(t.value));
+            outline=boardTextTransform(t).map(outline);
+        }
+        beginPointer({state,layer,caption,*pending,outline,glyphs},keyContext);
+    }
     if (committed && m_editSession.original()==state.original && m_editSession.revision()==state.revision+1)
         publishWorkingDocument(QStringLiteral("自由丝印已更新。可撤销或另存为新 PCB。"));
 }

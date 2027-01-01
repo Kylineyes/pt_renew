@@ -127,6 +127,10 @@ QPainterPath arcCenterline(const Arc& arc) {
     return path;
 }
 
+QPainterPath arcOutline(const Arc& arc) {
+    return stroke(arcCenterline(arc),arc.width);
+}
+
 QPainterPath primitiveOutline(const BoardDocument& board, PrimitiveId id) {
     QPainterPath path;
     if (!valid(board,id)) return path;
@@ -140,7 +144,7 @@ QPainterPath primitiveOutline(const BoardDocument& board, PrimitiveId id) {
     case PrimitiveKind::Via: {
         const auto& v=board.vias[id.index]; path.addEllipse(v.center,v.diameter/2.0,v.diameter/2.0); break;
     }
-    case PrimitiveKind::Arc: return stroke(arcCenterline(board.arcs[id.index]),board.arcs[id.index].width);
+    case PrimitiveKind::Arc: return arcOutline(board.arcs[id.index]);
     case PrimitiveKind::Fill: path.addRect(board.fills[id.index].rectangle); break;
     case PrimitiveKind::Text: {
         const auto& t=board.texts[id.index];

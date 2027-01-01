@@ -318,7 +318,7 @@ MainWindow::~MainWindow() {
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (m_pointer) {
         const auto type=event->type();
-        if (watched==m_canvas && (m_pointerBusy || m_landCommand)
+        if (watched==m_canvas && (m_pointerBusy || m_pointerCommand)
             && (type==QEvent::MouseButtonPress || type==QEvent::MouseButtonDblClick)) return true;
         if ((watched==m_canvas && (type==QEvent::FocusOut || type==QEvent::Hide || type==QEvent::WindowDeactivate))
             || (watched==this && type==QEvent::WindowDeactivate)) cancelPointer();
@@ -709,19 +709,19 @@ bool MainWindow::isCurrent(const FileState& state) const {
 }
 
 void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
-    const bool landPlacement=id=="place.pad" || id=="place.via";
-    if (landPlacement && (m_landCommand || m_pointerBusy || m_pointer)) return;
-    QScopedValueRollback<bool> landCommand(m_landCommand,m_landCommand || landPlacement);
+    const bool silkDefaultCommand=id=="current.arc_width" || id=="current.text_height";
+    const bool silkPlacement=id=="place.arc" || id=="place.fill" || id=="place.string";
+    const bool pointerPlacement=silkPlacement || id=="place.pad" || id=="place.via";
+    if (!m_notifyingBoardKey.isEmpty()) {
+        stopBoardKeys();
+        if (id==m_notifyingBoardKey || silkDefaultCommand || silkPlacement) return;
+    }
+    if (pointerPlacement && (m_pointerCommand || m_pointerBusy || m_pointer)) return;
+    QScopedValueRollback<bool> pointerCommand(m_pointerCommand,m_pointerCommand || pointerPlacement);
     if (m_pointer && !id.startsWith("view.") && !id.startsWith("grid.")) {
         const auto opening=fileState();
         cancelPointer();
         if (!isCurrent(opening) || m_pointer) return;
-    }
-    const bool silkDefaultCommand=id=="current.arc_width" || id=="current.text_height";
-    const bool silkPlacement=id=="place.arc" || id=="place.fill" || id=="place.string";
-    if (!m_notifyingBoardKey.isEmpty()) {
-        stopBoardKeys();
-        if (id==m_notifyingBoardKey || silkDefaultCommand || silkPlacement) return;
     }
     if (m_silkDialogActive && (silkDefaultCommand || silkPlacement)) return;
     if (id == QStringLiteral("file.studio")) {
@@ -759,7 +759,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
             StudioDialog::manageCatalog(this,id==QStringLiteral("library.add"));
         return;
     }
-    if ((id.startsWith("current.") || landPlacement) && keyContext!=m_keyContextGeneration) return;
+    if ((id.startsWith("current.") || pointerPlacement) && keyContext!=m_keyContextGeneration) return;
     if (id=="jump.net" && networkGeneration!=m_networkGeneration) return;
     const bool namedKey=!values.text.isEmpty() && (id=="jump.component" || id=="jump.net");
     if (id=="jump.location" || id=="jump.string" || id=="jump.pad" || namedKey) {
@@ -1587,6 +1587,68 @@ bool MainWindow::deleteSelectedTrack() {
         return false;
     }
     publishWorkingDocument(); return true;
+}
+
+bool MainWindow::pointerCurrent() const {
+    return m_pointer && isCurrent(m_pointer->state) && !m_loading && !m_confirmingDiscard
+        && m_editSession.canEditRecords(m_pointer->state.revision) && m_canvas->document()==m_pointer->state.document.get()
+        && !m_libraryBrowser->isActiveWindow() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()
+        && m_canvas->layerVisible(m_pointer->layer) && !m_canvas->measurementMode() && !m_canvas->definingBlock()
+        && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->trackPlacementMode();
+}
+
+void MainWindow::beginPointer(PointerSession session,quint64 keyContext) {
+    m_canvas->setFocus(Qt::ShortcutFocusReason);
+    if (m_pointer || m_pointerBusy || !m_canvas->isVisible() || keyContext!=m_keyContextGeneration) return;
+    m_pointer=std::move(session);
+    if (!pointerCurrent()) { m_pointer.reset(); return; }
+    stopBoardKeys();
+    m_canvas->setPointerTool(m_pointer->caption);
+    updateEditingActions();
+}
+
+void MainWindow::cancelPointer() {
+    if (!m_pointer) return;
+    m_pointer.reset();
+    m_canvas->setPointerTool({});
+    updateEditingActions();
+}
+
+void MainWindow::pointerPoint(QPointF point,bool commit) {
+    if (m_pointerBusy || !m_pointer || !m_canvas->pointerMode() || (commit && m_pointerCommand)) return;
+    if (!pointerCurrent() || !m_canvas->hasFocus()) { cancelPointer(); return; }
+    QScopedValueRollback<bool> busy(m_pointerBusy,true);
+    const auto revision=m_pointer->state.revision;
+    QString reason,notice;
+    bool added=false;
+    if (const auto* land=std::get_if<BoardEditSession::PlacedLand>(&m_pointer->placement)) {
+        auto [pad,via]=*land;
+        pad.center=point;
+        if (commit) {
+            added=m_editSession.addLand(revision,pad,via,&reason);
+            notice=via ? QStringLiteral("已放置一个过孔，可逐个撤销。") : QStringLiteral("已放置一个焊盘，可逐个撤销。");
+        } else reason=m_editSession.landRejection(revision,pad,via);
+    } else {
+        auto art=std::get<BoardEditSession::Artwork>(m_pointer->placement);
+        if (auto* arc=std::get_if<Arc>(&art)) arc->center=point;
+        else if (auto* fill=std::get_if<Fill>(&art)) fill->rectangle.moveTopLeft(point);
+        else std::get<BoardText>(art).position=point;
+        if (commit) {
+            added=m_editSession.addArtwork(revision,art,&reason);
+            notice=QStringLiteral("已放置一个自由丝印图元，可逐个撤销。");
+        } else reason=m_editSession.artworkRejection(revision,art);
+    }
+    if (!added) {
+        if (commit && reason.isEmpty()) reason=QStringLiteral("提交失败，请重新核对板图和位置。");
+        m_canvas->showPointerPreview({point,m_pointer->localOutline.translated(point),reason,m_pointer->glyphs});
+        return;
+    }
+    // 发布会同步通知选择、网表、文件动作等槽。暂停画布取点，只有本次修订可续放。
+    m_pointer->state=fileState();
+    m_pointer->installing=true;
+    publishWorkingDocument(notice);
+    if (pointerCurrent() && !m_pointer->installing && m_canvas->hasFocus()) m_canvas->setPointerTool(m_pointer->caption);
+    else cancelPointer();
 }
 
 void MainWindow::publishWorkingDocument(const QString& notice) {

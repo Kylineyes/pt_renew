@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QMainWindow>
 #include <QMap>
+#include <QPainterPath>
 #include <functional>
 #include <optional>
 
@@ -116,11 +117,14 @@ private:
         FileState state;
         int layer;
         QString caption;
-        BoardEditSession::PlacedLand land;
+        BoardEditSession::RecordPlacement placement;
+        QPainterPath localOutline;
+        bool glyphs=false;
         bool installing=false;
     };
     std::optional<PointerSession> m_pointer;
-    bool m_pointerBusy=false, m_landCommand=false;
+    bool m_pointerBusy=false, m_pointerCommand=false;
+    void beginPointer(PointerSession session,quint64 keyContext);
     bool pointerCurrent() const;
     void cancelPointer();
     void pointerPoint(QPointF point,bool commit);

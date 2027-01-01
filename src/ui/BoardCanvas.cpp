@@ -461,10 +461,13 @@ void BoardCanvas::drawPointer(QPainter& painter,int top) const {
         above=center.y()>height()/2;
         painter.save();
         applyBoardTransform(painter);
-        QPen pen(ink,2); pen.setCosmetic(true);
-        painter.setPen(pen);
-        auto fill=ink; fill.setAlpha(95); painter.setBrush(fill);
-        painter.drawPath(p.outline);
+        if (p.glyphs) painter.fillPath(p.outline,ink);
+        else {
+            QPen pen(ink,2); pen.setCosmetic(true);
+            painter.setPen(pen);
+            auto fill=ink; fill.setAlpha(95); painter.setBrush(fill);
+            painter.drawPath(p.outline);
+        }
         painter.restore();
         painter.setPen(QPen(ink,1));
         painter.drawLine(center-QPointF(8,0),center+QPointF(8,0));
