@@ -1767,6 +1767,432 @@ private slots:
         window.findChild<QAction*>("edit.redo")->trigger();
         QCOMPARE(s.document()->pads.size(),4);
     }
+    void widthKeyRecording() {
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(pt::test::withDialog(window, "boardKeyDialog", [&] { window.findChild<QAction*>("setup.keys")->trigger(); }, [](QDialog* box) {
+            QVERIFY(pt::test::withDialog(*box, "keyEditor", [&] { box->findChild<QPushButton*>("boardKeyNew")->click(); }, [](QDialog* editor) {
+                editor->findChild<QLineEdit*>("legacyName")->setText("width");
+                editor->findChild<QLineEdit*>("legacyTrigger")->setText("<F7>");
+                auto* body = editor->findChild<QPlainTextEdit*>("legacyInput");
+                auto* commit = editor->findChild<QPushButton*>("commitLegacy");
+                for (int i = 0; i < 3; ++i) {
+                    editor->findChild<QPushButton*>("recordLegacy")->click();
+                    QTest::keyClick(body, Qt::Key_Escape);
+                    QTest::keyClick(body, Qt::Key_Escape);
+                    QTest::keyClicks(body, "et");
+                    QTest::keyClick(body, Qt::Key_Enter, Qt::KeypadModifier);
+                    QTest::keyClicks(body, "w2");
+                    if (i == 0) QTest::keyClick(body, Qt::Key_Period, Qt::KeypadModifier);
+                    QTest::keyClick(body, Qt::Key_0, Qt::KeypadModifier);
+                    if (i == 1) QTest::keyClicks(body, QString(94, '0'));
+                    QTest::keyClick(body, Qt::Key_Return);
+                    QTest::keyClick(body, Qt::Key_End, Qt::ControlModifier);
+                    commit->click();
+                    if (i < 2) {
+                        QVERIFY(editor->isVisible());
+                        QVERIFY(editor->findChild<QLabel*>("legacyRecordStatus")->text().contains("遗漏"));
+                    }
+                }
+            }));
+            auto* list = box->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(), 1);
+            QVERIFY(list->item(0)->text().contains("参数须核对"));
+            box->reject();
+        }));
+    }
+
+    void widthKeyConflicts() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("conflict.pcb");
+        QVERIFY(pt::test::writeNew(path, "PCB FILE 4\nFT\n0 0 800 0 12 2\nENDPCB\n"));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        const QString prefix = "<ESC>\n<ESC>\nE\nT\n<ENTER>\n";
+        const auto field = prefix + "W";
+        const auto valid = field + "\n4\n5\n<ENTER>";
+        QVERIFY(pt::test::menuDialog(canvas, Qt::Key_S, Qt::Key_K, "boardKeyDialog", [&](QDialog* box) {
+            addKey(box, "<F2>", field + "\n2\n0\n1\n<ENTER>");
+            addKey(box, "<F4>", prefix + "L\n1\n<ENTER>");
+            addKey(box, "<SHIFT-F2>", "<F2>");
+            addKey(box, "<SHIFT-F4>", field + "\n0\n<ENTER>");
+            addKey(box, "<SHIFT-F7>", valid + "\n<ENTER>");
+            addKey(box, "<SHIFT-F8>", "<PGUP>\n" + valid);
+            addKey(box, "<ALT-F2>", field + "\n4\n5");
+            addKey(box, "<ALT-F7>", valid + "\n<ESC>\n<ESC>\nC\nT");
+            auto* list = box->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(), 8);
+            for (int i = 0; i < 8; ++i) QVERIFY(list->item(i)->text().contains("仅保留"));
+            addKey(box, "2", "1"); // 201 不能被改写为 101，L 也不能偷换为 W。
+            addKey(box, "L", "W");
+            addKey(box, "<ALT-F8>", "2");
+            addKey(box, "<ALT-F4>", "4\n5");
+            addKey(box, "<F7>", field + "\n<ALT-F4>\n<ENTER>");
+            addKey(box, "<F8>", "<F7>");
+            addKey(box, "<SHIFT-F10>", field + "\n<ALT-F8>\n0\n1\n<ENTER>");
+            QCOMPARE(list->count(), 15);
+            for (int i : {0, 1, 2, 14}) QVERIFY(list->item(i)->text().contains("单字符嵌套宏"));
+            for (int i : {12, 13}) QVERIFY(list->item(i)->text().contains("可绑定"));
+            // 若只检查最终序列，别名会在 T 被覆盖后悄悄改发 E A W。
+            addKey(box, "t", "a");
+            for (int i : {12, 13}) QVERIFY(list->item(i)->text().contains("单字符嵌套宏"));
+            list->setCurrentRow(15);
+            box->findChild<QPushButton*>("boardKeyRemove")->click();
+            QCOMPARE(list->count(), 15);
+            for (int i : {12, 13}) QVERIFY(list->item(i)->text().contains("可绑定"));
+            box->accept();
+        }));
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 0}) && pt::test::focusCanvas(canvas));
+        const auto zoom = canvas->zoom();
+        QSignalSpy invoked(&window, &pt::MainWindow::commandInvoked);
+        QTimer reject;
+        connect(&reject, &QTimer::timeout, &window, [] {
+            if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) box->reject();
+        });
+        reject.start(5);
+        for (auto k : {Qt::Key_F2, Qt::Key_F4}) QTest::keyClick(canvas, k);
+        for (auto k : {Qt::Key_F2, Qt::Key_F4, Qt::Key_F7, Qt::Key_F8, Qt::Key_F10}) QTest::keyClick(canvas, k, Qt::ShiftModifier);
+        for (auto k : {Qt::Key_F2, Qt::Key_F7}) QTest::keyClick(canvas, k, Qt::AltModifier);
+        QTest::qWait(30);
+        reject.stop();
+        QVERIFY(invoked.isEmpty());
+        QCOMPARE(canvas->zoom(), zoom);
+        QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F8, "freeWidthDialog", [](QDialog* box) {
+            QCOMPARE(box->findChild<QSpinBox*>("freeWidthValue")->value(), 45);
+            box->reject();
+        }));
+        QCOMPARE(invoked.size(), 1);
+        QVERIFY(!window.editSession().dirty());
+    }
+
+    void nestedFieldGuards_data() {
+        QTest::addColumn<QStringList>("definitions");
+        const QString edit = "<ESC>\n<ESC>\nE\n", value = "\n4\n5\n<ENTER>";
+        // 每行最后一对都是待测的 F8。即使最终展开完全合法，也不能把中间出现的敏感字段改发到别的窗口。
+        QTest::newRow("track-alias") << QStringList{"<F7>", edit + "T\n<ENTER>\nW", "K", "<F7>", "T", "A", "<F8>", "K" + value};
+        QTest::newRow("track-depth") << QStringList{"T", "A", "<F7>", edit + "t\n<ENTER>\nw", "K", "<F7>", "J", "K",
+            "I", "J", "G", "I", "D", "G", "B", "D", "<F2>", "B" + value, "<F8>", "<F2>"};
+        // 五段分别给出菜单、对象、回车、字段和参数。没有任何单个定义包含完整的原式前缀。
+        for (const auto& kind : QStringList{"T", "P", "V"}) {
+            const QString field = kind == "T" ? "L" : kind == "P" ? "H" : "S";
+            QTest::newRow(qPrintable("split-" + kind)) << QStringList{"<F7>", "<ESC>\n<ESC>\ne", "K", "<F7>",
+                "J", "<F2>", "<F2>", kind.toLower(), kind, "A", "B", "<ENTER>", "D", "<F4>", "<F4>", field,
+                field, "W", "<F8>", "K\nJ\nB\nD" + value};
+        }
+        // 原式焊盘、过孔也可被改作文字高度；不以最终是否为圆弧来判定冲突。
+        QTest::newRow("pad-height") << QStringList{"K", edit + "P\n<ENTER>", "P", "S", "Y", "S", "<F8>", "K\nY" + value};
+        QTest::newRow("via-drill") << QStringList{"K", edit + "V", "V", "S", "H", "S", "<F8>", "K\n<ENTER>\nH" + value};
+        QTest::newRow("text-body") << QStringList{"K", edit + "S\n<ENTER>", "S", "A", "T", "W", "<F8>", "K\nT" + value};
+        QTest::newRow("place-body") << QStringList{"K", "<ESC>\n<ESC>\nP", "P", "C", "S", "T", "<F8>", "K\nS" + value};
+    }
+
+    void nestedFieldGuards() {
+        QFETCH(QStringList, definitions);
+        QTemporaryDir dir;
+        const auto path = dir.filePath("nested.pcb");
+        const QByteArray sample = "PCB FILE 4\nFA\n300 400 90 9 8 7\nFS\n100 200 80 0 6 8\nREF\nENDPCB\n";
+        QVERIFY(pt::test::writeNew(path, sample));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        QString row;
+        QVERIFY(pt::test::menuDialog(canvas, Qt::Key_S, Qt::Key_K, "boardKeyDialog", [&](QDialog* box) {
+            auto* list = box->findChild<QListWidget*>("boardKeyList");
+            for (int i = 0; i < definitions.size(); i += 2) addKey(box, definitions[i], definitions[i+1]);
+            QCOMPARE(list->count(), definitions.size() / 2);
+            if (qstrcmp(QTest::currentDataTag(), "track-alias") == 0) QVERIFY(list->item(0)->text().contains("单字符嵌套宏"));
+            row = list->item(list->count()-1)->text();
+            QVERIFY(row.startsWith("<F8>"));
+            box->accept();
+        }));
+        QSignalSpy invoked(&window, &pt::MainWindow::commandInvoked);
+        const auto revision = window.editSession().revision();
+        QString opened;
+        QTimer guard;
+        connect(&guard, &QTimer::timeout, &window, [&] {
+            if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                opened = box->objectName();
+                if (auto* width = box->findChild<QSpinBox*>("silkStroke")) opened += ':' + QString::number(width->value());
+                box->reject();
+            }
+        });
+        guard.start(5);
+        for (const auto kind : {pt::PrimitiveKind::Arc, pt::PrimitiveKind::Text}) {
+            QVERIFY(canvas->focusPrimitive({kind, 0}) && pt::test::focusCanvas(canvas));
+            QVERIFY(window.findChild<QAction*>(kind == pt::PrimitiveKind::Arc ? "edit.arc" : "edit.string")->isEnabled());
+            QTest::keyClick(canvas, Qt::Key_F8);
+            QTest::qWait(35);
+            if (!invoked.isEmpty()) break;
+        }
+        guard.stop();
+        QStringList commands;
+        for (const auto& call : invoked) commands.append(call.first().toString());
+        const auto diagnostic = row + " / " + commands.join(',') + " / " + opened;
+        QVERIFY2(commands.isEmpty() && opened.isEmpty(), qPrintable(diagnostic));
+        QVERIFY2(row.contains("仅保留") && row.contains("单字符嵌套宏") && row.contains("核对依赖"), qPrintable(row));
+        if (qstrcmp(QTest::currentDataTag(), "track-alias") == 0) {
+            QVERIFY(row.contains("E T <ENTER>") && row.contains("“K”"));
+        }
+        QCOMPARE(window.editSession().revision(), revision);
+        QVERIFY(!window.editSession().dirty() && !window.editSession().canUndo());
+        QCOMPARE(pt::test::readBytes(path), sample);
+    }
+
+    void nestedFieldAllowed() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("allowed.pcb");
+        QVERIFY(pt::test::writeNew(path, "PCB FILE 4\nFT\n0 0 900 0 12 3\nFA\n300 400 90 9 8 7\nENDPCB\n"));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        QVERIFY(pt::test::menuDialog(canvas, Qt::Key_S, Qt::Key_K, "boardKeyDialog", [&](QDialog* box) {
+            addKey(box, "<ALT-F2>", "<ESC>\n<ESC>\nE");
+            addKey(box, "<ALT-F7>", "T\n<ENTER>");
+            addKey(box, "<ALT-F8>", "4\n5");
+            addKey(box, "<F7>", "<ALT-F2>\n<ALT-F7>\nW\n<ALT-F8>\n<ENTER>");
+            addKey(box, "K", "<F7>");
+            addKey(box, "J", "K");
+            addKey(box, "<F8>", "J"); // 完整单字别名和显式片段可组合。
+            addKey(box, "Z", "<PGUP>");
+            addKey(box, "<F2>", "Z\n<PGDN>");
+            addKey(box, "<F4>", "<ALT-F2>\nA\n<ENTER>\nW\n<ALT-F8>\n<ENTER>");
+            auto* list = box->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(), 10);
+            for (int i : {3, 6, 8, 9}) QVERIFY2(list->item(i)->text().contains("可绑定"), qPrintable(list->item(i)->text()));
+            box->accept();
+        }));
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track, 0}));
+        QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F8, "freeWidthDialog", [](QDialog* box) {
+            QCOMPARE(box->findChild<QSpinBox*>("freeWidthValue")->value(), 45);
+            box->reject();
+        }));
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Arc, 0}));
+        QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F4, "silkDialog", [](QDialog* box) {
+            QCOMPARE(box->findChild<QSpinBox*>("silkStroke")->value(), 45);
+            box->reject();
+        }));
+        QVERIFY(pt::test::focusCanvas(canvas));
+        QSignalSpy invoked(&window, &pt::MainWindow::commandInvoked);
+        QTest::keyClick(canvas, Qt::Key_F2);
+        QTRY_COMPARE(invoked.size(), 2);
+        QCOMPARE(invoked.first().first().toString(), "view.zoom_in");
+        QCOMPARE(invoked.last().first().toString(), "view.zoom_out");
+        QVERIFY(!window.editSession().dirty());
+    }
+
+    void widthKeyGuards() {
+        QTemporaryDir dir;
+        const auto input = dir.filePath("tracks.pcb"), other = dir.filePath("same.pcb");
+        const QByteArray source = "PCB FILE 4\nFT\n0 0 800 0 12 2\nFT\n0 600 800 600 20 5 1\nFP\n100 300 60 60 1 0 0 1\nP\nENDPCB\n";
+        QVERIFY(pt::test::writeNew(input, source) && pt::test::writeNew(other, source));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* edit = window.findChild<QAction*>("edit.width");
+        const auto& session = window.editSession();
+        const auto original = session.document();
+        const auto revision = session.revision();
+        const pt::PrimitiveId id{pt::PrimitiveKind::Track, 0}, next{id.kind, 1};
+        const QString field = "<ESC>\n<ESC>\nE\nT\n<ENTER>\nW";
+        QVERIFY(bindKeys(window, {{"<F7>", field + "\n4\n5\n<ENTER>"}, {"<F8>", field}, {"<F2>", "<PGUP>"}}));
+        QSignalSpy invoked(&window, &pt::MainWindow::commandInvoked);
+        bool opened = false;
+        QTimer guard;
+        connect(&guard, &QTimer::timeout, &window, [&] {
+            if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) { opened = true; box->reject(); }
+        });
+        guard.start(5);
+        QVERIFY(pt::test::focusCanvas(canvas));
+        QTest::keyClick(canvas, Qt::Key_F7);
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Pad, 0}) && !edit->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_F7);
+        canvas->setLayerVisible(2, false);
+        QVERIFY(canvas->focusPrimitive(id) && !edit->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_F7);
+        canvas->setLayerVisible(2, true);
+        QVERIFY(canvas->focusPrimitive(id) && edit->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_F7);
+        QVERIFY(canvas->focusPrimitive(next) && canvas->focusPrimitive(id));
+        QTest::qWait(25);
+        QTest::keyClick(canvas, Qt::Key_F8);
+        canvas->clearFocus();
+        canvas->setFocus();
+        QTest::qWait(25);
+        QTest::keyClick(canvas, Qt::Key_F7);
+        canvas->setMeasurementMode(true);
+        QTest::keyClick(canvas, Qt::Key_F7);
+        canvas->setMeasurementMode(false);
+        canvas->beginBlockSelection();
+        QVERIFY(canvas->definingBlock());
+        QTest::keyClick(canvas, Qt::Key_F7);
+        canvas->clearSelection();
+        QTest::qWait(25);
+        QVERIFY(invoked.isEmpty() && !opened);
+        // 出队通知中的暂时失焦、换选再回选及同名动作重入都必须作废，定位宏同样受保护。
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(canvas->focusPrimitive(id) && pt::test::focusCanvas(canvas));
+            connect(&window, &pt::MainWindow::commandInvoked, &window, [&](const QString&) {
+                if (i == 0) { canvas->clearFocus(); canvas->setFocus(); }
+                if (i == 1) { QVERIFY(canvas->focusPrimitive(next) && canvas->focusPrimitive(id)); }
+                if (i == 2) edit->trigger();
+            }, Qt::SingleShotConnection);
+            QTest::keyClick(canvas, i == 1 ? Qt::Key_F8 : Qt::Key_F7);
+            QTRY_COMPARE(invoked.size(), 1);
+            QCOMPARE(invoked.takeFirst().first().toString(), "edit.width");
+            QVERIFY(!opened && canvas->selection() == id);
+        }
+        guard.stop();
+        const auto zoom = canvas->zoom();
+        QVERIFY(pt::test::withDialog(window, "freeWidthDialog", [&] {
+            QTest::keyClick(canvas, Qt::Key_F7);
+            QTest::keyClick(canvas, Qt::Key_F2); // 独占：不能以后一宏覆盖建议。
+        }, [&](QDialog* box) {
+            QVERIFY(QTest::qWaitForWindowActive(box));
+            auto* value = box->findChild<QSpinBox*>("freeWidthValue");
+            QTRY_VERIFY_WITH_TIMEOUT(value->hasFocus(), 2000);
+            QCOMPARE(value->value(), 45);
+            QTest::keyClick(value, Qt::Key_Escape);
+        }));
+        QCOMPARE(invoked.size(), 1);
+        QCOMPARE(invoked.first().first().toString(), "edit.width");
+        QVERIFY(canvas->selection() == id);
+        QCOMPARE(canvas->zoom(), zoom);
+        QSignalSpy loads(&window, &pt::MainWindow::boardLoadFinished);
+        for (int i = 0; i < 6; ++i) {
+            QVERIFY(canvas->focusPrimitive(id));
+            QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F7, "freeWidthDialog", [&](QDialog* box) {
+                auto* ok = box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                QSignalSpy ended(box, &QDialog::finished);
+                connect(box, &QDialog::rejected, box, [ok] { ok->click(); });
+                if (i == 0) { QVERIFY(canvas->focusPrimitive(next) && canvas->focusPrimitive(id)); }
+                if (i == 1) { canvas->setLayerVisible(2, false); canvas->setLayerVisible(2, true); }
+                if (i == 2) { QVERIFY(saveMatches(window, dir.filePath("saved.pcb"), source)); }
+                if (i == 3) {
+                    QDialog nested(box);
+                    nested.open();
+                    QVERIFY(QApplication::activeModalWidget() == &nested);
+                    ok->click();
+                    nested.reject();
+                }
+                if (i == 4) { window.requestOpenFile(dir.filePath("missing.pcb")); QVERIFY(loads.isEmpty()); }
+                if (i == 5) { QVERIFY(window.inspectFile(other) && canvas->focusPrimitive(id)); }
+                QVERIFY(!box->isVisible());
+                ok->click();
+                QCOMPARE(ended.size(), 1);
+                QCOMPARE(ended.first().first().toInt(), int(QDialog::Rejected));
+            }));
+            if (i == 4) { QTRY_COMPARE(loads.size(), 1); QVERIFY(!loads.first().first().toBool()); }
+            if (i < 5) { QCOMPARE(session.document(), original); QCOMPARE(session.revision(), revision); }
+            QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        }
+        QVERIFY(session.document() != original && session.document()->filePath == other);
+        QCOMPARE(session.document()->sourceBytes, source);
+        QCOMPARE(pt::test::readBytes(input), source);
+    }
+
+    void widthKeyClearance_data() {
+        QTest::addColumn<QByteArray>("obstacle");
+        QTest::addColumn<int>("layer");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("track") << QByteArray("FT\n100 114 900 114 12 6\n") << 6 << QString("其它走线");
+        QTest::newRow("pad") << QByteArray("FP\n500 128 40 40 2 0 0 1\nA\n") << 1 << QString("焊盘");
+        QTest::newRow("border") << QByteArray("FT\n0 0 1000 0 8 11\nFT\n1000 0 1000 800 8 11\n"
+                                               "FT\n1000 800 0 800 8 11\nFT\n0 800 0 0 8 11\n") << 11 << QString("板边");
+    }
+
+    void widthKeyClearance() {
+        QFETCH(QByteArray, obstacle);
+        QFETCH(int, layer);
+        QFETCH(QString, reason);
+        QTemporaryDir dir;
+        const auto path = dir.filePath("clearance.pcb");
+        const auto sample = "PCB FILE 4\nFT\n100 54 900 54 012 04 00\n" + obstacle + "ENDPCB\n";
+        QVERIFY(pt::test::writeNew(path, sample));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        const auto& s = window.editSession();
+        const auto rev = s.revision();
+        const pt::PrimitiveId id{pt::PrimitiveKind::Track, 0};
+        QVERIFY(bindKeys(window, {{"<F7>", "<ESC>\n<ESC>\nE\nT\n<ENTER>\nW\n9\n0\n<ENTER>"}}));
+        canvas->setLayerVisible(layer, false);
+        for (bool apply : {true, false}) {
+            QVERIFY(canvas->focusPrimitive(id));
+            QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F7, "freeWidthDialog", [&](QDialog* box) {
+                auto* spin = box->findChild<QSpinBox*>("freeWidthValue");
+                auto* ok = box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                auto* notice = box->findChild<QLabel*>("freeWidthNotice");
+                QCOMPARE(spin->value(), 90);
+                ok->click();
+                QVERIFY2(box->isVisible() && notice->text().contains(reason) && notice->text().contains("10 mil"), qPrintable(notice->text()));
+                spin->setValue(12);
+                ok->click();
+                QVERIFY(box->isVisible() && notice->text().contains("不同"));
+                QVERIFY(!s.dirty() && !s.canUndo() && s.canRedo() == !apply);
+                QCOMPARE(s.revision(), apply ? rev : rev + 2);
+                spin->setValue(88);
+                if (apply) ok->click();
+                else QTest::keyClick(spin, Qt::Key_Enter, Qt::KeypadModifier);
+            }));
+            if (apply) {
+                QCOMPARE(s.document()->tracks.first().width, 88);
+                window.findChild<QAction*>("edit.undo")->trigger();
+            }
+            QVERIFY(!s.dirty() && s.canRedo());
+        }
+        window.findChild<QAction*>("edit.redo")->trigger();
+        QVERIFY(saveMatches(window, dir.filePath("redo.pcb"), QByteArray(sample).replace("012 04 00", "88 04 00")));
+        QCOMPARE(pt::test::readBytes(path), sample);
+    }
+
+    void widthKeyProtections() {
+        QTemporaryDir dir;
+        pt::MainWindow window;
+        expose(window);
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        auto* edit = window.findChild<QAction*>("edit.width");
+        const auto& s = window.editSession();
+        const pt::PrimitiveId id{pt::PrimitiveKind::Track, 0};
+        QVERIFY(bindKeys(window, {{"<F7>", "<ESC>\n<ESC>\nE\nT\n<ENTER>\nW\n1\n<ENTER>"}}));
+        int n = 0;
+        const auto load = [&](const QByteArray& body) {
+            const auto path = dir.filePath(QString::number(++n) + ".pcb");
+            QVERIFY(pt::test::writeNew(path, "PCB FILE 4\n" + body + "ENDPCB\n"));
+            QVERIFY(window.inspectFile(path));
+            QVERIFY(canvas->focusPrimitive(id));
+        };
+        const QByteArray track = "FT\n100 50 900 50 12 5\n";
+        for (const auto& body : QList<QByteArray>{"FT\n100 50 900 50 12 7\n", "FT\n100 50 900 50 12 3 42\n",
+                 "FT\n100 50 100 50 12 2\n", "FT\n100 50 900 50 201 6\n", track.repeated(513),
+                 track + "NETDEF\nGND\n(\nU1-1\n)\n", "COMP\nU1\nDIP\nA\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 1 2 2\nCT\n0 0 10 0 12 1\nENDCOMP\n"}) {
+            load(body);
+            QVERIFY(!edit->isEnabled() && pt::test::focusCanvas(canvas));
+            QSignalSpy invoked(&window, &pt::MainWindow::commandInvoked);
+            QTest::keyClick(canvas, Qt::Key_F7);
+            QTest::qWait(15);
+            QVERIFY(invoked.isEmpty() && !s.dirty());
+        }
+        for (const auto& obstacle : QList<QByteArray>{"FT\n100 71 900 71 12 1\n", "FV\n500 900 60 20\n",
+                                                     "FF\n100 800 200 900 7\n", "FT\n0 0 1000 0 8 11\n"}) {
+            load(track + obstacle);
+            const auto rev = s.revision();
+            QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F7, "freeWidthDialog", [&](QDialog* box) {
+                QCOMPARE(box->findChild<QSpinBox*>("freeWidthValue")->value(), 1);
+                box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                QVERIFY(box->isVisible() && box->findChild<QLabel*>("freeWidthNotice")->text().startsWith("原板"));
+                box->reject();
+            }));
+            QCOMPARE(s.revision(), rev);
+            QVERIFY(!s.dirty() && !s.canUndo());
+        }
+    }
+
     void landKeyRecording() {
         pt::MainWindow window;
         expose(window);

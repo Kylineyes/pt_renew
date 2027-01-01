@@ -739,6 +739,50 @@ private slots:
         QVERIFY(table.expand("<F9>").commands.isEmpty());
     }
 
+    void widthKeyGrammar() {
+        pt::LegacyKeyTable table;
+        const QStringList head{"<ESC>","<ESC>","e","t","<ENTER>","w"};
+        const auto number = [&](const QString& text) {
+            auto keys = head;
+            for (const auto ch : text) keys.append(QString(ch));
+            keys.append("<ENTER>");
+            return keys;
+        };
+        for (const QString& text : {QString{}, QString("1"), QString("200"), QString("00045")}) {
+            const auto keys = text.isEmpty() ? head : number(text);
+            QVERIFY(table.update(table.entries().isEmpty() ? -1 : 0, {"width","<F7>",keys}).isEmpty());
+            const auto plan = table.expand("<F7>");
+            QCOMPARE(plan.commands, QStringList{text.isEmpty() ? "item:widthTrack" : "item:widthTrack:" + text});
+            QVERIFY(plan.exclusive && plan.reason.isEmpty());
+            QCOMPARE(plan.commandKeys, QList<qsizetype>{keys.size()});
+            pt::LegacyKeyQueue queue;
+            QVERIFY(queue.enqueue(plan).isEmpty());
+            QVERIFY(!queue.enqueue(plan).isEmpty());
+            QCOMPARE(queue.remainingKeys(), keys.size());
+            QCOMPARE(queue.takeNext(), plan.commands.first());
+        }
+        for (const auto& keys : QList<QStringList>{number("0"), number("201"), number("000001"), number(""),
+                 number("-1"), number("+2"), number("2.0"), number("4 5"), number("9999999999999999999"),
+                 head + QStringList{"4","5"}, number("45") + QStringList{"<ENTER>"}, number("45") + number("1"),
+                 QStringList{"<PGUP>"} + head, number("45") + QStringList{"<HOME>"}, head + QStringList{"<END>"}}) {
+            QVERIFY(table.update(0, {"width","<F7>",keys}).isEmpty());
+            const auto plan = table.expand("<F7>");
+            QVERIFY2(plan.commands.isEmpty() && !plan.reason.isEmpty(), qPrintable(keys.join(' ')));
+        }
+        // 有效指令后接循环或过长分支，不能只执行被截出的合法前缀。
+        QVERIFY(table.update(0, {"width","<F7>",number("45") + QStringList{"<F8>"}}).isEmpty());
+        QVERIFY(table.update(-1, {"loop","<F8>",{"<F8>"}}).isEmpty());
+        const auto loop = table.expand("<F7>");
+        QVERIFY(loop.depthLimit && loop.commands.isEmpty() && loop.keys == number("45"));
+        QVERIFY(table.update(-1, {"digits","<F9>",QStringList(100, "1")}).isEmpty());
+        QVERIFY(table.update(1, {"repeat","<F8>",QStringList(20, "<F9>")}).isEmpty());
+        const auto longPlan = table.expand("<F7>");
+        QVERIFY(longPlan.queueFull && longPlan.commands.isEmpty());
+        pt::LegacyKeyQueue queue;
+        QVERIFY(!queue.enqueue(loop).isEmpty() && !queue.enqueue(longPlan).isEmpty());
+        QCOMPARE(queue.remainingKeys(), 0);
+    }
+
     void landKeyGrammar() {
         pt::LegacyKeyTable table;
         struct Field { const char* type; const char* key; const char* name; int low, high; };

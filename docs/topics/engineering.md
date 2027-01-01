@@ -459,6 +459,35 @@ python -X utf8 -I -B tools/qa_drivers.py --studio studio2 be5984534a9104a33b17b9
 python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b0025089e3dcfcb52ae13ae6d6f8cbc7620164e144d3301e55107
 ```
 
+<a id="qa-width-key"></a>
+
+## 已有走线宽度 KEY 回归（0.167 起）
+
+[操作](../usage.md#主画布走线宽度-key) · [命令解释](interaction.md#原式键盘宏表) · [写出限制](editing.md#旧板隔离自由走线改宽)。沿用 [166 版本门](#qa-land-key)和原有全部用例，在[独立回归](#qa-local)内加九条 QtTest 行，另将现有 `writing::isolatedWidthPatch()` 纳入逐行唯一 PASS 检查：
+
+- `studio-workflow::widthKeyGrammar` 核对定位、1、200、前导零、非法数字、额外键、循环和队列过长；整条独占，不消费截断前缀。
+- `shell::widthKeyRecording`、`widthKeyConflicts` 核对小键盘漏录、超长重录、单字嵌套改写 201／层字段／对象、整条别名、显式功能键片段及内置保留键。`widthKeyGuards` 核对焦点、选择、模式、命令重入、Esc、隐藏图层、另存、嵌套模态、异步读取失败及同内容换板。`widthKeyProtections` 核对成员、层、零长、附加值、原宽、图元上限、NETDEF、原板过近、过孔、填充和不完整板框。
+- `shell::widthKeyClearance(track/pad/border)` 隐藏其他层线、盘或板边也须检查：建议 90 净距 9 被拒，手改 88 净距 10 可提交。撤销后再拒绝和取消不损伤重做，另存只把 `012 04 00` 改为 `88 04 00`。
+- `mainwindow-reentry::widthKeyProperties` 实按 E → W、S → K、C → T。导入并把无效的 201 改成 200，录制 00045、另存并比对 KEY；提交线宽 88、1、200，三次撤销和重做后分别比对 PCB 并重开。含六字段、`03 +01`、相邻 `6 00`、反向端点、混合换行和 DOS 尾；放线默认值保持 37。
+
+新增 `width/ft-{focus,suggestion,rejected,reopened}.png` 四张真实 Qt 窗口图：依次看原宽 12 选中、可改建议 45、200 手改 89 后跨层净距 9.5 被拒、重开第一条线宽 88。单跑用空目录 `PT_QA_WIDTH_SHOTS`。后续原生专项以独立 `*_SHOTS` 集合注册到 `NATIVE_GROUPS`，采集与审计共用，另登记 `CHECKS` 和缺行自测。实际 EXE 的 `keys` 场景在原重开截图之后，用 Alt+F7 将 45 改为 48，菜单核对后撤销回 12，强制检查事件 `width-key:45->48->12`。既有 27 张程序回放图、14 份 PCB、4 张画板图和 12 张盘孔图不减。
+
+本版开发证据 `.local-analysis/astra-mainline/v167/`。`ui1` 过早发 Esc，`ui2/trace.log` 确认弹框激活前触发了画布 `selection.clear`。`ui3`、`ui4` 仅等待窗口激活仍未取得输入焦点。保留失败记录和对应程序，改为等待输入框实际持焦再发键，保留选择与唯一通知断言。`full3` 增量全编后 `ui5` 16 条通过（含初始化清理及盘孔录制回归）。
+
+### 0.167.0-alpha 首批未通过独验
+
+开发 Pi `78a6a130-2314-433e-8d8c-8c6b519fb119`，`cyxbmw/gpt-6.3-astra` xhigh。`build/astra167/dev` 实跑 `0.167.0-dev`，Release 优化、发行开关 OFF、走线能力 ON。`dev1/receipt.json` SHA-256 `7b03e0619a1b32110a3c646cc11cbe82093c7eadceb375c33b8304a79328c00a`；CTest 30/30（82.16 秒），QtTest 2005 条含初始化清理、Python 71 项。真实 EXE 与原生专项共 47 图，开发已查看新增四图；`qa3.log` 单测 54 项通过。源码与运行器联合指纹 `848aa638344d14a655d1e67be8336a5afd05006587be185e6ba0e5052b428626`。仅本机合成板离屏验证，不是原机往返、生产放行或发布。
+
+首批 `astra167a` 自动回执 `cdd02faf41987221fa76ffc6d13b2def9642c058dbad1cefd9004f13718540d2` 不能代表独验通过。独验发现 F7 定位线宽，K → F7，T → A，F8 → `K 4 5 <ENTER>` 时，F7 拒绝而 F8 可误发 `edit.arc`。原算法只查原定义、一个字面前缀和最终结果：拼接时把 K 当字面键，就丢了它引入的 `E T`；完全展开又只剩 `E A`。首批暂存树 `7124dd0c994a351b4de8da0d8c337e131f9f243a`，原测试程序 `pre-fix-shell.zip`，本轮涉及的十份修前文件 `pre-fix-changes.zip`，保留 `dev1`、`astra167a` 原批。
+
+只加原生测试、未修产品时，`compile1` → `ui6/shell.log` 实按 F8，九个反例均误开窗口，其中原例为 `edit.arc / silkDialog:45`；正常组合对照通过，未提交图元，失败程序见 `ui6/failed-test.zip`。改为[跨调用匹配](interaction.md#原式键盘宏表)后，新增十条必测行：`nestedFieldGuards` 的 `track-alias`、`track-depth`、`split-T/P/V`（三行）、`pad-height`、`via-drill`、`text-body`、`place-body` 核对拒绝、冲突提示、无命令及无弹框；`nestedFieldAllowed` 实际执行完整别名、功能键片段、正常弧宽和单字缩放组合。
+
+### 0.167.0-alpha 修正后 Dev 与独立 Alpha 均通过
+
+同一开发会话、同一构建目录，新槽 `full4` → `ui7`（28 条含初始化清理）→ `dev2`。`dev2/receipt.json` SHA-256 `6bd7fe053511a0211a8ebf7e435deefbbec11127e2d00ba5799be2867857b2e1`，实际 `0.167.0-dev`，CTest 30/30（87.79 秒）、QtTest 2015 条、Python 71 项；十条嵌套专项各唯一通过。`qa4.log` 54 项、`doc-tests2.log` 12 项通过。`verify2.log` 核对 209 项源码及 7 项运行器检出字节，联合指纹 `32c7652e29a5ad1d70b052453361daac0908438bbae51a1fbdd91d76f45ece16`。实际 EXE 两场景通过，14 份 PCB 与首次 Dev 相同。47 图中 36 图相同（含全部原生专项），11 张主窗图显示新槽路径，差异范围见 `dev2-pixel-check.log`。已查看本批四张线宽图。
+
+独验 Pi `c63d1b2d-4fce-41a0-b5c9-ed9a476d778b` 同会话复验 `astra167b` 通过。`.local-analysis/qa-local/astra167b/receipt.json` SHA-256 `b168500e5a9ac1e1099b36c1727e93cd1df6b5545355ca2af2fc6583beaee24b`。CTest 30/30（88.77 秒），QtTest 2015 条、Python 71 项、QA 单测 54 项通过，原图 47/47、PCB 14/14 核对通过。保留 `astra167a` 未通过结论及修前失败证据。下版 0.168 为当前焊盘、过孔参数。
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。

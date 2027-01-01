@@ -108,15 +108,22 @@ class LocalTests(unittest.TestCase):
 
     def test_native_flows_are_required_even_if_total_stays_green(self):
         for suite, cases in {
-            'studio-workflow': ['landKeyGrammar()'],
-            'mainwindow-reentry': ['landKeyProperties(pad)', 'landKeyProperties(via)',
+            'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()'],
+            'writing': ['isolatedWidthPatch()'],
+            'mainwindow-reentry': ['widthKeyProperties()', 'landKeyProperties(pad)', 'landKeyProperties(via)',
                                    *('pendingReadRejectsArtworkDialog(' + row + ')' for row in
                                      ('repeat-replace', 'repeat-failed', 'jump-replace', 'jump-failed')),
                                    *('ownedSaveLosesAuthority(' + row + ')' for row in
                                      ('replace', 'cancel', 'superseded', 'failed', 'pending')),
                                    *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
             'netlist': ['protectedLoopThroughConfirmation(' + row + ')' for row in ('cancel', 'layer', 'apply')],
-            'shell': ['landKeyGuards(pad)', 'landKeyGuards(via)', 'landKeyConflicts()', 'landKeyRecording()',
+            'shell': ['nestedFieldAllowed()', 'nestedFieldGuards(track-alias)', 'nestedFieldGuards(track-depth)',
+                      'nestedFieldGuards(split-T)', 'nestedFieldGuards(split-P)', 'nestedFieldGuards(split-V)',
+                      'nestedFieldGuards(pad-height)', 'nestedFieldGuards(via-drill)',
+                      'nestedFieldGuards(text-body)', 'nestedFieldGuards(place-body)',
+                      'widthKeyRecording()', 'widthKeyConflicts()', 'widthKeyGuards()', 'widthKeyProtections()',
+                      'widthKeyClearance(track)', 'widthKeyClearance(pad)', 'widthKeyClearance(border)',
+                      'landKeyGuards(pad)', 'landKeyGuards(via)', 'landKeyConflicts()', 'landKeyRecording()',
                       'landKeyCheckpoint(pad)', 'landKeyCheckpoint(via)',
                       'repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()', 'repeatLandSequence()',
                       'jumpPinMenuAndExactKey()', 'jumpNetworkSourceRoundTrip()', 'restoreDeletedTracksInBatches()',
@@ -155,6 +162,28 @@ class LocalTests(unittest.TestCase):
         target.unlink()
         with self.assertRaisesRegex(ValueError, '缺失'):
             qa.check_shots(self.root, qa.LAND_SHOTS)
+
+    def test_native_shot_groups_are_bound_to_test_environment_and_results(self):
+        self.assertEqual(qa.NATIVE_GROUPS['width'], {'ft-focus.png', 'ft-suggestion.png', 'ft-rejected.png', 'ft-reopened.png'})
+        self.assertEqual(qa.NATIVE_GROUPS['land'], qa.LAND_SHOTS)
+        self.assertEqual(qa.NATIVE_GROUPS['studio'], qa.STUDIO_SHOTS)
+        self.assertFalse(qa.NATIVE_GROUPS.keys() & qa.gui.SHOTS.keys())
+        env = {'QT_QPA_PLATFORM': 'offscreen'}
+        with patch.object(qa, 'execute') as run:
+            qa.collect_tests(self.root, self.root, env, 'ctest')
+        self.assertEqual(env, {'QT_QPA_PLATFORM': 'offscreen'})
+        for group, names in qa.NATIVE_GROUPS.items():
+            path = self.root / group
+            self.assertEqual(run.call_args.args[2][f'PT_QA_{group.upper()}_SHOTS'], str(path))
+            for name in names:
+                (path / name).write_bytes(b'\x89PNG\r\n\x1a\n' + name.encode())
+        focus = self.root / 'width/ft-focus.png'
+        focus.write_bytes((self.root / 'width/ft-suggestion.png').read_bytes())
+        with self.assertRaisesRegex(ValueError, 'width 截图重复'):
+            qa.test_results(self.root)
+        focus.unlink()
+        with self.assertRaisesRegex(ValueError, 'width 截图缺失'):
+            qa.test_results(self.root)
 
     def test_failure_keeps_exact_program(self):
         exe = self.root / 'pt-editing-tests.exe'

@@ -27,11 +27,15 @@ STUDIO_SHOTS = {'v20a-' + name + '.png' for name in ('preview', 'violation', 'cl
 LAND_SHOTS = {kind + '-' + name + '.png' for kind in ('pad', 'via')
               for name in ('first-focus', 'second-focus', 'first-apply', 'second-apply', 'reopened')}
 LAND_SHOTS.update({'pad-round-linked.png', 'via-ring-rejected.png'})
+WIDTH_SHOTS = {'ft-' + stage + '.png' for stage in ('focus', 'suggestion', 'rejected', 'reopened')}
+# 原生截图按专项分目录，采集与回执复核共用清单；不改变历史场景的输出集合。
+NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOTS}
 CHECKS = {
-    'studio-workflow': ['landKeyGrammar()'],
+    'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()'],
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
-    'mainwindow-reentry': ['landKeyProperties(pad)', 'landKeyProperties(via)', 'staleDiscardPreservesCheckpoint(successor)',
+    'mainwindow-reentry': ['widthKeyProperties()', 'landKeyProperties(pad)', 'landKeyProperties(via)',
+                           'staleDiscardPreservesCheckpoint(successor)',
                            'staleSaveCannotWriteReplacement(asynchronous)',
                            'pendingReadRejectsArtworkDialog(repeat-replace)', 'pendingReadRejectsArtworkDialog(repeat-failed)',
                            'pendingReadRejectsArtworkDialog(jump-replace)', 'pendingReadRejectsArtworkDialog(jump-failed)',
@@ -42,8 +46,12 @@ CHECKS = {
     'netlist': ['protectedLoopThroughConfirmation(cancel)', 'protectedLoopThroughConfirmation(layer)',
                 'protectedLoopThroughConfirmation(apply)'],
     'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
-    'writing': ['reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()'],
-    'shell': ['landKeyGuards(pad)', 'landKeyGuards(via)', 'landKeyConflicts()', 'landKeyRecording()',
+    'writing': ['reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()', 'isolatedWidthPatch()'],
+    'shell': ['nestedFieldAllowed()', *(f'nestedFieldGuards({row})' for row in
+              ('track-alias', 'track-depth', 'split-T', 'split-P', 'split-V', 'pad-height', 'via-drill', 'text-body', 'place-body')),
+              'widthKeyRecording()', 'widthKeyConflicts()', 'widthKeyGuards()', 'widthKeyProtections()',
+              'widthKeyClearance(track)', 'widthKeyClearance(pad)', 'widthKeyClearance(border)',
+              'landKeyGuards(pad)', 'landKeyGuards(via)', 'landKeyConflicts()', 'landKeyRecording()',
               'landKeyCheckpoint(pad)', 'landKeyCheckpoint(via)',
               'jumpKeyTargets()', 'restoreTrackKey()', 'currentTrackKey()', 'keySilkFields()', 'keySilkGuards()',
               'repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()', 'repeatLandSequence()',
@@ -185,8 +193,8 @@ def results(out):
 
 
 def test_results(out):
-    studio_shots(out / 'studio')
-    check_shots(out / 'land', LAND_SHOTS)
+    for group, names in NATIVE_GROUPS.items():
+        check_shots(out / group, names)
     raw = (out / 'ctest.xml').read_bytes()
     junit(raw)
     cases = {case.get('name'): case for case in ET.fromstring(raw).findall('testcase')}
@@ -202,10 +210,12 @@ def test_results(out):
 
 
 def collect_tests(build, out, env, ctest):
-    for folder in (out / 'studio', out / 'land'):
+    env = dict(env)
+    for group in NATIVE_GROUPS:
+        folder = out / group
         folder.mkdir()
         check_root(folder)
-    env = dict(env, PT_QA_STUDIO_SHOTS=str(out / 'studio'), PT_QA_LAND_SHOTS=str(out / 'land'))
+        env[f'PT_QA_{group.upper()}_SHOTS'] = str(folder)
     try:
         execute([ctest, '--test-dir', build, '--no-tests=error', '--output-on-failure', '--output-junit',
                  out / 'ctest.xml', '-j', '1'], build, env, out / 'ctest.log', 900)
@@ -336,7 +346,7 @@ def audit(slot, expected):
         gui.inspect(out / scene, scene, version=alpha_version(ROOT))
     print('独立回归证据通过：', slot, 'CTest', row['tests']['ctest'], 'QtTest', sum(row['tests']['qt'].values()),
           'Python', row['tests']['python'], '程序回放截图', sum(map(len, gui.SHOTS.values())),
-          '原生画板截图', len(STUDIO_SHOTS), '盘孔字段截图', len(LAND_SHOTS))
+          '原生专项截图', {group: len(names) for group, names in NATIVE_GROUPS.items()})
 
 
 if __name__ == '__main__':

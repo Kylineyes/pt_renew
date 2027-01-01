@@ -62,10 +62,41 @@ QAction* action(pt::MainWindow& window, const char* id) {
 void capture(QWidget& widget, const QString& stage, const char* variable = "PT_TEST_SCREENSHOT_DIR") {
     const QString dir = qEnvironmentVariable(variable);
     if (dir.isEmpty()) return;
-    const QString name = QString::fromLatin1(QTest::currentDataTag()) + '-' + stage + ".png";
+    const auto tag = QString::fromLatin1(QTest::currentDataTag());
+    const QString name = (tag.isEmpty() ? stage : tag + '-' + stage) + ".png";
     QFile file(QDir(dir).filePath(name));
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::NewOnly));
     QVERIFY(widget.grab().save(&file, "PNG"));
+}
+
+class KeyShotFont {
+    QFont previous = QApplication::font();
+    int font = -1;
+public:
+    void prepare(const char* variable, const QString& required) {
+        if (qEnvironmentVariableIsEmpty(variable)) return;
+        font = QFontDatabase::addApplicationFont(QDir(qEnvironmentVariable("SystemRoot")).filePath("Fonts/msyh.ttc"));
+        QVERIFY(font >= 0 && !QFontDatabase::applicationFontFamilies(font).isEmpty());
+        QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(), 12));
+        const QFontMetrics metrics(QApplication::font());
+        for (QChar c : required) QVERIFY(metrics.inFont(c));
+    }
+    ~KeyShotFont() {
+        if (font < 0) return;
+        QApplication::setFont(previous);
+        QFontDatabase::removeApplicationFont(font);
+    }
+};
+
+void keyFile(QDialog* box, const QTemporaryDir& dir, const char* button, const QString& path) {
+    QVERIFY(pt::test::withDialog(*box, "QFileDialog", [&] { box->findChild<QPushButton*>(button)->click(); }, [&](QDialog* dialog) {
+        auto* chooser = qobject_cast<QFileDialog*>(dialog);
+        QVERIFY(chooser);
+        chooser->setDirectory(dir.path());
+        chooser->findChild<QLineEdit*>("fileNameEdit")->setText(path);
+        QCOMPARE(chooser->selectedFiles(), QStringList{dir.filePath(path)});
+        dialog->accept();
+    }));
 }
 
 // 仅在本测试进程内排队，不推测磁盘读取耗时。断言失败也会解除等待。
@@ -362,6 +393,170 @@ private slots:
         QVERIFY(!session.dirty() && session.canRedo());
     }
 
+    void widthKeyProperties() {
+        const auto shots = "PT_QA_WIDTH_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots, QStringLiteral("走线宽度层端点建议定位默认值间距不足取消检查提交副本0128"));
+        QTemporaryDir dir;
+        const auto input = dir.filePath("tracks.pcb"), output = dir.filePath("edited.pcb");
+        const QByteArray source = "PCB FILE 4\r\nFT\n+0100  200\t0900 200 0012 03 +01\r\nFT\r\n100 260 900 260 12 6 00\n"
+                                  "FT\r\n900 600 100 +0600\t018 1\nENDPCB\r\n\x1a";
+        QVERIFY(create(input, source));
+        pt::MainWindow window;
+        window.resize(1260, 800);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(input));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        const auto& session = window.editSession();
+        const auto revision = session.revision();
+        const auto pick = [&](int index) {
+            QVERIFY(pt::test::focusCanvas(canvas));
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->boardToScreen({500, index == 0 ? 200.0 : 600.0}).toPoint());
+            const pt::PrimitiveId id{pt::PrimitiveKind::Track, index};
+            QVERIFY(canvas->selection() == id && action(window, "edit.width")->isEnabled());
+        };
+        pick(0);
+        QVERIFY(pt::test::menuDialog(canvas, Qt::Key_E, Qt::Key_W, "freeWidthDialog", [](QDialog* box) {
+            QVERIFY(!box->findChild<QLabel*>("freeWidthKeyHint"));
+            QCOMPARE(box->findChild<QSpinBox*>("freeWidthValue")->value(), 12);
+            box->reject();
+        }));
+        const auto definition = [](const QByteArray& key, const QByteArray& value) -> QByteArray {
+            return "<DEF>\r\n" + key + "\r\n<" + key + ">\r\n<ESC>\r\n<ESC>\r\ne\r\nt\r\n<ENTER>\r\nw\r\n" + value + "<ENDDEF>\r\n";
+        };
+        const auto initial = "KEYMACROFILE\r\n" + definition("F2", {}) + definition("F4", "1\r\n<ENTER>\r\n")
+            + definition("F7", "2\r\n0\r\n1\r\n<ENTER>\r\n");
+        QVERIFY(create(dir.filePath("source.key"), initial));
+        QVERIFY(pt::test::menuDialog(canvas, Qt::Key_S, Qt::Key_K, "boardKeyDialog", [&](QDialog* box) {
+            keyFile(box, dir, "boardKeyOpen", "source.key");
+            auto* list = box->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(), 3);
+            QVERIFY(list->item(2)->text().contains("仅保留"));
+            list->setCurrentRow(2);
+            QVERIFY(pt::test::withDialog(*box, "keyEditor", [&] { box->findChild<QPushButton*>("boardKeyEdit")->click(); }, [](QDialog* editor) {
+                auto* body = editor->findChild<QPlainTextEdit*>("legacyInput");
+                auto text = body->toPlainText();
+                QVERIFY(text.endsWith("2\n0\n1\n<ENTER>"));
+                body->setPlainText(text.replace("2\n0\n1", "2\n0\n0"));
+                editor->findChild<QPushButton*>("commitLegacy")->click();
+            }));
+            QVERIFY(pt::test::withDialog(*box, "keyEditor", [&] { box->findChild<QPushButton*>("boardKeyNew")->click(); }, [](QDialog* editor) {
+                editor->findChild<QLineEdit*>("legacyName")->setText("F8");
+                editor->findChild<QLineEdit*>("legacyTrigger")->setText("<F8>");
+                auto* body = editor->findChild<QPlainTextEdit*>("legacyInput");
+                editor->findChild<QPushButton*>("recordLegacy")->click();
+                QTest::keyClick(body, Qt::Key_Escape);
+                QTest::keyClick(body, Qt::Key_Escape);
+                QTest::keyClicks(body, "et");
+                QTest::keyClick(body, Qt::Key_Enter, Qt::KeypadModifier);
+                QTest::keyClicks(body, "w0004");
+                QTest::keyClick(body, Qt::Key_5, Qt::KeypadModifier);
+                QTest::keyClick(body, Qt::Key_Return, Qt::KeypadModifier);
+                QTest::keyClick(body, Qt::Key_End, Qt::ControlModifier);
+                QCOMPARE(body->toPlainText(), "<ESC>\n<ESC>\ne\nt\n<ENTER>\nw\n0\n0\n0\n4\n5\n<ENTER>");
+                editor->findChild<QPushButton*>("commitLegacy")->click();
+            }));
+            QCOMPARE(list->count(), 4);
+            for (int i = 0; i < list->count(); ++i) {
+                const auto row = list->item(i)->text();
+                QVERIFY(row.contains("可绑定") && row.contains("隔离自由走线宽度") && row.contains(i ? "参数须核对" : "定位字段"));
+            }
+            keyFile(box, dir, "boardKeySave", "saved.key");
+            QCOMPARE(bytesOf(dir.filePath("source.key")), initial);
+            QCOMPARE(bytesOf(dir.filePath("saved.key")), QByteArray(initial).replace("2\r\n0\r\n1", "2\r\n0\r\n0")
+                + definition("F8", "0\r\n0\r\n0\r\n4\r\n5\r\n<ENTER>\r\n"));
+            box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        }));
+        const auto defaults = [&](bool set) {
+            QVERIFY(pt::test::menuDialog(canvas, Qt::Key_C, Qt::Key_T, "boardTrackDialog", [&](QDialog* box) {
+                auto* width = box->findChild<QSpinBox*>("boardTrackWidth");
+                QCOMPARE(width->value(), set ? 12 : 37);
+                if (set) {
+                    width->setValue(37);
+                    box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                } else box->reject();
+            }));
+        };
+        defaults(true);
+        QSignalSpy commands(&window, &pt::MainWindow::commandInvoked);
+        const auto width = [&](Qt::Key key, int expected, bool apply) {
+            commands.clear();
+            const auto before = session.revision();
+            QVERIFY(pt::test::keyDialog(canvas, key, "freeWidthDialog", [&](QDialog* box) {
+                auto* spin = box->findChild<QSpinBox*>("freeWidthValue");
+                auto* hint = box->findChild<QLabel*>("freeWidthKeyHint");
+                auto* buttons = box->findChild<QDialogButtonBox*>();
+                auto* ok = buttons->button(QDialogButtonBox::Ok);
+                QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault() && !ok->autoDefault());
+                QVERIFY(hint && hint->isVisible() && hint->text().contains(key == Qt::Key_F2 ? "定位" : "建议"));
+                QVERIFY(QTest::qWaitForWindowActive(box));
+                QVERIFY(spin && spin->isEnabled());
+                QTRY_VERIFY_WITH_TIMEOUT(box->focusWidget() == spin && spin->hasFocus(), 2000);
+                QCOMPARE(spin->findChild<QLineEdit*>()->selectedText(), QString::number(expected));
+                QCOMPARE(spin->value(), expected);
+                QCOMPARE(session.revision(), before);
+                if (key == Qt::Key_F2) capture(*box, "ft-focus", shots);
+                if (key == Qt::Key_F8) capture(*box, "ft-suggestion", shots);
+                if (!apply) { QTest::keyClick(spin, Qt::Key_Return); return; }
+                if (key == Qt::Key_F7 && session.document()->tracks.first().width == 12) {
+                    auto* notice = box->findChild<QLabel*>("freeWidthNotice");
+                    QTest::keyClicks(spin, "89");
+                    ok->click(); // 跨层净距 9.5 mil，不能截断为合法尺寸或产生历史。
+                    QVERIFY(box->isVisible() && notice->text().contains("目标") && notice->text().contains("10 mil"));
+                    QCOMPARE(session.revision(), before);
+                    QCOMPARE(spin->value(), 89);
+                    capture(*box, "ft-rejected", shots);
+                    spin->selectAll();
+                    QTest::keyClicks(spin, "88");
+                    QVERIFY(notice->text().isEmpty());
+                }
+                QTest::mouseClick(ok, Qt::LeftButton);
+            }));
+            QCOMPARE(commands.size(), 1);
+            QCOMPARE(commands.first().first().toString(), "edit.width");
+            QCOMPARE(session.revision(), before + (apply ? 1 : 0));
+        };
+        pick(0);
+        width(Qt::Key_F2, 12, false);
+        width(Qt::Key_F8, 45, false);
+        QVERIFY(!session.dirty() && !session.canUndo());
+        QVERIFY(window.saveAsFile(dir.filePath("cancel.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("cancel.pcb")), source);
+        pick(0);
+        width(Qt::Key_F7, 200, true);
+        auto first = source;
+        first.replace("0012", "88");
+        QCOMPARE(session.document()->tracks.first().width, 88);
+        pick(2);
+        width(Qt::Key_F4, 1, true);
+        QCOMPARE(session.document()->tracks.last().width, 1);
+        pick(2);
+        width(Qt::Key_F7, 200, true);
+        auto expected = first;
+        expected.replace("018 1", "200 1");
+        QCOMPARE(session.revision(), revision + 3);
+        QVERIFY(window.saveAsFile(output));
+        QCOMPARE(bytesOf(output), expected);
+        for (int i = 0; i < 3; ++i) action(window, "edit.undo")->trigger();
+        QVERIFY(!session.canUndo() && session.canRedo() && session.dirty());
+        QVERIFY(window.saveAsFile(dir.filePath("undo.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("undo.pcb")), source);
+        for (int i = 0; i < 3; ++i) action(window, "edit.redo")->trigger();
+        QVERIFY(!session.canRedo() && session.dirty());
+        QVERIFY(window.saveAsFile(dir.filePath("redo.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("redo.pcb")), expected);
+        QCOMPARE(bytesOf(input), source);
+        QVERIFY(window.inspectFile(output));
+        QCOMPARE(session.document()->sourceBytes, expected);
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        QCOMPARE(session.document()->tracks.first().width, 88);
+        QCOMPARE(session.document()->tracks.last().width, 200);
+        defaults(false);
+        pick(0);
+        capture(window, "ft-reopened", shots);
+    }
+
     void landKeyProperties_data() {
         QTest::addColumn<bool>("via");
         QTest::newRow("pad") << false;
@@ -370,22 +565,9 @@ private slots:
 
     void landKeyProperties() {
         QFETCH(bool, via);
-        const auto previous = QApplication::font();
-        int font = -1;
-        auto restore = qScopeGuard([&] {
-            if (font >= 0) {
-                QApplication::setFont(previous);
-                QFontDatabase::removeApplicationFont(font);
-            }
-        });
         const auto shots = "PT_QA_LAND_SHOTS";
-        if (!qEnvironmentVariableIsEmpty(shots)) {
-            font = QFontDatabase::addApplicationFont(QDir(qEnvironmentVariable("SystemRoot")).filePath("Fonts/msyh.ttc"));
-            QVERIFY(font >= 0 && !QFontDatabase::applicationFontFamilies(font).isEmpty());
-            QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(), 12));
-            const QFontMetrics metrics(QApplication::font());
-            for (QChar c : QStringLiteral("焊盘过孔尺寸外径建议核对撤销取消检查提交副本090")) QVERIFY(metrics.inFont(c));
-        }
+        KeyShotFont font;
+        font.prepare(shots, QStringLiteral("焊盘过孔尺寸外径建议核对撤销取消检查提交副本090"));
         QTemporaryDir dir;
         const auto input = dir.filePath("input.pcb"), output = dir.filePath("edited.pcb");
         const QByteArray sample = via ? "PCB FILE 4\r\nFV\n+0300  200\t080 030\r\nFV\r\n450 200 80 30\nENDPCB\r\n\x1a"
@@ -424,17 +606,7 @@ private slots:
         QVERIFY(create(dir.filePath("source.key"), initial));
         QVERIFY(pt::test::menuDialog(canvas, Qt::Key_S, Qt::Key_K, "boardKeyDialog", [&](QDialog* box) {
             const auto click = [&](const char* id) { box->findChild<QPushButton*>(id)->click(); };
-            const auto file = [&](const char* button, const QString& path) {
-                QVERIFY(pt::test::withDialog(*box, "QFileDialog", [&] { click(button); }, [&](QDialog* dialog) {
-                    auto* chooser = qobject_cast<QFileDialog*>(dialog);
-                    QVERIFY(chooser);
-                    chooser->setDirectory(dir.path());
-                    chooser->findChild<QLineEdit*>("fileNameEdit")->setText(path);
-                    QCOMPARE(chooser->selectedFiles(), QStringList{dir.filePath(path)});
-                    dialog->accept();
-                }));
-            };
-            file("boardKeyOpen", "source.key");
+            keyFile(box, dir, "boardKeyOpen", "source.key");
             auto* list = box->findChild<QListWidget*>("boardKeyList");
             QCOMPARE(list->count(), 3);
             QVERIFY(list->item(2)->text().contains("仅保留"));
@@ -469,7 +641,7 @@ private slots:
                 QVERIFY(list->item(row)->text().contains("可绑定"));
                 QVERIFY(list->item(row)->text().contains(row < 2 ? "定位字段" : "参数须核对"));
             }
-            file("boardKeySave", "saved.key");
+            keyFile(box, dir, "boardKeySave", "saved.key");
             const auto expected = QByteArray(initial).replace("4\r\n0\r\n1", via ? "1\r\n0\r\n0" : "1\r\n2\r\n0")
                 + definition("F8", via ? "h\r\n9\r\n1\r\n<ENTER>" : "y\r\n9\r\n0\r\n<ENTER>");
             QCOMPARE(bytesOf(dir.filePath("saved.key")), expected);

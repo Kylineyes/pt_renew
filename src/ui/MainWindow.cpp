@@ -846,7 +846,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     if (id==QStringLiteral("edit.width")) {
         if (startedDuringLoad || !selection || !isCurrent(before) || m_canvas->selection()!=selection
             || !m_actions.value(id)->isEnabled()) return;
-        editTrackWidth(*selection);
+        editTrackWidth(*selection,values);
         return;
     }
     if (id==QStringLiteral("edit.pad") || id==QStringLiteral("move.pad") || id==QStringLiteral("edit.via") || id==QStringLiteral("move.via")) {
@@ -2025,29 +2025,49 @@ void MainWindow::repeatPlacementDialog(const QString& command,const NumericValue
                                    : QStringLiteral("已重复放置 %1 条走线，可一次撤销。").arg(m_repeatCount));
 }
 
-void MainWindow::editTrackWidth(PrimitiveId id) {
+void MainWindow::editTrackWidth(PrimitiveId id,const CommandValues& values) {
     const auto state=fileState();
+    const auto keyContext=m_keyContextGeneration;
+    const bool fromKey=!values.isEmpty();
+    // widthTrack 是所选 FT 的属性，不是当前放线参数 trackWidth。先验值，再交给会限幅的输入框。
+    if (fromKey && (values.field!="widthTrack" || !values.text.isEmpty())) return;
+    const auto suggestion=values.numbers.constFind(values.field);
+    const bool suggested=suggestion!=values.numbers.cend();
+    if (!values.numbers.isEmpty() && (!suggested || values.numbers.size()!=1 || *suggestion<1 || *suggestion>200)) return;
     const auto current=[&] {
         return isCurrent(state) && state.document && m_canvas->document()==state.document.get()
+            && (!fromKey || keyContext==m_keyContextGeneration) && m_actions.value("edit.width")->isEnabled()
             && m_canvas->selection()==id && !m_loading && !m_confirmingDiscard && !m_libraryBrowser->isActiveWindow()
             && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
             && m_editSession.widthEditable(id,state.revision) && m_canvas->layerVisible(primitiveLayer(*state.document,id));
     };
     if (!current() || QApplication::activeModalWidget()) return;
     const auto& line=state.document->tracks.at(id.index);
-    QDialog dialog(this);
+    BoardCommandDialog dialog(this);
     dialog.setObjectName(QStringLiteral("freeWidthDialog"));
     dialog.setWindowTitle(QStringLiteral("修改隔离自由走线宽度"));
     auto* form=new QFormLayout(&dialog);
-    form->addRow(new QLabel(QStringLiteral("原第 %1 行 · %2 · 当前宽 %3 mil\n保持端点、层和附加字段。原线和改后外框须与其它线、焊盘及板边相距至少 10 mil。\n仅修改工作副本，可接着增删图元或编辑自由丝印。")
-        .arg(line.source.line).arg(layerName(line.layer)).arg(line.width),&dialog));
+    form->addRow(new QLabel(QStringLiteral("FT 第 %1 行 · %2 · 当前宽 %3 mil\n端点 (%4, %5) → (%6, %7) mil，保持端点、层和附加字段。\n原线和改后外框距各层其它线、焊盘及板边须至少 10 mil。")
+        .arg(line.source.line).arg(layerName(line.layer)).arg(line.width)
+        .arg(int(line.start.x())).arg(int(line.start.y())).arg(int(line.end.x())).arg(int(line.end.y())),&dialog));
+    if (fromKey) {
+        auto* hint=new QLabel(suggested ? QStringLiteral("KEY · W 建议 %1 mil，可修改。仅改所选线，不改放线默认值。").arg(*suggestion)
+                                       : QStringLiteral("KEY · 已定位到 W 线宽，尚未修改。"),&dialog);
+        hint->setObjectName(QStringLiteral("freeWidthKeyHint"));
+        form->addRow(hint);
+    }
     auto* input=new QSpinBox(&dialog);
     input->setObjectName(QStringLiteral("freeWidthValue"));
     input->setRange(1,200);
-    input->setValue(line.width);
-    form->addRow(QStringLiteral("新线宽 (mil)"),input);
+    input->setValue(suggested ? *suggestion : line.width);
+    form->addRow(QStringLiteral("新线宽 (1–200 mil)"),input);
+    if (fromKey) {
+        input->setFocus();
+        input->selectAll();
+    }
     auto* message=new QLabel(&dialog);
     message->setObjectName(QStringLiteral("freeWidthNotice"));
+    message->setMinimumHeight(message->fontMetrics().lineSpacing()*2);
     message->setWordWrap(true);
     message->setTextFormat(Qt::PlainText);
     form->addRow(message);
@@ -2058,12 +2078,17 @@ void MainWindow::editTrackWidth(PrimitiveId id) {
     buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
     form->addRow(buttons);
     connect(input,&QSpinBox::valueChanged,message,&QLabel::clear);
-    connect(m_canvas,&BoardCanvas::selectionChanged,&dialog,&QDialog::reject);
-    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,&QDialog::reject);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     bool applied=false;
-    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
-        if (!current() || QApplication::activeModalWidget()!=&dialog) { dialog.reject(); return; }
+    QObject guard;
+    const auto cancel=[&] { if (!applied && dialog.isVisible()) dialog.reject(); };
+    connect(m_canvas,&BoardCanvas::selectionChanged,&guard,cancel);
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&guard,cancel);
+    connect(this,&MainWindow::editingContextRefreshed,&guard,[&] {
+        if (!current()) cancel();
+    });
+    connect(buttons,&QDialogButtonBox::rejected,&guard,cancel);
+    connect(buttons,&QDialogButtonBox::accepted,&guard,[&] {
+        if (applied || !dialog.isVisible() || !current() || QApplication::activeModalWidget()!=&dialog) { cancel(); return; }
         QString error;
         if (!m_editSession.changeTrackWidth(id,state.revision,input->value(),&error)) { message->setText(error); return; }
         applied=true;

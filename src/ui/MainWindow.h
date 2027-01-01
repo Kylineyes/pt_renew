@@ -109,7 +109,7 @@ private:
     void editingOptions();
     int m_currentSignalLayer=1, m_currentWidth=12;
     void boardTrackDialog(const QString& command,const NumericValues& values);
-    void editTrackWidth(PrimitiveId id);
+    void editTrackWidth(PrimitiveId id,const CommandValues& values);
     Pad m_defaultPad{{},80,80,1,30,0,13,QStringLiteral("P")};
     Pad m_defaultVia{{},50,50,1,20,0,13,{}};
     void landDialog(bool via,bool defaults);

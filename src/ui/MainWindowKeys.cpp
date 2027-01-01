@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
+#include <QSet>
 #include <QShortcut>
 #include <QStatusBar>
 #include <QTimer>
@@ -22,18 +23,50 @@
 #include <utility>
 
 namespace pt {
+namespace {
+// 只在同一张表已完整展开（无环、未超深度和容量）后调用。每个前缀还须有后续字段或正文。
+QString protectedKeyPrefix(const LegacyKeyTable& table,const LegacyKey& entry) {
+    static const QList<QStringList> prefixes{
+        {"<ESC>","<ESC>","E","T","<ENTER>"},
+        {"<ESC>","<ESC>","E","P","<ENTER>"},
+        {"<ESC>","<ESC>","E","V","<ENTER>"},
+        {"<ESC>","<ESC>","E","S","<ENTER>","T"},
+        {"<ESC>","<ESC>","P","S"}
+    };
+    QHash<QString,const LegacyKey*> bindings;
+    for (const auto& definition : table.entries()) bindings.insert(definition.trigger,&definition);
+    for (const auto& prefix : prefixes) {
+        const auto matched=prefix.size()+1;
+        // 同一触发键既可能是原命令字面键，也可能是引入命令片段的调用。
+        // 跨调用保留两种路径能匹配的长度，合并等价状态，不枚举所有中间字符串。
+        using Offsets=QSet<qsizetype>;
+        const auto scan=[&](auto&& self,const LegacyKey& body,Offsets offsets) -> Offsets {
+            for (const auto& token : body.tokens) {
+                if (offsets.isEmpty() || offsets.contains(matched)) break;
+                const auto key=token.toUpper();
+                const auto* child=bindings.value(key);
+                auto next=child ? self(self,*child,offsets) : Offsets{};
+                for (auto n : std::as_const(offsets))
+                    if (n==prefix.size() || prefix[n]==key) next.insert(n+1);
+                offsets=std::move(next);
+            }
+            return offsets;
+        };
+        if (scan(scan,entry,{0}).contains(matched)) return prefix.mid(2).join(' ');
+    }
+    return {};
+}
+}
+
 KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKey& entry,CommandValues* values) const {
     auto plan=table.expand(entry.trigger);
-    // 原定义和展开结果双向检查；不能把禁改字段或越界数值先展开成另一条合法命令。
-    const auto landFields=[](const QStringList& keys) {
-        return keys.size()>5 && keys[0]=="<ESC>" && keys[1]=="<ESC>" && keys[2].toUpper()=="E"
-            && (keys[3].toUpper()=="P" || keys[3].toUpper()=="V") && keys[4]=="<ENTER>";
-    };
-    if (!plan.substitutedCharacter.isEmpty() && (landFields(entry.tokens) || landFields(plan.keys))
-        && !plan.depthLimit && !plan.queueFull && !entry.shortcut().isEmpty()) {
-        plan.reason=QStringLiteral("盘孔字段或数值与单字符嵌套宏“%1”冲突，请改用其它触发键").arg(plan.substitutedCharacter);
-        plan.commands.clear();
-        return plan;
+    if (!plan.depthLimit && !plan.queueFull && !plan.substitutedCharacter.isEmpty() && !entry.shortcut().isEmpty()) {
+        const auto prefix=protectedKeyPrefix(table,entry);
+        if (!prefix.isEmpty()) {
+            plan.reason=QStringLiteral("%1 序列与单字符嵌套宏“%2”冲突，请核对依赖或改用功能键").arg(prefix,plan.substitutedCharacter);
+            plan.commands.clear();
+            return plan;
+        }
     }
     if (plan.commands.isEmpty()) return plan;
     const auto direct=entry.tokens.mid(0,4).join('|').toUpper();
@@ -57,7 +90,7 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
     static const QMap<QString,QString> actions{
         {"in","view.zoom_in"},{"out","view.zoom_out"},{"fit","view.reset"},{"redraw","view.redraw"},
         {"origin","jump.origin"},{"clearHighlight","highlight.reset"},{"drc","netlist.drc"},
-        {"restore","edit.undelete"},{"repeat","edit.repeat"},{"split","move.break"},{"item:editTrack","edit.track"},{"item:widthTrack","edit.width"},
+        {"restore","edit.undelete"},{"repeat","edit.repeat"},{"split","move.break"},{"item:editTrack","edit.track"},
         {"item:editText","edit.string"},{"item:editArc","edit.arc"},{"item:editFill","edit.fill"},
         {"item:editPad","edit.pad"},{"item:editVia","edit.via"},{"item:editPart","edit.component"}
     };
@@ -82,6 +115,7 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
             const auto field=command.section(':',1,1);
             // 只接通主画布已有的可编辑字段。数值和整条独占序列由原式表统一校验。
             static const QMap<QString,QString> editors{
+                {"widthTrack","edit.width"},
                 {"radiusArc","edit.arc"},{"widthArc","edit.arc"},
                 {"valueText","edit.string"},{"heightText","edit.string"},{"strokeText","edit.string"},
                 {"widthPad","edit.pad"},{"heightPad","edit.pad"},

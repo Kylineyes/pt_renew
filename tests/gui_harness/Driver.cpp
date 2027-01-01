@@ -193,6 +193,10 @@ class Workflow {
             CHECK(list->count() == 9);
             for (int i = 0; i < 9; ++i) CHECK(list->item(i)->text().contains(i < 8 ? "可绑定" : "仅保留"));
             snap("keys", box);
+            if (hasWidthKey()) {
+                add("<ALT-F7>", start + "E\nT\n<ENTER>\nW\n4\n5\n<ENTER>");
+                CHECK(list->count() == 10 && list->item(9)->text().contains("参数须核对"));
+            }
             child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
         });
     }
@@ -251,6 +255,37 @@ class Workflow {
         save("undo");
         invoke("edit.redo");
     }
+    // 历史 0.165 候选仍只走原场景。新检查排在重开之后，不改变原截图和板图对照。
+    bool hasWidthKey() const {
+        return QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 167);
+    }
+    void widthKey() const {
+        pick(500, 100);
+        CHECK(action("edit.width")->isEnabled());
+        dialog("freeWidthDialog", [&] { QTest::keyClick(canvas, Qt::Key_F7, Qt::AltModifier); }, [&](QDialog* box) {
+            auto* width = child<QSpinBox>(box, "freeWidthValue");
+            CHECK(QTest::qWaitFor([&] { return width->hasFocus(); }, 2000));
+            CHECK(box->focusWidget() == width && width->value() == 45);
+            CHECK(child<QLabel>(box, "freeWidthKeyHint")->text().contains("建议 45 mil"));
+            CHECK(child<QDialogButtonBox>(box)->button(QDialogButtonBox::Cancel)->isDefault());
+            QTest::keyClicks(width, "48");
+            CHECK(width->value() == 48);
+            child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
+        });
+        const auto inspectWidth = [&](int expected) {
+            pick(500, 100);
+            dialog("freeWidthDialog", [&] { invoke("edit.width"); }, [&](QDialog* box) {
+                CHECK(!box->findChild<QLabel*>("freeWidthKeyHint"));
+                CHECK(child<QSpinBox>(box, "freeWidthValue")->value() == expected);
+                box->reject();
+            });
+        };
+        inspectWidth(48);
+        invoke("edit.undo");
+        inspectWidth(12);
+        CHECK(!action("edit.undo")->isEnabled() && action("edit.redo")->isEnabled());
+        eventLine("width-key:45->48->12");
+    }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
@@ -269,6 +304,7 @@ public:
         file("project.pcb", false);
         CHECK(!action("edit.repeat")->isEnabled() && !action("edit.undo")->isEnabled());
         snap("reopened", main);
+        if (scenario == "keys" && hasWidthKey()) widthKey();
         CHECK(main->close());
         eventLine("PASS");
     }

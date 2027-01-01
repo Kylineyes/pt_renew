@@ -44,9 +44,12 @@ QString keyName(const QKeyEvent& e) {
 }
 class KeyInput final : public QPlainTextEdit {
 public:
-    KeyInput(QLabel* message,QWidget* parent) : QPlainTextEdit(parent), info(message) {}
+    KeyInput(QLabel* message,QWidget* parent) : QPlainTextEdit(parent), info(message) {
+        connect(this,&QPlainTextEdit::textChanged,this,[this] { if (!armed) incomplete=false; });
+    }
     void begin() {
         keys.clear();
+        started=false;
         armed = true;
         setReadOnly(true);
         setFocus();
@@ -56,8 +59,10 @@ public:
         if (!armed) return;
         armed = false;
         setReadOnly(false);
-        info->setText(QStringLiteral("已停止，本次录制 %1 键，确认后才更新定义。").arg(keys.size()));
+        info->setText(incomplete ? QStringLiteral("录制有遗漏，请重新录制或手工修正后再确认。")
+                                 : QStringLiteral("已停止，本次录制 %1 键，确认后才更新定义。").arg(keys.size()));
     }
+    bool complete() const { return !incomplete; }
 protected:
     bool event(QEvent* event) override {
         if (armed && event->type() == QEvent::FocusOut) finish();
@@ -66,7 +71,7 @@ protected:
         auto* key = static_cast<QKeyEvent*>(event);
         if (key->key() == Qt::Key_F4 && key->modifiers() == Qt::AltModifier) return QPlainTextEdit::event(event);
         const auto token = keyName(*key);
-        if (key->modifiers().testFlag(Qt::KeypadModifier) && token.isEmpty()) {
+        if (key->modifiers().testFlag(Qt::KeypadModifier) && key->modifiers()!=Qt::KeypadModifier && token.isEmpty()) {
             event->ignore();
             return false;
         }
@@ -74,16 +79,22 @@ protected:
         if (event->type() == QEvent::ShortcutOverride || key->isAutoRepeat()) return true;
         if (key->key() == Qt::Key_End && key->modifiers() == Qt::ControlModifier) { finish(); return true; }
         if (key->key() == Qt::Key_Control || key->key() == Qt::Key_Shift || key->key() == Qt::Key_Alt) return true;
-        if (token.isEmpty()) { info->setText(QStringLiteral("此键未收录；Ctrl+End 停止。")); return true; }
-        if (keys.size() >= 100) { info->setText(QStringLiteral("已达 100 键上限，后续键不收录；Ctrl+End 停止。")); return true; }
+        // 不允许把漏录小键盘小数点后的 2.0 当作 20，也不接受超过上限的截断前缀。
+        if (!started) { started=true; incomplete=false; }
+        if (token.isEmpty() || keys.size() >= 100) {
+            incomplete=true;
+            info->setText(token.isEmpty() ? QStringLiteral("此键未收录，须修正定义。Ctrl+End 停止。")
+                                          : QStringLiteral("超过 100 键，须修正定义。Ctrl+End 停止。"));
+            return true;
+        }
         keys.append(token);
         setPlainText(keys.join('\n'));
         moveCursor(QTextCursor::End);
-        info->setText(QStringLiteral("录制中 · %1 / 100 · Ctrl+End 结束").arg(keys.size()));
+        if (!incomplete) info->setText(QStringLiteral("录制中 · %1 / 100 · Ctrl+End 结束").arg(keys.size()));
         return true;
     }
 private:
-    bool armed = false;
+    bool armed = false, started = false, incomplete = false;
     QStringList keys;
     QLabel* info;
 };
@@ -209,6 +220,7 @@ bool editLegacyKey(QWidget* parent, LegacyKeyTable& table, qsizetype index) {
     QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
         input->finish();
+        if (!input->complete()) return;
         const auto error = table.update(index,{name->text(),trigger->text(),input->toPlainText().split('\n')});
         if (!error.isEmpty()) info->setText(error);
         else dialog.accept();

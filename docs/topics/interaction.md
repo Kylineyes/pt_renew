@@ -10,14 +10,14 @@
 
 ## 17 个菜单逐项对照
 
-0.166 主窗口的[命令目录](../../src/application/CommandCatalog.cpp)有 101 个不同的命令标识。默认开启 `PT_RENEW_TRACK_CREATION` 时均有入口，关闭后其中 19 项受限。这个数量不含独立画板、面板按钮和命令行工具，也不表示与 DOS 命令一一等价。使用条件见[操作指南](../usage.md)。
+0.167 主窗口的[命令目录](../../src/application/CommandCatalog.cpp)有 101 个不同的命令标识。默认开启 `PT_RENEW_TRACK_CREATION` 时均有入口，关闭后其中 19 项受限。这个数量不含独立画板、面板按钮和命令行工具，也不表示与 DOS 命令一一等价。使用条件见[操作指南](../usage.md)。
 
 | 菜单 | 命令数 | 当前主要操作与边界 |
 | --- | ---: | --- |
 | B 块操作 | 7 | 规范走线框选、移动、复制、合并、删除和块读写 |
 | C 当前 | 4 | 信号层、线宽、焊盘与过孔默认值 |
 | D 删除 | 7 | 自由走线、丝印、隔离盘孔与隔离元件 |
-| E 编辑 | 12 | 历史、选择、受限图元属性和元件变换；支持[丝印](../usage.md#主画布丝印-key-参数)和[盘孔 KEY 字段](../usage.md#主画布盘孔属性-key) |
+| E 编辑 | 12 | 历史、选择、受限图元属性和元件变换；支持[丝印](../usage.md#主画布丝印-key-参数)、[盘孔](../usage.md#主画布盘孔属性-key)和[线宽 KEY 字段](../usage.md#主画布走线宽度-key) |
 | F 文件 | 7 | 新建、打开、关闭、另存、独立项目、退出；只更新本窗口自建副本 |
 | G 网格 | 3 | 显示、25 mil 网格及同层端点吸附 |
 | H 高亮 | 3 | 连接、网络焊盘和清除高亮 |
@@ -155,6 +155,10 @@
 0.96 [草图重绘](../usage.md#草图重绘)按 `SETUP_REDRAW1/2` 的六类设置独立选择，当前窗口持有草图类别，普通绘制和索引绘制默认仍采用完整样式。独立自由图元及库封装绘制只改画笔和填充方式；文字用轮廓框表示。`96a` 两配置各 30/30，逐类像素测试检查其它选项不干扰目标。九张离屏图验证只简化走线、六类全开、取消及恢复后画布像素相同；草图另存、正常另存及输入 PCB 逐字节一致。未对照原机像素。
 
 ## 原式键盘宏表
+
+0.167 [主画布走线宽度 KEY](../usage.md#主画布走线宽度-key)：[原版菜单选择器](../research/legacy/legacy-menu-keypath.md#绘制调用与菜单入口)按首字母、Enter 等键分派；[宏展开与消费](../research/legacy/legacy-command-dispatch-static.md#macro-recording)分离。已记录的 [Edit → Track 属性](../verification/legacy/native-ft-created-roundtrip.md)含层和 Width，但不能据此宣称原机已验证整条带参 KEY。两个 Esc 后 `E T <ENTER> W` 的定位和数值语法来自[既有原式命令表](../../src/application/StudioMacros.cpp)。主窗把 `item:widthTrack[:数值]` 作为独占字段命令映射到 `edit.width`，不走 `item:editTrack` 的端点框或 `C T` 的 `trackWidth` 默认设置。`item:layerTrack` 不开放。
+
+[主画布绑定检查](../../src/ui/MainWindowKeys.cpp)在通用解释器确认展开未超深度和容量后，才检查单字符嵌套冲突。只要序列内发生单字替换，就同时按字面键和被调定义推进敏感前缀的匹配长度。返回上一层时合并长度集合，继续处理后续片段，覆盖任意层别名及跨定义拼接。不枚举展开组合；每种前缀最多八种进度，命中还要求有字段或正文。检查范围是 `E T/P/V <ENTER>` 的字段、`E S <ENTER> T` 和 `P S` 的正文，均以前导两次 Esc 开始。拒绝时提示命中的前缀及第一个单字调用。完整别名链、显式功能键拼接仍按原规则判定，普通视图组合不受影响。未改独立画板的展开或调度。见[失效反例和回归](engineering.md#qa-width-key)。
 
 0.166 [主画布盘孔属性 KEY](../usage.md#主画布盘孔属性-key)：[原版静态证据](../research/legacy/legacy-command-dispatch-static.md#macro-recording)区分录制、展开和上下文消费，不证明 DOS 属性框的参数范围或确认行为。字段沿用[已有解释器](../../src/application/StudioMacros.cpp)的 `widthPad`、`heightPad`、`sizeVia`、`drillVia`；通过[主画布白名单](../../src/ui/MainWindowKeys.cpp)分别复用 `edit.pad`、`edit.via`，不把独立画板的 `namePad`、`drillPad` 带进旧板。载入、录制和改键均在应用时重新展开。[录制器](../../src/ui/StudioKeyEditor.cpp)只将无其它修饰的小键盘数字和回车归一为普通字符和 `<ENTER>`，不抢占带修饰的小键盘快捷键。对象宏独占整个序列，命令通知内失焦后回焦或重入命令也使出队建议失效。[提交限制](editing.md#盘孔属性-key)与放置默认参数无关。
 

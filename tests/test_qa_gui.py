@@ -87,6 +87,16 @@ class GuiHarnessTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '版本'):
                 gui.inspect(root / 'move', 'move')
             events.write_bytes(original)
+            keys = root / 'keys/events.txt'
+            earlier = keys.read_bytes()
+            for version in ('0.167.0-dev', '0.167.0-alpha', '0.175.0-alpha'):
+                revised = earlier.replace(b'0.165.0-alpha', version.encode())
+                keys.write_bytes(revised)
+                with self.assertRaisesRegex(ValueError, '事件'):
+                    gui.inspect(root / 'keys', 'keys', version=version)
+                keys.write_bytes(revised.replace(b'PASS', b'width-key:45->48->12\nPASS'))
+                gui.inspect(root / 'keys', 'keys', version=version)
+            keys.write_bytes(earlier)
             with self.assertRaisesRegex(ValueError, '外部摘要'):
                 gui.audit('case', 'wrong')
             gui.write(root / 'keys/extra', b'')

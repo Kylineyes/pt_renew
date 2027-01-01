@@ -124,6 +124,8 @@
 
 ## 旧板隔离自由走线改宽
 
+0.167 [主画布线宽 KEY](../usage.md#主画布走线宽度-key)只为同一个 `edit.width` 窗口提供字段焦点或建议。沿用 [BoardEditSession](../../src/application/BoardEditSession.cpp) 的可编辑性、历史与 [LegacyPcbWriter](../../src/io/LegacyPcbWriter.cpp) 的原板和目标外框检查。目标必须可见，障碍物即使隐藏或位于其他信号层也参与检查。数字在写入输入框前核准，不能用控件限幅把越界参数变成 1 或 200。窗口按文件、修订、所选对象和调度上下文检查有效性，使用[单次结束保护](engineering.md#modal-reentry)防止拒绝时重入。见[专项回归](engineering.md#qa-width-key)。
+
 0.101 [E → W](../usage.md#旧板隔离自由走线改宽)按当前选中 FT 的载入身份、来源、物理顺序和工作修订建立独立历史。逐笔验证原板和候选的外框隔离；复用逐词补丁，但只能更改第五词，无法用普通 `TrackEdits` 凭证发布。撤销到原值后使用冻结输入的原词。
 
 `101a` 两配置各 30/30、七张离屏图。平行线中心距 60 mil，邻线宽 12；目标宽 90 时净距 9 拒绝，宽 88 时净距 10 接受。撤销另存与原件逐字节一致，重做另存只替换 `0012` 为 `88`，端点、空白、混合换行、显式 `01` 和 DOS 文件尾不变。未做原 AUTOTRAX 往返，见 [EX-043](../exploration-backlog.md#ex-043)。
