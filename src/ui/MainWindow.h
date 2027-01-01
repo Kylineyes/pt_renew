@@ -19,6 +19,7 @@ class QDockWidget;
 class QLabel;
 class QMenu;
 class QPlainTextEdit;
+class QPushButton;
 class QShortcut;
 class QTimer;
 
@@ -113,11 +114,19 @@ private:
     void editTrackWidth(PrimitiveId id,const CommandValues& values);
     Pad m_defaultPad{{},80,80,1,30,0,13,QStringLiteral("P")};
     Pad m_defaultVia{{},50,50,1,20,0,13,{}};
+    struct PointerMove {
+        std::optional<PrimitiveId> id;
+        std::optional<qsizetype> component;
+        QPointF origin;
+        quint64 networkGeneration;
+        int turns;
+        bool mixed;
+    };
     struct PointerSession {
         FileState state;
         int layer;
         QString caption;
-        BoardEditSession::RecordPlacement placement;
+        std::variant<BoardEditSession::Artwork,BoardEditSession::PlacedLand,PointerMove> placement;
         QPainterPath localOutline;
         bool glyphs=false;
         bool installing=false;
@@ -128,6 +137,11 @@ private:
     bool pointerCurrent() const;
     void cancelPointer();
     void pointerPoint(QPointF point,bool commit);
+    static constexpr int PointerRequested=2;
+    QPushButton* movePointerButton(QDialog& dialog);
+    void beginPointerMove(const FileState& state,quint64 keyContext,int turns=-1,bool mixed=false);
+    void movePointerPoint(const PointerMove& move,QPointF point,bool commit);
+    bool movePointerTarget(const PointerMove& move,QPoint target,bool commit,QString& reason);
     void landDialog(bool via,bool defaults,const CommandValues& values);
     void removeLand(PrimitiveId id);
     void editFreePad(PrimitiveId id,bool moveOnly,const CommandValues& values);

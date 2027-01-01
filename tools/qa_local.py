@@ -32,16 +32,22 @@ CURRENT_SHOTS = {'pad-suggestion.png', 'via-ring.png', 'pad-placement.png', 'via
 SILK_SHOTS = {kind + '-' + stage + '.png' for kind in ('fill', 'arc') for stage in ('rejected', 'suggestion')}
 POINTER_SHOTS = {kind + '-' + stage + '.png' for kind in ('pad', 'via') for stage in ('preview', 'rejected')}
 SILK_POINTER_SHOTS = {'arc-preview.png', 'fill-preview.png', 'text-preview.png', 'fill-rejected.png'}
+MOVE_POINTER_SHOTS = {'pad-rejected.png', 'text-preview.png', 'track-preview.png', 'checked-turn.png'}
+MOVE_EDGES = ('focus', 'layer', 'selection', 'dialog-reselect', 'dialog-reload', 'reload', 'failed-read',
+              'dialog-save', 'save', 'measure', 'publish-click', 'publish-undo', 'modal')
 POINTER_EDGES = ('layer', 'focus', 'measure', 'modal', 'read', 'failed-read', 'dialog-save', 'dialog-layer',
                  'publish-layer', 'publish-focus', 'publish-save', 'publish-undo', 'publish-click')
 # 原生截图按专项分目录，采集与回执复核共用清单；不改变历史场景的输出集合。
 NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOTS, 'current': CURRENT_SHOTS,
-                 'silk': SILK_SHOTS, 'pointer': POINTER_SHOTS, 'silk_pointer': SILK_POINTER_SHOTS}
+                 'silk': SILK_SHOTS, 'pointer': POINTER_SHOTS, 'silk_pointer': SILK_POINTER_SHOTS,
+                 'move_pointer': MOVE_POINTER_SHOTS}
 CHECKS = {
     'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
-    'mainwindow-reentry': ['silkPointerFlow(arc)', 'silkPointerFlow(fill)', 'silkPointerFlow(text)',
+    'mainwindow-reentry': [*(f'movePointerFlow({row})' for row in ('pad', 'via', 'text', 'arc', 'fill', 'track')),
+                           'movePointerComponent(checked)', 'movePointerComponent(mixed)',
+                           'silkPointerFlow(arc)', 'silkPointerFlow(fill)', 'silkPointerFlow(text)',
                            'landPointerFlow(pad)', 'landPointerFlow(via)',
                            'silkPlaceProperties(fill)', 'silkPlaceProperties(arc)',
                            'currentLandProperties(pad)', 'currentLandProperties(via)',
@@ -58,7 +64,8 @@ CHECKS = {
                 'protectedLoopThroughConfirmation(apply)'],
     'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
     'writing': ['reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()', 'isolatedWidthPatch()'],
-    'shell': ['silkPointerKey()', 'silkPointerLimits()', *(f'silkPointerInvalidation({row})' for row in POINTER_EDGES),
+    'shell': ['movePointerSnap()', 'movePointerMixedTrack()', *(f'movePointerInvalidation({row})' for row in MOVE_EDGES),
+              'silkPointerKey()', 'silkPointerLimits()', *(f'silkPointerInvalidation({row})' for row in POINTER_EDGES),
               'landPointerInput()', 'landPointerLimits()', *(f'landPointerInvalidation({row})' for row in POINTER_EDGES),
               'silkDefaults(arc)', 'silkDefaults(text)', 'silkPlacementBounds()',
               'silkPlacementGuards(fill)', 'silkPlacementGuards(arc)', 'silkPlacementGuards(default)',

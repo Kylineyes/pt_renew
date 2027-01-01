@@ -82,7 +82,14 @@ public:
         QString rejection;
         bool glyphs=false;
     };
-    void setPointerTool(const QString& caption);
+    struct PointerOrigin {
+        QPointF point;
+        QPainterPath outline;
+        int turns=-1; // 仅整件移动可旋转。
+    };
+    void setPointerTool(const QString& caption,std::optional<PointerOrigin> origin={});
+    void setPointerTurns(int turns);
+    const std::optional<PointerOrigin>& pointerOrigin() const { return m_pointerOrigin; }
     bool pointerMode() const { return !m_pointerCaption.isEmpty(); }
     const std::optional<PointerPreview>& pointerPreview() const { return m_pointerPreview; }
     void showPointerPreview(PointerPreview preview);
@@ -118,6 +125,8 @@ private:
     void clearPointerHover();
     void drawPointer(QPainter& painter, int top) const;
     QString m_pointerCaption;
+    std::optional<PointerOrigin> m_pointerOrigin;
+    std::optional<SnapPoint> m_pointerSnap;
     std::optional<QPointF> m_pointerScreen;
     std::optional<PointerPreview> m_pointerPreview;
     void resetSelection(bool definingBlock);

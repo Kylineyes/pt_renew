@@ -70,6 +70,15 @@ QRectF boardTextLocalBounds(const QString& value) {
     return box;
 }
 
+QPainterPath boardTextOutline(const BoardText& text,bool& glyphs) {
+    // 与板图共用基线、旋转与镜像顺序。无字形时只显示变换后的近似框。
+    QPainterPath path;
+    if (boardTextFontAvailable()) path.addText(QPointF(),boardTextFont(),text.value);
+    glyphs=!path.isEmpty();
+    if (!glyphs) path.addRect(boardTextLocalBounds(text.value));
+    return boardTextTransform(text).map(path);
+}
+
 QPainterPath padOutline(const Pad& pad) {
     QPainterPath path;
     setPadOutline(path,pad);

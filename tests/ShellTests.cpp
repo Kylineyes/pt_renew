@@ -1555,6 +1555,202 @@ private slots:
             QVERIFY(opened && !s.canUndo() && !s.dirty() && s.revision()==rev);
         }
     }
+    void movePointerInvalidation_data() {
+        QTest::addColumn<QByteArray>("edge");
+        for (const auto* edge : {"focus","layer","selection","dialog-reselect","dialog-reload","reload","failed-read",
+                                 "dialog-save","save","measure","publish-click","publish-undo","modal"})
+            QTest::newRow(edge) << QByteArray(edge);
+    }
+
+    void movePointerInvalidation() {
+        QFETCH(QByteArray,edge);
+        QTemporaryDir dir;
+        const auto path=dir.filePath("input.pcb"),saved=dir.filePath("saved.pcb");
+        const auto input=artworkFrame()+"ENDPCB\n";
+        QVERIFY(pt::test::writeNew(path,input));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto& session=window.editSession();
+        const auto original=session.document();
+        const auto rev=session.revision();
+        const pt::PrimitiveId id{pt::PrimitiveKind::Track,4};
+        QVERIFY(canvas->focusPrimitive(id));
+        auto* command=window.findChild<QAction*>("move.track");
+        QVERIFY(command->isEnabled());
+        bool nested=false;
+        connect(&window,&pt::MainWindow::commandInvoked,&window,[&](const QString& name) {
+            if (name!="move.track") return;
+            QVERIFY(!nested);
+            nested=true;
+            command->trigger();
+        });
+        QVERIFY(pt::test::withDialog(window,"moveTrackDialog",[&] { command->trigger(); },[&](QDialog* box) {
+            if (edge.startsWith("dialog-")) connect(box,&QDialog::finished,&window,[&] {
+                if (edge=="dialog-save") QVERIFY(saveMatches(window,saved,input));
+                else {
+                    if (edge=="dialog-reload") QVERIFY(window.inspectFile(path));
+                    QVERIFY(canvas->focusPrimitive(id));
+                }
+            });
+            QTest::mouseClick(box->findChild<QPushButton*>("movePointer"),Qt::LeftButton);
+        }));
+        QVERIFY(nested && pt::test::focusCanvas(canvas));
+        const auto pos=canvas->rect().center();
+        const auto click=[&] { QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,pos); };
+        if (!edge.startsWith("dialog-")) {
+            QVERIFY(canvas->pointerMode() && !command->isEnabled());
+            QTest::mouseMove(canvas,pos+QPoint(30,10));
+            QTest::mouseMove(canvas,pos);
+            QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.isEmpty());
+        }
+        if (edge=="focus") window.findChild<QPlainTextEdit*>("fileInfoText")->setFocus();
+        else if (edge=="layer") { canvas->setLayerVisible(1,false); canvas->setLayerVisible(1,true); }
+        else if (edge=="selection") { canvas->clearSelection(); QVERIFY(canvas->focusPrimitive(id)); }
+        else if (edge=="reload") { QVERIFY(window.inspectFile(path)); QVERIFY(canvas->focusPrimitive(id)); }
+        else if (edge=="failed-read") QVERIFY(!window.inspectFile(dir.filePath("missing.pcb")));
+        else if (edge=="save") QVERIFY(saveMatches(window,saved,input));
+        else if (edge=="measure") canvas->setMeasurementMode(true);
+        else if (edge=="modal") {
+            QDialog modal(&window);
+            modal.setModal(true); modal.show();
+            QVERIFY(!canvas->pointerMode());
+            modal.reject();
+        } else if (edge.startsWith("publish-")) {
+            bool fired=false;
+            connect(canvas,&pt::BoardCanvas::selectionChanged,&window,[&] {
+                fired=true;
+                if (edge=="publish-click") click();
+                else window.findChild<QAction*>("edit.undo")->trigger();
+            },Qt::SingleShotConnection);
+            click();
+            QVERIFY(fired);
+        }
+        QVERIFY(!canvas->pointerMode() && !canvas->pointerPreview() && !canvas->pointerOrigin());
+        click();
+        if (edge=="publish-click") {
+            QCOMPARE(session.revision(),rev+1);
+            QVERIFY(session.dirty() && session.canUndo());
+        } else {
+            QVERIFY(!session.canUndo() && !session.dirty());
+            QCOMPARE(session.canRedo(),edge=="publish-undo");
+            if (!edge.endsWith("reload") && edge!="publish-undo") QCOMPARE(session.document(),original);
+            QCOMPARE(session.document()->tracks.last().start,QPointF(100,100));
+        }
+        QCOMPARE(pt::test::readBytes(path),input);
+    }
+
+    void movePointerSnap() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("snap.pcb");
+        const QByteArray input="PCB FILE 4\nFT\n-113 0 30 0 20 1\nFT\n213 100 500 100 12 1\nFT\n211 100 400 100 12 6\n"
+            "FP\n-310 200 60 60 1 20 0 13\nA\nFA\n-413 -200 100 9 10 8\nENDPCB\n";
+        QVERIFY(pt::test::writeNew(path,input));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        auto* endpoints=window.findChild<QAction*>("grid.endpoint");
+        QVERIFY(endpoints->isEnabled() && !endpoints->isChecked());
+        endpoints->trigger();
+        const auto& session=window.editSession();
+        const auto start=session.document();
+        const auto begin=[&](bool arc) {
+            QVERIFY(canvas->focusPrimitive({arc ? pt::PrimitiveKind::Arc : pt::PrimitiveKind::Track,0}));
+            canvas->resetView();
+            QVERIFY(pt::test::menuDialog(canvas,Qt::Key_M,arc ? Qt::Key_A : Qt::Key_T,arc ? "silkDialog" : "moveTrackDialog",[](QDialog* box) {
+                QTest::mouseClick(box->findChild<QPushButton*>("movePointer"),Qt::LeftButton);
+            }));
+            QVERIFY(pt::test::focusCanvas(canvas) && canvas->pointerMode());
+        };
+        begin(false);
+        const auto pos=[&](QPointF p) { return canvas->boardToScreen(p).toPoint(); };
+        // 把非网格端点放到整数屏幕中心，避免像素取整跨过 -112.5 的分界。
+        canvas->centerOn({-113,0});
+        QTest::mouseMove(canvas,pos({50,0}));
+        QTest::mouseMove(canvas,canvas->rect().center());
+        QVERIFY(canvas->pointerPreview());
+        QCOMPARE(canvas->pointerPreview()->point,QPointF(-125,0)); // 排除本段。
+        const auto anchor=pos({211,100});
+        const auto zoom=canvas->zoom();
+        QWheelEvent wheel(anchor,canvas->mapToGlobal(anchor),{},{0,120},Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(canvas,&wheel);
+        QCOMPARE(canvas->zoom(),zoom*1.25);
+        QCOMPARE(canvas->pointerPreview()->point,QPointF(213,100)); // 更近的底层端点不抢选。
+        QVERIFY(canvas->pointerNotice().contains("已吸附对象 #2"));
+        QTest::mouseClick(canvas,Qt::RightButton,Qt::NoModifier,anchor);
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::ShiftModifier,anchor);
+        QVERIFY(session.document()==start && !session.canUndo());
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,anchor);
+        QCOMPARE(session.document()->tracks.first().start,QPointF(213,100));
+        QCOMPARE(session.document()->tracks.first().end,QPointF(356,100));
+        QTest::keyClick(canvas,Qt::Key_Z,Qt::ControlModifier);
+        QVERIFY(!session.dirty() && session.canRedo());
+        begin(true);
+        QTest::mouseMove(canvas,pos({-310,200}));
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->point==QPointF(-310,200));
+        QVERIFY(canvas->pointerNotice().contains("已吸附对象"));
+        QTest::keyClick(canvas,Qt::Key_Escape);
+        QVERIFY(!canvas->pointerMode() && session.canRedo());
+        canvas->setLayerVisible(13,false);
+        begin(true);
+        canvas->centerOn({-310,200});
+        const auto center=canvas->rect().center();
+        QTest::mouseMove(canvas,center+QPoint(10,10));
+        QTest::mouseMove(canvas,center);
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->point==QPointF(-300,200));
+        for (const auto x : {-1000000.25,1000000.25}) {
+            canvas->centerOn({x,0});
+            QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,center);
+            QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("1000000"));
+        }
+        QVERIFY(!session.dirty() && session.canRedo());
+        canvas->centerOn({-363,-138});
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,center);
+        QCOMPARE(session.document()->arcs.first().center,QPointF(-375,-150));
+        QVERIFY(!session.canRedo() && session.canUndo());
+        QCOMPARE(pt::test::readBytes(path),input);
+    }
+
+    void movePointerMixedTrack() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("mixed.pcb");
+        const auto input=artworkFrame()+"ENDPCB\r\n";
+        QVERIFY(pt::test::writeNew(path,input));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,Qt::Key_V,"boardLandDialog",[](QDialog* box) {
+            box->findChild<QSpinBox*>("landX")->setValue(700);
+            box->findChild<QSpinBox*>("landY")->setValue(500);
+            box->findChild<QPushButton*>("landConfirm")->click();
+        }));
+        const auto& session=window.editSession();
+        QVERIFY(session.lastPlacedLand() && session.hasRecordEdits());
+        const auto start=session.document();
+        canvas->setLayerVisible(13,false);
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,4}));
+        canvas->resetView();
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_M,Qt::Key_T,"moveTrackDialog",[](QDialog* box) {
+            QTest::mouseClick(box->findChild<QPushButton*>("movePointer"),Qt::LeftButton);
+        }));
+        QVERIFY(pt::test::focusCanvas(canvas));
+        const auto click=[&](QPointF point) { QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->boardToScreen(point).toPoint()); };
+        click({300,500});
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("过孔"));
+        click({1200,800});
+        QVERIFY(canvas->pointerPreview()->rejection.contains("板"));
+        QVERIFY(session.document()==start && canvas->pointerMode());
+        click({300,800});
+        QVERIFY(!canvas->pointerMode() && session.lastPlacedLand());
+        QCOMPARE(session.document()->tracks.last().end,QPointF(1200,800));
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QVERIFY(session.canUndo() && session.canRedo() && session.lastPlacedLand());
+        QCOMPARE(session.document()->tracks.last().start,QPointF(100,100));
+    }
+
     void landPointerInput() {
         QTemporaryDir dir;
         const auto path=dir.filePath("input.pcb");

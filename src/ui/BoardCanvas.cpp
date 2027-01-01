@@ -334,6 +334,7 @@ void BoardCanvas::setTrackEndpointSnapEnabled(bool enabled) {
     if (m_drag) clearTrackHover();
     m_trackEndpointSnap = enabled;
     updateTrackHover();
+    if (m_pointerOrigin && m_pointerScreen) pointAt(*m_pointerScreen);
 }
 
 void BoardCanvas::setTrackPlacementPreview(bool active, int width, int layer,
@@ -408,8 +409,9 @@ void BoardCanvas::clearSnapPreview() {
     if (m_snapPreview) { m_snapPreview.reset(); update(); }
 }
 
-void BoardCanvas::setPointerTool(const QString& caption) {
+void BoardCanvas::setPointerTool(const QString& caption,std::optional<PointerOrigin> origin) {
     m_pointerCaption=caption;
+    m_pointerOrigin=std::move(origin);
     clearPointerHover();
     clearTrackHover();
     m_panning=false;
@@ -419,8 +421,17 @@ void BoardCanvas::setPointerTool(const QString& caption) {
     update();
 }
 
+void BoardCanvas::setPointerTurns(int turns) {
+    if (!m_pointerOrigin || m_pointerOrigin->turns<0) return;
+    m_pointerOrigin->turns=turns;
+    m_pointerPreview.reset();
+    if (m_pointerScreen) pointAt(*m_pointerScreen);
+    update();
+}
+
 void BoardCanvas::clearPointerHover() {
     m_pointerScreen.reset();
+    m_pointerSnap.reset();
     if (m_pointerPreview) { m_pointerPreview.reset(); update(); }
 }
 
@@ -428,8 +439,23 @@ void BoardCanvas::pointAt(QPointF screen,bool commit) {
     if (!pointerMode() || !m_document || m_panning) return;
     if (!(screen.x()>=0 && screen.y()>=0 && screen.x()<width() && screen.y()<height())) { clearPointerHover(); return; }
     m_pointerScreen=screen;
-    const auto point=gridPoint(screenToBoard(screen));
-    if (!commit && m_pointerPreview && m_pointerPreview->point==point) return;
+    const auto raw=screenToBoard(screen);
+    m_pointerSnap.reset();
+    if (m_pointerOrigin && m_trackEndpointSnap && std::abs(raw.x())<=trackCoordinateLimit && std::abs(raw.y())<=trackCoordinateLimit) {
+        if (!m_snapIndex) m_snapIndex.emplace().setDocument(m_document.get());
+        const bool line=m_selection && m_selection->kind==PrimitiveKind::Track;
+        const auto visible=line ? QSet<int>{primitiveLayer(*m_document,*m_selection)} : m_visibleLayers;
+        const auto exclude=[&](PrimitiveId id) {
+            return id==m_selection || (m_focusedComponent && primitiveSource(*m_document,id).component==*m_focusedComponent);
+        };
+        m_pointerSnap=m_snapIndex->nearest(raw,snapRadiusPixels/(baseScale()*m_zoom),visible,
+            line ? std::optional(PrimitiveKind::Track) : std::nullopt,exclude);
+    }
+    const auto point=m_pointerSnap ? m_pointerSnap->position : gridPoint(raw);
+    if (!commit && m_pointerPreview && m_pointerPreview->point.x()==point.x() && m_pointerPreview->point.y()==point.y()) {
+        if (m_pointerOrigin) update();
+        return;
+    }
     emit pointerPoint(point,commit);
 }
 
@@ -447,6 +473,20 @@ QString BoardCanvas::pointerNotice() const {
         status=QStringLiteral("(%1, %2) mil · ").arg(p.point.x(),0,'f',0).arg(p.point.y(),0,'f',0)
             +(p.rejection.isEmpty() ? QStringLiteral("可放置") : QStringLiteral("不可放置：")+p.rejection);
     }
+    if (m_pointerOrigin) {
+        const auto& source=*m_pointerOrigin;
+        auto caption=m_pointerCaption;
+        if (source.turns>=0) caption+=QStringLiteral(" · 逆时针 %1°（R 旋转）").arg(source.turns*90);
+        if (m_pointerPreview) {
+            const auto& p=*m_pointerPreview;
+            const auto delta=p.point-source.point;
+            status=QStringLiteral("目标 (%1, %2) · Δ (%3, %4) mil · ")
+                .arg(p.point.x(),0,'f',0).arg(p.point.y(),0,'f',0).arg(delta.x(),0,'f',0).arg(delta.y(),0,'f',0)
+                +(p.rejection.isEmpty() ? QStringLiteral("可移动") : QStringLiteral("不可移动：")+p.rejection);
+        }
+        const auto snap=m_pointerSnap ? QStringLiteral("已吸附对象 #%1").arg(m_pointerSnap->primitive.index+1) : QStringLiteral("25 mil 网格");
+        return caption+'\n'+status+'\n'+snap+QStringLiteral(" · 左击移动一次 · Esc 取消");
+    }
     return m_pointerCaption+'\n'+status+QStringLiteral("\n25 mil 网格 · 左击逐个放置 · Esc 退出");
 }
 
@@ -455,6 +495,21 @@ void BoardCanvas::drawPointer(QPainter& painter,int top) const {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     bool above=false;
+    if (m_pointerOrigin) {
+        painter.save();
+        applyBoardTransform(painter);
+        QPen pen(QColor(255,214,133),2,Qt::DashLine);
+        pen.setCosmetic(true);
+        painter.setPen(pen);
+        painter.setBrush(QColor(16,26,35,160));
+        painter.drawPath(m_pointerOrigin->outline);
+        painter.restore();
+        const auto origin=boardToScreen(m_pointerOrigin->point);
+        painter.setPen(QPen(QColor(255,214,133),1,Qt::DotLine));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(origin,5,5);
+        if (m_pointerPreview) painter.drawLine(origin,boardToScreen(m_pointerPreview->point));
+    }
     if (m_pointerPreview) {
         const auto& p=*m_pointerPreview;
         const auto center=boardToScreen(p.point);
@@ -469,6 +524,11 @@ void BoardCanvas::drawPointer(QPainter& painter,int top) const {
             painter.drawPath(p.outline);
         }
         painter.restore();
+        if (m_pointerSnap) {
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(QColor(255,218,90),2));
+            painter.drawRect(QRectF(center-QPointF(6,6),QSizeF(12,12)));
+        }
         painter.setPen(QPen(ink,1));
         painter.drawLine(center-QPointF(8,0),center+QPointF(8,0));
         painter.drawLine(center-QPointF(0,8),center+QPointF(0,8));
@@ -671,13 +731,13 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
                 painter.drawLine(track.start, track.end);
             }
         }
-        if (m_selection && m_visibleLayers.contains(primitiveLayer(*m_document,*m_selection))) {
+        if (!m_pointerOrigin && m_selection && m_visibleLayers.contains(primitiveLayer(*m_document,*m_selection))) {
             painter.setBrush(Qt::NoBrush);
             QPen pen(QColor(250,250,250)); pen.setWidthF(2); pen.setCosmetic(true); pen.setStyle(Qt::DashLine);
             painter.setPen(pen);
             painter.drawPath(primitiveOutline(*m_document,*m_selection));
         }
-        if (m_focusedComponent) {
+        if (!m_pointerOrigin && m_focusedComponent) {
             QPen pen(QColor(250,250,250)); pen.setCosmetic(true); pen.setWidthF(2); pen.setStyle(Qt::DashLine);
             painter.setPen(pen); painter.setBrush(Qt::NoBrush); painter.drawRect(m_componentBox);
         }

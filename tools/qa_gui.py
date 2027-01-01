@@ -60,6 +60,9 @@ def boards(scenario, version='0.165.0-alpha'):
                   b'FF\r\n900 400 1020 440 7\r\n')
         data['silk-pointer-undo'] = prefix + tail
         data['silk-pointer'] = prefix + b'FS\r\n1500 800 64 19 6 8\r\na+ <F1>|:\r\n' + tail
+    if number >= (0, 172, 0):
+        data['moved-fill'] = data['silk-pointer'].replace(b'900 400 1020 440', b'950 425 1070 465')
+        data['moved-line'] = data['moved-fill'].replace(b'100 100 1000 100 012', b'500 100 1400 100 012')
     return data
 
 
@@ -178,6 +181,8 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
             steps.append('land-pointer:800,600+1300,800')
         if number >= (0, 171, 0):
             steps.append('silk-pointer:reject,450,400+900,400+1500,800/19')
+        if number >= (0, 172, 0):
+            steps.append('pointer-move:reject,fill=950,425+line=500,100,undo,redo,reopen')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:

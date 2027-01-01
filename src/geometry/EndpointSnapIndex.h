@@ -2,7 +2,7 @@
 
 #include "domain/BoardDocument.h"
 #include <QSet>
-#include <optional>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -19,7 +19,8 @@ public:
     void setDocument(const BoardDocument* document);
     std::optional<SnapPoint> nearest(const QPointF& position, qreal tolerance,
                                      const QSet<int>& visibleLayers,
-                                     std::optional<PrimitiveKind> kind = {}) const;
+                                     std::optional<PrimitiveKind> kind = {},
+                                     const std::function<bool(PrimitiveId)>& exclude = {}) const;
 
 private:
     struct Candidate {

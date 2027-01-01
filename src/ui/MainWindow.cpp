@@ -290,7 +290,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             previewTrackPlacementEnd(point);
     });
     connect(m_canvas,&BoardCanvas::measurementChanged,this,&MainWindow::updateMeasurementInfo);
-    connect(m_canvas, &BoardCanvas::selectionChanged, this, &MainWindow::stopBoardKeys);
+    connect(m_canvas, &BoardCanvas::selectionChanged, this, [this] {
+        stopBoardKeys();
+        if (m_pointer && std::holds_alternative<PointerMove>(m_pointer->placement)) cancelPointer();
+    });
     connect(m_canvas, &BoardCanvas::selectionChanged, this, &MainWindow::updateSelectionInfo);
     connect(m_canvas, &BoardCanvas::selectionChanged, this, &MainWindow::updateViewStatus);
     connect(m_canvas, &BoardCanvas::legacyMenuRequested, this, &MainWindow::showLegacyMenu);
@@ -318,6 +321,17 @@ MainWindow::~MainWindow() {
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (m_pointer) {
         const auto type=event->type();
+        if (watched==m_canvas && type==QEvent::KeyPress) {
+            auto* key=static_cast<QKeyEvent*>(event);
+            auto* move=std::get_if<PointerMove>(&m_pointer->placement);
+            if (move && move->component && key->key()==Qt::Key_R && key->modifiers()==Qt::NoModifier) {
+                if (!key->isAutoRepeat() && !m_pointerBusy && !m_pointerCommand && pointerCurrent() && m_canvas->hasFocus()) {
+                    move->turns=(move->turns+1)%4;
+                    m_canvas->setPointerTurns(move->turns);
+                }
+                return true;
+            }
+        }
         if (watched==m_canvas && (m_pointerBusy || m_pointerCommand)
             && (type==QEvent::MouseButtonPress || type==QEvent::MouseButtonDblClick)) return true;
         if ((watched==m_canvas && (type==QEvent::FocusOut || type==QEvent::Hide || type==QEvent::WindowDeactivate))
@@ -711,13 +725,15 @@ bool MainWindow::isCurrent(const FileState& state) const {
 void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     const bool silkDefaultCommand=id=="current.arc_width" || id=="current.text_height";
     const bool silkPlacement=id=="place.arc" || id=="place.fill" || id=="place.string";
-    const bool pointerPlacement=silkPlacement || id=="place.pad" || id=="place.via";
+    const bool pointerMove=id=="move.pad" || id=="move.via" || id=="move.string" || id=="move.arc" || id=="move.fill"
+        || id=="move.track" || id=="move.component" || id=="edit.component";
+    const bool pointerEntry=pointerMove || silkPlacement || id=="place.pad" || id=="place.via";
     if (!m_notifyingBoardKey.isEmpty()) {
         stopBoardKeys();
-        if (id==m_notifyingBoardKey || silkDefaultCommand || silkPlacement) return;
+        if (id==m_notifyingBoardKey || silkDefaultCommand || silkPlacement || pointerMove) return;
     }
-    if (pointerPlacement && (m_pointerCommand || m_pointerBusy || m_pointer)) return;
-    QScopedValueRollback<bool> pointerCommand(m_pointerCommand,m_pointerCommand || pointerPlacement);
+    if (pointerEntry && (m_pointerCommand || m_pointerBusy || m_pointer)) return;
+    QScopedValueRollback<bool> pointerCommand(m_pointerCommand,m_pointerCommand || pointerEntry);
     if (m_pointer && !id.startsWith("view.") && !id.startsWith("grid.")) {
         const auto opening=fileState();
         cancelPointer();
@@ -759,7 +775,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
             StudioDialog::manageCatalog(this,id==QStringLiteral("library.add"));
         return;
     }
-    if ((id.startsWith("current.") || pointerPlacement) && keyContext!=m_keyContextGeneration) return;
+    if ((id.startsWith("current.") || pointerEntry) && keyContext!=m_keyContextGeneration) return;
     if (id=="jump.net" && networkGeneration!=m_networkGeneration) return;
     const bool namedKey=!values.text.isEmpty() && (id=="jump.component" || id=="jump.net");
     if (id=="jump.location" || id=="jump.string" || id=="jump.pad" || namedKey) {
@@ -1590,8 +1606,14 @@ bool MainWindow::deleteSelectedTrack() {
 }
 
 bool MainWindow::pointerCurrent() const {
-    return m_pointer && isCurrent(m_pointer->state) && !m_loading && !m_confirmingDiscard
-        && m_editSession.canEditRecords(m_pointer->state.revision) && m_canvas->document()==m_pointer->state.document.get()
+    if (!m_pointer || !isCurrent(m_pointer->state) || m_loading || m_confirmingDiscard) return false;
+    if (const auto* move=std::get_if<PointerMove>(&m_pointer->placement)) {
+        const auto net=m_netlistBrowser->activeFor(m_pointer->state.document.get());
+        if (move->networkGeneration!=m_networkGeneration || move->component!=m_canvas->focusedComponent()
+            || move->id!=m_canvas->selection() || !m_editSession.componentNetworkMatches(net.get())
+            || (move->component && (!net || !componentPadsVisible()))) return false;
+    } else if (!m_editSession.canEditRecords(m_pointer->state.revision)) return false;
+    return m_canvas->document()==m_pointer->state.document.get()
         && !m_libraryBrowser->isActiveWindow() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()
         && m_canvas->layerVisible(m_pointer->layer) && !m_canvas->measurementMode() && !m_canvas->definingBlock()
         && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->trackPlacementMode();
@@ -1603,7 +1625,10 @@ void MainWindow::beginPointer(PointerSession session,quint64 keyContext) {
     m_pointer=std::move(session);
     if (!pointerCurrent()) { m_pointer.reset(); return; }
     stopBoardKeys();
-    m_canvas->setPointerTool(m_pointer->caption);
+    if (const auto* move=std::get_if<PointerMove>(&m_pointer->placement)) {
+        const BoardCanvas::PointerOrigin origin{move->origin,m_pointer->localOutline.translated(move->origin),move->turns};
+        m_canvas->setPointerTool(m_pointer->caption,origin);
+    } else m_canvas->setPointerTool(m_pointer->caption);
     updateEditingActions();
 }
 
@@ -1618,6 +1643,10 @@ void MainWindow::pointerPoint(QPointF point,bool commit) {
     if (m_pointerBusy || !m_pointer || !m_canvas->pointerMode() || (commit && m_pointerCommand)) return;
     if (!pointerCurrent() || !m_canvas->hasFocus()) { cancelPointer(); return; }
     QScopedValueRollback<bool> busy(m_pointerBusy,true);
+    if (const auto* move=std::get_if<PointerMove>(&m_pointer->placement)) {
+        movePointerPoint(*move,point,commit);
+        return;
+    }
     const auto revision=m_pointer->state.revision;
     QString reason,notice;
     bool added=false;
@@ -2385,6 +2414,7 @@ void MainWindow::splitTrackDialog() {
 void MainWindow::trackActionDialog(TrackAction action) {
     const bool block = action != TrackAction::MoveSingle;
     const bool copying = action == TrackAction::CopyBlock;
+    const auto keyContext=m_keyContextGeneration;
     const auto before = fileState();
     const auto selection = m_canvas->selection();
     const auto indices = m_canvas->selectedTracks();
@@ -2441,7 +2471,7 @@ void MainWindow::trackActionDialog(TrackAction action) {
         return;
     }
     if (copying && !TrackCreationPolicy::capacityRejection(*before.document, indices.size()).isEmpty()) return;
-    QDialog dialog(this);
+    BoardCommandDialog dialog(this);
     dialog.setObjectName(copying ? QStringLiteral("copyTrackDialog") : QStringLiteral("moveTrackDialog"));
     dialog.setWindowTitle(copying ? QStringLiteral("复制框选走线")
                                 : block ? QStringLiteral("移动框选走线") : QStringLiteral("移动所选自由走线"));
@@ -2457,6 +2487,7 @@ void MainWindow::trackActionDialog(TrackAction action) {
     auto* dy = new QLineEdit(QStringLiteral("0"), &dialog); dy->setObjectName(QStringLiteral("moveDeltaY"));
     layout->addRow(QStringLiteral("ΔX（整数 mil，向右为正）："), dx);
     layout->addRow(QStringLiteral("ΔY（整数 mil，向上为正）："), dy);
+    if (!block) layout->addRow(QStringLiteral("按起点定位，不使用 Δ"),movePointerButton(dialog));
     const auto hint = QStringLiteral("位移范围 ±2000000；端点范围 ±1000000 mil。原件不改，编辑后可另存为。");
     auto* error = new QLabel(hint, &dialog);
     error->setWordWrap(true); error->setObjectName(QStringLiteral("moveError")); layout->addRow(error);
@@ -2489,7 +2520,8 @@ void MainWindow::trackActionDialog(TrackAction action) {
         } else if (moveSelectedTrack(delta, &message)) dialog.accept();
         else error->setText(message);
     });
-    dialog.exec();
+    if (dialog.exec()==PointerRequested && !block && targetIsCurrent() && isCurrent(before))
+        beginPointerMove(before,keyContext);
     if (before.original == m_editSession.original() && !m_loading) m_canvas->setFocus(Qt::ShortcutFocusReason);
 }
 

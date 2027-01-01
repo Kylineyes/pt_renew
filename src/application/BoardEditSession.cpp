@@ -94,14 +94,14 @@ bool BoardEditSession::viaEditable(PrimitiveId id,quint64 revision) const {
     return v.source.component<0 && v.source.line>0 && v.diameter<=1000 && v.drill>0 && v.diameter-v.drill>=10;
 }
 
-bool BoardEditSession::changeFreeVia(PrimitiveId id,quint64 revision,QPoint center,int diameter,int drill,QString* error) {
+bool BoardEditSession::changeFreeVia(PrimitiveId id,quint64 revision,QPoint center,int diameter,int drill,QString* error,Intent intent) {
     const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
     if (!viaEditable(id,revision)) return fail(QStringLiteral("仅支持记录或属性历史中的自由过孔。"));
     if (!coordinate(center.x()) || !coordinate(center.y()) || diameter<11 || diameter>1000 || drill<1 || drill>diameter-10)
         return fail(QStringLiteral("过孔中心须在坐标范围内，外径不超过 1000 mil、孔径为正，单侧孔环至少 5 mil。"));
     const auto& old=m_current->vias.at(id.index);
     if (old.center==center && old.diameter==diameter && old.drill==drill) return fail(QStringLiteral("过孔没有变化。"));
-    return recordProperty(ViaEdit{id.index,old,{center,diameter,drill,old.source}},error);
+    return recordProperty(ViaEdit{id.index,old,{center,diameter,drill,old.source}},error,intent);
 }
 
 bool BoardEditSession::widthEditable(PrimitiveId id,quint64 revision) const {
@@ -129,7 +129,7 @@ bool BoardEditSession::padEditable(PrimitiveId id,quint64 revision) const {
         && ((pad.layer==13 && pad.drill>0 && qMin(pad.width,pad.height)-pad.drill>=10)
             || ((pad.layer==1 || pad.layer==6) && !pad.drill));
 }
-bool BoardEditSession::changeFreePad(PrimitiveId id,quint64 revision,QPoint center,int width,int height,QString* error) {
+bool BoardEditSession::changeFreePad(PrimitiveId id,quint64 revision,QPoint center,int width,int height,QString* error,Intent intent) {
     const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
     if (!padEditable(id,revision)) return fail(QStringLiteral("仅支持记录或属性历史中的常规自由焊盘。"));
     const auto& old=m_current->pads[id.index];
@@ -138,7 +138,7 @@ bool BoardEditSession::changeFreePad(PrimitiveId id,quint64 revision,QPoint cent
     if (old.drill && qMin(width,height)-old.drill<10) return fail(QStringLiteral("通孔每侧孔环至少 5 mil。"));
     if (old.center==center && old.width==width && old.height==height) return fail(QStringLiteral("焊盘没有变化。"));
     auto pad=old; pad.center=center; pad.width=width; pad.height=height;
-    return recordProperty(PadEdit{id.index,old,pad},error);
+    return recordProperty(PadEdit{id.index,old,pad},error,intent);
 }
 
 bool BoardEditSession::silkEditable(PrimitiveId id,quint64 revision) const {
@@ -180,7 +180,7 @@ bool sameSilk(const BoardText& a,const BoardText& b) {
         && a.source.line==b.source.line && a.source.component==b.source.component && a.source.byteOffset==b.source.byteOffset;
 }
 }
-bool BoardEditSession::changeSilkFill(PrimitiveId id,quint64 revision,QRectF rectangle,QString* error) {
+bool BoardEditSession::changeSilkFill(PrimitiveId id,quint64 revision,QRectF rectangle,QString* error,Intent intent) {
     const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
     if (id.kind!=PrimitiveKind::Fill || !silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印填充。"));
     if (!rectangle.isValid() || !coordinate(rectangle.left()) || !coordinate(rectangle.top())
@@ -190,10 +190,10 @@ bool BoardEditSession::changeSilkFill(PrimitiveId id,quint64 revision,QRectF rec
     auto after=old;
     after.rectangle=rectangle;
     if (sameSilk(old,after)) return fail(QStringLiteral("填充没有变化。"));
-    return recordProperty(FillEdit{id.index,old,after},error);
+    return recordProperty(FillEdit{id.index,old,after},error,intent);
 }
 
-bool BoardEditSession::changeSilkArc(PrimitiveId id,quint64 revision,const Arc& arc,QString* error) {
+bool BoardEditSession::changeSilkArc(PrimitiveId id,quint64 revision,const Arc& arc,QString* error,Intent intent) {
     const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
     if (id.kind!=PrimitiveKind::Arc || !silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印圆弧。"));
     const auto& old=m_current->arcs[id.index];
@@ -203,9 +203,9 @@ bool BoardEditSession::changeSilkArc(PrimitiveId id,quint64 revision,const Arc& 
     if (sameSilk(old,arc)) return fail(QStringLiteral("圆弧没有变化。"));
     if (arc.layer!=old.layer || arc.source.line!=old.source.line || arc.source.component!=old.source.component
         || arc.source.byteOffset!=old.source.byteOffset) return fail(QStringLiteral("圆弧来源或图层已变化。"));
-    return recordProperty(ArcEdit{id.index,old,arc},error);
+    return recordProperty(ArcEdit{id.index,old,arc},error,intent);
 }
-bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const BoardText& t,QString* error) {
+bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const BoardText& t,QString* error,Intent intent) {
     const auto fail=[&](const QString& message) { if (error) *error=message; return false; };
     if (id.kind!=PrimitiveKind::Text || !silkEditable(id,revision)) return fail(QStringLiteral("请选择可编辑的自由丝印文字。"));
     const auto& old=m_current->texts[id.index];
@@ -216,7 +216,7 @@ bool BoardEditSession::changeSilkText(PrimitiveId id,quint64 revision,const Boar
     if (t.value.trimmed().isEmpty() || t.value.size()>32) return fail(QStringLiteral("文字需要 1–32 个字符，不能全为空格。"));
     for (auto ch : t.value) if (ch.unicode()<32 || ch.unicode()>126) return fail(QStringLiteral("只支持可打印 ASCII 文字。"));
     if (sameSilk(old,t)) return fail(QStringLiteral("文字没有变化。"));
-    return recordProperty(SilkEdit{id.index,old,t},error);
+    return recordProperty(SilkEdit{id.index,old,t},error,intent);
 }
 
 bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
@@ -277,7 +277,7 @@ bool BoardEditSession::ComponentMove::replay(BoardDocument& next, bool forward) 
     return transformComponentGeometry(next, index, (forward ? delta : -delta).toPoint(), turns(forward));
 }
 
-bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error) {
+bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error,Intent intent) {
     if (error) error->clear();
     const bool mixed=mixedTrackEditable(id,revision);
     if (!mixed && !editable(id,revision)) return false;
@@ -287,7 +287,8 @@ bool BoardEditSession::moveTrack(PrimitiveId id, quint64 revision, QPointF delta
     const auto& before = m_current->tracks[id.index];
     const auto after = translated(before, delta);
     if (!validEndpoints(after)) return fail();
-    if (mixed) return changeMixedTrack(id,delta.toPoint(),error);
+    if (mixed) return changeMixedTrack(id,delta.toPoint(),error,intent);
+    if (intent==Intent::Preview) return !hasComponentEdits() && before.identity.valid();
     return record(Operation{id.index,before,after,0,m_framedInput && before.layer>=1 && before.layer<=6},error);
 }
 

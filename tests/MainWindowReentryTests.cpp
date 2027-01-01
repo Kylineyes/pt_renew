@@ -169,6 +169,198 @@ private slots:
 #endif
     }
 
+    void movePointerFlow_data() {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<QByteArray>("before");
+        QTest::addColumn<QByteArray>("after");
+        QTest::newRow("pad") << int(Qt::Key_P) << QByteArray("FP\n-300  0 120 80 2 30 1 13\nP\n") << QByteArray("FP\n200  200 120 80 2 30 1 13\nP\n");
+        QTest::newRow("via") << int(Qt::Key_I) << QByteArray("FV\n-300 0 90 40\n") << QByteArray("FV\n200 200 90 40\n");
+        QTest::newRow("text") << int(Qt::Key_S) << QByteArray("FS\n-300 0 100 17 6 8\nR42\n") << QByteArray("FS\n200 200 100 17 6 8\nR42\n");
+        QTest::newRow("arc") << int(Qt::Key_A) << QByteArray("FA\n-300 0 140 5 16 7\n") << QByteArray("FA\n200 200 140 5 16 7\n");
+        QTest::newRow("fill") << int(Qt::Key_F) << QByteArray("FF\n-100 125 -300 0 8\n") << QByteArray("FF\n400 325 200 200 8\n");
+        QTest::newRow("track") << int(Qt::Key_T) << QByteArray("FT\n-300 0 -100 100 024 1 42\n") << QByteArray("FT\n200 200 400 300 024 1 42\n");
+    }
+
+    void movePointerFlow() {
+        QFETCH(int,key);
+        QFETCH(QByteArray,before);
+        QFETCH(QByteArray,after);
+        constexpr auto shots="PT_QA_MOVE_POINTER_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots,QStringLiteral("移动原点焊盘过孔基准整段网格不可走线间距"));
+        QTemporaryDir dir;
+        const auto input=dir.filePath("input.pcb"),saved=dir.filePath("moved.pcb");
+        const QByteArray head="PCB FILE 4\r\nFT\n-800 -600 800 -600 8 11\nFT\n800 -600 800 600 8 11\n"
+            "FT\n800 600 -800 600 8 11\nFT\n-800 600 -800 -600 8 11\nFT\r\n-600 -200 +0600 -200 012 6\r\n";
+        const QByteArray tail="ENDPCB\r\n\x1a";
+        QVERIFY(create(input,head+before+tail));
+        pt::MainWindow window;
+        window.resize(1350,820);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window) && window.inspectFile(input));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto& session=window.editSession();
+        const auto original=session.document();
+        const auto rev=session.revision();
+        using Kind=pt::PrimitiveKind;
+        const auto kind=key==Qt::Key_P ? Kind::Pad : key==Qt::Key_I ? Kind::Via : key==Qt::Key_T ? Kind::Track
+            : key==Qt::Key_A ? Kind::Arc : key==Qt::Key_F ? Kind::Fill : Kind::Text;
+        const pt::PrimitiveId id{kind,kind==Kind::Track ? 5 : 0};
+        const auto pos=[&](int x,int y) { return canvas->boardToScreen({qreal(x),qreal(y)}).toPoint(); };
+        const auto click=[&](int x,int y) { QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,pos(x,y)); };
+        if (kind==Kind::Text) {
+            QVERIFY(canvas->focusPrimitive(id));
+            canvas->resetView();
+        } else if (kind==Kind::Arc) click(-160,0);
+        else if (kind==Kind::Fill || kind==Kind::Track) click(-200,50);
+        else click(-300,0);
+        QVERIFY(canvas->selection()==id);
+        const auto name=kind==Kind::Pad ? "freePadDialog" : kind==Kind::Via ? "freeViaDialog"
+            : kind==Kind::Track ? "moveTrackDialog" : "silkDialog";
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_M,Qt::Key(key),name,[&](QDialog* dialog) {
+            auto* button=dialog->findChild<QPushButton*>("movePointer");
+            QVERIFY(button && button->isVisible() && !button->isDefault() && !button->autoDefault());
+            if (kind==Kind::Track) dialog->findChild<QLineEdit*>("moveDeltaX")->setText("-500");
+            else dialog->findChild<QSpinBox*>(kind==Kind::Via || kind==Kind::Pad ? "freePadX" : "silkX")->setValue(999999);
+            QTest::mouseClick(button,Qt::LeftButton);
+        }));
+        QCOMPARE(invoked.size(),1);
+        QVERIFY(invoked.first().first().toString().startsWith("move."));
+        QVERIFY(pt::test::focusCanvas(canvas) && canvas->pointerMode() && canvas->pointerOrigin());
+        QCOMPARE(canvas->pointerOrigin()->point,QPointF(-300,0));
+        QTest::mouseMove(canvas,pos(50,50));
+        QTest::mouseMove(canvas,pos(206,196));
+        QVERIFY(canvas->pointerPreview());
+        const auto preview=*canvas->pointerPreview();
+        QVERIFY2(preview.rejection.isEmpty(),qPrintable(preview.rejection));
+        QCOMPARE(preview.point,QPointF(200,200));
+        QVERIFY(canvas->pointerNotice().contains("Δ (500, 200) mil · 可移动"));
+        QVERIFY(!preview.outline.isEmpty());
+        QCOMPARE(preview.outline.boundingRect(),canvas->pointerOrigin()->outline.boundingRect().translated(500,200));
+        if (kind==Kind::Pad || kind==Kind::Via) QVERIFY(!preview.outline.contains(preview.point));
+        if (kind==Kind::Fill) QCOMPARE(preview.outline.boundingRect(),QRectF(200,200,200,125));
+        if (kind==Kind::Arc) QVERIFY(preview.outline.contains({299,299}) && !preview.outline.contains({101,299}));
+        if (kind==Kind::Text || kind==Kind::Track) capture(*canvas,"preview",shots);
+        QCOMPARE(session.document(),original);
+        click(-300,0);
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("没有变化"));
+        if (kind==Kind::Pad || kind==Kind::Via) {
+            click(200,-200);
+            QVERIFY(canvas->pointerPreview()->rejection.contains("走线"));
+            if (kind==Kind::Pad) capture(*canvas,"rejected",shots);
+            click(775,0);
+            QVERIFY(canvas->pointerPreview()->rejection.contains("板边"));
+        }
+        QCOMPARE(session.revision(),rev);
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        click(206,196);
+        QVERIFY(!canvas->pointerMode() && !canvas->pointerOrigin() && !canvas->pointerPreview());
+        QCOMPARE(session.revision(),rev+1);
+        QVERIFY(session.canUndo() && session.dirty() && !session.lastPlacedLand() && !session.lastPlacedArtwork());
+        QVERIFY(!window.saveAsFile(input) && window.saveAsFile(saved));
+        QCOMPARE(bytesOf(saved),head+after+tail);
+        action(window,"edit.undo")->trigger();
+        QVERIFY(!session.canUndo() && session.canRedo() && session.dirty());
+        QVERIFY(window.saveAsFile(dir.filePath("undo.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("undo.pcb")),head+before+tail);
+        action(window,"edit.redo")->trigger();
+        QVERIFY(window.saveAsFile(dir.filePath("redo.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("redo.pcb")),head+after+tail);
+        QVERIFY(window.inspectFile(saved) && !session.canUndo());
+        QCOMPARE(session.original()->sourceBytes,head+after+tail);
+        QCOMPARE(bytesOf(input),head+before+tail);
+    }
+
+    void movePointerComponent_data() {
+        QTest::addColumn<bool>("mixed");
+        QTest::newRow("checked") << false;
+        QTest::newRow("mixed") << true;
+    }
+
+    void movePointerComponent() {
+        QFETCH(bool,mixed);
+        constexpr auto shots="PT_QA_MOVE_POINTER_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots,QStringLiteral("整件元件原点逆时针旋转"));
+        QTemporaryDir dir;
+        const auto input=dir.filePath("part.pcb"),net=dir.filePath("part.net"),saved=dir.filePath("turned.pcb");
+        const QByteArray bytes=mixed ? "PCB FILE 4\nFT\n-1000 -1000 2000 -1000 8 11\nFT\n2000 -1000 2000 1000 8 11\n"
+            "FT\n2000 1000 -1000 1000 8 11\nFT\n-1000 1000 -1000 -1000 8 11\n"
+            "COMP\nU1\nSMD\nC\n-500 -500 11 0 1 7\n-500 -500 11 0 1 7\n-500 -500 2 2 2\nCP\n-500 -500 80 80 2 0 0 1\n1\nENDCOMP\n"
+            "COMP\nU2\nSMD\nC\n1200 500 11 0 1 7\n1200 500 11 0 1 7\n1200 500 2 2 2\nCP\n1200 500 80 80 2 0 0 6\n1\nENDCOMP\nENDPCB\n\x1a"
+            : "PCB FILE 4\nCOMP\nU1\nDIP\nV\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCP\n0 0 40 40 2 0 1 1\n1\nENDCOMP\n"
+            "COMP\nU2\nDIP\nV\n200 0 10 0 1 7\n200 0 10 0 1 7\n200 0 2 2 2\nCP\n230 10 40 20 2 0 1 1\n1\nENDCOMP\nENDPCB\n";
+        const QByteArray nets="(\nSIG\nU1-1\nU2-1\n)\n";
+        QVERIFY(create(input,bytes) && create(net,nets));
+        pt::MainWindow window;
+        window.resize(1350,820);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window) && window.inspectFile(input));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto& session=window.editSession();
+        const auto start=session.document();
+        const auto rev=session.revision();
+        QVERIFY(canvas->focusComponent(1));
+        QVERIFY(!action(window,"move.component")->isEnabled());
+        auto* browser=window.findChild<pt::NetlistBrowser*>();
+        QVERIFY(browser->loadFile(net));
+        const auto begin=[&] {
+            QVERIFY(canvas->focusComponent(1));
+            canvas->resetView();
+            if (!mixed) { canvas->zoomOut(); canvas->zoomOut(); canvas->centerOn({125,50}); }
+            QVERIFY(action(window,"move.component")->isEnabled());
+            QVERIFY(pt::test::menuDialog(canvas,Qt::Key_M,Qt::Key_C,"componentEditDialog",[](QDialog* box) {
+                box->findChild<QComboBox*>("componentEditTurns")->setCurrentIndex(3);
+                QTest::mouseClick(box->findChild<QPushButton*>("movePointer"),Qt::LeftButton);
+            }));
+            QVERIFY(pt::test::focusCanvas(canvas) && canvas->pointerMode() && canvas->pointerOrigin());
+            QCOMPARE(canvas->pointerOrigin()->turns,3);
+        };
+        begin();
+        QVERIFY(browser->loadFile(net));
+        QVERIFY(!canvas->pointerMode() && session.document()==start);
+        begin();
+        const auto target=mixed ? QPointF(900,500) : QPointF(175,100);
+        const auto pos=canvas->boardToScreen(target).toPoint();
+        QTest::mouseMove(canvas,pos+QPoint(20,30));
+        QTest::mouseMove(canvas,pos);
+        QTest::keyClick(canvas,Qt::Key_R);
+        QTest::keyClick(canvas,Qt::Key_R);
+        QVERIFY(canvas->pointerPreview() && canvas->pointerNotice().contains("逆时针 90°"));
+        const auto preview=*canvas->pointerPreview();
+        QVERIFY2(preview.rejection.isEmpty(),qPrintable(preview.rejection));
+        QCOMPARE(preview.point,target);
+        if (!mixed) {
+            QCOMPARE(preview.outline.boundingRect(),QRectF(155,110,20,40));
+            capture(*canvas,"turn",shots);
+        }
+        const auto invalid=mixed ? QPointF(2000,0) : QPointF(0,-25);
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->boardToScreen(invalid).toPoint());
+        QVERIFY(canvas->pointerPreview() && !canvas->pointerPreview()->rejection.isEmpty());
+        QVERIFY(session.document()==start && !session.canUndo() && !session.dirty());
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,pos);
+        QVERIFY(!canvas->pointerMode() && session.dirty() && session.canUndo());
+        QCOMPARE(session.revision(),rev+1);
+        QCOMPARE(session.hasRecordEdits(),mixed);
+        QCOMPARE(session.hasComponentEdits(),!mixed);
+        QCOMPARE(session.document()->components.last().origin,target);
+        const auto center=mixed ? target : QPointF(165,130);
+        QCOMPARE(session.document()->pads.last().center,center);
+        QVERIFY(window.saveAsFile(saved));
+        action(window,"edit.undo")->trigger();
+        QVERIFY(!session.canUndo() && session.canRedo());
+        QCOMPARE(session.document()->components.last().origin,start->components.last().origin);
+        action(window,"edit.redo")->trigger();
+        QVERIFY(!session.dirty() && window.inspectFile(saved));
+        QCOMPARE(session.document()->components.last().origin,target);
+        QCOMPARE(session.document()->pads.last().center,center);
+        QCOMPARE(session.document()->pads.last().width,mixed ? 80 : 20);
+        QCOMPARE(session.document()->components.last().commentLabel.direction,1);
+        QCOMPARE(bytesOf(input),bytes);
+        QCOMPARE(bytesOf(net),nets);
+    }
+
     void landPointerFlow_data() {
         QTest::addColumn<bool>("via");
         QTest::newRow("pad") << false;

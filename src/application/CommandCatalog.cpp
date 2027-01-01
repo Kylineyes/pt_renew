@@ -66,7 +66,7 @@ const QList<MenuSpec>& commandCatalog() {
         {QStringLiteral("G"), QStringLiteral("网格(&G)"), {
             command("view.grid", "显示网格(&V)", {"Ctrl+G"}, true, true),
             command("grid.snap", "放置或拖动走线端点时吸附 25 mil 网格(&S)", {}, trackPlacementUserEntryAvailable(), true),
-            command("grid.endpoint", "优先吸附同层走线端点(&E)", {}, trackPlacementUserEntryAvailable(), true)}},
+            command("grid.endpoint", "吸附同层走线端点／移动时吸附对象(&E)", {}, trackPlacementUserEntryAvailable(), true)}},
         {QStringLiteral("H"), QStringLiteral("高亮(&H)"), {
             command("highlight.connection", "高亮单条待布连接(&C)…", {}, true), command("highlight.net", "按网名高亮焊盘(&N)…", {}, true),
             command("highlight.reset", "清除网络焊盘高亮(&R)", {}, true)}},

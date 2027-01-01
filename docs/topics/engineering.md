@@ -570,7 +570,27 @@ python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b002
 
 独验 Pi `dadaa4d8-2bf6-420b-aa79-b61c439f4144`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra171a` 实跑 `0.171.0-alpha`，`.local-analysis/qa-local/astra171a/receipt.json` SHA-256 `6b800ada51cad5b3057f6754e102914c5531898b7d52e49d42c973bde97d126a`。CTest 30/30（94.14 秒）、QtTest 2077、Python 71、QA 单测 58、必测 132 行通过，核对 63 张图和 18 份 PCB。
 
-两批回执的 209 项源码、7 项运行器及 18 份回放 PCB 摘要一致。仅验证隔离离屏合成板和工作副本，不代表原机兼容或生产验收。下版 0.172 为鼠标移动与动态预览。
+两批回执的 209 项源码、7 项运行器及 18 份回放 PCB 摘要一致。仅验证隔离离屏合成板和工作副本，不代表原机兼容或生产验收。
+
+<a id="qa-pointer-move"></a>
+
+## 旧板鼠标移动回归（0.172 起）
+
+[操作](../usage.md#主画布鼠标移动) · [预览与提交](editing.md#已有图元鼠标移动)。保留原 132 条唯一 PASS，新增 23 条，共 155 条。
+
+- `mainwindow-reentry::movePointerFlow` 六行实按 M → P/I/S/A/F/T，检查非坐标参数、目标轮廓、零位移、盘孔间距与板边、逐笔撤销重做、另存重开及原件逐字节不变。`movePointerComponent` 两行从 M → C 进入，验证外部 NET 失效、R 旋转、非法点和独立／混合历史。`NATIVE_GROUPS` 的 `move_pointer` 对应空目录 `PT_QA_MOVE_POINTER_SHOTS`，核对 `pad-rejected.png`、`text-preview.png`、`track-preview.png`、`checked-turn.png`。
+- `shell::movePointerSnap` 核对同层端点、排除自身、隐藏盘、滚轮、负坐标、越界和重做。`movePointerMixedTrack` 核对隐藏过孔、板边和模板。`movePointerInvalidation` 十三行覆盖失焦、显隐、换选、同 ID 重选重开、读取失败、另存、测量、模态和发布中点击／撤销。
+- 真实 EXE 的 `keys` 场景在原丝印板重开后增加 `pointer-move` 事件：原位拒绝、Esc、移动填充、整段移线、撤销另存 `moved-fill.pcb`、重做另存 `moved-line.pcb`、重开点选。原 18 份 PCB 与旧版事件要求保留，新增两份预期字节独立构造，检查器亦须通过。
+
+### 0.172.0 开发 Dev 与独立 Alpha 均通过
+
+开发 Pi `53a60211-8bd9-448a-8736-cd70d9347419`，`cyxbmw/gpt-6.3-astra` xhigh。`build/astra172/dev` 实跑 `0.172.0-dev`，Release 优化、发行 OFF、走线 ON。证据 `.local-analysis/astra-mainline/v172/`。`full1/dev1` 保留失败回执 `b64b07bd059db72be268900f5bbaba44e18253768f0ee64e9e6ee25f5b20a874`：吸附测试把 −113 mil 换成整数屏幕像素后跨过 −112.5 分界，实得 −100 而非 −125。改用视口中心定位该端点，另一个负数用例避开半格，未改吸附实现。
+
+`full2/dev2` 回执 SHA-256 `ed3a76ecf26938b78ba51e03ca336fc9c8fe0a3c3f44e50e7853b89b546ccfc5`，联合输入指纹 `16f46577d24de49ceafac34504731dccf29b3c83f8d3fe05100b94195c8cacfb`。CTest 30/30（78.97 秒）、QtTest 2100、Python 71，`qa1.log` 单测 59 项通过。原生图 40、真实程序图 27，已查看四张新增原生图。`compare2.log` 核对原 18 份 PCB 与 0.171 预期相同，另核两份新板。
+
+独验 Pi `21a97a29-f84f-4b7c-b9e1-bd161ff58127`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra172a` 实跑 `0.172.0-alpha`，`.local-analysis/qa-local/astra172a/receipt.json` SHA-256 `a1f8cbf0a2c4be77895d86c508edfd5931d6e064a8d3f073ac4a35b8c1c72dd7`。CTest 30/30（114.68 秒）、QtTest 2100、Python 71、QA 单测 59 项、必测 155 行通过。首次补充核对把 `moved-fill.pcb` 的填充坐标误定位到第 33 行，实际为第 32 行。改按对象记录复核 20 份 PCB，并重新查看全部 67 张图，均通过。
+
+两批回执的 210 项源码、7 项运行器及 20 份回放 PCB 摘要一致。仅覆盖隔离合成板与工作副本，未量化大板悬停延迟，非原机兼容或生产验收。下版 0.173 为多类图元删除恢复。
 
 ## 下一步怎样推进
 

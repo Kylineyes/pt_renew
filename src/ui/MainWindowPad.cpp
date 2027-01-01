@@ -257,6 +257,7 @@ void MainWindow::editFreePad(PrimitiveId id,bool moveOnly,const CommandValues& v
         selected->selectAll();
     }
     form->addRow(new QLabel(QStringLiteral("原位和目标均须隔离，距其他盘、孔、线外框及已有板边至少 10 mil。\n不会拖线，不代表生产检查。可接着增删图元或编辑自由丝印。")));
+    if (moveOnly) form->addRow(QStringLiteral("不使用上方 X、Y"),movePointerButton(dialog));
     auto* notice=new QLabel(&dialog);
     notice->setObjectName(QStringLiteral("freePadNotice"));
     notice->setWordWrap(true); notice->setTextFormat(Qt::PlainText);
@@ -292,7 +293,7 @@ void MainWindow::editFreePad(PrimitiveId id,bool moveOnly,const CommandValues& v
         dialog.accept();
     });
     if (!current()) return;
-    dialog.exec();
+    if (dialog.exec()==PointerRequested && moveOnly && !committed && current()) beginPointerMove(state,keyContext);
     if (committed && m_editSession.original()==state.original && m_editSession.revision()==state.revision+1)
         publishWorkingDocument(via ? QStringLiteral("自由过孔已更新。可撤销或另存为新 PCB。")
                                    : QStringLiteral("自由焊盘已更新。可撤销或另存为新 PCB。"));

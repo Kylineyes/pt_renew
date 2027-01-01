@@ -52,24 +52,26 @@ public:
     bool removeArtwork(quint64 revision,PrimitiveId id,QString* error=nullptr);
     bool hasViaEdits() const { return m_viaEdits!=0; }
     bool viaEditable(PrimitiveId id, quint64 revision) const;
-    bool changeFreeVia(PrimitiveId id,quint64 revision,QPoint center,int diameter,int drill,QString* error=nullptr);
+    // 试算沿用提交的参数、原件与候选校验，但不发布修订或触碰历史。
+    enum class Intent { Commit, Preview };
+    bool changeFreeVia(PrimitiveId id,quint64 revision,QPoint center,int diameter,int drill,QString* error=nullptr,Intent intent=Intent::Commit);
     bool hasWidthEdits() const { return m_widthEdits!=0; }
     bool widthEditable(PrimitiveId id,quint64 revision) const;
     bool changeTrackWidth(PrimitiveId id,quint64 revision,int width,QString* error=nullptr);
     bool hasPadEdits() const { return m_padEdits!=0; }
     bool padEditable(PrimitiveId id,quint64 revision) const;
-    bool changeFreePad(PrimitiveId id,quint64 revision,QPoint center,int width,int height,QString* error=nullptr);
+    bool changeFreePad(PrimitiveId id,quint64 revision,QPoint center,int width,int height,QString* error=nullptr,Intent intent=Intent::Commit);
     bool hasSilkEdits() const { return m_silkEdits!=0; }
     bool silkEditable(PrimitiveId id, quint64 revision) const;
-    bool changeSilkText(PrimitiveId id, quint64 revision, const BoardText& value, QString* error=nullptr);
-    bool changeSilkFill(PrimitiveId id,quint64 revision,QRectF rectangle,QString* error=nullptr);
-    bool changeSilkArc(PrimitiveId id, quint64 revision, const Arc& value, QString* error=nullptr);
+    bool changeSilkText(PrimitiveId id, quint64 revision, const BoardText& value, QString* error=nullptr,Intent intent=Intent::Commit);
+    bool changeSilkFill(PrimitiveId id,quint64 revision,QRectF rectangle,QString* error=nullptr,Intent intent=Intent::Commit);
+    bool changeSilkArc(PrimitiveId id, quint64 revision, const Arc& value, QString* error=nullptr,Intent intent=Intent::Commit);
     bool componentNetworkMatches(const Netlist* active, bool forRedo = false) const;
     // 未经预检直接发起的元件事务不授予磁盘写出权限。
     bool moveComponent(qsizetype componentLine, quint64 revision, QPointF delta, QString* error = nullptr);
     bool rotateComponent(qsizetype componentLine, quint64 revision, QPointF delta, int quarterTurns,
                          QString* error = nullptr);
-    bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr);
+    bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr,Intent intent=Intent::Commit);
     bool moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
     bool copyTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
     QByteArray trackBlock(const QList<qsizetype>& indices, quint64 revision, QString* error = nullptr) const;
@@ -179,7 +181,7 @@ private:
     size_t m_recordEdits=0,m_plainTracks=0;
     bool m_framedInput=false;
     QList<Track> m_prefixTracks;
-    bool changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error);
+    bool changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error,Intent intent=Intent::Commit);
     QByteArray m_recordBytes;
     bool prepareArtwork(RecordEdit& edit,quint64 revision,const Artwork& art,QString* error) const;
     bool prepareLand(RecordEdit& edit,quint64 revision,const Pad& pad,bool via,QString* error) const;
@@ -194,8 +196,8 @@ private:
     enum class HistoryAction { Commit, Undo, Redo };
     bool apply(const HistoryEntry& entry, HistoryAction action, QString* error = nullptr);
     QByteArray recordInput() const;
-    bool recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error);
-    bool recordProperty(HistoryEntry entry,QString* error);
+    bool recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error,Intent intent=Intent::Commit);
+    bool recordProperty(HistoryEntry entry,QString* error,Intent intent=Intent::Commit);
     const HistoryEntry* lastPlacement() const;
     bool record(HistoryEntry entry, QString* error = nullptr);
     // 仅记录当前历史前缀相对冻结原件的净转数，不从对称轮廓或 placement 猜角度。

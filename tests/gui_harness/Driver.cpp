@@ -479,6 +479,51 @@ class Workflow {
         CHECK(action("delete.string")->isEnabled());
         eventLine("silk-pointer:reject,450,400+900,400+1500,800/19");
     }
+    void pointerMove() const {
+        // 用真实菜单和鼠标移动现有对象。取点均在跳转后的视口中心，不从程序读回预期坐标。
+        for (int step : {0, 1, 2}) {
+            const bool line = step == 2;
+            if (line) pick(500, 100);
+            else if (step) pick(950, 420);
+            else pick(905, 405);
+            auto* command = action(line ? "move.track" : "move.fill");
+            CHECK(command->isEnabled());
+            QTest::keyClick(canvas, Qt::Key_M);
+            auto* menu = child<QMenu>(main, "menu.M");
+            CHECK(QTest::qWaitFor([&] { return menu->isVisible(); }));
+            dialog(line ? "moveTrackDialog" : "silkDialog", [&] {
+                if (line) QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(command).center());
+                else QTest::keyClick(menu, Qt::Key_F);
+            }, [&](QDialog* box) {
+                if (line) child<QLineEdit>(box, "moveDeltaX")->setText("-800");
+                else number(box, "silkX", 999999);
+                QTest::mouseClick(child<QPushButton>(box, "movePointer"), Qt::LeftButton);
+            });
+            focus();
+            CHECK(canvas->hasMouseTracking() && !command->isEnabled());
+            const auto center = canvas->rect().center();
+            QTest::mouseMove(canvas, center + QPoint(50, -20));
+            QTest::mouseMove(canvas, center);
+            CHECK(action("edit.undo")->isEnabled() == line);
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
+            CHECK(canvas->hasMouseTracking() == (step == 0));
+            if (!step) QTest::keyClick(canvas, Qt::Key_Escape);
+            CHECK(!canvas->hasMouseTracking() && action("edit.undo")->isEnabled() == (step != 0));
+        }
+        invoke("edit.undo");
+        CHECK(action("edit.undo")->isEnabled() && action("edit.redo")->isEnabled());
+        save("moved-fill");
+        invoke("edit.redo");
+        save("moved-line");
+        invoke("file.close");
+        file("moved-line.pcb", false);
+        CHECK(!action("edit.undo")->isEnabled() && !action("edit.repeat")->isEnabled());
+        pick(1380, 100);
+        CHECK(action("move.track")->isEnabled());
+        pick(1050, 450);
+        CHECK(action("move.fill")->isEnabled());
+        eventLine("pointer-move:reject,fill=950,425+line=500,100,undo,redo,reopen");
+    }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
@@ -502,6 +547,7 @@ public:
         if (scenario == "keys" && hasSilkPlaceKey()) silkPlaceKey();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 170)) landPointer();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 171)) silkPointer();
+        if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 172)) pointerMove();
         CHECK(main->close());
         eventLine("PASS");
     }

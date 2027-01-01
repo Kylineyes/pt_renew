@@ -43,11 +43,12 @@ QByteArray BoardEditSession::recordInput() const {
     return fields.succeeded() && fields.bytes.size()<=recordLimit ? fields.bytes : QByteArray{};
 }
 
-bool BoardEditSession::recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error) {
+bool BoardEditSession::recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error,Intent intent) {
     if (before.isEmpty() || after.isEmpty() || before==after || after.size()>recordLimit) {
         if (error) *error=QStringLiteral("图元候选无变化或超过 2 MiB。");
         return false;
     }
+    if (intent==Intent::Preview) return true;
     qsizetype first=0,last=0;
     const auto length=qMin(before.size(),after.size());
     while (first<length && before.at(first)==after.at(first)) ++first;
@@ -56,16 +57,22 @@ bool BoardEditSession::recordCandidate(const QByteArray& before,const QByteArray
                              digest(before),digest(after),networkDigest},error);
 }
 
-bool BoardEditSession::recordProperty(HistoryEntry entry,QString* error) {
+bool BoardEditSession::recordProperty(HistoryEntry entry,QString* error,Intent intent) {
     using Fields=LegacyPcbWriter::Fields;
     const auto kind=std::holds_alternative<ViaEdit>(entry) ? Fields::Via : std::holds_alternative<PadEdit>(entry) ? Fields::Pad
         : std::holds_alternative<WidthEdit>(entry) ? Fields::Width : Fields::Silk;
     const auto count=kind==Fields::Via ? m_viaEdits : kind==Fields::Pad ? m_padEdits : kind==Fields::Width ? m_widthEdits : m_silkEdits;
     // 单类修改始终相对原词编码，数值改回时可保留原有正号和前导零。
-    if (count==m_history.position()) return record(std::move(entry),error);
-    const auto input=LegacyPcbReader::parse(recordInput(),m_original->filePath);
-    if (!input.succeeded()) { if (error) *error=input.error; return false; }
-    auto candidate=*input.document;
+    const bool single=count==m_history.position();
+    if (single && intent==Intent::Commit) return record(std::move(entry),error);
+    // 单类试算与 apply 一样，基于当前几何生成候选、相对原件核验。混合历史则先重建当前记录布局。
+    auto reference=m_original;
+    if (!single) {
+        const auto input=LegacyPcbReader::parse(recordInput(),m_original->filePath);
+        if (!input.succeeded()) { if (error) *error=input.error; return false; }
+        reference=input.document;
+    }
+    auto candidate=single ? *m_current : *reference;
     const auto replace=[&](auto& items,const auto& step) {
         auto& item=items[step.index];
         const auto source=item.source;
@@ -79,10 +86,11 @@ bool BoardEditSession::recordProperty(HistoryEntry entry,QString* error) {
     else if (const auto* arc=std::get_if<ArcEdit>(&entry)) replace(candidate.arcs,*arc);
     else if (const auto* fill=std::get_if<FillEdit>(&entry)) replace(candidate.fills,*fill);
     else return false;
-    const auto output=LegacyPcbWriter::prepareFields(*input.document,candidate,kind);
+    const auto output=LegacyPcbWriter::prepareFields(*reference,candidate,kind);
     if (!output.succeeded()) { if (error) *error=output.error; return false; }
+    if (single) return true;
     const auto net=hasRecordEdits() ? std::get<RecordEdit>(m_history.previous()).networkDigest : QString{};
-    return recordCandidate(input.document->sourceBytes,output.bytes,net,error);
+    return recordCandidate(reference->sourceBytes,output.bytes,net,error,intent);
 }
 
 namespace {
@@ -156,7 +164,7 @@ bool BoardEditSession::mixedTrackEditable(PrimitiveId id,quint64 revision) const
         && (!t.extra || *t.extra==0 || *t.extra==1);
 }
 
-bool BoardEditSession::changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error) {
+bool BoardEditSession::changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error,Intent intent) {
     const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
     const auto input=LegacyPcbReader::parse(recordInput(),m_original->filePath);
     BoardBorder border;
@@ -175,7 +183,7 @@ bool BoardEditSession::changeMixedTrack(PrimitiveId id,std::optional<QPoint> del
     } else candidate.tracks.removeAt(id.index);
     const auto output=LegacyPcbWriter::prepare(*input.document,candidate);
     if (!output.succeeded()) return fail(output.error);
-    return recordCandidate(input.document->sourceBytes,output.bytes,{},error);
+    return recordCandidate(input.document->sourceBytes,output.bytes,{},error,intent);
 }
 
 QString BoardEditSession::validateLand(const Pad& p,bool via) {

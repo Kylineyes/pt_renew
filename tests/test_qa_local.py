@@ -110,7 +110,9 @@ class LocalTests(unittest.TestCase):
         for suite, cases in {
             'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
             'writing': ['isolatedWidthPatch()'],
-            'mainwindow-reentry': ['silkPointerFlow(arc)', 'silkPointerFlow(fill)', 'silkPointerFlow(text)',
+            'mainwindow-reentry': [*(f'movePointerFlow({row})' for row in ('pad', 'via', 'text', 'arc', 'fill', 'track')),
+                                   'movePointerComponent(checked)', 'movePointerComponent(mixed)',
+                                   'silkPointerFlow(arc)', 'silkPointerFlow(fill)', 'silkPointerFlow(text)',
                                    'landPointerFlow(pad)', 'landPointerFlow(via)',
                                    'silkPlaceProperties(fill)', 'silkPlaceProperties(arc)',
                                    'currentLandProperties(pad)', 'currentLandProperties(via)',
@@ -121,7 +123,10 @@ class LocalTests(unittest.TestCase):
                                      ('replace', 'cancel', 'superseded', 'failed', 'pending')),
                                    *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
             'netlist': ['protectedLoopThroughConfirmation(' + row + ')' for row in ('cancel', 'layer', 'apply')],
-            'shell': ['silkPointerKey()', 'silkPointerLimits()', 'landPointerInput()', 'landPointerLimits()',
+            'shell': ['movePointerSnap()', 'movePointerMixedTrack()', *(f'movePointerInvalidation({edge})' for edge in
+                      ('focus', 'layer', 'selection', 'dialog-reselect', 'dialog-reload', 'reload', 'failed-read',
+                       'dialog-save', 'save', 'measure', 'publish-click', 'publish-undo', 'modal')),
+                      'silkPointerKey()', 'silkPointerLimits()', 'landPointerInput()', 'landPointerLimits()',
                       *(f'{kind}PointerInvalidation({edge})' for kind in ('land', 'silk') for edge in
                       ('layer', 'focus', 'measure', 'modal', 'read', 'failed-read', 'dialog-save', 'dialog-layer',
                        'publish-layer', 'publish-focus', 'publish-save', 'publish-undo', 'publish-click')),
@@ -186,6 +191,20 @@ class LocalTests(unittest.TestCase):
         qa.check_shots(self.root, expected)
         target = self.root / 'pad-rejected.png'
         target.write_bytes((self.root / 'pad-preview.png').read_bytes())
+        with self.assertRaisesRegex(ValueError, '重复'):
+            qa.check_shots(self.root, expected)
+        target.unlink()
+        with self.assertRaisesRegex(ValueError, '缺失'):
+            qa.check_shots(self.root, expected)
+
+    def test_move_requires_old_and_new_shapes_and_rejection(self):
+        expected = {'pad-rejected.png', 'text-preview.png', 'track-preview.png', 'checked-turn.png'}
+        self.assertEqual(qa.NATIVE_GROUPS['move_pointer'], expected)
+        for name in expected:
+            (self.root / name).write_bytes(b'\x89PNG\r\n\x1a\n' + name.encode())
+        qa.check_shots(self.root, expected)
+        target = self.root / 'checked-turn.png'
+        target.write_bytes((self.root / 'text-preview.png').read_bytes())
         with self.assertRaisesRegex(ValueError, '重复'):
             qa.check_shots(self.root, expected)
         target.unlink()

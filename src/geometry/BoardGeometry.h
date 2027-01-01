@@ -21,6 +21,7 @@ QFont boardTextFont();
 bool boardTextFontAvailable();
 QTransform boardTextTransform(const BoardText& text);
 QRectF boardTextLocalBounds(const QString& value);
+QPainterPath boardTextOutline(const BoardText& text,bool& glyphs);
 QPainterPath primitiveOutline(const BoardDocument& board, PrimitiveId id);
 QRectF primitiveBounds(const BoardDocument& board, PrimitiveId id);
 int primitiveLayer(const BoardDocument& board, PrimitiveId id);

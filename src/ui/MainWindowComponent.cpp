@@ -1,5 +1,6 @@
 #include "ui/MainWindow.h"
 #include "ui/BoardCanvas.h"
+#include "ui/BoardCommandDialog.h"
 #include "ui/LibraryBrowser.h"
 #include "ui/NetlistBrowser.h"
 #include "application/BoardAutomation.h"
@@ -144,6 +145,7 @@ bool MainWindow::componentPadsVisible() const {
     return true;
 }
 void MainWindow::editFocusedComponent() {
+    const auto keyContext=m_keyContextGeneration;
     const auto before = fileState();
     const auto index = m_canvas->focusedComponent();
     if (!index || !before.document || *index < 0 || *index >= before.document->components.size()) return;
@@ -166,7 +168,7 @@ void MainWindow::editFocusedComponent() {
         statusBar()->showMessage(QStringLiteral("请结束交互、显示过孔并恢复对应的外部 NET。"),15000); return;
     }
     const auto& part = before.document->components.at(*index);
-    QDialog dialog(this);
+    BoardCommandDialog dialog(this);
     dialog.setObjectName(QStringLiteral("componentEditDialog"));
     dialog.setWindowTitle(QStringLiteral("编辑元件位置与转角 · 工作副本"));
     auto* form = new QFormLayout(&dialog);
@@ -198,6 +200,7 @@ void MainWindow::editFocusedComponent() {
     angle->setObjectName(QStringLiteral("componentEditTurns"));
     angle->addItems({QStringLiteral("不旋转"),QStringLiteral("逆时针 90°"),QStringLiteral("逆时针 180°"),QStringLiteral("逆时针 270°")});
     form->addRow(QStringLiteral("相对当前姿态"),angle);
+    form->addRow(QStringLiteral("沿用转角，忽略 X、Y"),movePointerButton(dialog));
     auto* preview = new BoardCanvas(&dialog);
     preview->setMinimumSize(540,280);
     preview->setDocument(before.document);
@@ -258,7 +261,14 @@ void MainWindow::editFocusedComponent() {
     connect(apply,&QPushButton::clicked,&dialog,&QDialog::accept);
     connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
     clear();
-    if (!current() || dialog.exec()!=QDialog::Accepted || !current() || !apply->isEnabled()) return;
+    if (!current()) return;
+    const auto result=dialog.exec();
+    if (!current()) return;
+    if (result==PointerRequested) {
+        if (angle->currentIndex()>=0 && angle->currentIndex()<4) beginPointerMove(before,keyContext,angle->currentIndex(),mixed);
+        return;
+    }
+    if (result!=QDialog::Accepted || !apply->isEnabled()) return;
     QString error;
     if (mixed) {
         if (recordPlan.apply(m_editSession,net,&error)) publishWorkingDocument();

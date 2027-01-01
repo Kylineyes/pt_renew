@@ -178,7 +178,8 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
         text->setReadOnly(true);
         direction->setEnabled(false);
         mask->setEnabled(false);
-        form->addRow(new QLabel(QStringLiteral("仅移动到指定绝对坐标，其他属性不变。\n不检查板边或丝印重叠。"),&dialog));
+        form->addRow(new QLabel(QStringLiteral("仅平移，其他属性不变。不检查板边或丝印重叠。"),&dialog));
+        form->addRow(QStringLiteral("不使用上方 X、Y"),movePointerButton(dialog));
     } else form->addRow(new QLabel(fill ? QStringLiteral("以左下角定位。宽高须为正，两角均须在坐标范围内。")
                                 : arc ? QStringLiteral("右上 1、左上 2、左下 4、右下 8，相加组合，整圆 15。")
                                 : QStringLiteral("字形与边界为近似显示；可在无内嵌网表的板上连续增删和修改。")));
@@ -304,7 +305,9 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
     connect(buttons,&QDialogButtonBox::accepted,&guard,[&] { confirm(false); });
     if (pointer) connect(pointer,&QPushButton::clicked,&guard,[&] { confirm(true); });
     if (!current()) return;
-    if (dialog.exec()==QDialog::Accepted && pending && current()) {
+    const auto result=dialog.exec();
+    if (result==PointerRequested && moveOnly && !committed && current()) beginPointerMove(state,keyContext);
+    if (result==QDialog::Accepted && pending && current()) {
         const auto layer=std::visit([](const auto& item){ return item.layer; },*pending);
         QString caption;
         QPainterPath outline;
@@ -322,11 +325,7 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
             caption=QStringLiteral("文字 · %1 · 基准点 · %2° · %3 · 字高 %4 / 笔画 %5 mil · ")
                 .arg(layerName(layer)).arg(t.direction*90).arg(t.mirrored ? QStringLiteral("水平镜像") : QStringLiteral("非镜像"))
                 .arg(t.height).arg(t.stroke)+t.value;
-            // 和板图显示共用字体、基线、旋转与镜像顺序；无字体时保留变换后的近似框。
-            if (boardTextFontAvailable()) outline.addText(QPointF(),boardTextFont(),t.value);
-            glyphs=!outline.isEmpty();
-            if (!glyphs) outline.addRect(boardTextLocalBounds(t.value));
-            outline=boardTextTransform(t).map(outline);
+            outline=boardTextOutline(t,glyphs);
         }
         beginPointer({state,layer,caption,*pending,outline,glyphs},keyContext);
     }

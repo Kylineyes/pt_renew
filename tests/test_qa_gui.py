@@ -91,8 +91,9 @@ class GuiHarnessTests(unittest.TestCase):
             earlier = keys.read_bytes()
             for version in ('0.167.0-dev', '0.167.0-alpha', '0.168.0-dev', '0.168.0-alpha',
                             '0.169.0-dev', '0.169.0-alpha', '0.170.0-dev', '0.170.0-alpha',
-                            '0.171.0-dev', '0.171.0-alpha', '0.175.0-alpha'):
-                silk_pointer = version.startswith(('0.171.', '0.175.'))
+                            '0.171.0-dev', '0.171.0-alpha', '0.172.0-dev', '0.172.0-alpha', '0.175.0-alpha'):
+                move = version.startswith(('0.172.', '0.175.'))
+                silk_pointer = move or version.startswith('0.171.')
                 pointer = silk_pointer or version.startswith('0.170.')
                 silk = pointer or version.startswith('0.169.')
                 geometry = root / 'keys/geometry.pcb'
@@ -118,6 +119,14 @@ class GuiHarnessTests(unittest.TestCase):
                               b'FF\r\n900 400 1020 440 7\r\n')
                     result = prefix + b'FS\r\n1500 800 64 19 6 8\r\na+ <F1>|:\r\n' + tail
                     for path, content in ((final, result), (undo, prefix + tail)):
+                        with self.assertRaisesRegex(ValueError, '输出集合'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                        gui.write(path, content)
+                if move:
+                    fill = result.replace(b'900 400 1020 440 7', b'950 425 1070 465 7')
+                    line = fill.replace(b'100 100 1000 100 012 1 0', b'500 100 1400 100 012 1 0')
+                    moved = {root / 'keys/moved-fill.pcb': fill, root / 'keys/moved-line.pcb': line}
+                    for path, content in moved.items():
                         with self.assertRaisesRegex(ValueError, '输出集合'):
                             gui.inspect(root / 'keys', 'keys', version=version)
                         gui.write(path, content)
@@ -171,12 +180,28 @@ class GuiHarnessTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, '板图字节'):
                             gui.inspect(root / 'keys', 'keys', version=version)
                         path.write_bytes(original)
+                if move:
+                    old = keys.read_bytes()
+                    event = b'pointer-move:reject,fill=950,425+line=500,100,undo,redo,reopen\n'
+                    for invalid in (old, old.replace(b'PASS', event * 2 + b'PASS'), old.replace(b'silk-pointer:', event + b'silk-pointer:')):
+                        keys.write_bytes(invalid)
+                        with self.assertRaisesRegex(ValueError, '事件'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                    keys.write_bytes(old.replace(b'PASS', event + b'PASS'))
+                    for path, content in moved.items():
+                        path.write_bytes(result)
+                        with self.assertRaisesRegex(ValueError, '板图字节'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                        path.write_bytes(content)
                 gui.inspect(root / 'keys', 'keys', version=version)
                 if silk:
                     geometry.write_bytes(data.replace(b'70 9 12', b'70 1 12'))
                     with self.assertRaisesRegex(ValueError, '板图字节'):
                         gui.inspect(root / 'keys', 'keys', version=version)
                     geometry.unlink()
+                if move:
+                    for path in moved:
+                        path.unlink()
                 if silk_pointer:
                     final.unlink()
                     undo.unlink()
