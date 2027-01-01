@@ -1867,6 +1867,263 @@ private slots:
         QVERIFY(!window.editSession().dirty());
     }
 
+    void silkDefaults_data() {
+        QTest::addColumn<bool>("arc");
+        QTest::newRow("arc") << true;
+        QTest::newRow("text") << false;
+    }
+
+    void silkDefaults() {
+        QFETCH(bool,arc);
+        QTemporaryDir dir;
+        const auto path=dir.filePath("silk.pcb");
+        const QByteArray source="PCB FILE 4\nFA\n50 60 30 1 8 8\nFS\n110 120 60 0 6 7\nOLD\nENDPCB\r\n\x1a";
+        QVERIFY(pt::test::writeNew(path,source));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto& session=window.editSession();
+        const auto initial=session.document();
+        const auto revision=session.revision();
+        const QString esc="<ESC>\n<ESC>\n", bare=esc+"C\n"+(arc ? "A" : "S");
+        const auto field=arc ? "arcWidth" : "textHeight";
+        const auto kind=arc ? Qt::Key_A : Qt::Key_S;
+        const auto entry=arc ? "silkStroke" : "silkHeight";
+        const int first=arc ? 8 : 100;
+        QVERIFY(bindKeys(window,{{"<F7>",bare+"\n7\n0\n<ENTER>"},{"<F8>",bare},
+            {"<F2>",bare+(arc ? "\n0" : "\n1")+"\n<ENTER>"},
+            {"<F4>",esc+(arc ? "P\nA\nD\n2\n<ENTER>" : "P\nS\nT\n<ENTER>")}}));
+        const auto settings=[&](Qt::Key key,int expected,int value) {
+            QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+            const auto check=[&](QDialog* box) {
+                auto* input=box->findChild<QSpinBox*>(field);
+                auto* hint=box->findChild<QLabel*>("silkKeyHint");
+                auto* buttons=box->findChild<QDialogButtonBox*>();
+                QVERIFY(input && input->value()==expected && buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                QTRY_VERIFY_WITH_TIMEOUT(input->hasFocus(),2000);
+                if (key==kind) QVERIFY(!hint);
+                else QVERIFY(hint && hint->text().contains(key==Qt::Key_F8 ? "定位" : "建议"));
+                if (value<0) { QTest::keyClick(input,Qt::Key_Return); return; }
+                if (value!=expected) { input->selectAll(); QTest::keyClicks(input,QString::number(value)); }
+                buttons->button(QDialogButtonBox::Ok)->click();
+            };
+            if (key==kind) QVERIFY(pt::test::menuDialog(canvas,Qt::Key_C,kind,"silkDefaultDialog",check));
+            else QVERIFY(pt::test::keyDialog(canvas,key,"silkDefaultDialog",check));
+            QCOMPARE(invoked.size(),1);
+            QCOMPARE(invoked.first().first().toString(),arc ? "current.arc_width" : "current.text_height");
+        };
+        settings(kind,first,-1);
+        settings(Qt::Key_F7,70,-1);
+        settings(Qt::Key_F8,first,-1);
+        settings(Qt::Key_F7,70,72);
+        settings(kind,72,-1);
+        QVERIFY(session.document()==initial && session.revision()==revision && !session.dirty() && !session.canUndo());
+        QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F4,"silkDialog",[&](QDialog* box) {
+            auto* size=box->findChild<QSpinBox*>(entry);
+            QCOMPARE(size->value(),72);
+            if (arc) QCOMPARE(box->findChild<QSpinBox*>("silkQuadrants")->value(),4);
+            size->setValue(74);
+            box->findChild<QPushButton*>("silkApply")->click();
+        }));
+        QVERIFY(session.lastPlacedArtwork() && session.canUndo());
+        const auto before=session.document();
+        settings(Qt::Key_F2,arc ? 0 : 1,arc ? 0 : 1);
+        QCOMPARE(session.document(),before);
+        if (arc) {
+            QCOMPARE(std::get<pt::Arc>(*session.lastPlacedArtwork()).width,74);
+            QVERIFY(pt::test::menuDialog(canvas,Qt::Key_C,Qt::Key_T,"boardTrackDialog",[](QDialog* box) {
+                box->findChild<QSpinBox*>("boardTrackWidth")->setValue(27);
+                box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            }));
+        } else QCOMPARE(std::get<pt::BoardText>(*session.lastPlacedArtwork()).height,74);
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QVERIFY(session.canRedo() && !session.dirty() && !session.lastPlacedArtwork());
+        settings(Qt::Key_F8,arc ? 0 : 1,-1);
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,kind,"silkDialog",[&](QDialog* box) {
+            QCOMPARE(box->findChild<QSpinBox*>(entry)->value(),arc ? 27 : 1);
+            if (!arc) {
+                box->findChild<QLineEdit*>("silkValue")->setText("N");
+                box->findChild<QPushButton*>("silkApply")->click();
+                QVERIFY(box->isVisible() && box->findChild<QLabel*>("silkNotice")->text().contains("笔画"));
+            }
+            box->reject();
+        }));
+        settings(kind,arc ? 0 : 1,30);
+        QVERIFY(session.canRedo() && !session.canUndo() && !session.dirty());
+        window.findChild<QAction*>("edit.redo")->trigger();
+        QVERIFY(session.lastPlacedArtwork() && !session.canRedo());
+        const auto bytes=QByteArray(source).replace("ENDPCB",arc ? "FA\r\n0 0 100 4 74 7\r\nENDPCB" : "FS\r\n0 0 74 0 6 7\r\nT\r\nENDPCB");
+        QVERIFY(saveMatches(window,dir.filePath("out.pcb"),bytes));
+        QVERIFY(window.inspectFile(path));
+        settings(Qt::Key_F8,30,-1);
+        QCOMPARE(pt::test::readBytes(path),source);
+    }
+
+    void silkPlacementBounds() {
+        QTemporaryDir dir;
+        pt::MainWindow window;
+        expose(window);
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const QString p="<ESC>\n<ESC>\nP\n";
+        QVERIFY(bindKeys(window,{{"<F7>",p+"F"},{"<F8>",p+"A\nQ\n1\n<ENTER>"}}));
+        const auto& session=window.editSession();
+        const auto head=artworkFrame();
+        const auto path=dir.filePath("frame.pcb");
+        QVERIFY(pt::test::writeNew(path,head+"ENDPCB\n") && window.inspectFile(path));
+        canvas->setLayerVisible(7,false);
+        const auto revision=session.revision();
+        for (auto key : {Qt::Key_F7,Qt::Key_F8}) {
+            QVERIFY(pt::test::keyDialog(canvas,key,"silkDialog",[&](QDialog* box) {
+                auto* side=box->findChild<QComboBox*>("silkLayer");
+                QCOMPARE(side->count(),1);
+                QCOMPARE(side->currentData().toInt(),8);
+                auto* x=box->findChild<QSpinBox*>("silkX");
+                auto* y=box->findChild<QSpinBox*>("silkY");
+                auto* apply=box->findChild<QPushButton*>("silkApply");
+                const auto check=[&](int pos,const QString& reason) {
+                    x->setValue(pos); y->setValue(300);
+                    apply->click();
+                    QVERIFY(box->isVisible() && box->findChild<QLabel*>("silkNotice")->text().contains(reason));
+                    QCOMPARE(session.revision(),revision);
+                    QVERIFY(!session.dirty() && !session.canUndo());
+                };
+                check(999999,"1000000");
+                check(key==Qt::Key_F8 ? 1896 : 1900,"板边");
+                if (key==Qt::Key_F7) { side->setItemData(0,1); apply->click(); }
+                else { x->setValue(6); apply->click(); } // 只选右上象限，含笔画最小 X 为 2，并非整圆越界。
+            }));
+        }
+        QVERIFY(saveMatches(window,dir.filePath("quarter.pcb"),head+"FA\r\n6 300 100 1 8 8\r\nENDPCB\n"));
+        const auto incomplete=dir.filePath("incomplete.pcb");
+        QVERIFY(pt::test::writeNew(incomplete,"PCB FILE 4\nFT\n0 0 400 0 8 11\nENDPCB\n") && window.inspectFile(incomplete));
+        QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F7,"silkDialog",[](QDialog* box) {
+            box->findChild<QPushButton*>("silkApply")->click();
+            QVERIFY(box->isVisible() && box->findChild<QLabel*>("silkNotice")->text().contains("板框"));
+            box->reject();
+        }));
+        const auto net=dir.filePath("net.pcb");
+        QVERIFY(pt::test::writeNew(net,"PCB FILE 4\nFT\n100 50 900 50 12 5\nNETDEF\nGND\n(\nU1-1\n)\nENDPCB\n") && window.inspectFile(net));
+        for (const auto* id : {"place.arc","place.fill"}) QVERIFY(!window.findChild<QAction*>(id)->isEnabled());
+        QVERIFY(!session.canUndo() && !session.dirty());
+        QCOMPARE(pt::test::readBytes(path),head+"ENDPCB\n");
+    }
+
+    void silkPlacementGuards_data() {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("body");
+        QTest::newRow("fill") << QString("place.fill") << QString("P\nF\nY");
+        QTest::newRow("arc") << QString("place.arc") << QString("P\nA\nR");
+        QTest::newRow("default") << QString("current.arc_width") << QString("C\nA");
+    }
+
+    void silkPlacementGuards() {
+        QFETCH(QString,id);
+        QFETCH(QString,body);
+        QTemporaryDir dir;
+        const auto path=dir.filePath("input.pcb"), replacement=dir.filePath("new.pcb");
+        const QByteArray source="PCB FILE 4\nFT\n100 0 200 0 12 1\nENDPCB\n";
+        QVERIFY(pt::test::writeNew(path,source) && pt::test::writeNew(replacement,source));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(path));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        const auto& session=window.editSession();
+        const auto original=session.document();
+        const auto revision=session.revision();
+        const bool defaults=id.startsWith("current.");
+        auto* action=window.findChild<QAction*>(id);
+        const auto dialog=defaults ? "silkDefaultDialog" : "silkDialog";
+        const QString start="<ESC>\n<ESC>\n";
+        QVERIFY(bindKeys(window,{{"<F7>",start+body+"\n4\n5\n<ENTER>"},{"<F8>",start+body},{"<F2>","<PGUP>"}}));
+        QSignalSpy invoked(&window,&pt::MainWindow::commandInvoked);
+        QTimer guard;
+        bool opened=false;
+        connect(&guard,&QTimer::timeout,&window,[&] {
+            if (auto* box=qobject_cast<QDialog*>(QApplication::activeModalWidget())) { opened=true; box->reject(); }
+        });
+        guard.start(5);
+        QVERIFY(pt::test::focusCanvas(canvas));
+        QTest::keyClick(canvas,Qt::Key_F7);
+        canvas->clearFocus(); canvas->setFocus();
+        QTest::qWait(20);
+        QTest::keyClick(canvas,Qt::Key_F8);
+        canvas->setLayerVisible(7,false); canvas->setLayerVisible(8,false);
+        if (!defaults) { QVERIFY(!action->isEnabled()); QTest::keyClick(canvas,Qt::Key_F7); }
+        canvas->setLayerVisible(7,true); canvas->setLayerVisible(8,true);
+        canvas->setMeasurementMode(true);
+        QTest::keyClick(canvas,Qt::Key_F7);
+        canvas->setMeasurementMode(false);
+        canvas->beginBlockSelection();
+        QTest::keyClick(canvas,Qt::Key_F7);
+        canvas->clearSelection();
+        QTest::qWait(25);
+        QVERIFY(invoked.isEmpty() && !opened);
+        for (int i=0;i<3;++i) {
+            QVERIFY(pt::test::focusCanvas(canvas));
+            connect(&window,&pt::MainWindow::commandInvoked,&window,[&] {
+                if (i==0) { canvas->clearFocus(); canvas->setFocus(); }
+                if (i==1) action->trigger();
+                if (i==2) { QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0})); canvas->clearSelection(); }
+            },Qt::SingleShotConnection);
+            QTest::keyClick(canvas,i==0 ? Qt::Key_F8 : Qt::Key_F7);
+            QTRY_COMPARE(invoked.size(),1);
+            QCOMPARE(invoked.takeFirst().first().toString(),id);
+            QVERIFY(!opened);
+        }
+        guard.stop();
+        const auto zoom=canvas->zoom();
+        QVERIFY(pt::test::focusCanvas(canvas));
+        QVERIFY(pt::test::withDialog(window,dialog,[&] {
+            QTest::keyClick(canvas,Qt::Key_F7);
+            QTest::keyClick(canvas,Qt::Key_F2);
+        },[](QDialog* box) {
+            auto* spin=qobject_cast<QSpinBox*>(box->focusWidget());
+            QVERIFY(spin && spin->value()==45);
+            QTest::keyClick(spin,Qt::Key_Escape);
+        }));
+        QCOMPARE(canvas->zoom(),zoom);
+        QCOMPARE(invoked.size(),1);
+        QSignalSpy loads(&window,&pt::MainWindow::boardLoadFinished);
+        for (int i=0;i<=5;++i) {
+            QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F7,dialog,[&](QDialog* box) {
+                auto* ok=box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                QSignalSpy finished(box,&QDialog::finished);
+                connect(box,&QDialog::rejected,box,[ok] { ok->click(); });
+                if (i==0) { QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,0})); canvas->clearSelection(); }
+                if (i==1) { canvas->setLayerVisible(7,false); canvas->setLayerVisible(7,true); }
+                if (i==2) QVERIFY(saveMatches(window,dir.filePath("save.pcb"),source));
+                if (i==3) {
+                    QDialog nested(box);
+                    nested.open();
+                    QVERIFY(QApplication::activeModalWidget()==&nested);
+                    ok->click(); nested.reject();
+                }
+                if (i==4) { window.requestOpenFile(dir.filePath("absent.pcb")); QVERIFY(loads.isEmpty()); }
+                if (i==5) QVERIFY(window.inspectFile(replacement));
+                QVERIFY(!box->isVisible());
+                ok->click();
+                QCOMPARE(finished.size(),1);
+                QCOMPARE(finished.first().first().toInt(),int(QDialog::Rejected));
+            }));
+            if (i==4) { QTRY_COMPARE(loads.size(),1); QVERIFY(!loads.first().first().toBool()); }
+            if (i<5) { QCOMPARE(session.revision(),revision); QCOMPARE(session.document(),original); }
+            QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo());
+        }
+        if (defaults) {
+            QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F7,dialog,[&](QDialog* box) {
+                connect(box,&QDialog::accepted,box,[&] { QVERIFY(saveMatches(window,dir.filePath("closing.pcb"),source)); });
+                box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            }));
+        }
+        QVERIFY(pt::test::keyDialog(canvas,Qt::Key_F8,dialog,[&](QDialog* box) {
+            QCOMPARE(box->findChild<QSpinBox*>(defaults ? "arcWidth" : "silkHeight")->value(),defaults ? 8 : 100);
+            box->reject();
+        }));
+        QCOMPARE(pt::test::readBytes(path),source);
+        QCOMPARE(session.document()->filePath,replacement);
+    }
+
     void currentLandBindings() {
         QTemporaryDir dir;
         const auto path=dir.filePath("defaults.pcb");
@@ -1878,7 +2135,7 @@ private slots:
         const QString c="<ESC>\n<ESC>\nC\n", pad=c+"P\nX\n9\n0\n<ENTER>", via=c+"V\n6\n0\n<ENTER>";
         QVERIFY(pt::test::menuDialog(canvas,Qt::Key_S,Qt::Key_K,"boardKeyDialog",[&](QDialog* box) {
             addKey(box,"<F2>","<ESC>\n<ESC>\nS\nP"); // 独立画板也将 S P 映射为 pads，主窗不能据此设置焊盘。
-            addKey(box,"<F4>",c+"A");
+            addKey(box,"<F4>",c+"A\n<ENTER>"); // C A 已有独立入口，空参数仍不得当作盘孔或弧宽设置。
             addKey(box,"<SHIFT-F2>","<PGUP>\n"+pad);
             addKey(box,"<SHIFT-F4>",via+"\n<ENTER>");
             addKey(box,"<SHIFT-F7>",pad+'\n'+via);
@@ -2113,6 +2370,13 @@ private slots:
         QTest::newRow("text-body") << QStringList{"K", edit + "S\n<ENTER>", "S", "A", "T", "W", "<F8>", "K\nT" + value};
         QTest::newRow("place-body") << QStringList{"K", "<ESC>\n<ESC>\nP", "P", "C", "S", "T", "<F8>", "K\nS" + value};
         const QString current="<ESC>\n<ESC>\nC\n";
+        const QString place="<ESC>\n<ESC>\nP\n";
+        QTest::newRow("fill-bare") << QStringList{"F","A","<F7>",place+"f","K","<F7>","<F8>","K"};
+        QTest::newRow("fill-axis") << QStringList{"<F7>",place+"F","K","<F7>","X","Y","<F8>","K\nX"+value};
+        QTest::newRow("arc-field") << QStringList{"<F7>","<ESC>\n<ESC>\np","J","A","R","W","<F8>","<F7>\nJ\nR"+value};
+        QTest::newRow("arc-tail") << QStringList{"K",place+"A\nQ","0","1","<F8>",place+"A\nR"+value+"\nK\n0\n<ENTER>"};
+        QTest::newRow("default-arc") << QStringList{"A","V","<F8>",current+"a"+value};
+        QTest::newRow("default-text") << QStringList{"S","T","<F7>",current+"s","<F8>","<F7>"+value};
         QTest::newRow("current-bare") << QStringList{"P","V","<F7>",current+"p","K","<F7>","<F8>","K"};
         QTest::newRow("current-axis") << QStringList{"<F7>",current+"p","K","<F7>","X","Y","<F8>","K\nX"+value};
         QTest::newRow("current-via") << QStringList{"<F7>","<ESC>\n<ESC>\nc","K","<F7>","J","v","V","T","<F8>","K\nJ"+value};

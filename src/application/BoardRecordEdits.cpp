@@ -4,6 +4,7 @@
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
 #include <QCryptographicHash>
+#include <algorithm>
 #include <cmath>
 
 namespace pt {
@@ -373,6 +374,27 @@ QByteArray artworkRecord(const BoardEditSession::Artwork& art,QString* error) {
 bool BoardEditSession::addArtwork(quint64 revision,const Artwork& art,QString* error) {
     const auto bytes=artworkRecord(art,error);
     if (bytes.isEmpty()) return false;
+    // 只校验本次新增的 FF/FA。弧只取实际象限，外扩半个线宽，不以整圆误拒靠边的四分之一弧。
+    if (m_current && !std::holds_alternative<BoardText>(art)) {
+        QRectF box;
+        if (const auto* arc=std::get_if<Arc>(&art))
+            box=StudioArc{arc->center.toPoint(),arc->radius,arc->quadrants,arc->width,arc->layer}.bounds();
+        else box=std::get<Fill>(art).rectangle;
+        if (!QRectF(-1000000,-1000000,2000000,2000000).contains(box)) {
+            if (error) *error=QStringLiteral("丝印外框须在 ±1000000 mil 坐标范围内。");
+            return false;
+        }
+        const auto hasBorder=[](const auto& items) {
+            return std::any_of(items.cbegin(),items.cend(),[](const auto& item) { return item.layer==11; });
+        };
+        if (hasBorder(m_current->tracks) || hasBorder(m_current->arcs) || hasBorder(m_current->fills)) {
+            BoardBorder border;
+            if (!border.collect(*m_current) || border.shape.edgeClearance(box.translated(-border.origin))<=0) {
+                if (error) *error=QStringLiteral("需要完整的单环直线板框，丝印外框不能触及或越过板边。");
+                return false;
+            }
+        }
+    }
     auto placed=art;
     std::visit([](auto& item){ item.source={}; },placed);
     return spliceRecord(revision,bytes.left(2),0,bytes,error,1,std::make_shared<const RecordPlacement>(placed));

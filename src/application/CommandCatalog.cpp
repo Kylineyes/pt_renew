@@ -35,6 +35,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("block.write", "另存框选走线块(&W)…", {}, trackPlacementUserEntryAvailable())}},
         {QStringLiteral("C"), QStringLiteral("当前(&C)"), {
             command("current.layer", "当前信号层(&L)…", {}, true), command("current.track_width", "当前线宽(&T)…", {}, true),
+            command("current.arc_width", "丝印默认弧宽(&A)…", {}, true), command("current.text_height", "丝印默认字高(&S)…", {}, true),
             command("current.pad", "焊盘默认参数(&P)…", {}, true), command("current.via", "过孔默认参数(&V)…", {}, true)}},
         {QStringLiteral("D"), QStringLiteral("删除(&D)"), {
             command("delete.arc", "删除自由丝印圆弧(&A)…", {}, true),

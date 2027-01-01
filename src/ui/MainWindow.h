@@ -115,6 +115,9 @@ private:
     void landDialog(bool via,bool defaults,const CommandValues& values);
     void removeLand(PrimitiveId id);
     void editFreePad(PrimitiveId id,bool moveOnly,const CommandValues& values);
+    int m_defaultArcWidth=8, m_defaultTextHeight=100;
+    bool m_silkDialogActive=false;
+    void silkDefault(bool arc,const CommandValues& values);
     void editSilk(PrimitiveId id,bool moveOnly,bool placing,const CommandValues& values);
     void removeSilk(PrimitiveId id);
     void changeComponentList(bool adding);

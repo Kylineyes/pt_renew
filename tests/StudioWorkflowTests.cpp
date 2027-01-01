@@ -739,6 +739,68 @@ private slots:
         QVERIFY(table.expand("<F9>").commands.isEmpty());
     }
 
+    void silkPlaceGrammar() {
+        pt::LegacyKeyTable table;
+        const auto define=[&](const QStringList& body) {
+            QVERIFY(table.update(table.entries().isEmpty() ? -1 : 0,{"silk","<F7>",body}).isEmpty());
+        };
+        const auto expand=[&] { return table.expand("<F7>",false,pt::LegacyKeyTable::Target::MainCanvas); };
+        const auto keys=[](const QString& sequence) {
+            QStringList result{"<ESC>","<ESC>"};
+            for (const auto c : sequence) result.append(c==';' ? QStringLiteral("<ENTER>") : QString(c));
+            return result;
+        };
+        const auto valid=[&](const QStringList& body,const QStringList& expected) {
+            define(body);
+            const auto plan=expand();
+            QVERIFY2(plan.reason.isEmpty() && plan.exclusive,qPrintable(body.join(' ')+plan.reason));
+            QCOMPARE(plan.commands,expected);
+            pt::LegacyKeyQueue queue;
+            QVERIFY(queue.enqueue(plan).isEmpty() && !queue.enqueue(plan).isEmpty());
+            QCOMPARE(queue.remainingKeys(),body.size());
+        };
+        valid(keys("pF"),{"fillWidth"});
+        QCOMPARE(table.expand("<F7>").commands,QStringList{"fill"});
+        for (const auto& command : QStringList{"pA","Pa;"}) {
+            valid(keys(command),{"arcRadius"});
+            QCOMPARE(table.expand("<F7>").commands,QStringList{"arc"});
+        }
+        valid(keys("cA"),{"arcWidth"});
+        QCOMPARE(table.expand("<F7>").commands,QStringList{"openDefaults"});
+        valid(keys("cs"),{"textHeight"});
+        QVERIFY(table.expand("<F7>").commands.isEmpty());
+        QCOMPARE(table.expand("<F7>",true).commands,QStringList{"defaults"});
+        struct Field { QString prefix,name; int low,high; };
+        for (const auto& f : {Field{"pfX","fillWidth",1,2000000},Field{"PFy","fillHeight",1,2000000},
+                Field{"paR","arcRadius",1,50000},Field{"PaW","arcStroke",1,200},Field{"PAq","arcQuadrants",1,15},
+                Field{"ca","arcWidth",0,200},Field{"Cs","textHeight",1,1000}}) {
+            valid(keys(f.prefix),{f.name});
+            for (int n : {f.low,f.high}) {
+                valid(keys(f.prefix+QString::number(n)+';'),{f.name+':'+QString::number(n)});
+                if (f.prefix.size()==3) QVERIFY(table.expand("<F7>").commands.isEmpty());
+                else QCOMPARE(table.expand("<F7>").commands,expand().commands);
+            }
+            for (const auto& suffix : QStringList{";","1","1;;","+2;","-1;","1.2;","1 2;","00000001;","999999999999;",
+                    QString::number(f.low-1)+';',QString::number(f.high+1)+';'}) {
+                define(keys(f.prefix+suffix));
+                QVERIFY2(expand().commands.isEmpty() && !expand().reason.isEmpty(),qPrintable(f.prefix+suffix));
+            }
+        }
+        for (int d=0;d<4;++d) valid(keys("pAd"+QString::number(d)+';'),{"arcQuadrants:"+QString::number(1<<d)});
+        const auto x=keys("pfx120;"),y=keys("pfy0040;"),r=keys("par60;"),w=keys("paw12;"),q=keys("paq9;"),a=keys("ca0;");
+        valid(y+x,{"fillHeight:40","fillWidth:120"});
+        valid(q+r+w,{"arcQuadrants:9","arcRadius:60","arcStroke:12"});
+        valid(w+keys("pad2;")+r,{"arcStroke:12","arcQuadrants:4","arcRadius:60"});
+        for (const auto& bad : QList<QStringList>{keys("PF;"),keys("PFW1;"),keys("PA;W8;"),keys("PA2;"),keys("PAD4;"),
+                x+x,y+keys("PFX"),r+keys("PA"),w+keys("PA;"),q+keys("pad1;"),q+r+w+q,r+keys("paw201;"),x+w,a+r,
+                w+a,a+keys("CS30;"),a+a,keys("CT12;")+a,keys("CPX30;")+x,QStringList{"<PGUP>"}+x,r+QStringList{"<HOME>"},
+                keys("PA")+QStringList{"<ESC>"},keys("PF")+keys("PF"),keys("CS5;")+keys("PSA;")}) {
+            define(bad);
+            const auto plan=expand();
+            QVERIFY2(plan.commands.isEmpty() && !plan.reason.isEmpty(),qPrintable(bad.join(' ')));
+        }
+    }
+
     void currentLandGrammar() {
         pt::LegacyKeyTable table;
         const auto define=[&](const QStringList& body) {

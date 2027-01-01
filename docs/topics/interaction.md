@@ -156,6 +156,10 @@
 
 ## 原式键盘宏表
 
+0.169 [主画布丝印放置 KEY](../usage.md#主画布丝印放置-key)。原版[放置模板](../research/legacy/legacy-command-dispatch-static.md#repeat-placement)可区分 Arc（`DS:d532`）和 Fill（`DS:d522`，两角及层），[宏录制与展开](../research/legacy/legacy-command-dispatch-static.md#macro-recording)不证明具体参数或自动确认。`P F`、`P A`、`P A <ENTER>` 和 `C A`、`C S` 的数值含义来自[既有解释器](../../src/application/StudioMacros.cpp)。独立画板仍用原目标：`C A` 可开通用默认框，裸 `C S` 只在手动解释时返回 `defaults`。主窗用 `current.arc_width`、`current.text_height` 分别处理，不借用盘孔或已有丝印的属性命令。
+
+`Target::MainCanvas` 专用 `P F X/Y` 与 `P A R/W/Q/D` 是 PT Renew 扩展。`D` 按 `1 << 序号` 归一到 `Q` 的象限掩码，不生成新记录字段。主窗仅允许同组不同数值并用；各默认值单独成组。裸命令和字段定位同样独占，跨定义沿字面及展开两条路径检查任一段的单字符替换。数值按第一字段定位，合并后以展开总键数入队一次 `place.fill` 或 `place.arc`。见[工作副本边界](editing.md#丝印放置-key)及[回归](engineering.md#qa-silk-place)。
+
 0.168 [主画布当前盘孔参数](../usage.md#主画布当前盘孔参数-key)。[原版静态证据](../research/legacy/legacy-menu-keypath.md#绘制调用与菜单入口)支持菜单首字母分派、[宏录制与展开](../research/legacy/legacy-command-dispatch-static.md#macro-recording)，不能证明原机的字段输入次序和确认方式。`C P`、`C V` 和 `C V 数值 <ENTER>` 外径来自[既有解释器](../../src/application/StudioMacros.cpp)。独立画板将 `C P` 与 `S P` 都解释成 `pads`，`C V` 与 `C A` 都可打开 `openDefaults`；主窗不能直接映射这些通用名字。仅 `Target::MainCanvas` 区分实际按键，并开放 PT Renew 专用的 `C P X/Y`、`C V H` 与同组双值写法。默认解释目标不变。
 
 [主画布绑定](../../src/ui/MainWindowKeys.cpp)复用下述跨调用检查。`C P`、`C V` 自身即可定位，匹配时不要求后续字段，且在每键后保留从零开始的路径，防止第二段的 `C V` 经单字替换混入 `C T`、`C L` 组合。单项或互补双项合成一次独占的 `current.pad` 或 `current.via`，按展开后的总键数计费；定位也带字段标识，不能绕过调度失效检查。见[设置与放置边界](editing.md#当前盘孔参数-key)及[必测行](engineering.md#qa-current-land)。

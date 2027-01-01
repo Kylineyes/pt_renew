@@ -48,6 +48,9 @@ QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used
     if (index+3>=keys.size() || keys[index]!="<ESC>" || keys[index+1]!="<ESC>") return {};
     static const QMap<QString,ValueCommand> parameters{
         {"CT",{"trackWidth",1,200}}, {"CA",{"arcWidth",0,200}}, {"CS",{"textHeight",1,1000}},
+        {"PFX",{"fillWidth",1,2000000}}, {"PFY",{"fillHeight",1,2000000}},
+        {"PAR",{"arcRadius",1,50000}}, {"PAW",{"arcStroke",1,200}},
+        {"PAQ",{"arcQuadrants",1,15}}, {"PAD",{"arcQuadrants",0,3}},
         {"CV",{"viaOuter",2,400}}, {"CPX",{"padWidth",2,400}}, {"CPY",{"padHeight",2,400}}, {"CVH",{"viaDrill",1,399}},
         {"GS",{"snap",1,1000}}, {"CG",{"snap",1,1000}}, {"CL",{"copper",1,6}},
         {"U",{"restore",1,5000}}, {"GV",{"visible",0,1000}}, {"RC",{"repeatCount",1,1000}}, {"RE",{"repeat",1,1000}},
@@ -55,9 +58,18 @@ QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used
     };
     const bool restore=keys[index+2].compare(QStringLiteral("U"),Qt::CaseInsensitive)==0;
     auto command=restore ? QStringLiteral("U") : (keys[index+2]+keys[index+3]).toUpper();
-    const bool land=target==LegacyKeyTable::Target::MainCanvas && (command=="CP" || command=="CV");
+    const bool main=target==LegacyKeyTable::Target::MainCanvas;
+    const bool land=main && (command=="CP" || command=="CV");
+    const bool silk=main && (command=="PA" || command=="PF");
+    const bool defaults=main && (command=="CA" || command=="CS");
     qsizetype cursor=index+(restore ? 3 : 4);
-    if (land) {
+    if (silk) {
+        // 原式 P A 及 P A Enter 都只打开窗口；显式字段是主画布扩展，不消费自动确认键。
+        if (command=="PA" && keys.value(cursor)=="<ENTER>" && cursor+1==keys.size()) ++cursor;
+        if (cursor==keys.size()) command=command=="PA" ? "PAR" : "PFX";
+        else command+=keys.at(cursor++).toUpper();
+        if (!parameters.contains(command)) { reason=QStringLiteral("填充请用 X/Y，圆弧请用 R/W/Q 或 D。"); return {}; }
+    } else if (land) {
         // 主画布沿用 C V 数字指定外径；X、Y、H 是 PT Renew 专用字段，不改独立画板的命令。
         const auto field=keys.value(cursor).toUpper();
         if ((command=="CP" && (field=="X" || field=="Y")) || (command=="CV" && field=="H")) {
@@ -65,24 +77,25 @@ QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used
             ++cursor;
         } else if (command=="CP" && cursor==keys.size()) command="CPX";
         if (!parameters.contains(command)) { reason=QStringLiteral("焊盘尺寸须以 X 或 Y 指定宽高。"); return {}; }
-    } else if (index+4>=keys.size()) return {};
+    } else if (!defaults && index+4>=keys.size()) return {};
     const auto it=parameters.constFind(command);
     if (it==parameters.cend()) return {};
-    if (land && cursor==keys.size()) {
+    if ((land || silk || defaults) && cursor==keys.size()) {
         used=cursor-index;
         return QString::fromLatin1(it->name);
     }
     const bool signedOffset=it->minimum<0;
     const bool negative=signedOffset && keys.at(cursor)=="-";
     if (negative || (signedOffset && keys.at(cursor)=="+")) ++cursor;
-    const int maxDigits=signedOffset ? 5 : 4;
+    const int maxDigits=silk ? (command.startsWith("PF") ? 7 : 5) : signedOffset ? 5 : 4;
     QString digits;
     while (cursor<keys.size() && keys.at(cursor).size()==1 && keys.at(cursor).at(0).isDigit()) {
         if (digits.size()>=maxDigits) { reason=QStringLiteral("参数超过 %1 位整数。").arg(maxDigits); return {}; }
         digits+=keys.at(cursor++);
     }
     if (digits.isEmpty()) {
-        if (land) reason=QStringLiteral("当前盘孔参数缺少整数或含多余按键。");
+        if (silk || defaults) reason=QStringLiteral("丝印参数缺少整数或含多余按键。");
+        else if (land) reason=QStringLiteral("当前盘孔参数缺少整数或含多余按键。");
         else if (signedOffset || command=="RC") reason=QStringLiteral("重复放置参数缺少整数。");
         return {};
     }
@@ -92,7 +105,8 @@ QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used
         return {};
     }
     used=cursor-index+1;
-    return QString::fromLatin1(it->name)+':'+QString::number(value);
+    // D 为从右上起逆时针的单象限序号。立即归一到掩码，D 和 Q 不能重复指定。
+    return QString::fromLatin1(it->name)+':'+QString::number(command=="PAD" ? 1<<value : value);
 }
 }
 QString LegacyKey::shortcut() const {
@@ -221,25 +235,30 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual, Target 
     }
     static const QSet<QString> terminal{"split","jump","grid","width","inspect","planes","reroute","pads","netlist","restore",
         "chooseLayer","openDefaults","viewSettings","lengths","placement","drc","autoRoute","spacing","layers","repeat"};
-    QString pairedField;
+    QString parameterGroup;
+    QSet<QString> fields;
     for (qsizetype i = 0; i < result.keys.size();) {
         qsizetype count=0;
         auto action=parameterCommand(result.keys,i,count,result.reason,target);
-        if (!result.reason.isEmpty()) { result.commands.clear(); return result; }
+        if (!result.reason.isEmpty()) { result.commands.clear(); result.commandKeys.clear(); return result; }
         if (target==Target::MainCanvas) {
-            // 一个窗口只接收同组、互异的两项数值。定位、前缀和后续命令均不得混入。
-            static const QMap<QString,QString> pairs{
-                {"padWidth","padHeight"}, {"padHeight","padWidth"}, {"viaOuter","viaDrill"}, {"viaDrill","viaOuter"}
+            // 同组、互异、全是数值才能合成一个核对窗口。默认设置与单次放置绝不合并。
+            static const QMap<QString,QString> groups{
+                {"padWidth","pad"}, {"padHeight","pad"}, {"viaOuter","via"}, {"viaDrill","via"},
+                {"fillWidth","fill"}, {"fillHeight","fill"}, {"arcRadius","arc"}, {"arcStroke","arc"},
+                {"arcQuadrants","arc"}, {"arcWidth","defaultArc"}, {"textHeight","defaultText"}
             };
             const auto field=action.section(':',0,0);
-            if (!pairedField.isEmpty() || pairs.contains(field)) {
-                if (i && (result.commands.size()!=1 || pairedField!=field || !action.contains(':'))) {
-                    result.reason=QStringLiteral("只能同时建议焊盘宽高或过孔外径与孔径，不能重复字段或混入其它命令。");
+            const auto group=groups.value(field);
+            if (!parameterGroup.isEmpty() || !group.isEmpty()) {
+                if (i && (parameterGroup!=group || fields.contains(field) || !action.contains(':'))) {
+                    result.reason=QStringLiteral("只可组合同一窗口的不同数值字段，不能重复、混入定位或其它命令。");
                     result.commands.clear();
                     result.commandKeys.clear();
                     return result;
                 }
-                pairedField=pairs.value(field);
+                parameterGroup=group;
+                fields.insert(field);
                 result.exclusive=true;
                 result.commands.append(action);
                 result.commandKeys.append(count);

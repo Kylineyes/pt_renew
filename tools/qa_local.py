@@ -29,13 +29,16 @@ LAND_SHOTS = {kind + '-' + name + '.png' for kind in ('pad', 'via')
 LAND_SHOTS.update({'pad-round-linked.png', 'via-ring-rejected.png'})
 WIDTH_SHOTS = {'ft-' + stage + '.png' for stage in ('focus', 'suggestion', 'rejected', 'reopened')}
 CURRENT_SHOTS = {'pad-suggestion.png', 'via-ring.png', 'pad-placement.png', 'via-placement.png'}
+SILK_SHOTS = {kind + '-' + stage + '.png' for kind in ('fill', 'arc') for stage in ('rejected', 'suggestion')}
 # 原生截图按专项分目录，采集与回执复核共用清单；不改变历史场景的输出集合。
-NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOTS, 'current': CURRENT_SHOTS}
+NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOTS, 'current': CURRENT_SHOTS,
+                 'silk': SILK_SHOTS}
 CHECKS = {
-    'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()'],
+    'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
-    'mainwindow-reentry': ['currentLandProperties(pad)', 'currentLandProperties(via)',
+    'mainwindow-reentry': ['silkPlaceProperties(fill)', 'silkPlaceProperties(arc)',
+                           'currentLandProperties(pad)', 'currentLandProperties(via)',
                            'widthKeyProperties()', 'landKeyProperties(pad)', 'landKeyProperties(via)',
                            'staleDiscardPreservesCheckpoint(successor)',
                            'staleSaveCannotWriteReplacement(asynchronous)',
@@ -49,9 +52,12 @@ CHECKS = {
                 'protectedLoopThroughConfirmation(apply)'],
     'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
     'writing': ['reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()', 'isolatedWidthPatch()'],
-    'shell': ['currentLandBindings()', 'currentLandShapes()', 'currentLandGuards(pad)', 'currentLandGuards(via)',
+    'shell': ['silkDefaults(arc)', 'silkDefaults(text)', 'silkPlacementBounds()',
+              'silkPlacementGuards(fill)', 'silkPlacementGuards(arc)', 'silkPlacementGuards(default)',
+              'currentLandBindings()', 'currentLandShapes()', 'currentLandGuards(pad)', 'currentLandGuards(via)',
               'nestedFieldAllowed()', *(f'nestedFieldGuards({row})' for row in
               ('track-alias', 'track-depth', 'split-T', 'split-P', 'split-V', 'pad-height', 'via-drill', 'text-body', 'place-body',
+               'fill-bare', 'fill-axis', 'arc-field', 'arc-tail', 'default-arc', 'default-text',
                'current-bare', 'current-axis', 'current-via', 'current-drill', 'current-tail')),
               'widthKeyRecording()', 'widthKeyConflicts()', 'widthKeyGuards()', 'widthKeyProtections()',
               'widthKeyClearance(track)', 'widthKeyClearance(pad)', 'widthKeyClearance(border)',
@@ -264,7 +270,7 @@ def replay(out, paths, driver, env, version):
         dest = out / scene
         dest.mkdir()
         check_root(dest)
-        data = gui.boards(scene)
+        data = gui.boards(scene, version)
         gui.write(dest / 'silk.pcb', data['silk'])
         child = dict(env, QT_PLUGIN_PATH=str(driver), PT_QA_SCENARIO=scene, PT_QA_ROOT=dest.as_posix())
         with (dest / 'stdout.txt').open('xb') as stdout, (dest / 'stderr.txt').open('xb') as stderr:

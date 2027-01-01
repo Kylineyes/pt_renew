@@ -1,5 +1,6 @@
 #include "ui/MainWindow.h"
 #include "ui/BoardCanvas.h"
+#include "ui/BoardCommandDialog.h"
 #include "ui/BoardRenderer.h"
 #include "ui/LibraryBrowser.h"
 #include <QApplication>
@@ -12,6 +13,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QStatusBar>
 
@@ -38,22 +40,83 @@ void MainWindow::removeSilk(PrimitiveId id) {
     else statusBar()->showMessage(error,10000);
 }
 
+void MainWindow::silkDefault(bool arc,const CommandValues& values) {
+    const auto state=fileState();
+    const auto keyContext=m_keyContextGeneration;
+    const QString field=arc ? "arcWidth" : "textHeight";
+    auto& saved=arc ? m_defaultArcWidth : m_defaultTextHeight;
+    const int low=arc ? 0 : 1, high=arc ? 200 : 1000;
+    const int suggestion=values.numbers.value(field,saved);
+    if (!values.isEmpty() && (values.field!=field || !values.text.isEmpty() || suggestion<low || suggestion>high
+        || (!values.numbers.isEmpty() && (values.numbers.size()!=1 || !values.numbers.contains(field))))) return;
+    const auto current=[&] {
+        return isCurrent(state) && !m_loading && !m_confirmingDiscard && keyContext==m_keyContextGeneration
+            && (values.isEmpty() || (state.document && m_canvas->document()==state.document.get()))
+            && !m_libraryBrowser->isActiveWindow() && !m_canvas->measurementMode() && !m_canvas->definingBlock()
+            && trackPlacement().state()==TrackPlacementState::Idle;
+    };
+    if (!current() || QApplication::activeModalWidget() || m_silkDialogActive) return;
+    QScopedValueRollback<bool> active(m_silkDialogActive,true);
+    BoardCommandDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("silkDefaultDialog"));
+    dialog.setWindowTitle(arc ? QStringLiteral("丝印默认弧宽") : QStringLiteral("丝印默认字高"));
+    auto* form=new QFormLayout(&dialog);
+    auto* input=new QSpinBox(&dialog);
+    input->setObjectName(field);
+    input->setRange(low,high);
+    input->setValue(suggestion);
+    if (!values.isEmpty()) {
+        auto* hint=new QLabel(values.numbers.isEmpty() ? QStringLiteral("KEY · 已定位，尚未修改。")
+            : QStringLiteral("KEY · 建议 %1 mil，可修改后再应用。").arg(suggestion),&dialog);
+        hint->setObjectName(QStringLiteral("silkKeyHint"));
+        form->addRow(hint);
+    }
+    form->addRow(arc ? QStringLiteral("弧宽 (mil)") : QStringLiteral("字高 (mil)"),input);
+    if (arc) form->addRow(new QLabel(QStringLiteral("0 跟随放置时的当前线宽（现为 %1 mil）。").arg(m_currentWidth),&dialog));
+    form->addRow(new QLabel(QStringLiteral("仅影响本窗口后续放置，不修改板图或重复模板。"),&dialog));
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("应用参数"));
+    buttons->button(QDialogButtonBox::Ok)->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    form->addRow(buttons);
+    std::optional<int> pending;
+    QObject guard;
+    const auto cancel=[&] { if (dialog.isVisible()) dialog.reject(); };
+    connect(m_canvas,&BoardCanvas::selectionChanged,&guard,cancel);
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&guard,cancel);
+    connect(this,&MainWindow::editingContextRefreshed,&guard,[&] { if (!current()) cancel(); });
+    connect(buttons,&QDialogButtonBox::rejected,&guard,cancel);
+    connect(buttons,&QDialogButtonBox::accepted,&guard,[&] {
+        if (pending || !dialog.isVisible() || !current() || QApplication::activeModalWidget()!=&dialog) { cancel(); return; }
+        if (!input->hasAcceptableInput() || input->value()<low || input->value()>high) return;
+        pending=input->value();
+        dialog.accept();
+    });
+    input->setFocus();
+    input->selectAll();
+    if (current() && dialog.exec()==QDialog::Accepted && pending && current() && !QApplication::activeModalWidget()) saved=*pending;
+}
+
 void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const CommandValues& values) {
     const auto state=fileState();
+    const auto keyContext=m_keyContextGeneration;
     const auto current=[&] {
         return isCurrent(state) && state.document && m_canvas->document()==state.document.get()
+            && (values.isEmpty() || keyContext==m_keyContextGeneration)
             && (placing || m_canvas->selection()==id) && !m_libraryBrowser->isActiveWindow() && !m_loading && !m_confirmingDiscard
             && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
             && (placing ? m_editSession.canEditRecords(state.revision)
                         : m_editSession.silkEditable(id,state.revision) && m_canvas->layerVisible(primitiveLayer(*state.document,id)));
     };
-    if (!current() || QApplication::activeModalWidget()) return;
+    if (!current() || QApplication::activeModalWidget() || m_silkDialogActive) return;
+    QScopedValueRollback<bool> active(m_silkDialogActive,true);
     const bool arc=id.kind==PrimitiveKind::Arc;
     const bool fill=id.kind==PrimitiveKind::Fill;
     const auto rect=fill && !placing ? state.document->fills[id.index] : Fill{QRectF(0,0,100,100),7};
-    const auto original=arc || fill || placing ? BoardText{{},100,0,6,7,false,{}} : state.document->texts[id.index];
-    const auto circle=arc && !placing ? state.document->arcs[id.index] : Arc{{},100,15,8,7};
-    QDialog dialog(this);
+    const auto original=arc || fill || placing ? BoardText{{},m_defaultTextHeight,0,6,7,false,{}} : state.document->texts[id.index];
+    const auto circle=arc && !placing ? state.document->arcs[id.index] : Arc{{},100,15,m_defaultArcWidth ? m_defaultArcWidth : m_currentWidth,7};
+    BoardCommandDialog dialog(this);
     dialog.setObjectName(QStringLiteral("silkDialog"));
     if (moveOnly) dialog.setWindowTitle(arc ? QStringLiteral("移动自由丝印圆弧") : fill ? QStringLiteral("移动自由丝印填充") : QStringLiteral("移动自由丝印文字"));
     else if (fill) dialog.setWindowTitle(QStringLiteral("编辑自由丝印填充"));
@@ -73,7 +136,8 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
         if (!side->count()) return;
         form->addRow(QStringLiteral("丝印面"),side);
         if (!fill && !arc) form->addRow(mirror);
-        form->addRow(new QLabel(QStringLiteral("按绝对坐标新增。只改副本，不检查板边或丝印重叠。"),&dialog));
+        form->addRow(new QLabel(arc || fill ? QStringLiteral("只改副本。有板框时核对外框，不检查丝印重叠。")
+                                             : QStringLiteral("按绝对坐标新增。只改副本，不检查板边或丝印重叠。"),&dialog));
     } else form->addRow(new QLabel(title));
     side->setVisible(placing);
     mirror->setVisible(placing && !fill && !arc);
@@ -121,6 +185,7 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
     notice->setObjectName(QStringLiteral("silkNotice"));
     notice->setWordWrap(true);
     notice->setTextFormat(Qt::PlainText);
+    if (placing && (arc || fill)) notice->setMinimumHeight(2*notice->fontMetrics().lineSpacing()+4);
     form->addRow(notice);
     for (auto* spin : {x,y,height,stroke,mask}) connect(spin,&QSpinBox::valueChanged,notice,&QLabel::clear);
     auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
@@ -131,16 +196,38 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
     form->addRow(buttons);
-    const auto cancel=[&dialog] { if (dialog.isVisible()) dialog.reject(); };
-    connect(m_canvas,&BoardCanvas::selectionChanged,&dialog,cancel);
-    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,cancel);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,cancel);
     bool committed=false;
-    connect(this,&MainWindow::editingContextRefreshed,&dialog,[&,cancel] {
-        if (!committed && dialog.isVisible() && !current()) cancel();
-    });
+    QObject guard;
+    const auto cancel=[&] { if (!committed && dialog.isVisible()) dialog.reject(); };
+    connect(m_canvas,&BoardCanvas::selectionChanged,&guard,cancel);
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&guard,cancel);
+    connect(buttons,&QDialogButtonBox::rejected,&guard,cancel);
+    connect(this,&MainWindow::editingContextRefreshed,&guard,[&] { if (!current()) cancel(); });
     if (moveOnly) { x->setFocus(); x->selectAll(); }
-    if (!values.field.isEmpty()) {
+    if (placing && (arc || fill) && !values.isEmpty()) {
+        struct Field { QString key,label; QSpinBox* input; };
+        const QList<Field> fields=fill ? QList<Field>{{"fillWidth",QStringLiteral("宽度"),stroke},{"fillHeight",QStringLiteral("高度"),height}}
+            : QList<Field>{{"arcRadius",QStringLiteral("半径"),height},{"arcStroke",QStringLiteral("弧宽"),stroke},{"arcQuadrants",QStringLiteral("象限"),mask}};
+        QSpinBox* selected=nullptr;
+        QString label;
+        QStringList suggestions;
+        for (const auto& item : fields) {
+            if (item.key==values.field) { selected=item.input; label=item.label; }
+            const auto it=values.numbers.constFind(item.key);
+            if (it==values.numbers.cend()) continue;
+            if (*it<item.input->minimum() || *it>item.input->maximum()) return;
+            item.input->setValue(*it);
+            suggestions.append(item.label+' '+item.input->text());
+        }
+        if (!selected || !values.text.isEmpty() || suggestions.size()!=values.numbers.size()
+            || (!suggestions.isEmpty() && !values.numbers.contains(values.field))) return;
+        auto* hint=new QLabel(suggestions.isEmpty() ? QStringLiteral("KEY · 已定位到%1，尚未新增。").arg(label)
+            : QStringLiteral("KEY · 本次建议：%1。\n可修改后再提交，不改变默认值。").arg(suggestions.join(QStringLiteral("、"))),&dialog);
+        hint->setObjectName(QStringLiteral("silkKeyHint"));
+        form->insertRow(0,hint);
+        selected->setFocus();
+        selected->selectAll();
+    } else if (!values.field.isEmpty()) {
         if (moveOnly || fill) return;
         const auto& key=values.field;
         const bool suggested=!values.text.isEmpty() || !values.numbers.isEmpty();
@@ -162,17 +249,20 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
             input->selectAll();
         }
     }
-    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
-        if (QApplication::activeModalWidget()!=&dialog || !current()) { dialog.reject(); return; }
+    connect(buttons,&QDialogButtonBox::accepted,&guard,[&] {
+        if (committed || !dialog.isVisible() || QApplication::activeModalWidget()!=&dialog || !current()) { cancel(); return; }
+        for (const auto* input : {x,y,height,stroke,mask})
+            if (input->isVisible() && input->isEnabled() && !input->hasAcceptableInput()) return;
         const QPointF target(x->value(),y->value());
         QString error;
-        if (placing && !m_canvas->layerVisible(side->currentData().toInt())) { dialog.reject(); return; }
+        const int layer=side->currentData().toInt();
+        if (placing && ((layer!=7 && layer!=8) || !m_canvas->layerVisible(layer))) { cancel(); return; }
         const auto submit=[&](const auto& value) {
             return m_editSession.addArtwork(state.revision,value,&error);
         };
         if (fill) {
             const auto size=moveOnly ? rect.rectangle.size() : QSizeF(stroke->value(),height->value());
-            committed=placing ? submit(Fill{QRectF(target,size),side->currentData().toInt()})
+            committed=placing ? submit(Fill{QRectF(target,size),layer})
                               : m_editSession.changeSilkFill(id,state.revision,QRectF(target,size),&error);
         } else if (arc) {
             auto value=circle;
@@ -180,7 +270,7 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
             if (!moveOnly) {
                 value.radius=height->value(); value.width=stroke->value(); value.quadrants=mask->value();
             }
-            if (placing) value.layer=side->currentData().toInt();
+            if (placing) value.layer=layer;
             committed=placing ? submit(value) : m_editSession.changeSilkArc(id,state.revision,value,&error);
         } else {
             auto value=original;
@@ -189,7 +279,7 @@ void MainWindow::editSilk(PrimitiveId id,bool moveOnly,bool placing,const Comman
                 value.value=text->text();
                 value.height=height->value(); value.stroke=stroke->value(); value.direction=direction->currentIndex();
             }
-            if (placing) { value.layer=side->currentData().toInt(); value.mirrored=mirror->isChecked(); }
+            if (placing) { value.layer=layer; value.mirrored=mirror->isChecked(); }
             committed=placing ? submit(value) : m_editSession.changeSilkText(id,state.revision,value,&error);
         }
         if (!committed) { notice->setText(error); return; }

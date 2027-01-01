@@ -510,7 +510,27 @@ python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b002
 
 独验 Pi `89aa3367-9fdc-47da-bda3-d2f6b5615fe8`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra168a` 实跑 `0.168.0-alpha`，`.local-analysis/qa-local/astra168a/receipt.json` SHA-256 `92dc0de4d60e7031aaa7d6e1751a2d628e34749ee36a483c2ce4b3cabc4d678c`。CTest 30/30（85.58 秒）、QtTest 2027 条、Python 71 项、QA 单测 55 项、必测 82 行通过，原图 51/51、PCB 14/14 核对通过。两批源码及运行器清单一致，仅覆盖合成板离屏验证，不代表原机兼容或生产放行。
 
-前轮开发工具记录：一次 `git grep` 把位置错误的 `-E` 当成修订，调整参数后查得结果；一次进程查询返回非零，收尾复核本版残留程序为 0。两次均非构建或测试失败。下版 0.169 为丝印填充、圆弧参数。
+前轮开发工具记录：一次 `git grep` 把位置错误的 `-E` 当成修订，调整参数后查得结果；一次进程查询返回非零，收尾复核本版残留程序为 0。两次均非构建或测试失败。
+
+<a id="qa-silk-place"></a>
+
+## 丝印放置 KEY 回归（0.169 起）
+
+[操作](../usage.md#主画布丝印放置-key) · [语法与证据](interaction.md#原式键盘宏表) · [放置边界](editing.md#丝印放置-key)。在[盘孔回归](#qa-current-land)上增加 15 条唯一 PASS，合计 97 条。`currentLandBindings` 中原来不支持的 `C A` 现需单独验证弧宽，空数值 `C A <ENTER>` 仍不可绑定，不能误开盘孔设置。
+
+- `studio-workflow::silkPlaceGrammar` 检查主窗与独立画板差异、定位、边界、顺序、别名字段重复、跨组指令及排队键数。`shell::nestedFieldGuards` 增加 `fill-bare`、`fill-axis`、`arc-field`、`arc-tail`、`default-arc`、`default-text`，核对单字替换不会把原序列或尾段换成别的有效参数。
+- `shell::silkDefaults(arc/text)` 覆盖默认取消、弧宽 0 跟随 27 mil、字高小于笔画及模板、撤销和重做隔离。`silkPlacementBounds` 覆盖隐藏层、伪造铜层、超坐标、触边、残缺框、内嵌 NETDEF；圆心 X=6 的右上单象限含半宽最小 X=2，可放。`silkPlacementGuards(fill/arc/default)` 核对失焦、模式、选择、重入、层变更、另存、异步失败及同内容换板。
+- `mainwindow-reentry::silkPlaceProperties(fill/arc)` 实走 S → K 载入、把非法 0 改 3、录制组合、另存、重载和实际功能键。逐字节对照 KEY、混合换行、铜层弧及填充、正文 ENDPCB、DOS 尾、撤销和重做，重开核几何。`NATIVE_GROUPS` 新增 `silk`，单跑用空目录 `PT_QA_SILK_SHOTS`。`fill-rejected.png`、`arc-rejected.png` 显示触边或超界、弧宽等于直径被拒；两张 `*-suggestion.png` 显示宽 120 改 125、半径 60 改 65。
+
+真实程序 `keys` 场景保留既有输出，追加 Shift+F5/F6 建议默认 16/64，Shift+F9/F10 放置顶层 125×40、底层半径 70 弧宽 12 象限 9。撤销重做、另存 `geometry.pcb`、重开检查默认值；强制 `silk-place:125x40,70/12/9,defaults=16/64` 事件和整板字节、检查器摘要。0.168 及更早版本不要求新事件和板图。QA 自测含缺行、缺图、重复图、事件缺失或错序、改写象限。
+
+### 0.169.0 开发 Dev 与独立 Alpha 均通过
+
+开发 Pi `80c3dd6f-9f91-4636-ae8e-b76e61955523`，`cyxbmw/gpt-6.3-astra` xhigh。`build/astra169/dev` 实跑 `0.169.0-dev`，Release 优化、发行 OFF、走线 ON。证据 `.local-analysis/astra-mainline/v169/`。`full1` → `dev1` 测试通过，回执 SHA-256 `bff8cf8f24bfb36bf0ca573887eb166115a1662ba27ddc267607535fb217090a`，保留 C4456 警告和板边提示末字被截的原图。更名、预留两行并增加提示高度断言后复验。
+
+`full2` → `dev2` 回执 SHA-256 `4bc9eb994d2049e96130396f9334e6c5ee9edd47c99f9a69581ad83ec77a6930`。CTest 30/30（84.35 秒）、QtTest 2042 条、Python 71 项。离屏原生图 28、真实程序回放图 27、PCB 15，已查看本批新增四图。`qa2.log` 56 项、`doc-tests2.log` 12 项通过。开发会话 L195 的只读 `git grep` 将模式后的 `-E` 误作修订名，退出 1；更正选项顺序后复查成功，见 `doc-preflight2.log`。非构建或测试失败。
+
+独验 Pi `9b3d8e64-cd27-4b35-92d7-9ccf990088eb`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra169a` 实跑 `0.169.0-alpha`，`.local-analysis/qa-local/astra169a/receipt.json` SHA-256 `164dfc8344ca5176f367c4611ed0f2cf8701e6fe25e2de1c66edee785946c941`。CTest 30/30（96.50 秒）、QtTest 2042 条、Python 71 项、QA 单测 56 项、必测 97 行通过，核对 55 张图、15 份 PCB。两批源码、运行器清单及 15 份回放 PCB 摘要一致。仅验证离屏合成板和工作副本，未运行原软件，不代表原机兼容或生产验收。下版 0.170 为盘孔鼠标放置。
 
 ## 下一步怎样推进
 

@@ -89,7 +89,16 @@ class GuiHarnessTests(unittest.TestCase):
             events.write_bytes(original)
             keys = root / 'keys/events.txt'
             earlier = keys.read_bytes()
-            for version in ('0.167.0-dev', '0.167.0-alpha', '0.168.0-dev', '0.168.0-alpha', '0.175.0-alpha'):
+            for version in ('0.167.0-dev', '0.167.0-alpha', '0.168.0-dev', '0.168.0-alpha',
+                            '0.169.0-dev', '0.169.0-alpha', '0.175.0-alpha'):
+                silk = version.startswith(('0.169.', '0.175.'))
+                geometry = root / 'keys/geometry.pcb'
+                if silk:
+                    with self.assertRaisesRegex(ValueError, '输出集合'):
+                        gui.inspect(root / 'keys', 'keys', version=version)
+                    data = gui.boards('keys', version)['geometry']
+                    self.assertTrue(data.endswith(b'FF\r\n700 950 825 990 7\r\nFA\r\n1200 950 70 9 12 8\r\nENDPCB\r\n\x1a'))
+                    gui.write(geometry, data)
                 revised = earlier.replace(b'0.165.0-alpha', version.encode())
                 keys.write_bytes(revised)
                 with self.assertRaisesRegex(ValueError, '事件'):
@@ -106,7 +115,20 @@ class GuiHarnessTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, '事件'):
                             gui.inspect(root / 'keys', 'keys', version=version)
                     keys.write_bytes(width.replace(b'PASS', event + b'PASS'))
+                if silk:
+                    old = keys.read_bytes()
+                    event = b'silk-place:125x40,70/12/9,defaults=16/64\n'
+                    for invalid in (old, old.replace(b'PASS', event * 2 + b'PASS'), old.replace(b'width-key:', event + b'width-key:')):
+                        keys.write_bytes(invalid)
+                        with self.assertRaisesRegex(ValueError, '事件'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                    keys.write_bytes(old.replace(b'PASS', event + b'PASS'))
                 gui.inspect(root / 'keys', 'keys', version=version)
+                if silk:
+                    geometry.write_bytes(data.replace(b'70 9 12', b'70 1 12'))
+                    with self.assertRaisesRegex(ValueError, '板图字节'):
+                        gui.inspect(root / 'keys', 'keys', version=version)
+                    geometry.unlink()
             keys.write_bytes(earlier)
             with self.assertRaisesRegex(ValueError, '外部摘要'):
                 gui.audit('case', 'wrong')

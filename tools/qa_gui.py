@@ -31,7 +31,7 @@ SHOTS = {
 }
 
 
-def boards(scenario):
+def boards(scenario, version='0.165.0-alpha'):
     head = (b'PCB FILE 4\nFT\r\n+0000 0 2000 0 8 11\r\nFT\n2000 0 2000 1400 8 11\n'
             b'FT\n2000 1400 0 1400 8 11\nFT\n0 1400 0 0 8 11\nFT\r\n100 100 1000 100 012 1 0\r\n'
             b'FS\n80 1100 60 0 6 7\nENDPCB\n')
@@ -47,7 +47,11 @@ def boards(scenario):
     text = source.replace(b'60 0 6 7\nENDPCB', b'80 0 6 7\nA: B')
     arc = text.replace(b'090 9 08', b'120 9 12')
     placed = arc.removesuffix(tail) + b'FS\r\n1300 500 100 0 6 7\r\na+ <F1>|:\r\n' + tail
-    return dict(silk=source, cancel=source, text=text, edited=arc, placed=placed, undo=arc, project=placed)
+    data = dict(silk=source, cancel=source, text=text, edited=arc, placed=placed, undo=arc, project=placed)
+    if tuple(map(int, version.partition('-')[0].split('.'))) >= (0, 169, 0):
+        data['geometry'] = (placed.removesuffix(tail) + b'FF\r\n700 950 825 990 7\r\n'
+                            b'FA\r\n1200 950 70 9 12 8\r\n' + tail)
+    return data
 
 
 def prepare(folder, reserve):
@@ -144,7 +148,7 @@ def environment(out, scenario):
 
 def inspect(out, scenario, *, version='0.165.0-alpha'):
     check_root(out)
-    expected = boards(scenario)
+    expected = boards(scenario, version)
     names = {'events.txt', 'stdout.txt', 'stderr.txt'} | {name + '.pcb' for name in expected}
     names.update(name + '.png' for name in SHOTS[scenario])
     require({p.name for p in out.iterdir()} == names, f'{scenario} 输出集合不符')
@@ -159,6 +163,8 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
             steps.append('width-key:45->48->12')
         if number >= (0, 168, 0):
             steps.append('current-land:95->96x80,60/51->60/50')
+        if number >= (0, 169, 0):
+            steps.append('silk-place:125x40,70/12/9,defaults=16/64')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:

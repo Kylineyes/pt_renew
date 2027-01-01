@@ -32,15 +32,19 @@ QString protectedKeyPrefix(const LegacyKeyTable& table,const LegacyKey& entry) {
         {"<ESC>","<ESC>","E","V","<ENTER>"},
         {"<ESC>","<ESC>","E","S","<ENTER>","T"},
         {"<ESC>","<ESC>","P","S"},
+        {"<ESC>","<ESC>","P","F"},
+        {"<ESC>","<ESC>","P","A"},
+        {"<ESC>","<ESC>","C","A"},
+        {"<ESC>","<ESC>","C","S"},
         {"<ESC>","<ESC>","C","P"},
         {"<ESC>","<ESC>","C","V"}
     };
     QHash<QString,const LegacyKey*> bindings;
     for (const auto& definition : table.entries()) bindings.insert(definition.trigger,&definition);
     for (const auto& prefix : prefixes) {
-        // C P/V 本身即可定位，也可能作为第二项被改成线宽或层设置；其余前缀还须有字段或正文。
-        const bool current=prefix[2]=="C";
-        const auto matched=prefix.size()+(current ? 0 : 1);
+        // 整个参数组都受保护，包括裸命令和第二、三项；对象编辑和文字正文还须有字段或正文。
+        const bool grouped=prefix[2]=="C" || (prefix[2]=="P" && prefix[3]!="S");
+        const auto matched=prefix.size()+(grouped ? 0 : 1);
         // 同一触发键既可能是原命令字面键，也可能是引入命令片段的调用。
         // 跨调用保留两种路径能匹配的长度，合并等价状态，不枚举所有中间字符串。
         using Offsets=QSet<qsizetype>;
@@ -52,7 +56,7 @@ QString protectedKeyPrefix(const LegacyKeyTable& table,const LegacyKey& entry) {
                 auto next=child ? self(self,*child,offsets) : Offsets{};
                 for (auto n : std::as_const(offsets))
                     if (n==prefix.size() || prefix[n]==key) next.insert(n+1);
-                if (current) next.insert(0);
+                if (grouped) next.insert(0);
                 offsets=std::move(next);
             }
             return offsets;
@@ -170,13 +174,18 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
     }
     // 解释器已核准整条同组序列。合成一次独占调度，取消或失效时不留下第一项。
     const auto firstField=plan.commands.first().section(':',0,0);
-    if (firstField=="padWidth" || firstField=="padHeight" || firstField=="viaOuter" || firstField=="viaDrill") {
+    static const QMap<QString,QString> parameterActions{
+        {"padWidth","current.pad"}, {"padHeight","current.pad"}, {"viaOuter","current.via"}, {"viaDrill","current.via"},
+        {"fillWidth","place.fill"}, {"fillHeight","place.fill"}, {"arcRadius","place.arc"}, {"arcStroke","place.arc"},
+        {"arcQuadrants","place.arc"}, {"arcWidth","current.arc_width"}, {"textHeight","current.text_height"}
+    };
+    if (parameterActions.contains(firstField)) {
         if (values) {
             values->field=firstField;
             for (const auto& command : std::as_const(plan.commands))
                 if (command.contains(':')) values->numbers.insert(command.section(':',0,0),command.section(':',1).toInt());
         }
-        plan.commands={firstField.startsWith("via") ? QStringLiteral("current.via") : QStringLiteral("current.pad")};
+        plan.commands={parameterActions.value(firstField)};
         plan.commandKeys={plan.keys.size()};
         return plan;
     }
@@ -312,6 +321,8 @@ void MainWindow::configureBoardKeys() {
                 if (!values.numbers.isEmpty() || !values.text.isEmpty()) state+=QStringLiteral("（参数须核对）");
                 else if (!values.field.isEmpty()) state+=QStringLiteral("（定位字段）");
                 if ((plan.commands.first()=="current.pad" && plan.keys.size()>4)
+                    || (plan.commands.first()=="place.fill" && plan.keys.size()>4)
+                    || (plan.commands.first()=="place.arc" && plan.keys.size()>4 && plan.keys.at(4)!="<ENTER>")
                     || values.field=="viaDrill" || values.numbers.contains("viaDrill"))
                     state+=QStringLiteral(" · PT Renew 专用");
             }

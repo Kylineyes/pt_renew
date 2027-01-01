@@ -687,10 +687,13 @@ bool MainWindow::isCurrent(const FileState& state) const {
 }
 
 void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
+    const bool silkDefaultCommand=id=="current.arc_width" || id=="current.text_height";
+    const bool silkPlacement=id=="place.arc" || id=="place.fill" || id=="place.string";
     if (!m_notifyingBoardKey.isEmpty()) {
         stopBoardKeys();
-        if (id==m_notifyingBoardKey) return;
+        if (id==m_notifyingBoardKey || silkDefaultCommand || silkPlacement) return;
     }
+    if (m_silkDialogActive && (silkDefaultCommand || silkPlacement)) return;
     if (id == QStringLiteral("file.studio")) {
         if (m_loading || m_confirmingDiscard || m_libraryBrowser->isActiveWindow() || QApplication::activeModalWidget()) return;
         emit commandInvoked(id);
@@ -824,9 +827,10 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
         else if (selection && selection->kind==(via ? PrimitiveKind::Via : PrimitiveKind::Pad)) removeLand(*selection);
         return;
     }
-    if (id=="place.arc" || id=="place.fill" || id=="place.string" || id=="delete.arc" || id=="delete.fill" || id=="delete.string") {
+    if (silkDefaultCommand || silkPlacement || id=="delete.arc" || id=="delete.fill" || id=="delete.string") {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || QApplication::activeModalWidget()
             || !m_actions.value(id)->isEnabled() || selection!=m_canvas->selection()) return;
+        if (silkDefaultCommand) { silkDefault(id=="current.arc_width",values); return; }
         const auto kind=id.endsWith(".arc") ? PrimitiveKind::Arc : id.endsWith(".fill") ? PrimitiveKind::Fill : PrimitiveKind::Text;
         if (id.startsWith("place.")) editSilk({kind,-1},false,true,values);
         else if (selection && selection->kind==kind) removeSilk(*selection);
@@ -1366,7 +1370,7 @@ void MainWindow::updateEditingActions() {
         m_actions.value(QString::fromLatin1(id))->setEnabled(options && trackPlacementUserEntryAvailable());
         if (generation!=m_editActionsGeneration) return;
     }
-    for (const auto& id : {"current.pad","current.via","current.layer","current.track_width"}) {
+    for (const auto& id : {"current.pad","current.via","current.layer","current.track_width","current.arc_width","current.text_height"}) {
         m_actions.value(QString::fromLatin1(id))->setEnabled(options);
         if (generation!=m_editActionsGeneration) return;
     }

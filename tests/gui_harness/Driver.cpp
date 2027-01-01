@@ -203,6 +203,18 @@ class Workflow {
                 CHECK(list->count() == 12);
                 for (int i : {10, 11}) CHECK(list->item(i)->text().contains("参数须核对"));
             }
+            if (hasSilkPlaceKey()) {
+                const auto fill = start + "P\nF\n", arc = start + "P\nA\n";
+                add("<SHIFT-F5>", start + "C\nA\n1\n6\n<ENTER>");
+                add("<SHIFT-F6>", start + "C\nS\n6\n4\n<ENTER>");
+                add("<SHIFT-F9>", fill + "X\n1\n2\n0\n<ENTER>\n" + fill + "Y\n4\n0\n<ENTER>");
+                add("<SHIFT-F10>", arc + "R\n7\n0\n<ENTER>\n" + arc + "W\n1\n2\n<ENTER>\n" + arc + "Q\n9\n<ENTER>");
+                CHECK(list->count() == 16);
+                for (int i = 12; i < 16; ++i) {
+                    CHECK(list->item(i)->text().contains("可绑定 · 1 步"));
+                    CHECK(list->item(i)->text().contains("PT Renew 专用") == (i >= 14));
+                }
+            }
             child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
         });
     }
@@ -324,6 +336,57 @@ class Workflow {
         }
         eventLine("current-land:95->96x80,60/51->60/50");
     }
+    bool hasSilkPlaceKey() const {
+        return QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 169);
+    }
+    void silkPlaceKey() const {
+        for (bool arc : {false, true}) {
+            focus();
+            dialog("silkDefaultDialog", [&] {
+                QTest::keyClick(canvas, arc ? Qt::Key_F5 : Qt::Key_F6, Qt::ShiftModifier);
+            }, [&](QDialog* box) {
+                auto* field = child<QSpinBox>(box, arc ? "arcWidth" : "textHeight");
+                CHECK(field->hasFocus() && field->value() == (arc ? 16 : 64));
+                child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
+            });
+            CHECK(!action("edit.undo")->isEnabled() && action("edit.redo")->isEnabled());
+        }
+        for (bool arc : {false, true}) {
+            focus();
+            dialog("silkDialog", [&] {
+                QTest::keyClick(canvas, arc ? Qt::Key_F10 : Qt::Key_F9, Qt::ShiftModifier);
+            }, [&](QDialog* box) {
+                auto* size = child<QSpinBox>(box, "silkHeight");
+                auto* width = child<QSpinBox>(box, "silkStroke");
+                CHECK((arc ? size : width)->hasFocus() && child<QLabel>(box, "silkKeyHint")->text().contains("本次建议"));
+                CHECK(size->value() == (arc ? 70 : 40) && width->value() == (arc ? 12 : 120));
+                CHECK(child<QDialogButtonBox>(box)->button(QDialogButtonBox::Cancel)->isDefault());
+                if (arc) {
+                    CHECK(child<QSpinBox>(box, "silkQuadrants")->value() == 9);
+                    auto* layer = child<QComboBox>(box, "silkLayer");
+                    layer->setCurrentIndex(layer->findData(8));
+                } else QTest::keyClicks(width, "125");
+                number(box, "silkX", arc ? 1200 : 700);
+                number(box, "silkY", 950);
+                child<QPushButton>(box, "silkApply")->click();
+            });
+        }
+        invoke("edit.undo");
+        CHECK(action("edit.undo")->isEnabled() && action("edit.redo")->isEnabled());
+        invoke("edit.redo");
+        save("geometry");
+        invoke("file.close");
+        file("geometry.pcb", false);
+        CHECK(!action("edit.undo")->isEnabled() && !action("edit.repeat")->isEnabled());
+        for (bool arc : {false, true}) {
+            dialog("silkDialog", [&] { invoke(arc ? "place.arc" : "place.string"); }, [&](QDialog* box) {
+                CHECK(child<QSpinBox>(box, arc ? "silkStroke" : "silkHeight")->value() == (arc ? 16 : 64));
+                if (arc) CHECK(child<QSpinBox>(box, "silkQuadrants")->value() == 15);
+                box->reject();
+            });
+        }
+        eventLine("silk-place:125x40,70/12/9,defaults=16/64");
+    }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
@@ -344,6 +407,7 @@ public:
         snap("reopened", main);
         if (scenario == "keys" && hasWidthKey()) widthKey();
         if (scenario == "keys" && hasCurrentLandKey()) currentLandKey();
+        if (scenario == "keys" && hasSilkPlaceKey()) silkPlaceKey();
         CHECK(main->close());
         eventLine("PASS");
     }
