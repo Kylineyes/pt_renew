@@ -257,7 +257,7 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
 }
 
 bool MainWindow::boardKeysActive() const {
-    return m_boardKeysEnabled && m_notifyingBoardKey.isEmpty() && !m_loading && !m_confirmingDiscard && m_canvas->hasFocus()
+    return m_boardKeysEnabled && !m_pointer && !m_pointerBusy && m_notifyingBoardKey.isEmpty() && !m_loading && !m_confirmingDiscard && m_canvas->hasFocus()
         && !QApplication::activeModalWidget() && !QApplication::activePopupWidget() && !m_libraryBrowser->isActiveWindow()
         && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
         && m_canvas->document() && m_canvas->document()==m_editSession.document().get();

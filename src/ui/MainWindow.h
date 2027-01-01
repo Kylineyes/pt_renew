@@ -112,6 +112,18 @@ private:
     void editTrackWidth(PrimitiveId id,const CommandValues& values);
     Pad m_defaultPad{{},80,80,1,30,0,13,QStringLiteral("P")};
     Pad m_defaultVia{{},50,50,1,20,0,13,{}};
+    struct PointerSession {
+        FileState state;
+        int layer;
+        QString caption;
+        BoardEditSession::PlacedLand land;
+        bool installing=false;
+    };
+    std::optional<PointerSession> m_pointer;
+    bool m_pointerBusy=false, m_landCommand=false;
+    bool pointerCurrent() const;
+    void cancelPointer();
+    void pointerPoint(QPointF point,bool commit);
     void landDialog(bool via,bool defaults,const CommandValues& values);
     void removeLand(PrimitiveId id);
     void editFreePad(PrimitiveId id,bool moveOnly,const CommandValues& values);

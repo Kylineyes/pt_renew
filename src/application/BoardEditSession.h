@@ -37,6 +37,7 @@ public:
     static QString validateLand(const Pad& pad,bool via);
     bool addBoardTrack(quint64 revision,QPoint start,QPoint end,int layer,int width,QString* error=nullptr);
     struct PlacedLand { Pad pad; bool via; };
+    QString landRejection(quint64 revision,const Pad& pad,bool via) const;
     bool addLand(quint64 revision,const Pad& pad,bool via,QString* error=nullptr);
     std::optional<PlacedLand> lastPlacedLand() const;
     bool repeatLand(quint64 revision,int count,QPoint delta,QString* error=nullptr);
@@ -178,6 +179,9 @@ private:
     QList<Track> m_prefixTracks;
     bool changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error);
     QByteArray m_recordBytes;
+    bool prepareLand(RecordEdit& edit,quint64 revision,const Pad& pad,bool via,QString* error) const;
+    bool prepareSplice(RecordEdit& edit,quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,
+                       QString* error,int count,std::shared_ptr<const RecordPlacement> placed) const;
     bool spliceRecord(quint64 revision,const QByteArray& tag,qsizetype line,const QByteArray& addition,QString* error,
                       int count=1,std::shared_ptr<const RecordPlacement> placed={});
     bool replayRecord(const RecordEdit& edit,bool forward,QString* error);

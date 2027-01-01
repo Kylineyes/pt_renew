@@ -11,10 +11,50 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QStatusBar>
 
 namespace pt {
+bool MainWindow::pointerCurrent() const {
+    return m_pointer && isCurrent(m_pointer->state) && !m_loading && !m_confirmingDiscard
+        && m_editSession.canEditRecords(m_pointer->state.revision) && m_canvas->document()==m_pointer->state.document.get()
+        && !m_libraryBrowser->isActiveWindow() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()
+        && m_canvas->layerVisible(m_pointer->layer) && !m_canvas->measurementMode() && !m_canvas->definingBlock()
+        && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->trackPlacementMode();
+}
+
+void MainWindow::cancelPointer() {
+    if (!m_pointer) return;
+    m_pointer.reset();
+    m_canvas->setPointerTool({});
+    updateEditingActions();
+}
+
+void MainWindow::pointerPoint(QPointF point,bool commit) {
+    if (m_pointerBusy || !m_pointer || !m_canvas->pointerMode() || (commit && m_landCommand)) return;
+    if (!pointerCurrent() || !m_canvas->hasFocus()) { cancelPointer(); return; }
+    QScopedValueRollback<bool> busy(m_pointerBusy,true);
+    const auto before=m_pointer->state;
+    auto [pad,via]=m_pointer->land;
+    pad.center=point;
+    QString reason;
+    if (commit && m_editSession.addLand(before.revision,pad,via,&reason)) {
+        // 发布会同步通知选择、网表、文件动作等槽。暂停画布取点，只有本次修订可续放。
+        m_pointer->state=fileState();
+        m_pointer->installing=true;
+        publishWorkingDocument(via ? QStringLiteral("已放置一个过孔，可逐个撤销。") : QStringLiteral("已放置一个焊盘，可逐个撤销。"));
+        if (pointerCurrent() && !m_pointer->installing && m_canvas->hasFocus()) m_canvas->setPointerTool(m_pointer->caption);
+        else cancelPointer();
+        return;
+    }
+    if (!commit) reason=m_editSession.landRejection(before.revision,pad,via);
+    else if (reason.isEmpty()) reason=QStringLiteral("提交失败，请重新核对板图和位置。");
+    auto outline=padOutline(pad);
+    if (pad.drill) outline.addEllipse(point,pad.drill/2.0,pad.drill/2.0);
+    m_canvas->showPointerPreview({point,outline,reason});
+}
+
 void MainWindow::landDialog(bool via,bool defaults,const CommandValues& values) {
     const auto state=fileState();
     const auto keyContext=m_keyContextGeneration;
@@ -31,7 +71,8 @@ void MainWindow::landDialog(bool via,bool defaults,const CommandValues& values) 
         }
     }
     const auto current=[&] {
-        return isCurrent(state) && !m_loading && !m_confirmingDiscard && !m_libraryBrowser->isActiveWindow()
+        return !m_pointer && !m_pointerBusy && isCurrent(state) && !m_loading && !m_confirmingDiscard && !m_libraryBrowser->isActiveWindow()
+            && (defaults || keyContext==m_keyContextGeneration)
             && (!fromKey || (keyContext==m_keyContextGeneration && state.document && m_canvas->document()==state.document.get()))
             && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
             && (defaults || (m_editSession.canEditRecords(state.revision) && m_canvas->document()==state.document.get()));
@@ -106,8 +147,15 @@ void MainWindow::landDialog(bool via,bool defaults,const CommandValues& values) 
     auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
     auto* ok=buttons->button(QDialogButtonBox::Ok);
     ok->setObjectName(QStringLiteral("landConfirm"));
-    ok->setText(defaults ? QStringLiteral("应用参数") : QStringLiteral("检查并新增"));
+    ok->setText(defaults ? QStringLiteral("应用参数") : QStringLiteral("按坐标检查并新增"));
     ok->setAutoDefault(false);
+    QPushButton* pointer=nullptr;
+    if (!defaults) {
+        pointer=new QPushButton(QStringLiteral("在画布连续放置（25 mil 网格）"),&dialog);
+        pointer->setObjectName(QStringLiteral("landPointer"));
+        pointer->setAutoDefault(false);
+        form->addRow(QStringLiteral("不使用上方 X、Y"),pointer);
+    }
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
     form->addRow(buttons);
@@ -119,28 +167,41 @@ void MainWindow::landDialog(bool via,bool defaults,const CommandValues& values) 
     std::optional<Pad> pending;
     QObject guard;
     const auto cancel=[&] { if (!committed && dialog.isVisible()) dialog.reject(); };
-    if (defaults) {
-        connect(m_canvas,&BoardCanvas::selectionChanged,&guard,cancel);
-        connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&guard,cancel);
-        connect(this,&MainWindow::editingContextRefreshed,&guard,[&] { if (!current()) cancel(); });
-    }
+    connect(m_canvas,&BoardCanvas::selectionChanged,&guard,cancel);
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&guard,cancel);
+    connect(this,&MainWindow::editingContextRefreshed,&guard,[&] { if (!current()) cancel(); });
     connect(buttons,&QDialogButtonBox::rejected,&guard,cancel);
-    connect(buttons,&QDialogButtonBox::accepted,&guard,[&] {
+    const auto confirm=[&](bool onCanvas) {
         if (committed || pending || !dialog.isVisible() || !current() || QApplication::activeModalWidget()!=&dialog) { cancel(); return; }
         Pad p{{qreal(x->value()),qreal(y->value())},w->value(),via ? w->value() : h->value(),shape->currentIndex()+1,
               drill->value(),0,side->currentData().toInt(),name->text()};
+        if (onCanvas) p.center={};
         if (const auto reason=BoardEditSession::validateLand(p,via); !reason.isEmpty()) { notice->setText(reason); return; }
-        if (defaults) pending=p;
+        if (!defaults && !m_canvas->layerVisible(p.layer)) { notice->setText(QStringLiteral("目标图层已隐藏。")); return; }
+        if (defaults || onCanvas) pending=p;
         else {
-            if (!m_canvas->layerVisible(p.layer)) { notice->setText(QStringLiteral("目标图层已隐藏。")); return; }
             QString error;
             if (!m_editSession.addLand(state.revision,p,via,&error)) { notice->setText(error); return; }
             committed=true;
         }
         dialog.accept();
-    });
+    };
+    connect(buttons,&QDialogButtonBox::accepted,&guard,[&] { confirm(false); });
+    if (pointer) connect(pointer,&QPushButton::clicked,&guard,[&] { confirm(true); });
     if (!current()) return;
-    if (dialog.exec()==QDialog::Accepted && pending && current()) saved=*pending;
+    if (dialog.exec()==QDialog::Accepted && pending && current()) {
+        if (defaults) { saved=*pending; return; }
+        const auto& p=*pending;
+        m_canvas->setFocus(Qt::ShortcutFocusReason);
+        if (!current() || !m_canvas->isVisible() || QApplication::activeModalWidget() || !m_canvas->layerVisible(p.layer)) return;
+        const auto caption=via ? QStringLiteral("过孔 · %1 · 外径 %2 / 孔径 %3 mil").arg(layerName(p.layer)).arg(p.width).arg(p.drill)
+            : QStringLiteral("焊盘 · %1 · %2 · %3 × %4 · 孔径 %5 mil · ").arg(layerName(p.layer),shape->itemText(p.shape-1))
+                .arg(p.width).arg(p.height).arg(p.drill)+p.name;
+        stopBoardKeys();
+        m_pointer=PointerSession{state,p.layer,caption,{p,via}};
+        m_canvas->setPointerTool(caption);
+        updateEditingActions();
+    }
     if (committed && m_editSession.original()==state.original && m_editSession.revision()==state.revision+1) publishWorkingDocument();
 }
 

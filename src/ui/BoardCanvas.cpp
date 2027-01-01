@@ -22,6 +22,13 @@ constexpr qreal snapRadiusPixels = 10.0;
 // 与走线放置会话允许的坐标范围一致。
 constexpr qreal trackCoordinateLimit = 1000000.0;
 
+QPointF gridPoint(QPointF position) {
+    // 中点远离零；越界原值交业务层拒绝，不能把非法点拉回坐标边界。
+    const auto snap=[](qreal v) { return std::round(v/trackGridMil)*trackGridMil; };
+    if (!(std::abs(position.x())<=trackCoordinateLimit && std::abs(position.y())<=trackCoordinateLimit)) return position;
+    return {snap(position.x()),snap(position.y())};
+}
+
 void drawEmptyHelp(QPainter& painter,const QRect& area) {
     const auto help = (trackPlacementUserEntryAvailable()
         ? QStringLiteral("Ctrl+N 新建空白板图，F3 放置走线，可选网格吸附。\n") : QString())
@@ -85,6 +92,9 @@ BoardCanvas::BoardCanvas(QWidget* parent) : QWidget(parent) {
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(360, 280);
     connect(this, &BoardCanvas::selectionChanged, this, &BoardCanvas::cancelEndpointDrag);
+    connect(this,&BoardCanvas::viewChanged,this,[this] {
+        if (m_pointerScreen) pointAt(*m_pointerScreen);
+    });
     setAccessibleName(QStringLiteral("板图工作区"));
     for (int layer = 1; layer <= 13; ++layer) m_visibleLayers.insert(layer);
 }
@@ -216,7 +226,7 @@ QPointF BoardCanvas::screenToBoard(const QPointF& point) const {
 }
 
 void BoardCanvas::beginBlockSelection() {
-    if (!m_document || m_trackPlacementMode || m_measurementMode || m_panning) return;
+    if (!m_document || pointerMode() || m_trackPlacementMode || m_measurementMode || m_panning) return;
     resetSelection(true);
 }
 
@@ -283,9 +293,9 @@ void BoardCanvas::setMeasurementMode(bool enabled) {
     m_measurementStart.reset();
     m_startAnchor.reset();
     clearSnapPreview();
-    setMouseTracking(m_measurementMode && m_measurementSnap);
+    setMouseTracking(pointerMode() || (m_measurementMode && m_measurementSnap));
     if (m_measurementMode) clearSelection();
-    setCursor(m_measurementMode?Qt::CrossCursor:Qt::ArrowCursor);
+    setCursor(pointerMode() || m_measurementMode?Qt::CrossCursor:Qt::ArrowCursor);
     update(); emit measurementChanged();
 }
 
@@ -353,16 +363,7 @@ BoardCanvas::TrackPick BoardCanvas::trackPickAt(const QPointF& screen) {
         const auto endpoint = m_snapIndex->nearest(position, tolerance, QSet<int>{layer}, PrimitiveKind::Track);
         if (endpoint) return {endpoint->position, TrackSnap::Endpoint, endpoint->primitive.index};
     }
-    if (m_trackGridSnap) {
-        const auto roundToGrid = [](qreal value) {
-            // 中点远离零，不使用会截断负数或溢出的整数转换。
-            return std::round(value / trackGridMil) * trackGridMil;
-        };
-        const QPointF grid(roundToGrid(position.x()), roundToGrid(position.y()));
-        // 越界时保留原坐标交由放置会话校验，不钳制到板坐标边缘。
-        if (std::abs(grid.x()) <= trackCoordinateLimit && std::abs(grid.y()) <= trackCoordinateLimit)
-            return {grid, TrackSnap::Grid};
-    }
+    if (m_trackGridSnap) return {gridPoint(position),TrackSnap::Grid};
     return {position};
 }
 
@@ -392,7 +393,7 @@ void BoardCanvas::clearMeasurement() {
 void BoardCanvas::setMeasurementSnapEnabled(bool enabled) {
     m_measurementSnap = enabled && m_document != nullptr;
     clearSnapPreview();
-    setMouseTracking(m_trackPlacementMode || (m_measurementMode && m_measurementSnap));
+    setMouseTracking(pointerMode() || m_trackPlacementMode || (m_measurementMode && m_measurementSnap));
     update(); emit measurementChanged();
 }
 
@@ -407,7 +408,85 @@ void BoardCanvas::clearSnapPreview() {
     if (m_snapPreview) { m_snapPreview.reset(); update(); }
 }
 
+void BoardCanvas::setPointerTool(const QString& caption) {
+    m_pointerCaption=caption;
+    clearPointerHover();
+    clearTrackHover();
+    m_panning=false;
+    m_background={};
+    setMouseTracking(pointerMode() || m_trackPlacementMode || (m_measurementMode && m_measurementSnap));
+    setCursor(pointerMode() || m_measurementMode || m_trackPlacementMode || m_definingBlock ? Qt::CrossCursor : Qt::ArrowCursor);
+    update();
+}
+
+void BoardCanvas::clearPointerHover() {
+    m_pointerScreen.reset();
+    if (m_pointerPreview) { m_pointerPreview.reset(); update(); }
+}
+
+void BoardCanvas::pointAt(QPointF screen,bool commit) {
+    if (!pointerMode() || !m_document || m_panning) return;
+    if (!(screen.x()>=0 && screen.y()>=0 && screen.x()<width() && screen.y()<height())) { clearPointerHover(); return; }
+    m_pointerScreen=screen;
+    const auto point=gridPoint(screenToBoard(screen));
+    if (!commit && m_pointerPreview && m_pointerPreview->point==point) return;
+    emit pointerPoint(point,commit);
+}
+
+void BoardCanvas::showPointerPreview(PointerPreview preview) {
+    if (!pointerMode()) return;
+    m_pointerPreview=std::move(preview);
+    update();
+}
+
+QString BoardCanvas::pointerNotice() const {
+    if (!pointerMode()) return {};
+    QString status=QStringLiteral("移入画布选点");
+    if (m_pointerPreview) {
+        const auto& p=*m_pointerPreview;
+        status=QStringLiteral("(%1, %2) mil · ").arg(p.point.x(),0,'f',0).arg(p.point.y(),0,'f',0)
+            +(p.rejection.isEmpty() ? QStringLiteral("可放置") : QStringLiteral("不可放置：")+p.rejection);
+    }
+    return m_pointerCaption+'\n'+status+QStringLiteral("\n25 mil 网格 · 左击逐个放置 · Esc 退出");
+}
+
+void BoardCanvas::drawPointer(QPainter& painter,int top) const {
+    const QColor ink=m_pointerPreview && !m_pointerPreview->rejection.isEmpty() ? QColor(255,137,129) : QColor(108,240,210);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    bool above=false;
+    if (m_pointerPreview) {
+        const auto& p=*m_pointerPreview;
+        const auto center=boardToScreen(p.point);
+        above=center.y()>height()/2;
+        painter.save();
+        applyBoardTransform(painter);
+        QPen pen(ink,2); pen.setCosmetic(true);
+        painter.setPen(pen);
+        auto fill=ink; fill.setAlpha(95); painter.setBrush(fill);
+        painter.drawPath(p.outline);
+        painter.restore();
+        painter.setPen(QPen(ink,1));
+        painter.drawLine(center-QPointF(8,0),center+QPointF(8,0));
+        painter.drawLine(center-QPointF(0,8),center+QPointF(0,8));
+    }
+    const auto text=pointerNotice();
+    constexpr int flags=Qt::TextWrapAnywhere | Qt::AlignLeft | Qt::AlignTop;
+    auto box=painter.boundingRect(QRect(20,0,width()-40,height()),flags,text);
+    box.moveTop(above ? top+14 : height()-box.height()-18);
+    painter.setPen(QPen(ink,1)); painter.setBrush(QColor(16,26,35,245));
+    painter.drawRoundedRect(box.adjusted(-10,-7,10,7),5,5);
+    painter.drawText(box,flags,text);
+    painter.restore();
+}
+
+void BoardCanvas::enterEvent(QEnterEvent* event) {
+    pointAt(event->position());
+    QWidget::enterEvent(event);
+}
+
 void BoardCanvas::leaveEvent(QEvent* event) {
+    clearPointerHover();
     clearSnapPreview();
     clearTrackHover();
     if (!m_trackVertices.isEmpty() && m_trackEnd) emit trackHoverEnded();
@@ -424,6 +503,7 @@ void BoardCanvas::resizeEvent(QResizeEvent* event) {
     }
     m_background = {};
     QWidget::resizeEvent(event);
+    if (m_pointerScreen) pointAt(*m_pointerScreen);
     update();
 }
 
@@ -507,7 +587,7 @@ void BoardCanvas::drawBackground(QPainter& painter) const {
     painter.fillRect(rect(),m_colors.value(0));
     const QPointF origin = QPointF(rect().center()) + m_pan;
     if (m_gridVisible) {
-        const bool placementGrid = m_document && (m_trackPlacementMode || m_drag) && m_trackGridSnap;
+        const bool placementGrid = m_document && (pointerMode() || ((m_trackPlacementMode || m_drag) && m_trackGridSnap));
         const qreal gridMil = placementGrid ? trackGridMil : 100.0;
         qreal spacing = (m_document ? gridMil * baseScale() : 24.0) * m_zoom;
         while (spacing < 8.0) spacing *= 2.0;
@@ -688,13 +768,14 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
         painter.setPen(QColor(214,220,229));
         painter.fillRect(textRect.adjusted(-8,0,8,0),QColor(26,30,35,230));
         painter.drawText(textRect,flags,notice);
+        if (pointerMode()) drawPointer(painter,textRect.bottom());
         return;
     }
     drawEmptyHelp(painter,rect());
 }
 
 void BoardCanvas::keyPressEvent(QKeyEvent* event) {
-    if ((m_trackPlacementMode || m_measurementMode)
+    if ((pointerMode() || m_trackPlacementMode || m_measurementMode)
         && event->key()==Qt::Key_Escape && event->modifiers()==Qt::NoModifier) {
         emit interactionCancelRequested();
         setTrackPlacementPreview(false); setMeasurementMode(false); clearSelection();
@@ -720,6 +801,7 @@ void BoardCanvas::keyPressEvent(QKeyEvent* event) {
 
 void BoardCanvas::wheelEvent(QWheelEvent* event) {
     if (event->angleDelta().y() == 0) { event->ignore(); return; }
+    if (pointerMode() && !m_panning) m_pointerScreen=event->position();
     zoomAt(std::pow(1.25, event->angleDelta().y() / 120.0), event->position());
     event->accept();
 }
@@ -727,9 +809,18 @@ void BoardCanvas::wheelEvent(QWheelEvent* event) {
 void BoardCanvas::mousePressEvent(QMouseEvent* event) {
     const auto selection = m_selection;
     const auto generation = m_documentGeneration;
+    const bool pointing=pointerMode();
     setFocus(Qt::MouseFocusReason);
     if (event->button()==Qt::LeftButton && m_document) {
-        if (generation != m_documentGeneration || selection != m_selection) { event->accept(); return; }
+        if (generation != m_documentGeneration || selection != m_selection || pointing!=pointerMode()) { event->accept(); return; }
+        if (pointing) {
+            if (event->modifiers()==Qt::NoModifier && event->buttons()==Qt::LeftButton) {
+                pointAt(event->position(),true);
+                // 单次提交会刷新文档。按新变换重算下一点，不能沿用上一修订的绿色预览。
+                if (pointerMode() && !m_pointerPreview) pointAt(event->position());
+            }
+            event->accept(); return;
+        }
         if (m_trackPlacementMode) {
             const auto pick = trackPickAt(event->position());
             clearTrackHover();
@@ -786,6 +877,7 @@ void BoardCanvas::mousePressEvent(QMouseEvent* event) {
         event->accept(); return;
     }
     if (event->button() == Qt::MiddleButton) {
+        clearPointerHover();
         clearSnapPreview();
         clearTrackHover();
         m_panning = true;
@@ -805,6 +897,10 @@ void BoardCanvas::mouseMoveEvent(QMouseEvent* event) {
         update();
         event->accept();
         return;
+    }
+    if (pointerMode()) {
+        pointAt(event->position());
+        event->accept(); return;
     }
     if (m_blockDrag) {
         if (event->buttons() & Qt::LeftButton) m_blockDrag->setBottomRight(event->position());
@@ -869,7 +965,8 @@ void BoardCanvas::mouseReleaseEvent(QMouseEvent* event) {
     }
     if (event->button() == Qt::MiddleButton && m_panning) {
         m_panning = false;
-        setCursor(m_trackPlacementMode || m_measurementMode || m_definingBlock ? Qt::CrossCursor : Qt::ArrowCursor);
+        setCursor(pointerMode() || m_trackPlacementMode || m_measurementMode || m_definingBlock ? Qt::CrossCursor : Qt::ArrowCursor);
+        pointAt(event->position());
         event->accept();
         return;
     }

@@ -6,6 +6,7 @@
 #include "ui/BoardRenderer.h"
 #include <QImage>
 #include <QLineF>
+#include <QPainterPath>
 #include <QPointF>
 #include <QPolygonF>
 #include <QSet>
@@ -74,6 +75,17 @@ public:
                                   std::optional<QPointF> start = {}, std::optional<QPointF> end = {},
                                   const QList<QPointF>& vertices = {});
     bool trackPlacementMode() const { return m_trackPlacementMode; }
+    // 画布仅管理取点、吸附和临时轮廓；业务层按每次点击重新校验，不提交绘制缓存。
+    struct PointerPreview {
+        QPointF point;
+        QPainterPath outline;
+        QString rejection;
+    };
+    void setPointerTool(const QString& caption);
+    bool pointerMode() const { return !m_pointerCaption.isEmpty(); }
+    const std::optional<PointerPreview>& pointerPreview() const { return m_pointerPreview; }
+    void showPointerPreview(PointerPreview preview);
+    QString pointerNotice() const;
 
 signals:
     void legacyMenuRequested(const QString& key);
@@ -81,6 +93,7 @@ signals:
     void selectionChanged();
     void measurementChanged();
     void endpointDropped(bool start, QPointF point, QPointF raw, qsizetype trackIndex);
+    void pointerPoint(QPointF point, bool commit);
     void trackPlacementPointPicked(QPointF point, QPointF raw, qsizetype trackIndex);
     void trackPlacementEndPreviewed(QPointF point);
     void trackHoverEnded();
@@ -96,9 +109,16 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
+    void enterEvent(QEnterEvent* event) override;
     void leaveEvent(QEvent* event) override;
 
 private:
+    void pointAt(QPointF screen, bool commit = false);
+    void clearPointerHover();
+    void drawPointer(QPainter& painter, int top) const;
+    QString m_pointerCaption;
+    std::optional<QPointF> m_pointerScreen;
+    std::optional<PointerPreview> m_pointerPreview;
     void resetSelection(bool definingBlock);
     qreal baseScale() const;
     void zoomAt(qreal factor, const QPointF& anchor);

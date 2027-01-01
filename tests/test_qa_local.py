@@ -110,7 +110,8 @@ class LocalTests(unittest.TestCase):
         for suite, cases in {
             'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
             'writing': ['isolatedWidthPatch()'],
-            'mainwindow-reentry': ['silkPlaceProperties(fill)', 'silkPlaceProperties(arc)',
+            'mainwindow-reentry': ['landPointerFlow(pad)', 'landPointerFlow(via)',
+                                   'silkPlaceProperties(fill)', 'silkPlaceProperties(arc)',
                                    'currentLandProperties(pad)', 'currentLandProperties(via)',
                                    'widthKeyProperties()', 'landKeyProperties(pad)', 'landKeyProperties(via)',
                                    *('pendingReadRejectsArtworkDialog(' + row + ')' for row in
@@ -119,7 +120,10 @@ class LocalTests(unittest.TestCase):
                                      ('replace', 'cancel', 'superseded', 'failed', 'pending')),
                                    *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
             'netlist': ['protectedLoopThroughConfirmation(' + row + ')' for row in ('cancel', 'layer', 'apply')],
-            'shell': ['silkDefaults(arc)', 'silkDefaults(text)', 'silkPlacementBounds()',
+            'shell': ['landPointerInput()', 'landPointerLimits()', *(f'landPointerInvalidation({edge})' for edge in
+                      ('layer', 'focus', 'measure', 'modal', 'read', 'failed-read', 'dialog-save', 'dialog-layer',
+                       'publish-layer', 'publish-focus', 'publish-save', 'publish-undo', 'publish-click')),
+                      'silkDefaults(arc)', 'silkDefaults(text)', 'silkPlacementBounds()',
                       'silkPlacementGuards(fill)', 'silkPlacementGuards(arc)', 'silkPlacementGuards(default)',
                       'nestedFieldGuards(fill-bare)', 'nestedFieldGuards(fill-axis)', 'nestedFieldGuards(arc-field)',
                       'nestedFieldGuards(arc-tail)', 'nestedFieldGuards(default-arc)', 'nestedFieldGuards(default-text)',
@@ -171,6 +175,20 @@ class LocalTests(unittest.TestCase):
         target.unlink()
         with self.assertRaisesRegex(ValueError, '缺失'):
             qa.check_shots(self.root, qa.LAND_SHOTS)
+
+    def test_pointer_shots_bind_both_previews_and_rejections(self):
+        expected = {'pad-preview.png', 'via-preview.png', 'pad-rejected.png', 'via-rejected.png'}
+        self.assertEqual(qa.NATIVE_GROUPS['pointer'], expected)
+        for name in expected:
+            (self.root / name).write_bytes(b'\x89PNG\r\n\x1a\n' + name.encode())
+        qa.check_shots(self.root, expected)
+        target = self.root / 'pad-rejected.png'
+        target.write_bytes((self.root / 'pad-preview.png').read_bytes())
+        with self.assertRaisesRegex(ValueError, '重复'):
+            qa.check_shots(self.root, expected)
+        target.unlink()
+        with self.assertRaisesRegex(ValueError, '缺失'):
+            qa.check_shots(self.root, expected)
 
     def test_silk_shots_are_required_and_distinct(self):
         expected = {'fill-suggestion.png', 'arc-suggestion.png', 'fill-rejected.png', 'arc-rejected.png'}

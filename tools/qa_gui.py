@@ -48,9 +48,13 @@ def boards(scenario, version='0.165.0-alpha'):
     arc = text.replace(b'090 9 08', b'120 9 12')
     placed = arc.removesuffix(tail) + b'FS\r\n1300 500 100 0 6 7\r\na+ <F1>|:\r\n' + tail
     data = dict(silk=source, cancel=source, text=text, edited=arc, placed=placed, undo=arc, project=placed)
-    if tuple(map(int, version.partition('-')[0].split('.'))) >= (0, 169, 0):
+    number = tuple(map(int, version.partition('-')[0].split('.')))
+    if number >= (0, 169, 0):
         data['geometry'] = (placed.removesuffix(tail) + b'FF\r\n700 950 825 990 7\r\n'
                             b'FA\r\n1200 950 70 9 12 8\r\n' + tail)
+    if number >= (0, 170, 0):
+        data['pointer'] = (data['geometry'].removesuffix(tail) + b'FP\r\n800 600 96 80 1 30 0 13\r\nP\r\n'
+                           b'FV\r\n1300 800 60 50\r\n' + tail)
     return data
 
 
@@ -165,6 +169,8 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
             steps.append('current-land:95->96x80,60/51->60/50')
         if number >= (0, 169, 0):
             steps.append('silk-place:125x40,70/12/9,defaults=16/64')
+        if number >= (0, 170, 0):
+            steps.append('land-pointer:800,600+1300,800')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:

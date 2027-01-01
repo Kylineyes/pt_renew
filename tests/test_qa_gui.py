@@ -90,8 +90,9 @@ class GuiHarnessTests(unittest.TestCase):
             keys = root / 'keys/events.txt'
             earlier = keys.read_bytes()
             for version in ('0.167.0-dev', '0.167.0-alpha', '0.168.0-dev', '0.168.0-alpha',
-                            '0.169.0-dev', '0.169.0-alpha', '0.175.0-alpha'):
-                silk = version.startswith(('0.169.', '0.175.'))
+                            '0.169.0-dev', '0.169.0-alpha', '0.170.0-dev', '0.170.0-alpha', '0.175.0-alpha'):
+                pointer = version.startswith(('0.170.', '0.175.'))
+                silk = pointer or version.startswith('0.169.')
                 geometry = root / 'keys/geometry.pcb'
                 if silk:
                     with self.assertRaisesRegex(ValueError, '输出集合'):
@@ -99,6 +100,14 @@ class GuiHarnessTests(unittest.TestCase):
                     data = gui.boards('keys', version)['geometry']
                     self.assertTrue(data.endswith(b'FF\r\n700 950 825 990 7\r\nFA\r\n1200 950 70 9 12 8\r\nENDPCB\r\n\x1a'))
                     gui.write(geometry, data)
+                board = root / 'keys/pointer.pcb'
+                if pointer:
+                    with self.assertRaisesRegex(ValueError, '输出集合'):
+                        gui.inspect(root / 'keys', 'keys', version=version)
+                    placed = gui.boards('keys', version)['pointer']
+                    self.assertEqual(placed, data.removesuffix(b'ENDPCB\r\n\x1a') +
+                                     b'FP\r\n800 600 96 80 1 30 0 13\r\nP\r\nFV\r\n1300 800 60 50\r\nENDPCB\r\n\x1a')
+                    gui.write(board, placed)
                 revised = earlier.replace(b'0.165.0-alpha', version.encode())
                 keys.write_bytes(revised)
                 with self.assertRaisesRegex(ValueError, '事件'):
@@ -123,12 +132,26 @@ class GuiHarnessTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, '事件'):
                             gui.inspect(root / 'keys', 'keys', version=version)
                     keys.write_bytes(old.replace(b'PASS', event + b'PASS'))
+                if pointer:
+                    old = keys.read_bytes()
+                    event = b'land-pointer:800,600+1300,800\n'
+                    for invalid in (old, old.replace(b'PASS', event * 2 + b'PASS'), old.replace(b'silk-place:', event + b'silk-place:')):
+                        keys.write_bytes(invalid)
+                        with self.assertRaisesRegex(ValueError, '事件'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                    keys.write_bytes(old.replace(b'PASS', event + b'PASS'))
+                    board.write_bytes(placed.replace(b'800 600', b'795 595'))
+                    with self.assertRaisesRegex(ValueError, '板图字节'):
+                        gui.inspect(root / 'keys', 'keys', version=version)
+                    board.write_bytes(placed)
                 gui.inspect(root / 'keys', 'keys', version=version)
                 if silk:
                     geometry.write_bytes(data.replace(b'70 9 12', b'70 1 12'))
                     with self.assertRaisesRegex(ValueError, '板图字节'):
                         gui.inspect(root / 'keys', 'keys', version=version)
                     geometry.unlink()
+                if pointer:
+                    board.unlink()
             keys.write_bytes(earlier)
             with self.assertRaisesRegex(ValueError, '外部摘要'):
                 gui.audit('case', 'wrong')

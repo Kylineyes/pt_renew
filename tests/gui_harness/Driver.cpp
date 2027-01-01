@@ -387,6 +387,46 @@ class Workflow {
         }
         eventLine("silk-place:125x40,70/12/9,defaults=16/64");
     }
+    void landPointer() const {
+        for (bool via : {false, true}) {
+            // 借助跳转让中心稳定落在非网格点，不依赖屏幕分辨率和字体度量。
+            pick(via ? 1295 : 795, via ? 795 : 595);
+            dialog("boardLandDialog", [&] {
+                if (!via) QTest::keyClick(canvas, Qt::Key_F1);
+                else {
+                    QTest::keyClick(canvas, Qt::Key_P);
+                    auto* menu = child<QMenu>(main, "menu.P");
+                    CHECK(QTest::qWaitFor([&] { return menu->isVisible(); }));
+                    QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(action("place.via")).center());
+                }
+            }, [&](QDialog* box) {
+                CHECK(child<QSpinBox>(box, "landWidth")->value() == (via ? 60 : 96));
+                CHECK(child<QSpinBox>(box, "landDrill")->value() == (via ? 50 : 30));
+                QTest::mouseClick(child<QPushButton>(box, "landPointer"), Qt::LeftButton);
+            });
+            focus();
+            CHECK(canvas->hasMouseTracking() && !action("place.pad")->isEnabled());
+            const auto center = canvas->rect().center();
+            QTest::mouseMove(canvas, center);
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
+            CHECK(canvas->hasMouseTracking() && !action("place.via")->isEnabled());
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            CHECK(!canvas->hasMouseTracking() && action("edit.repeat")->isEnabled());
+        }
+        invoke("edit.undo");
+        CHECK(action("edit.undo")->isEnabled() && action("edit.redo")->isEnabled());
+        invoke("edit.redo");
+        save("pointer");
+        invoke("file.close");
+        file("pointer.pcb", false);
+        CHECK(!action("edit.undo")->isEnabled() && !action("edit.repeat")->isEnabled());
+        pick(800, 600);
+        CHECK(action("delete.pad")->isEnabled());
+        pick(1300, 800);
+        CHECK(action("delete.via")->isEnabled());
+        eventLine("land-pointer:800,600+1300,800");
+    }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
@@ -408,6 +448,7 @@ public:
         if (scenario == "keys" && hasWidthKey()) widthKey();
         if (scenario == "keys" && hasCurrentLandKey()) currentLandKey();
         if (scenario == "keys" && hasSilkPlaceKey()) silkPlaceKey();
+        if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 170)) landPointer();
         CHECK(main->close());
         eventLine("PASS");
     }

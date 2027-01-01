@@ -231,8 +231,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (!m_loading) statusBar()->showMessage(QStringLiteral("已定位元件，仅改变视图，不移动元件。"),8000);
         }
     });
-    connect(m_canvas, &BoardCanvas::interactionCancelRequested, this, &MainWindow::cancelTrackPlacement);
+    connect(m_canvas,&BoardCanvas::pointerPoint,this,&MainWindow::pointerPoint);
+    connect(m_canvas,&BoardCanvas::interactionCancelRequested,this,[this] {
+        // 只放行本次提交安装新副本时的第一次取消。刷新中再次换板、定位等仍须退出。
+        if (m_pointer && m_pointer->installing) {
+            m_pointer->installing=false;
+            m_canvas->setPointerTool({});
+        } else cancelPointer();
+        cancelTrackPlacement();
+    });
     connect(m_canvas, &BoardCanvas::trackPlacementContextChanged, this, [this] {
+        cancelPointer();
         if (trackPlacement().state() != TrackPlacementState::Idle) checkTrackPlacementContext(nullptr);
     });
     connect(m_canvas, &BoardCanvas::endpointDropped, this,
@@ -307,6 +316,17 @@ MainWindow::~MainWindow() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (m_pointer) {
+        const auto type=event->type();
+        if (watched==m_canvas && (m_pointerBusy || m_landCommand)
+            && (type==QEvent::MouseButtonPress || type==QEvent::MouseButtonDblClick)) return true;
+        if ((watched==m_canvas && (type==QEvent::FocusOut || type==QEvent::Hide || type==QEvent::WindowDeactivate))
+            || (watched==this && type==QEvent::WindowDeactivate)) cancelPointer();
+        else if (type==QEvent::Show) {
+            auto* widget=qobject_cast<QWidget*>(watched);
+            if (widget && widget->isWindow() && widget->windowModality()!=Qt::NonModal) cancelPointer();
+        }
+    }
     if (watched==m_canvas && (m_boardQueue.remainingKeys() || !m_notifyingBoardKey.isEmpty())) {
         if (event->type()==QEvent::FocusOut || event->type()==QEvent::MouseButtonPress || event->type()==QEvent::Hide
             || event->type()==QEvent::WindowDeactivate || event->type()==QEvent::Wheel) stopBoardKeys();
@@ -350,6 +370,7 @@ void MainWindow::cancelTrackPlacement() {
 }
 
 void MainWindow::cancelInteraction() {
+    cancelPointer();
     cancelTrackPlacement();
     m_canvas->setMeasurementMode(false);
     m_canvas->clearSelection();
@@ -451,7 +472,7 @@ bool MainWindow::beginTrackPlacement(int width, int layer, QString* error) {
 
 bool MainWindow::startPlacement(int width, int layer, bool polyline, QString* error) {
     if (error) error->clear();
-    if (m_loading || QApplication::activeModalWidget() || m_libraryBrowser->isActiveWindow()
+    if (m_pointer || m_pointerBusy || m_loading || QApplication::activeModalWidget() || m_libraryBrowser->isActiveWindow()
         || m_canvas->document() != m_editSession.document().get()) {
         if (error) *error = QStringLiteral("请在当前板图工作区、无模态窗口且读取结束后开始放置。");
         return false;
@@ -521,6 +542,7 @@ bool MainWindow::pickTrackPlacementPoint(QPointF point, QString* error) {
 }
 
 QString MainWindow::trackPlacementEntryRejection(bool requireNonModal) const {
+    if (m_pointer) return QStringLiteral("请先按 Esc 退出画布连续放置。");
     if (!trackPlacementUserEntryAvailable()) return QStringLiteral("当前版本未开放正式新增走线。");
     if (m_editSession.hasRecordEdits()) return QStringLiteral("请先另存重开增删图元的板图，或撤销全部增删。");
     if (m_editSession.hasWidthEdits()) return QStringLiteral("线宽修改须另存重开或全部撤销后才能新增走线。");
@@ -687,6 +709,14 @@ bool MainWindow::isCurrent(const FileState& state) const {
 }
 
 void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
+    const bool landPlacement=id=="place.pad" || id=="place.via";
+    if (landPlacement && (m_landCommand || m_pointerBusy || m_pointer)) return;
+    QScopedValueRollback<bool> landCommand(m_landCommand,m_landCommand || landPlacement);
+    if (m_pointer && !id.startsWith("view.") && !id.startsWith("grid.")) {
+        const auto opening=fileState();
+        cancelPointer();
+        if (!isCurrent(opening) || m_pointer) return;
+    }
     const bool silkDefaultCommand=id=="current.arc_width" || id=="current.text_height";
     const bool silkPlacement=id=="place.arc" || id=="place.fill" || id=="place.string";
     if (!m_notifyingBoardKey.isEmpty()) {
@@ -729,7 +759,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
             StudioDialog::manageCatalog(this,id==QStringLiteral("library.add"));
         return;
     }
-    if (id.startsWith("current.") && keyContext!=m_keyContextGeneration) return;
+    if ((id.startsWith("current.") || landPlacement) && keyContext!=m_keyContextGeneration) return;
     if (id=="jump.net" && networkGeneration!=m_networkGeneration) return;
     const bool namedKey=!values.text.isEmpty() && (id=="jump.component" || id=="jump.net");
     if (id=="jump.location" || id=="jump.string" || id=="jump.pad" || namedKey) {
@@ -1059,6 +1089,7 @@ void MainWindow::openNetlist(const QString& path) {
     // 显示和置前停靠窗均可同步触发换板或关板。须在提交 NET 读取前再核 PCB 请求，
     // 不能让失效的启动 NET 在新板的代次下开始读取。
     const auto generation = m_loadGeneration;
+    cancelPointer();
     cancelTrackPlacement();
     if (generation != m_loadGeneration) return;
     m_netlistBrowser->show();
@@ -1068,6 +1099,7 @@ void MainWindow::openNetlist(const QString& path) {
 }
 
 void MainWindow::openLibrary(const QString& path) {
+    cancelPointer();
     cancelTrackPlacement();
     m_libraryBrowser->showBrowser(); m_libraryBrowser->requestLibrary(path);
 }
@@ -1082,6 +1114,7 @@ void MainWindow::requestOpenFileWithNetlist(const QString& path, const QString& 
 
 void MainWindow::requestBoardRead(const QString& path, std::optional<QString> netlistPath) {
     const auto before = fileState();
+    cancelPointer();
     cancelTrackPlacement();
     // 取消预览也会同步发布动作状态，槽内可能已有后继读取或换板。
     if (!isCurrent(before) || m_loading) return;
@@ -1128,6 +1161,7 @@ bool MainWindow::invalidatePendingLoad() {
 
 bool MainWindow::inspectFile(const QString& path) {
     const auto before = fileState();
+    cancelPointer();
     cancelTrackPlacement();
     if (!isCurrent(before) || !invalidatePendingLoad()) return false;
     const auto generation = m_loadGeneration;
@@ -1234,7 +1268,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 
 bool MainWindow::selectedTrackEditable() const {
     const auto id = m_canvas->selection();
-    return !m_libraryBrowser->isActiveWindow() && !m_editSession.hasComponentEdits() && id && m_canvas->document()==m_editSession.document().get()
+    return !m_pointer && !m_libraryBrowser->isActiveWindow() && !m_editSession.hasComponentEdits() && id && m_canvas->document()==m_editSession.document().get()
         && (m_editSession.editable(*id,m_editSession.revision()) || (!m_loading && !m_confirmingDiscard
             && !m_canvas->measurementMode() && !m_canvas->definingBlock()
             && m_editSession.mixedTrackEditable(*id,m_editSession.revision())))
@@ -1250,7 +1284,7 @@ bool MainWindow::selectedSimpleTrackEditable() const {
 
 bool MainWindow::blockSelectionAvailable() const {
     const auto& board = m_editSession.document();
-    return trackPlacementUserEntryAvailable() && !m_loading && !m_libraryBrowser->isActiveWindow()
+    return trackPlacementUserEntryAvailable() && !m_pointer && !m_loading && !m_libraryBrowser->isActiveWindow()
         && !m_canvas->measurementMode() && trackPlacement().state() == TrackPlacementState::Idle
         && !m_editSession.hasWidthEdits() && !m_editSession.hasRecordEdits() && board && m_canvas->document() == board.get() && !board->tracks.isEmpty()
         && m_trackPolicyOriginal.lock() == m_editSession.original() && m_trackPolicyRejection.isEmpty();
@@ -1261,7 +1295,9 @@ void MainWindow::updateEditingActions() {
     const auto generation = ++m_editActionsGeneration;
     emit editingContextRefreshed();
     if (generation!=m_editActionsGeneration) return;
-    const bool placing = trackPlacement().state() != TrackPlacementState::Idle;
+    if (m_pointer && !m_pointerBusy && !pointerCurrent()) { cancelPointer(); return; }
+    const bool placingTrack = trackPlacement().state() != TrackPlacementState::Idle;
+    const bool placing = m_pointer || placingTrack;
     // Qt 模态本身阻止用户访问后台动作；不要把临时模态状态留在 QAction 的启用状态里。
     const auto rejection = trackPlacementEntryRejection(false);
     auto* place = m_actions.value(QStringLiteral("place.track"));
@@ -1465,10 +1501,10 @@ void MainWindow::updateEditingActions() {
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("file.new"))->setEnabled(trackPlacementUserEntryAvailable() && boardContext && !m_loading);
     if (generation != m_editActionsGeneration) return;
-    m_actions.value(QStringLiteral("edit.undo"))->setEnabled(boardContext && (placing || m_editSession.canUndo()));
+    m_actions.value(QStringLiteral("edit.undo"))->setEnabled(boardContext && (placingTrack || m_editSession.canUndo()));
     if (generation != m_editActionsGeneration) return;
     const auto active = m_netlistBrowser->activeFor(m_editSession.document().get());
-    m_actions.value(QStringLiteral("edit.redo"))->setEnabled(boardContext && (placing || (m_editSession.canRedo()
+    m_actions.value(QStringLiteral("edit.redo"))->setEnabled(boardContext && (placingTrack || (m_editSession.canRedo()
         && m_editSession.componentNetworkMatches(active.get(),true))));
     if (generation != m_editActionsGeneration) return;
     const auto& original = m_editSession.original();
@@ -1596,7 +1632,13 @@ void MainWindow::saveOwnedDialog() {
 
 bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec::Options* options, QString* error,bool update) {
     const bool explicitEncoding=options!=nullptr;
+    const auto before=fileState();
+    cancelPointer();
     if (!update) cancelTrackPlacement();
+    if (!isCurrent(before) || m_pointer) {
+        if (error) *error=QStringLiteral("取消预览期间工作副本变化，请重新另存。");
+        return false;
+    }
     if (error) error->clear();
     const auto& original = m_editSession.original();
     if (m_loading || !original || m_libraryBrowser->isActiveWindow()) {

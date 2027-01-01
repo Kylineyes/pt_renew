@@ -530,7 +530,27 @@ python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b002
 
 `full2` → `dev2` 回执 SHA-256 `4bc9eb994d2049e96130396f9334e6c5ee9edd47c99f9a69581ad83ec77a6930`。CTest 30/30（84.35 秒）、QtTest 2042 条、Python 71 项。离屏原生图 28、真实程序回放图 27、PCB 15，已查看本批新增四图。`qa2.log` 56 项、`doc-tests2.log` 12 项通过。开发会话 L195 的只读 `git grep` 将模式后的 `-E` 误作修订名，退出 1；更正选项顺序后复查成功，见 `doc-preflight2.log`。非构建或测试失败。
 
-独验 Pi `9b3d8e64-cd27-4b35-92d7-9ccf990088eb`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra169a` 实跑 `0.169.0-alpha`，`.local-analysis/qa-local/astra169a/receipt.json` SHA-256 `164dfc8344ca5176f367c4611ed0f2cf8701e6fe25e2de1c66edee785946c941`。CTest 30/30（96.50 秒）、QtTest 2042 条、Python 71 项、QA 单测 56 项、必测 97 行通过，核对 55 张图、15 份 PCB。两批源码、运行器清单及 15 份回放 PCB 摘要一致。仅验证离屏合成板和工作副本，未运行原软件，不代表原机兼容或生产验收。下版 0.170 为盘孔鼠标放置。
+独验 Pi `9b3d8e64-cd27-4b35-92d7-9ccf990088eb`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra169a` 实跑 `0.169.0-alpha`，`.local-analysis/qa-local/astra169a/receipt.json` SHA-256 `164dfc8344ca5176f367c4611ed0f2cf8701e6fe25e2de1c66edee785946c941`。CTest 30/30（96.50 秒）、QtTest 2042 条、Python 71 项、QA 单测 56 项、必测 97 行通过，核对 55 张图、15 份 PCB。两批源码、运行器清单及 15 份回放 PCB 摘要一致。仅验证离屏合成板和工作副本，未运行原软件，不代表原机兼容或生产验收。
+
+<a id="qa-land-pointer"></a>
+
+## 旧板鼠标放置盘孔回归（0.170 起）
+
+[操作](../usage.md#主画布连续放置盘孔) · [交互](interaction.md#旧板画布取点) · [隔离与记录](editing.md#盘孔连续放置)。在[丝印回归](#qa-silk-place)上追加 17 条唯一 PASS，共 114 条：
+
+- `mainwindow-reentry::landPointerFlow(pad/via)`：菜单和实际鼠标操作，底层八角焊盘 120×70、过孔 90/44。检查空名称、孔环、跨层焊盘、板边、走线和重叠拒绝；连续放到 (700,800)、(1400,450)，两次撤销和重做。原件不可覆盖，核对混合换行、旧字段拼写、正文 ENDPCB、插入 FP 或 FV 的精确字节、DOS 尾及重开属性。`NATIVE_GROUPS` 新增 `pointer`，单跑指定空目录 `PT_QA_POINTER_SHOTS`：`pad`、`via` 各一张 `-preview.png` 和 `-rejected.png`。
+- `shell::landPointerInput`、`landPointerLimits`：F1、文本输入、默认取消、KEY 互斥、缩放平移、离开、预览另存、保留重做和坐标确认。隐藏层拒绝、越界不拉回，负坐标与隐藏孔净距恰好 10 mil 可放，取点中 Ctrl+Z 撤销。`landPointerInvalidation` 13 行覆盖图层、失焦、测量、模态、异步读取成败、接受信号内另存或换层、发布时定位、撤销、另存、换层及再次点击。
+- 真实 `pt-renew.exe` 离屏 `keys` 在 `geometry.pcb` 重开后，用 F1 和 P 菜单鼠标项按上轮默认值放置 96×80 孔 30 的焊盘、60/50 的过孔。重复点击原点位、Esc、撤销重做、另存 `pointer.pcb`、重开分别命中。强制 `land-pointer:800,600+1300,800` 事件和整板字节，由检查器复读。旧 15 份板图与原截图要求保留。QA 自测拒绝缺行、重复或漏图、事件错序及未吸附的坐标。
+
+### 0.170.0 开发 Dev 与独立 Alpha 均通过
+
+开发 Pi `f72d1eb1-73e0-4202-8f8e-374d75ecbc20`，`cyxbmw/gpt-6.3-astra` xhigh。`build/astra170/dev` 实跑 `0.170.0-dev`，Release 优化、发行 OFF、走线 ON。证据 `.local-analysis/astra-mainline/v170/`。构建前一次 PowerShell 路径花括号写法解析出错，换显式文件名核对通过。`full1/dev1` 离屏相同位置未产生移动事件，两组测试失败，回执 `6cbe28af2cfd8f4abd02a9c6a582e7de382f8440e677a6538a38a41a1b68ae6e`，保留失败程序和日志。改从另一格移入，`full2/dev2` 通过，SHA-256 `2c2bd3993abdac819fd25df9bef73f695017a4474e0e08048a8b7344253e8698`。
+
+收紧刷新重入与撤销可用条件并补临界用例后，`full3/dev3` 回执 SHA-256 `a88837d6c327eb051abc2b8b76c359738aa1020be4dc19f41755cb70cfa89cbc`，CTest 30/30（86.47 秒）、QtTest 2059、Python 71。原生图 32、真实程序图 27、PCB 16。`compare3.log`：原 15 板均与上版预期字节相同，新增四图已查看，和全部 16 板一样与第二批逐字节一致。`qa3.log` 57 项、`doc-tests3.log` 12 项通过。源码和运行器联合指纹 `9864a8dc9edf0e4496238179408accc081b6a775418a3809b61a2b912e504a9e`。
+
+独验 Pi `f08c82de-143b-4473-a472-20e50e816a6f`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra170a` 实跑 `0.170.0-alpha`，`.local-analysis/qa-local/astra170a/receipt.json` SHA-256 `007be4c15fbea8e02144b59ea3aeaba048c4df4c7bf06f4d6ce2d45c6d8f8bb9`。CTest 30/30（90.16 秒）、QtTest 2059、Python 71、QA 单测 57、必测 114 行通过。首轮看图时工具路径误填，读到第 48 张后中止；原会话续办只读审计，重新查看全部 59 张原图并核对 16 份 PCB 字节，通过。
+
+两批回执的 209 项源码、7 项运行器及 16 份回放 PCB 摘要一致。仅验证离屏合成板和工作副本，未专项量化接近 2 MiB 或 2048 图元上限时的悬停延迟，不代表原机兼容或生产验收。下一版 0.171 为丝印鼠标放置。
 
 ## 下一步怎样推进
 

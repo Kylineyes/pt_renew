@@ -168,6 +168,135 @@ private slots:
 #endif
     }
 
+    void landPointerFlow_data() {
+        QTest::addColumn<bool>("via");
+        QTest::newRow("pad") << false;
+        QTest::newRow("via") << true;
+    }
+
+    void landPointerFlow() {
+        QFETCH(bool,via);
+        constexpr auto shots="PT_QA_POINTER_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots,QStringLiteral("画布网格焊盘过孔间距不可放置"));
+        QTemporaryDir dir;
+        const auto input=dir.filePath("pointer.pcb");
+        const QByteArray head="PCB FILE 4\nFT\r\n+0000 0 2000 0 8 11\r\nFT\n2000 0 2000 1400 8 11\n"
+            "FT\n2000 1400 0 1400 8 11\nFT\n0 1400 0 0 8 11\nFT\r\n100 100 1000 100 012 1 0\r\n"
+            "FS\n80 1100 60 0 6 7\nENDPCB\nFP\n+01000 700 100 90 2 0 0 1\nREF\n";
+        const QByteArray tail="ENDPCB\r\n\x1a";
+        QVERIFY(create(input,head+tail));
+        pt::MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.inspectFile(input));
+        auto* canvas=window.findChild<pt::BoardCanvas*>();
+        QVERIFY(canvas);
+        const auto& session=window.editSession();
+        const auto original=session.document();
+        const auto rev=session.revision();
+        QSignalSpy commands(&window,&pt::MainWindow::commandInvoked);
+        const auto parameters=[&](QDialog* box) {
+            auto* pointer=box->findChild<QPushButton*>("landPointer");
+            QVERIFY(pointer && pointer->isVisible() && !pointer->isDefault() && !pointer->autoDefault());
+            QVERIFY(box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->isDefault());
+            box->findChild<QSpinBox*>("landX")->setValue(999999);
+            box->findChild<QSpinBox*>("landY")->setValue(-999999);
+            box->findChild<QSpinBox*>("landWidth")->setValue(via ? 90 : 120);
+            if (via) {
+                box->findChild<QSpinBox*>("landDrill")->setValue(81);
+                QTest::mouseClick(pointer,Qt::LeftButton);
+                QVERIFY(box->isVisible() && box->findChild<QLabel*>("landNotice")->text().contains("5 mil"));
+                box->findChild<QSpinBox*>("landDrill")->setValue(44);
+            } else {
+                auto* name=box->findChild<QLineEdit*>("landName");
+                name->clear();
+                QTest::mouseClick(pointer,Qt::LeftButton);
+                QVERIFY(box->isVisible() && box->findChild<QLabel*>("landNotice")->text().contains("焊盘名"));
+                QTest::keyClicks(name,"pv");
+                QCOMPARE(name->text(),QStringLiteral("pv"));
+                auto* layer=box->findChild<QComboBox*>("landLayer");
+                layer->setCurrentIndex(layer->findData(6));
+                box->findChild<QComboBox*>("landShape")->setCurrentIndex(2);
+                box->findChild<QSpinBox*>("landHeight")->setValue(70);
+                QCOMPARE(box->findChild<QSpinBox*>("landDrill")->value(),0);
+            }
+            QTest::mouseClick(pointer,Qt::LeftButton);
+        };
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_P,via ? Qt::Key_V : Qt::Key_P,"boardLandDialog",parameters));
+        QCOMPARE(commands.size(),1);
+        QCOMPARE(commands.first().first().toString(),via ? QString("place.via") : QString("place.pad"));
+        QVERIFY(pt::test::focusCanvas(canvas));
+        QVERIFY(canvas->pointerMode() && canvas->hasMouseTracking());
+        QVERIFY(!action(window,"place.track")->isEnabled() && !action(window,"place.fill")->isEnabled());
+        const auto pos=[&](int x,int y) { return canvas->boardToScreen({qreal(x),qreal(y)}).toPoint(); };
+        const auto click=[&](int x,int y) { QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,pos(x,y)); };
+        // 离屏平台合并同屏点的鼠标移动；每行先从另一格移入，并放大观察孔环。
+        canvas->zoomIn(); canvas->zoomIn();
+        QTest::mouseMove(canvas,pos(600,700));
+        QTest::mouseMove(canvas,pos(706,795));
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.isEmpty());
+        QCOMPARE(canvas->pointerPreview()->point,QPointF(700,800));
+        QCOMPARE(canvas->pointerPreview()->outline.boundingRect().size(),via ? QSizeF(90,90) : QSizeF(120,70));
+        QVERIFY(canvas->pointerNotice().contains(via ? "孔径 44" : "120 × 70"));
+        QVERIFY(canvas->pointerNotice().contains("(700, 800) mil · 可放置"));
+        capture(*canvas,"preview",shots);
+        QCOMPARE(session.document(),original);
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.lastPlacedLand());
+        // 对面层焊盘也需隔离；不能沿用上一点的绿灯。
+        click(1075,700);
+        QVERIFY(canvas->pointerPreview() && canvas->pointerPreview()->rejection.contains("焊盘外框间距不足"));
+        capture(*canvas,"rejected",shots);
+        canvas->resetView();
+        click(25,600);
+        QVERIFY(canvas->pointerPreview()->rejection.contains("板边"));
+        click(500,100);
+        QVERIFY(canvas->pointerPreview()->rejection.contains("走线"));
+        QCOMPARE(session.revision(),rev);
+        QCOMPARE(session.document(),original);
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.lastPlacedLand());
+        click(706,795);
+        QCOMPARE(session.revision(),rev+1);
+        QVERIFY(session.dirty() && session.canUndo() && session.lastPlacedLand());
+        QCOMPARE(session.lastPlacedLand()->pad.center,QPointF(700,800));
+        QCOMPARE(session.lastPlacedLand()->via,via);
+        QVERIFY(canvas->pointerMode() && canvas->pointerPreview() && !canvas->pointerPreview()->rejection.isEmpty());
+        click(700,800);
+        QCOMPARE(session.revision(),rev+1);
+        click(1396,454);
+        QCOMPARE(session.revision(),rev+2);
+        QCOMPARE(session.lastPlacedLand()->pad.center,QPointF(1400,450));
+        QVERIFY(canvas->pointerMode());
+        QTest::keyClick(canvas,Qt::Key_Escape);
+        QVERIFY(!canvas->pointerMode() && !canvas->pointerPreview() && !canvas->hasMouseTracking());
+        const QByteArray one=via ? "FV\r\n700 800 90 44\r\n" : "FP\r\n700 800 120 70 3 0 0 6\r\npv\r\n";
+        const QByteArray two=via ? "FV\r\n1400 450 90 44\r\n" : "FP\r\n1400 450 120 70 3 0 0 6\r\npv\r\n";
+        const auto saved=dir.filePath("two.pcb");
+        QVERIFY(!window.saveAsFile(input));
+        QVERIFY(window.saveAsFile(saved));
+        QCOMPARE(bytesOf(saved),head+one+two+tail);
+        action(window,"edit.undo")->trigger();
+        QVERIFY(session.dirty() && session.canRedo() && session.canUndo());
+        QCOMPARE(session.lastPlacedLand()->pad.center,QPointF(700,800));
+        QVERIFY(window.saveAsFile(dir.filePath("one.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("one.pcb")),head+one+tail);
+        action(window,"edit.undo")->trigger();
+        QVERIFY(!session.canUndo() && !session.lastPlacedLand());
+        QVERIFY(window.saveAsFile(dir.filePath("zero.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("zero.pcb")),head+tail);
+        action(window,"edit.redo")->trigger();
+        action(window,"edit.redo")->trigger();
+        QVERIFY(window.saveAsFile(dir.filePath("redo.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("redo.pcb")),head+one+two+tail);
+        QVERIFY(window.inspectFile(saved));
+        QVERIFY(!session.canUndo() && !session.lastPlacedLand());
+        QCOMPARE(session.document()->pads.size(),via ? 1 : 3);
+        QCOMPARE(session.document()->vias.size(),via ? 2 : 0);
+        if (via) QCOMPARE(session.document()->vias.last().drill,44);
+        else QCOMPARE(session.document()->pads.last().name,QStringLiteral("pv"));
+        QCOMPARE(bytesOf(input),head+tail);
+    }
+
     void studioProjectIsolation_data() {
         QTest::addColumn<int>("stage");
         QTest::addColumn<QByteArray>("expected");

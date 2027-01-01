@@ -30,14 +30,16 @@ LAND_SHOTS.update({'pad-round-linked.png', 'via-ring-rejected.png'})
 WIDTH_SHOTS = {'ft-' + stage + '.png' for stage in ('focus', 'suggestion', 'rejected', 'reopened')}
 CURRENT_SHOTS = {'pad-suggestion.png', 'via-ring.png', 'pad-placement.png', 'via-placement.png'}
 SILK_SHOTS = {kind + '-' + stage + '.png' for kind in ('fill', 'arc') for stage in ('rejected', 'suggestion')}
+POINTER_SHOTS = {kind + '-' + stage + '.png' for kind in ('pad', 'via') for stage in ('preview', 'rejected')}
 # 原生截图按专项分目录，采集与回执复核共用清单；不改变历史场景的输出集合。
 NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOTS, 'current': CURRENT_SHOTS,
-                 'silk': SILK_SHOTS}
+                 'silk': SILK_SHOTS, 'pointer': POINTER_SHOTS}
 CHECKS = {
     'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
-    'mainwindow-reentry': ['silkPlaceProperties(fill)', 'silkPlaceProperties(arc)',
+    'mainwindow-reentry': ['landPointerFlow(pad)', 'landPointerFlow(via)',
+                           'silkPlaceProperties(fill)', 'silkPlaceProperties(arc)',
                            'currentLandProperties(pad)', 'currentLandProperties(via)',
                            'widthKeyProperties()', 'landKeyProperties(pad)', 'landKeyProperties(via)',
                            'staleDiscardPreservesCheckpoint(successor)',
@@ -52,7 +54,10 @@ CHECKS = {
                 'protectedLoopThroughConfirmation(apply)'],
     'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
     'writing': ['reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()', 'isolatedWidthPatch()'],
-    'shell': ['silkDefaults(arc)', 'silkDefaults(text)', 'silkPlacementBounds()',
+    'shell': ['landPointerInput()', 'landPointerLimits()', *(f'landPointerInvalidation({row})' for row in
+              ('layer', 'focus', 'measure', 'modal', 'read', 'failed-read', 'dialog-save', 'dialog-layer',
+               'publish-layer', 'publish-focus', 'publish-save', 'publish-undo', 'publish-click')),
+              'silkDefaults(arc)', 'silkDefaults(text)', 'silkPlacementBounds()',
               'silkPlacementGuards(fill)', 'silkPlacementGuards(arc)', 'silkPlacementGuards(default)',
               'currentLandBindings()', 'currentLandShapes()', 'currentLandGuards(pad)', 'currentLandGuards(via)',
               'nestedFieldAllowed()', *(f'nestedFieldGuards({row})' for row in

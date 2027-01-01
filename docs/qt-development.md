@@ -14,7 +14,7 @@
 
 ## 配置、构建与测试
 
-**只做当前源码的 Alpha 回归时**，可在工程根目录运行 `pwsh -NoProfile -NonInteractive -File scripts/Test-LocalQA.ps1 -Slot local1`（换用未占用的批次名）。[独立源码回归](topics/engineering.md#qa-local)自动隔离编译、运行 30 项 CTest 和两个真实程序离屏场景，不需要旧 EXE、PVE、原软件或历史验收目录。需要保留增量开发构建时仍用下面的预设。另核[独立画板六行与四图](topics/engineering.md#qa-studio)、[盘孔属性 KEY 九行与十二图](topics/engineering.md#qa-land-key)、[走线宽度 KEY 与四图](topics/engineering.md#qa-width-key)、[当前盘孔参数 KEY 十二行与四图](topics/engineering.md#qa-current-land)及[丝印放置 KEY 十五行、四图与回放板](topics/engineering.md#qa-silk-place)。同一构建树从 Alpha 切到 Dev 时，`generated/release-config.txt` 可能仍来自 Alpha（仅发行配置写入）。核对 Dev 请看 `CMakeCache.txt` 的 `PT_RENEW_RELEASE_BUILD:BOOL=OFF`、`generated/application/Version.h` 及新编程序 `--version`，不可把残留的发行配置用作 Dev 证明。
+**只做当前源码的 Alpha 回归时**，可在工程根目录运行 `pwsh -NoProfile -NonInteractive -File scripts/Test-LocalQA.ps1 -Slot local1`（换用未占用的批次名）。[独立源码回归](topics/engineering.md#qa-local)自动隔离编译、运行 30 项 CTest 和两个真实程序离屏场景，不需要旧 EXE、PVE、原软件或历史验收目录。需要保留增量开发构建时仍用下面的预设。另核[独立画板六行与四图](topics/engineering.md#qa-studio)、[盘孔属性 KEY 九行与十二图](topics/engineering.md#qa-land-key)、[走线宽度 KEY 与四图](topics/engineering.md#qa-width-key)、[当前盘孔参数 KEY 十二行与四图](topics/engineering.md#qa-current-land)、[丝印放置 KEY 十五行、四图与回放板](topics/engineering.md#qa-silk-place)及[鼠标放置盘孔十七行、四图与回放板](topics/engineering.md#qa-land-pointer)。同一构建树从 Alpha 切到 Dev 时，`generated/release-config.txt` 可能仍来自 Alpha（仅发行配置写入）。核对 Dev 请看 `CMakeCache.txt` 的 `PT_RENEW_RELEASE_BUILD:BOOL=OFF`、`generated/application/Version.h` 及新编程序 `--version`，不可把残留的发行配置用作 Dev 证明。
 
 在项目根目录打开**独立的 PowerShell 终端**。以下示例使用 Scoop 的 Qt 6.12.0 MSVC x64 和 Release 预设；其他安装位置要调整 QtPrefix。调试时把三个预设名一起改成 `debug`。先核对构建目录，不能覆盖已冻结的验收候选。
 
