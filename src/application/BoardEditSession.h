@@ -88,6 +88,10 @@ public:
     bool deleteTrack(PrimitiveId id, quint64 revision,QString* error=nullptr);
     // 核心编辑不承诺可写出；正式入口另按原输入、编码和全板记录数限制新增。
     bool addTrack(QPointF start, QPointF end, int width, int layer, quint64 revision, QString* error = nullptr);
+    struct DeletedItem { TrackIdentity identity; QString description; QList<int> layers; };
+    qsizetype deletedItemCount() const { return m_deletedItems; }
+    QList<DeletedItem> recentDeletedItems(qsizetype count) const;
+    bool restoreDeleted(quint64 revision,qsizetype count,QString* error=nullptr);
     qsizetype deletedTrackCount() const { return m_deletedTracks; }
     QList<Track> recentDeletedTracks(qsizetype count) const;
     bool restoreTracks(quint64 revision,qsizetype count,QString* error=nullptr);
@@ -170,13 +174,34 @@ private:
         qsizetype index;
         Fill before,after;
     };
+    struct Deletion {
+        TrackIdentity identity;
+        QByteArray bytes;
+        std::optional<Track> plain;
+    };
+    QList<Deletion> recentDeletions(qsizetype count) const;
+    struct Insertion {
+        TrackIdentity identity;
+        qsizetype offset; // 同一批都相对恢复前的字节，允许相邻记录共用一个插入点。
+        QByteArray bytes;
+    };
     struct RecordEdit {
-        qsizetype offset;
+        qsizetype offset=0;
         QByteArray before,after;
         QString beforeDigest,afterDigest,networkDigest;
         bool placement=false;
         std::shared_ptr<const RecordPlacement> placed;
+        TrackIdentity removed;
+        QList<Insertion> restored;
+        quint64 firstSequence=0;
+        QList<TrackIdentity> beforeNetwork;
     };
+    // 顶层记录按冻结行号或新增序号排序，不把重读后的物理行号当作会话身份。
+    QList<TrackIdentity> m_recordKeys;
+    bool replayKeys(const RecordEdit& edit,bool forward,const struct LegacyPcbLayout& layout,QList<TrackIdentity>& keys) const;
+    static bool bindTrackKeys(BoardDocument& board,const LegacyPcbLayout& layout,const QList<TrackIdentity>& keys);
+    static bool spliceRestored(QByteArray& bytes,const QList<Insertion>& pieces,bool forward);
+    QString restoreRejection(const BoardDocument& board,const QSet<qsizetype>& lines) const;
     friend class BoardAutomation;
     size_t m_recordEdits=0,m_plainTracks=0;
     bool m_framedInput=false;
@@ -205,7 +230,7 @@ private:
     size_t m_componentMoves = 0;
     std::shared_ptr<const BoardDocument> m_original, m_current;
     EditHistory<std::vector<HistoryEntry>> m_history;
-    qsizetype m_deletedTracks=0;
+    qsizetype m_deletedTracks=0,m_deletedItems=0;
     std::vector<size_t> m_placementIndices;
     quint64 m_revision = 0;
     quint64 m_nextTrackSequence = 1;

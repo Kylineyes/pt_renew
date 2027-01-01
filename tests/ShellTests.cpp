@@ -25,6 +25,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QSet>
 #include <QSignalSpy>
@@ -1060,6 +1061,141 @@ private slots:
         QVERIFY(saveMatches(window, project, original));
         QCOMPARE(pt::test::readBytes(input), original);
         QVERIFY(window.inspectFile(project) && !restore->isEnabled() && !session.canUndo());
+    }
+
+    void mixedRestoreTrackBatch() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("batch.pcb");
+        const QByteArray b="FT\n100 400 1000 400 12 1 0\n",silk="FT\n200 800 900 800 8 8\n",tail="ENDPCB\r\n\x1a";
+        const auto input=artworkFrame()+b+silk+tail;
+        QVERIFY(pt::test::writeNew(path,input));
+        pt::MainWindow w;
+        expose(w);
+        QVERIFY(w.inspectFile(path));
+        auto* canvas=w.findChild<pt::BoardCanvas*>();
+        const auto& s=w.editSession();
+        const auto focus=[&](int index) { return canvas->focusPrimitive({pt::PrimitiveKind::Track,index}); };
+        QVERIFY(focus(6) && w.deleteSelectedTrack()); // 底丝印 FT
+        QVERIFY(focus(4) && w.deleteSelectedTrack()); // 自由信号线 A
+        QVERIFY(focus(4) && w.moveSelectedTrack({0,-300})); // B 占用 A 原位
+        QVERIFY(w.saveAsFile(dir.filePath("moved.pcb")));
+        const auto before=s.document();
+        QCOMPARE(s.deletedItemCount(),2);
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_U,Qt::Key_U,"restoreTracksDialog",[&](QDialog* box) {
+            auto* count=box->findChild<QSpinBox*>("restoreTrackCount");
+            auto* ok=box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            auto* notice=box->findChild<QLabel*>("restoreTrackNotice");
+            QCOMPARE(count->maximum(),2);
+            for (int n : {1,2}) {
+                count->setValue(n);
+                QVERIFY(ok->isEnabled());
+                QTest::mouseClick(ok,Qt::LeftButton);
+                qInfo() << "恢复数量、窗口仍开、剩余删除数、提示：" << n << box->isVisible() << s.deletedItemCount() << notice->text();
+                QVERIFY(box->isVisible() && notice->text().contains("10 mil"));
+                QVERIFY(s.document()==before && s.deletedItemCount()==2 && s.deletedTrackCount()==2 && !s.dirty());
+            }
+            box->reject();
+        }));
+        QVERIFY(focus(4) && w.moveSelectedTrack({0,300}));
+        const auto revision=s.revision();
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_U,Qt::Key_U,"restoreTracksDialog",[&](QDialog* box) {
+            box->findChild<QSpinBox*>("restoreTrackCount")->setValue(2);
+            QTest::mouseClick(box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok),Qt::LeftButton);
+        }));
+        QCOMPARE(s.revision(),revision+1);
+        QVERIFY(!s.deletedItemCount() && !s.canEditRecords(s.revision()));
+        QVERIFY(saveMatches(w,dir.filePath("restored.pcb"),input));
+        w.findChild<QAction*>("edit.undo")->trigger();
+        QVERIFY(s.deletedItemCount()==2 && s.canRedo() && s.dirty());
+        w.findChild<QAction*>("edit.redo")->trigger();
+        QVERIFY(!s.dirty() && !s.deletedItemCount());
+        QCOMPARE(pt::test::readBytes(path),input);
+    }
+
+    void mixedRestoreKeys() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("board.pcb"),net=dir.filePath("external.net");
+        const QByteArray pad="FP\n450 500 100 60 2 0 0 6\nP\n",tail="ENDPCB\r\n\x1a";
+        const auto original=artworkFrame()+pad+tail;
+        QVERIFY(pt::test::writeNew(path,original) && pt::test::writeNew(net,"(\nGND\nU1-1\n)\n"));
+        pt::MainWindow w;
+        expose(w);
+        QVERIFY(w.inspectFile(path));
+        auto* canvas=w.findChild<pt::BoardCanvas*>();
+        auto* restore=w.findChild<QAction*>("edit.undelete");
+        auto* browser=w.findChild<pt::NetlistBrowser*>();
+        const auto& s=w.editSession();
+        const QString u="<ESC>\n<ESC>\nU\n";
+        QVERIFY(bindKeys(w,{{"<F7>",u+"2\n<ENTER>"},{"<F8>",u+"E\n9\n<ENTER>"},{"<F2>",u+"E"}}));
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,4}) && w.deleteSelectedTrack());
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Pad,0}));
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_D,Qt::Key_P,"deleteLandPrompt",[](QDialog* box) {
+            qobject_cast<QMessageBox*>(box)->button(QMessageBox::Yes)->click();
+        }));
+        QCOMPARE(s.deletedItemCount(),2);
+        const auto revision=s.revision();
+        const auto inspect=[&](Qt::Key key,int step) {
+            QVERIFY(pt::test::keyDialog(canvas,key,"restoreTracksDialog",[&](QDialog* box) {
+                auto* rows=box->findChild<QListWidget*>("restoreTrackRows");
+                auto* count=box->findChild<QSpinBox*>("restoreTrackCount");
+                auto* hint=box->findChild<QLabel*>("restoreKeyHint");
+                auto* buttons=box->findChild<QDialogButtonBox*>();
+                auto* ok=buttons->button(QDialogButtonBox::Ok);
+                QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                QCOMPARE(count->value(),key==Qt::Key_F2 ? 1 : 2);
+                QCOMPARE(rows->count(),count->value());
+                QVERIFY(rows->item(0)->text().contains("焊盘 P"));
+                if (key==Qt::Key_F8) QVERIFY(hint && hint->text().contains("9") && hint->text().contains("2 条"));
+                if (step==0) QTest::keyClick(box,Qt::Key_Return);
+                if (step==1) {
+                    QVERIFY(!ok->isEnabled());
+                    count->setValue(1);
+                    QVERIFY(ok->isEnabled());
+                    box->reject();
+                }
+                if (step==2) QVERIFY(browser->loadFile(net));
+                if (step==3) QVERIFY(w.saveAsFile(dir.filePath("checkpoint.pcb")));
+                if (step==4) canvas->setLayerVisible(6,false);
+                if (step==6) {
+                    browser->requestFile(net);
+                    QVERIFY(browser->readingNetlist());
+                    ok->click();
+                    QVERIFY(!box->isVisible());
+                    browser->clearExternal();
+                }
+                if (step==5) {
+                    count->setValue(2);
+                    QVERIFY(rows->item(1)->text().contains("走线") && ok->isEnabled());
+                    QTest::mouseClick(ok,Qt::LeftButton);
+                }
+            }));
+        };
+        inspect(Qt::Key_F8,0);
+        canvas->setLayerVisible(1,false);
+        inspect(Qt::Key_F7,1);
+        canvas->setLayerVisible(1,true);
+        inspect(Qt::Key_F7,2);
+        QVERIFY(!restore->isEnabled());
+        browser->clearExternal();
+        inspect(Qt::Key_F7,3);
+        inspect(Qt::Key_F7,4);
+        canvas->setLayerVisible(6,true);
+        inspect(Qt::Key_F7,6);
+        QCOMPARE(s.revision(),revision);
+        QVERIFY(!s.dirty() && s.deletedItemCount()==2);
+        inspect(Qt::Key_F2,5);
+        QCOMPARE(s.revision(),revision+1);
+        QVERIFY(!restore->isEnabled() && !s.deletedItemCount());
+        QVERIFY(saveMatches(w,dir.filePath("restored.pcb"),original));
+        w.findChild<QAction*>("edit.undo")->trigger();
+        auto* redo=w.findChild<QAction*>("edit.redo");
+        QVERIFY(s.canRedo() && browser->loadFile(net));
+        QVERIFY(!restore->isEnabled() && !redo->isEnabled() && s.deletedItemCount()==2);
+        browser->clearExternal();
+        QVERIFY(redo->isEnabled());
+        redo->trigger();
+        QVERIFY(!s.dirty() && !s.deletedItemCount());
+        QCOMPARE(pt::test::readBytes(path),original);
     }
 
     void restoreTrackKey() {

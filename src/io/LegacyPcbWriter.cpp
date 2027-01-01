@@ -754,7 +754,10 @@ BoardWriteResult LegacyPcbWriter::prepareRecords(const BoardEditSession& session
         || original.byteSize!=original.sourceBytes.size() || current.filePath!=original.filePath
         || current.sha256!=original.sha256 || current.sourceBytes!=original.sourceBytes || current.byteSize!=original.byteSize
         || !result.succeeded() || result.document->sha256!=last->afterDigest || result.layout.netdefCount
-        || !sameList(result.document->tracks,current.tracks,true) || !sameOtherGeometry(*result.document,current,true)) return fail();
+        || !sameOtherGeometry(*result.document,current,true)) return fail();
+    auto verified=*result.document;
+    if (!BoardEditSession::bindTrackKeys(verified,result.layout,session.m_recordKeys)
+        || !sameList(verified.tracks,current.tracks,true)) return fail();
     return {bytes,{},result.document->sha256,{}};
 }
 

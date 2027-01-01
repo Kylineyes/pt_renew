@@ -24,6 +24,7 @@ public:
     bool copperAnalysisRunning() const { return m_analyzing; }
     const NetlistMapping& mapping() const { return m_mapping; }
     const Netlist* netlist() const { return m_active.get(); }
+    bool readingNetlist() const { return m_loadingGeneration.has_value(); }
     std::shared_ptr<const Netlist> activeFor(const BoardDocument* board) const {
         return board && board == m_board.get() ? m_active : nullptr;
     }

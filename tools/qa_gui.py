@@ -63,6 +63,12 @@ def boards(scenario, version='0.165.0-alpha'):
     if number >= (0, 172, 0):
         data['moved-fill'] = data['silk-pointer'].replace(b'900 400 1020 440', b'950 425 1070 465')
         data['moved-line'] = data['moved-fill'].replace(b'100 100 1000 100 012', b'500 100 1400 100 012')
+    if number >= (0, 173, 0):
+        updated = data['moved-line'].replace(b'950 425 1070 465', b'975 425 1095 465')
+        data['restored'] = updated.removesuffix(tail) + b'FV\r\n1650 300 60 20\r\n' + tail
+        deleted = data['restored'].replace(b'FP\r\n800 600 96 80 1 30 0 13\r\nP\r\n', b'')
+        deleted = deleted.replace(b'FA\r\n450 400 70 9 12 8\r\n', b'')
+        data['restore-cancel'] = data['restore-undo'] = deleted.replace(b'FT\r\n500 100 1400 100 012 1 0\r\n', b'')
     return data
 
 
@@ -183,6 +189,8 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
             steps.append('silk-pointer:reject,450,400+900,400+1500,800/19')
         if number >= (0, 172, 0):
             steps.append('pointer-move:reject,fill=950,425+line=500,100,undo,redo,reopen')
+        if number >= (0, 173, 0):
+            steps.append('mixed-restore:cancel,UE2->3,undo,redo,reopen')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:

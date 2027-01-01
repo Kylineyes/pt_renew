@@ -169,6 +169,139 @@ private slots:
 #endif
     }
 
+    void restoreBorderBatchMenu() {
+        constexpr auto shots="PT_QA_RESTORE_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots,"恢复走线板边间距不足");
+        QTemporaryDir dir;
+        const auto path=dir.filePath("frame.pcb");
+        const QByteArray input="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1000 8 11\n"
+            "FT\n2000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\nFT\n100 200 900 200 12 1\n"
+            "FT\n100 500 900 500 12 1\nFT\n200 800 900 800 8 7\nENDPCB\r\n\x1a";
+        QVERIFY(create(path,input));
+        pt::MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        const auto& s=w.editSession();
+        auto* canvas=w.findChild<pt::BoardCanvas*>();
+        const auto focus=[&](int i) { return canvas->focusPrimitive({pt::PrimitiveKind::Track,i}); };
+        for (int i : {3,5,3}) QVERIFY(focus(i) && w.deleteSelectedTrack()); // 左边、顶丝印、A
+        QVERIFY(focus(3) && w.moveSelectedTrack({0,-300}));
+        for (bool conflict : {true,false}) {
+            if (!conflict) QVERIFY(focus(3) && w.moveSelectedTrack({0,300}));
+            const auto before=s.document();
+            QVERIFY(pt::test::menuDialog(canvas,Qt::Key_U,Qt::Key_U,"restoreTracksDialog",[&](QDialog* box) {
+                auto* count=box->findChild<QSpinBox*>("restoreTrackCount");
+                auto* notice=box->findChild<QLabel*>("restoreTrackNotice");
+                auto* ok=box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                QCOMPARE(count->maximum(),3);
+                count->setValue(2);
+                QVERIFY(ok->isEnabled());
+                ok->click();
+                QVERIFY(box->isVisible() && notice->text().contains("板框") && s.document()==before);
+                count->setValue(3);
+                QVERIFY(ok->isEnabled());
+                ok->click();
+                if (conflict) {
+                    QVERIFY(box->isVisible() && notice->text().contains("走线外框间距不足 10 mil"));
+                    QVERIFY(s.document()==before && s.deletedItemCount()==3);
+                    capture(*box,"track-batch",shots);
+                    box->reject();
+                }
+            }));
+        }
+        QVERIFY(!s.deletedItemCount() && !s.canEditRecords(s.revision()));
+        const auto out=dir.filePath("restored.pcb");
+        QVERIFY(w.saveAsFile(out));
+        QCOMPARE(bytesOf(out),input);
+        QVERIFY(w.inspectFile(out) && !s.canUndo() && s.document()->tracks.size()==7);
+        QCOMPARE(bytesOf(path),input);
+    }
+
+    void mixedRestoreMenu() {
+        constexpr auto shots="PT_QA_RESTORE_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots,"恢复删除元件引脚丝印填充过孔间距");
+        QTemporaryDir dir;
+        const auto path=dir.filePath("source.pcb"),out=dir.filePath("out.pcb");
+        const QByteArray frame="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1200 8 11\n"
+            "FT\n2000 1200 0 1200 8 11\nFT\n0 1200 0 0 8 11\n";
+        const QByteArray part="COMP\nJ3\r\nPAIR\nX\n200 750 60 0 6 7\n200 800 60 0 6 7\n300 500 1 2 2\n"
+            "CT\n200 600 700 600 8 8\nCP\n300 500 80 80 1 30 0 13\n1\nCP\n600 500 80 80 1 30 0 13\n2\nENDCOMP\r\n";
+        const QByteArray line="FT\n+0100  150 0900 150 012 1 0\n",via="FV\n1100 500 60 20\n",fill="FF\n1100 900 900 700 7\n";
+        const QByteArray tail="ENDPCB\r\n\x1a";
+        const auto input=frame+part+via+line+fill+tail;
+        QVERIFY(create(path,input));
+        pt::MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* canvas=w.findChild<pt::BoardCanvas*>();
+        const auto& s=w.editSession();
+        const auto yes=[](QDialog* dialog) { qobject_cast<QMessageBox*>(dialog)->button(QMessageBox::Yes)->click(); };
+        QVERIFY(canvas->focusComponent(0));
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_D,Qt::Key_C,"deleteComponentPrompt",yes));
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Via,0}));
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_D,Qt::Key_V,"deleteLandPrompt",yes));
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Fill,0}));
+        QVERIFY(pt::test::menuDialog(canvas,Qt::Key_D,Qt::Key_F,"deleteSilkPrompt",yes));
+        QCOMPARE(s.deletedItemCount(),3);
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Track,4}) && w.moveSelectedTrack({0,100}));
+        const auto place=[&](int x) {
+            QVERIFY(pt::test::withDialog(w,"boardLandDialog",[&] { action(w,"place.via")->trigger(); },[&](QDialog* box) {
+                box->findChild<QSpinBox*>("landWidth")->setValue(60);
+                box->findChild<QSpinBox*>("landDrill")->setValue(20);
+                box->findChild<QSpinBox*>("landX")->setValue(x);
+                box->findChild<QSpinBox*>("landY")->setValue(500);
+                box->findChild<QPushButton*>("landConfirm")->click();
+            }));
+        };
+        place(300);
+        for (int step=0;step<3;++step) {
+            if (step==0) canvas->setLayerVisible(8,false);
+            if (step==1) canvas->setLayerVisible(8,true);
+            if (step==2) { action(w,"edit.undo")->trigger(); place(1650); }
+            const auto before=s.revision();
+            QVERIFY(pt::test::menuDialog(canvas,Qt::Key_U,Qt::Key_U,"restoreTracksDialog",[&](QDialog* box) {
+                auto* count=box->findChild<QSpinBox*>("restoreTrackCount");
+                auto* rows=box->findChild<QListWidget*>("restoreTrackRows");
+                auto* buttons=box->findChild<QDialogButtonBox*>();
+                auto* ok=buttons->button(QDialogButtonBox::Ok);
+                QVERIFY(count && rows && count->value()==1 && count->maximum()==3 && buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                QTest::keyClick(count,Qt::Key_Up);
+                QVERIFY(ok->isEnabled() && rows->count()==2);
+                QTest::keyClick(count,Qt::Key_Up);
+                QCOMPARE(rows->count(),3);
+                QVERIFY(rows->item(0)->text().contains("填充") && rows->item(1)->text().contains("过孔"));
+                QVERIFY(rows->item(2)->text().contains("J3") && rows->item(2)->text().contains("2 个引脚"));
+                QCOMPARE(ok->isEnabled(),step!=0);
+                if (step==0) { QTest::keyClick(box,Qt::Key_Return); return; }
+                if (step==2) capture(*box,"list",shots);
+                QTest::mouseClick(ok,Qt::LeftButton);
+                if (step==1) {
+                    QVERIFY(box->isVisible() && box->findChild<QLabel*>("restoreTrackNotice")->text().contains("10 mil"));
+                    capture(*box,"conflict",shots);
+                    box->reject();
+                }
+            }));
+            QCOMPARE(s.revision(),before+(step==2));
+            QCOMPARE(s.deletedItemCount(),step==2 ? 0 : 3);
+        }
+        const QByteArray moved="FT\n+0100  250 0900 250 012 1 0\n",extra="FV\r\n1650 500 60 20\r\n";
+        QVERIFY(s.lastPlacedLand() && s.lastPlacedLand()->pad.center==QPointF(1650,500));
+        QVERIFY(w.saveAsFile(out));
+        QCOMPARE(bytesOf(out),frame+part+via+moved+fill+extra+tail);
+        action(w,"edit.undo")->trigger();
+        QVERIFY(s.deletedItemCount()==3 && s.canRedo() && s.dirty());
+        QVERIFY(w.saveAsFile(dir.filePath("undo.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("undo.pcb")),frame+moved+extra+tail);
+        action(w,"edit.redo")->trigger();
+        QVERIFY(w.saveAsFile(dir.filePath("redo.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("redo.pcb")),bytesOf(out));
+        QVERIFY(w.inspectFile(out) && !s.canUndo() && !action(w,"edit.undelete")->isEnabled());
+        QCOMPARE(s.document()->components.first().designator,"J3");
+        QCOMPARE(bytesOf(path),input);
+    }
+
     void movePointerFlow_data() {
         QTest::addColumn<int>("key");
         QTest::addColumn<QByteArray>("before");

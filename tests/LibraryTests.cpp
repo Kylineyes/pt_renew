@@ -376,6 +376,10 @@ private slots:
         QVERIFY(!s.addLibraryComponent(s.revision(),lib,9,"1",{700,0},1,"j1",""));
         QVERIFY(!s.addLibraryComponent(s.revision(),lib,9,"1",{0,0},0,"J2",""));
         QVERIFY(s.addLibraryComponent(s.revision(),lib,9,"1",{700,0},1,"J2",""));
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto both=pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("both.pcb"),s,s.revision()).bytes;
+        QVERIFY(!both.isEmpty());
+        const auto firstTrack=s.document()->tracks.at(4).identity;
         QVERIFY(!s.removeIsolatedComponent(rev,0));
         QVERIFY(s.removeIsolatedComponent(s.revision(),0));
         QCOMPARE(s.document()->components.first().designator,QStringLiteral("J2"));
@@ -383,8 +387,14 @@ private slots:
         QVERIFY(s.undo()); QCOMPARE(s.document()->components.size(),2);
         QVERIFY(s.redo());
         QVERIFY(s.removeIsolatedComponent(s.revision(),0));
-        QTemporaryDir dir; QVERIFY(dir.isValid());
         QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("again.pcb"),s,s.revision()).bytes,head+tail);
+        QVERIFY(s.addLibraryComponent(s.revision(),lib,9,"1",{900,700},0,"J1",""));
+        QString error;
+        QVERIFY(!s.restoreDeleted(s.revision(),2,&error));
+        QVERIFY(error.contains("位号") && s.deletedItemCount()==2 && s.document()->components.size()==1);
+        QVERIFY(s.undo() && s.restoreDeleted(s.revision(),2));
+        QCOMPARE(s.document()->tracks.at(4).identity,firstTrack);
+        QCOMPARE(pt::LegacyPcbWriter::saveRecordCopy(dir.filePath("restored.pcb"),s,s.revision()).bytes,both);
         const auto connected=head+"COMP\nJ1\nONE\nX\n0 0 10 0 1 7\n0 0 10 0 1 7\n0 0 2 2 2\nCP\n0 0 80 80 1 30 0 13\n1\nENDCOMP\nFT\n0 0 900 0 12 1\n"+tail;
         s.reset(pt::LegacyPcbReader::parse(connected).document);
         QVERIFY(s.document());

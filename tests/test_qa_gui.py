@@ -91,8 +91,10 @@ class GuiHarnessTests(unittest.TestCase):
             earlier = keys.read_bytes()
             for version in ('0.167.0-dev', '0.167.0-alpha', '0.168.0-dev', '0.168.0-alpha',
                             '0.169.0-dev', '0.169.0-alpha', '0.170.0-dev', '0.170.0-alpha',
-                            '0.171.0-dev', '0.171.0-alpha', '0.172.0-dev', '0.172.0-alpha', '0.175.0-alpha'):
-                move = version.startswith(('0.172.', '0.175.'))
+                            '0.171.0-dev', '0.171.0-alpha', '0.172.0-dev', '0.172.0-alpha',
+                            '0.173.0-dev', '0.173.0-alpha', '0.175.0-alpha'):
+                restore = version.startswith(('0.173.', '0.175.'))
+                move = restore or version.startswith('0.172.')
                 silk_pointer = move or version.startswith('0.171.')
                 pointer = silk_pointer or version.startswith('0.170.')
                 silk = pointer or version.startswith('0.169.')
@@ -127,6 +129,18 @@ class GuiHarnessTests(unittest.TestCase):
                     line = fill.replace(b'100 100 1000 100 012 1 0', b'500 100 1400 100 012 1 0')
                     moved = {root / 'keys/moved-fill.pcb': fill, root / 'keys/moved-line.pcb': line}
                     for path, content in moved.items():
+                        with self.assertRaisesRegex(ValueError, '输出集合'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                        gui.write(path, content)
+                if restore:
+                    restored = line.removesuffix(tail).replace(b'950 425 1070 465 7', b'975 425 1095 465 7')
+                    restored += b'FV\r\n1650 300 60 20\r\n' + tail
+                    stripped = restored.replace(b'FT\r\n500 100 1400 100 012 1 0\r\n', b'')
+                    stripped = stripped.replace(b'FP\r\n800 600 96 80 1 30 0 13\r\nP\r\n', b'')
+                    stripped = stripped.replace(b'FA\r\n450 400 70 9 12 8\r\n', b'')
+                    recovered = {root / 'keys/restored.pcb': restored, root / 'keys/restore-cancel.pcb': stripped,
+                                 root / 'keys/restore-undo.pcb': stripped}
+                    for path, content in recovered.items():
                         with self.assertRaisesRegex(ValueError, '输出集合'):
                             gui.inspect(root / 'keys', 'keys', version=version)
                         gui.write(path, content)
@@ -193,12 +207,28 @@ class GuiHarnessTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, '板图字节'):
                             gui.inspect(root / 'keys', 'keys', version=version)
                         path.write_bytes(content)
+                if restore:
+                    old = keys.read_bytes()
+                    event = b'mixed-restore:cancel,UE2->3,undo,redo,reopen\n'
+                    for invalid in (old, old.replace(b'PASS', event * 2 + b'PASS'), old.replace(b'pointer-move:', event + b'pointer-move:')):
+                        keys.write_bytes(invalid)
+                        with self.assertRaisesRegex(ValueError, '事件'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                    keys.write_bytes(old.replace(b'PASS', event + b'PASS'))
+                    for path, content in recovered.items():
+                        path.write_bytes(line)
+                        with self.assertRaisesRegex(ValueError, '板图字节'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                        path.write_bytes(content)
                 gui.inspect(root / 'keys', 'keys', version=version)
                 if silk:
                     geometry.write_bytes(data.replace(b'70 9 12', b'70 1 12'))
                     with self.assertRaisesRegex(ValueError, '板图字节'):
                         gui.inspect(root / 'keys', 'keys', version=version)
                     geometry.unlink()
+                if restore:
+                    for path in recovered:
+                        path.unlink()
                 if move:
                     for path in moved:
                         path.unlink()

@@ -60,7 +60,8 @@ void BoardEditSession::reset(std::shared_ptr<const BoardDocument> original) {
     m_prefixTracks.clear();
     m_framedInput=m_original && m_original->primitiveCount()<=2048 && m_original->sourceBytes.size()<=2*1024*1024
         && BoardBorder{}.collect(*m_original);
-    m_deletedTracks=0;
+    m_deletedTracks=m_deletedItems=0;
+    m_recordKeys={};
     std::vector<size_t>().swap(m_placementIndices);
     ++m_revision;
     m_componentMoves = 0;
@@ -228,6 +229,10 @@ bool BoardEditSession::editable(PrimitiveId id, quint64 revision) const {
 bool BoardEditSession::componentNetworkMatches(const Netlist* active, bool forRedo) const {
     if (forRedo ? !canRedo() : !m_history.position()) return true;
     const auto& entry = m_history.at(forRedo ? m_history.position() : m_history.position()-1);
+    if (forRedo && active && !active->embedded) {
+        if (const auto* edit=std::get_if<RecordEdit>(&entry); edit && !edit->restored.isEmpty()) return false;
+        if (const auto* block=std::get_if<BlockEdit>(&entry); block && block->action==BlockAction::Restore) return false;
+    }
     if (const auto* patch=std::get_if<RecordEdit>(&entry))
         return patch->networkDigest.isEmpty() || (active && !active->embedded && active->sha256==patch->networkDigest);
     if (!forRedo && !hasComponentEdits()) return true;
@@ -487,23 +492,31 @@ bool BoardEditSession::addTrack(QPointF start, QPointF end, int width, int layer
     return true;
 }
 
-QList<Track> BoardEditSession::recentDeletedTracks(qsizetype count) const {
-    QList<Track> result;
-    if (count<1 || count>5000 || count>m_deletedTracks) return result;
+QList<BoardEditSession::Deletion> BoardEditSession::recentDeletions(qsizetype count) const {
+    QList<Deletion> result;
+    if (count<1 || count>5000 || count>m_deletedItems) return result;
     // 反向扫描当前历史前缀，先前恢复过的记录须从各自对应的删除批次中跳过。
     qsizetype skip=0;
     for (auto i=m_history.position(); i>0 && result.size()<count; --i) {
         const auto& entry=m_history.at(i-1);
-        if (const auto* single=std::get_if<Operation>(&entry)) {
+        if (const auto* patch=std::get_if<RecordEdit>(&entry)) {
+            skip+=patch->restored.size();
+            if (!patch->removed.valid()) continue;
+            if (skip) --skip;
+            else result.append({patch->removed,patch->before,{}});
+        } else if (const auto* single=std::get_if<Operation>(&entry)) {
             if (!single->before || single->after) continue;
             if (skip) --skip;
-            else result.append(*single->before);
+            else result.append({single->before->identity,{},single->before});
         } else if (const auto* block=std::get_if<BlockEdit>(&entry)) {
             if (block->action==BlockAction::Restore) skip+=qsizetype(block->targets.size());
             if (block->action!=BlockAction::Delete) continue;
             const auto size=qsizetype(block->targets.size());
             if (skip>=size) { skip-=size; continue; }
-            for (auto n=size-skip; n>0 && result.size()<count; --n) result.append(block->targets[size_t(n-1)].before);
+            for (auto n=size-skip; n>0 && result.size()<count; --n) {
+                const auto& t=block->targets[size_t(n-1)].before;
+                result.append({t.identity,{},t});
+            }
             skip=0;
         }
     }
@@ -517,6 +530,7 @@ bool BoardEditSession::restoreTracks(quint64 revision,qsizetype count,QString* e
     if (m_original->sourceBytes.size()>2*1024*1024) return fail(QStringLiteral("恢复删除限原输入 2 MiB 以内。"));
     auto recent=recentDeletedTracks(count);
     if (recent.size()!=count) return fail(QStringLiteral("无法定位对应删除记录。"));
+    if (hasRecordEdits()) return restoreDeleted(revision,count,error);
     const auto less=[](const Track& a,const Track& b) {
         if (a.identity.kind!=b.identity.kind) return a.identity.kind==TrackIdentity::Kind::Loaded;
         return a.identity.value<b.identity.value;
@@ -611,11 +625,21 @@ bool BoardEditSession::addPolyline(const QList<QPointF>& points, int layer, quin
 
 bool BoardEditSession::record(HistoryEntry operation, QString* error) {
     // 先验证并应用，再截断重做分支；失败不能丢失历史或保存点。
+    auto* patch=std::get_if<RecordEdit>(&operation);
+    quint64 reserve=0;
+    if (patch && !patch->networkDigest.isEmpty() && hasRecordEdits() && componentNetworkMatches(nullptr))
+        patch->beforeNetwork=m_recordKeys;
+    if (patch && patch->placement) {
+        // 包括追加的 COMP 内部行；分支不复用已发出的序号。
+        reserve=quint64(patch->after.count('\n'))+1;
+        if (!m_nextTrackSequence || reserve>std::numeric_limits<quint64>::max()-m_nextTrackSequence) return false;
+        patch->firstSequence=m_nextTrackSequence;
+    }
     if (!apply(operation, HistoryAction::Commit, error)) return false;
+    m_nextTrackSequence+=reserve;
     while (!m_placementIndices.empty() && m_placementIndices.back()>=m_history.position()) m_placementIndices.pop_back();
     const auto* single=std::get_if<Operation>(&operation);
     const auto* batch=std::get_if<BlockAddition>(&operation);
-    const auto* patch=std::get_if<RecordEdit>(&operation);
     if ((single && !single->before && single->after) || (batch && batch->repeated) || (patch && patch->placement))
         m_placementIndices.push_back(m_history.position());
     m_history.commit(std::move(operation));
@@ -873,11 +897,20 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
             }
         }
         qsizetype deleted=0;
+        bool plainSignalRestore=false;
         if (const auto* block=std::get_if<BlockEdit>(&entry)) {
             if (block->action==BlockAction::Delete) deleted=qsizetype(block->targets.size());
             if (block->action==BlockAction::Restore) {
                 deleted=-qsizetype(block->targets.size());
+                // 全为信号线只决定能否接续记录编辑，不是跳过混合层恢复校验的条件。
+                plainSignalRestore=m_framedInput && std::all_of(block->targets.begin(),block->targets.end(),[](const auto& item) {
+                    return signalLayer(item.before.layer);
+                });
                 if (action==HistoryAction::Commit) {
+                    QSet<qsizetype> lines;
+                    for (const auto& item : block->targets) lines.insert(item.before.source.line);
+                    const auto rejection=restoreRejection(*next,lines);
+                    if (!rejection.isEmpty()) { if (error) *error=rejection; return false; }
                     auto edits=trackEdits();
                     if (m_simpleSource.value_or(false)) edits.m_snapshot=next;
                     const bool created=next->tracks.last().identity.kind==TrackIdentity::Kind::Created;
@@ -892,7 +925,8 @@ bool BoardEditSession::apply(const HistoryEntry& entry, HistoryAction action, QS
             }
         } else if (const auto* single=std::get_if<Operation>(&entry); single && single->before && !single->after) deleted=1;
         m_deletedTracks+=forward ? deleted : -deleted;
-        if (const auto* single=std::get_if<Operation>(&entry); single && single->plainSignal) {
+        m_deletedItems+=forward ? deleted : -deleted;
+        if (const auto* single=std::get_if<Operation>(&entry); plainSignalRestore || (single && single->plainSignal)) {
             if (forward) ++m_plainTracks; else --m_plainTracks;
         }
         if (component) {

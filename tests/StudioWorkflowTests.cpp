@@ -647,6 +647,17 @@ private slots:
         QVERIFY(set(menu("U2",false)).isEmpty());
         QVERIFY(set(menu("CT12")+menu("U2")).isEmpty());
         QVERIFY(set(menu("U1")+QStringList{"Y"}).isEmpty());
+        const auto mainRestore=[&](const QStringList& keys) {
+            set(keys);
+            return table.expand("<F7>",false,pt::LegacyKeyTable::Target::MainCanvas);
+        };
+        QVERIFY(set(menu("UE2")).isEmpty()); // 不扩展独立画板语法。
+        QCOMPARE(mainRestore(menu("ue2")).commands,QStringList({"restore:2"}));
+        const auto maxRestore=mainRestore(menu("UE5000"));
+        QCOMPARE(maxRestore.commands,QStringList({"restore:5000"}));
+        QVERIFY(maxRestore.exclusive && maxRestore.commandKeys.first()==maxRestore.keys.size());
+        for (const auto& invalid : {menu("UE0"),menu("UE5001"),menu("UE2",false),menu("UE1")+menu("U2"),menu("CT2")+menu("UE1")})
+            QVERIFY(mainRestore(invalid).commands.isEmpty());
         QCOMPARE(set(menu("socl",false)+menu("SOFON")+menu("SOVOFF")+menu("SRTD",false)+menu("SSD120")),
             QStringList({"setup:SOCL;SOFON;SOVOFF;SRTD;SSD120"}));
         const auto setup=table.expand("<F7>");

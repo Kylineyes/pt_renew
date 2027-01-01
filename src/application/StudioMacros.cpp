@@ -63,6 +63,8 @@ QString parameterCommand(const QStringList& keys,qsizetype index,qsizetype& used
     const bool silk=main && (command=="PA" || command=="PF");
     const bool defaults=main && (command=="CA" || command=="CS");
     qsizetype cursor=index+(restore ? 3 : 4);
+    // 主画布 U E 与 U 共用数量建议；裸 U E 仍走无参数入口，不模拟确认。
+    if (main && restore && cursor+1<keys.size() && keys.at(cursor).toUpper()=="E") ++cursor;
     if (silk) {
         // 原式 P A 及 P A Enter 都只打开窗口；显式字段是主画布扩展，不消费自动确认键。
         if (command=="PA" && keys.value(cursor)=="<ENTER>" && cursor+1==keys.size()) ++cursor;

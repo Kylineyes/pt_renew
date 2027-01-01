@@ -58,6 +58,256 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void mixedRestoreBytes() {
+        const QByteArray frame="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1000 8 11\n"
+            "FT\n2000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\n";
+        const QByteArray a=" FT \r\n+0300  500 1400 500 012 1 01\n",b="FT\n300 700 1400 700 12 1\n";
+        const QByteArray pad="FP\n300 200 080 60 2 0 0 6\nP\n",via="FV\r\n700 200 60 20\n";
+        const QByteArray arc="FA\n500  +0800 090 9 08 7\n",fill="FF\n900 800 700 650 8\n";
+        const QByteArray text="FS\n900 400 60 17 6 7\nENDPCB\n",gap=" \r\n\n",tail="ENDPCB\r\n\x1a \t";
+        const QByteArray part="COMP\nU7\r\nPAIR\nFA\n1000 180 60 0 6 7\n1010 300 60 0 6 7\n1100 200 1 1 2\n"
+            "CT\r\n1000 140 1550 140 8 8\nCP\n+01100 200 80 80 1 30 0 13\n1\nCP\n1400 200 80 80 1 30 0 13\n2\nENDCOMP\r\n";
+        const auto original=frame+a+gap+text+pad+arc+via+part+gap+b+fill+text+gap+tail;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(original).document);
+        QVERIFY(s.document());
+        using K=pt::PrimitiveKind;
+        const pt::PrimitiveId line{K::Track,4};
+        const auto id=s.document()->tracks.last().identity;
+        QVERIFY(s.moveTrack(line,s.revision(),{0,-50}));
+        QVERIFY(s.deleteTrack(line,s.revision()));
+        QVERIFY(s.moveTrack({K::Track,5},s.revision(),{100,50}));
+        QVERIFY(s.removeArtwork(s.revision(),{K::Text,0}));
+        QCOMPARE(s.document()->tracks.last().identity,id);
+        QVERIFY(s.removeLand(s.revision(),{K::Pad,0}));
+        QVERIFY(s.removeIsolatedComponent(s.revision(),0));
+        QVERIFY(s.removeArtwork(s.revision(),{K::Arc,0}));
+        QVERIFY(s.removeLand(s.revision(),{K::Via,0}));
+        QVERIFY(s.removeArtwork(s.revision(),{K::Fill,0}));
+        QVERIFY(s.changeTrackWidth(line,s.revision(),9));
+        QVERIFY(s.addBoardTrack(s.revision(),{1550,500},{1800,500},6,14));
+        const auto fresh=s.document()->tracks.last().identity;
+        QVERIFY(fresh.kind==pt::TrackIdentity::Kind::Created);
+        QVERIFY(s.deleteTrack({K::Track,5},s.revision()));
+        QVERIFY(s.addArtwork(s.revision(),pt::Fill{{50,50,40,40},7}));
+        const QByteArray added="FT\r\n1550 500 1800 500 14 6\r\n",extra="FF\r\n50 50 90 90 7\r\n";
+        QCOMPARE(s.deletedItemCount(),8);
+        QCOMPARE(s.deletedTrackCount(),2);
+        const auto rows=s.recentDeletedItems(8);
+        QCOMPARE(rows.size(),8);
+        QCOMPARE(rows.first().identity,fresh);
+        QVERIFY(rows.at(4).description.contains("U7") && rows.at(4).layers.contains(8) && rows.at(4).layers.contains(13));
+        QTemporaryDir dir;
+        const auto save=[&](const QString& name) {
+            return pt::LegacyPcbWriter::saveRecordCopy(dir.filePath(name),s,s.revision()).bytes;
+        };
+        const QByteArray moved="FT\n400 750 1500 750 9 1\n";
+        const auto stripped=frame+gap+gap+moved+text+gap+extra+tail;
+        QCOMPARE(save("before.pcb"),stripped);
+        s.markSaved();
+        const auto revision=s.revision();
+        QVERIFY(!s.restoreDeleted(revision-1,8) && !s.restoreDeleted(revision,0) && !s.restoreDeleted(revision,9));
+        QVERIFY(!s.restoreTracks(revision,2));
+        QVERIFY(s.restoreDeleted(revision,3));
+        QCOMPARE(save("three.pcb"),frame+gap+via+gap+moved+fill+text+gap+added+extra+tail);
+        QCOMPARE(s.deletedItemCount(),5);
+        QVERIFY(s.undo() && !s.dirty() && s.redo());
+        QVERIFY(s.restoreDeleted(s.revision(),5));
+        const auto expected=frame+" FT \r\n+0300  450 1400 450 012 1 01\n"+gap+text+pad+arc+via+part+gap+moved+fill+text+gap+added+extra+tail;
+        QCOMPARE(save("all.pcb"),expected);
+        QCOMPARE(s.document()->tracks.at(6).identity,id);
+        QCOMPARE(s.document()->tracks.last().identity,fresh);
+        QCOMPARE(s.document()->tracks.at(5).identity,s.original()->tracks.at(5).identity);
+        QVERIFY(!s.deletedItemCount() && !s.deletedTrackCount());
+        QVERIFY(s.undo() && s.undo() && !s.dirty());
+        QCOMPARE(save("undo.pcb"),stripped);
+        QVERIFY(s.restoreDeleted(s.revision(),8) && !s.canRedo());
+        QCOMPARE(save("branch.pcb"),expected);
+        QVERIFY(s.lastPlacedArtwork() && std::holds_alternative<pt::Fill>(*s.lastPlacedArtwork()));
+        QVERIFY(s.deleteTrack({K::Track,7},s.revision()));
+        QVERIFY(s.restoreDeleted(s.revision(),1));
+        QCOMPARE(s.document()->tracks.last().identity,fresh);
+        QCOMPARE(save("again.pcb"),expected);
+        while (s.canUndo()) QVERIFY(s.undo());
+        QCOMPARE(s.deletedItemCount(),0);
+        while (s.canRedo()) QVERIFY(s.redo());
+        QCOMPARE(save("redo.pcb"),expected);
+        s.reset(pt::LegacyPcbReader::parse(read(dir.filePath("redo.pcb"))).document);
+        QVERIFY(s.document() && s.document()->components.size()==1 && !s.deletedItemCount() && !s.canUndo());
+    }
+
+    void mixedRestoreIdentity() {
+        const QByteArray head="PCB FILE 4\n",tail="ENDPCB\n",a="FS\r\n100 200 60 0 6 7\nDUP\n";
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(head+a+a+tail).document);
+        const auto same=s.document()->texts.first();
+        const auto drop=[&](qsizetype i) { return s.removeArtwork(s.revision(),{pt::PrimitiveKind::Text,i}); };
+        QVERIFY(drop(1) && drop(0));
+        QVERIFY(s.addArtwork(s.revision(),same) && s.addArtwork(s.revision(),same));
+        QVERIFY(drop(0) && drop(0));
+        const auto keys=s.recentDeletedItems(4);
+        QCOMPARE(keys.size(),4);
+        QVERIFY(keys[0].identity.value>keys[1].identity.value);
+        QCOMPARE(keys[2].identity,pt::TrackIdentity::loaded(2));
+        QCOMPARE(keys[3].identity,pt::TrackIdentity::loaded(5));
+        QVERIFY(s.restoreDeleted(s.revision(),3));
+        QVERIFY(drop(1));
+        QCOMPARE(s.recentDeletedItems(1).first().identity,keys[1].identity);
+        QVERIFY(s.undo() && s.undo() && s.undo() && s.undo() && s.undo());
+        QVERIFY(s.addArtwork(s.revision(),same) && drop(1));
+        QVERIFY(!s.canRedo() && s.recentDeletedItems(1).first().identity.value>keys[0].identity.value);
+        QVERIFY(s.restoreDeleted(s.revision(),3));
+        QCOMPARE(s.document()->texts.size(),4);
+        QVERIFY(s.repeatArtwork(s.revision(),1,{10,0}));
+        QCOMPARE(s.document()->texts.last().position,QPointF(110,200));
+    }
+
+    void restoreTrackClearance_data() {
+        QTest::addColumn<QByteArray>("companion");
+        QTest::addColumn<bool>("signalFirst");
+        QTest::addColumn<int>("gap");
+        QTest::addColumn<bool>("allowed");
+        const QByteArray top="FT\n200 700 900 700 8 7\n",bottom="FT\n200 700 900 700 8 8\n";
+        const QByteArray text="FS\r\n400 700 50 0 6 8\nMARK\n";
+        QTest::newRow("silk-9") << top << true << 9 << false;
+        QTest::newRow("silk-10") << bottom << false << 10 << true;
+        QTest::newRow("silk-edge") << QByteArray("FT\n200 4 900 4 8 7\n") << false << 10 << false;
+        QTest::newRow("signal-pair") << QByteArray("FT\n200 200 900 200 8 6\n") << false << 10 << false;
+        QTest::newRow("prefix-9") << text << true << 9 << false;
+        QTest::newRow("prefix-10") << text << true << 10 << true;
+        QTest::newRow("record-9") << text << false << 9 << false;
+        QTest::newRow("record-10") << text << false << 10 << true;
+        QTest::newRow("record-pad") << text << false << 100 << false;
+    }
+
+    void restoreTrackClearance() {
+        QFETCH(QByteArray,companion);
+        QFETCH(bool,signalFirst);
+        QFETCH(int,gap);
+        QFETCH(bool,allowed);
+        using K=pt::PrimitiveKind;
+        const QByteArray frame="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1000 8 11\n"
+            "FT\n2000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\n";
+        const QByteArray a="FT\r\n+0016  200 1000 200 012 1 0\r\n",b="FT\n100 400 1100 400 12 1\n",tail="ENDPCB\r\n\x1a";
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(frame+a+b+companion+tail).document);
+        QVERIFY(s.document());
+        const bool records=companion.startsWith("FS");
+        const pt::PrimitiveId line{K::Track,4};
+        if (signalFirst) QVERIFY(s.deleteTrack(line,s.revision()));
+        if (records) QVERIFY(s.removeArtwork(s.revision(),{K::Text,0}));
+        else QVERIFY(s.deleteTrack({K::Track,signalFirst ? 5 : 6},s.revision()));
+        if (!signalFirst) QVERIFY(s.deleteTrack(line,s.revision()));
+        QCOMPARE(s.hasRecordEdits(),records);
+        // A、B 均宽 12，中心线差 12 + gap；9 mil 拒绝，正好 10 mil 放行。
+        const int y=212+gap;
+        QVERIFY(s.moveTrack(line,s.revision(),{0,qreal(y-400)}));
+        if (gap==100) QVERIFY(s.addLand(s.revision(),pt::Pad{{300,200},60,60,1,20,0,13,"P"},false));
+        s.markSaved();
+        QVERIFY(s.moveTrack(line,s.revision(),{0,25}) && s.undo());
+        const auto before=s.document();
+        const auto rev=s.revision();
+        const auto removed=s.recentDeletedItems(2);
+        QCOMPARE(removed.size(),2);
+        QString reason;
+        QCOMPARE(s.restoreDeleted(rev,2,&reason),allowed);
+        if (!allowed) {
+            QVERIFY(!reason.isEmpty() && s.document()==before && s.revision()==rev && s.canRedo() && !s.dirty());
+            QCOMPARE(s.deletedItemCount(),2);
+            const auto retained=s.recentDeletedItems(2);
+            QCOMPARE(retained.size(),2);
+            for (int i=0;i<2;++i) QCOMPARE(retained[i].identity,removed[i].identity);
+            if (gap==100) QVERIFY(s.lastPlacedLand() && s.lastPlacedLand()->pad.name=="P");
+            QVERIFY(s.redo() && s.undo() && !s.dirty());
+            return;
+        }
+        QVERIFY(s.revision()==rev+1 && !s.deletedItemCount() && !s.canRedo() && s.dirty());
+        QCOMPARE(s.document()->tracks.at(4).identity,s.original()->tracks.at(4).identity);
+        QCOMPARE(s.document()->tracks.at(5).identity,s.original()->tracks.at(5).identity);
+        QVERIFY(s.undo() && !s.dirty() && s.deletedItemCount()==2 && s.redo());
+        QTemporaryDir dir;
+        const auto path=dir.filePath("copy.pcb");
+        const auto saved=records ? pt::LegacyPcbWriter::saveRecordCopy(path,s,s.revision())
+                                 : pt::LegacyPcbWriter::saveAs(path,*s.original(),*s.document(),s.trackEdits());
+        QVERIFY2(saved.succeeded(),qPrintable(saved.error));
+        QCOMPARE(read(path),frame+a+QByteArray(b).replace("400",QByteArray::number(y))+companion+tail);
+    }
+
+    void restoreBorderCandidates() {
+        using K=pt::PrimitiveKind;
+        const QByteArray frame="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1000 8 11\n"
+            "FT\n2000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\n";
+        const auto bytes=frame+"FT\n16 200 1000 200 12 1\nFT\n200 700 900 700 8 7\nENDPCB\n";
+        pt::BoardEditSession s;
+        const auto reject=[&](int count) {
+            const auto board=s.document();
+            const auto pending=s.deletedItemCount();
+            QString reason;
+            QVERIFY(!s.restoreTracks(s.revision(),count,&reason));
+            QVERIFY(reason.contains("板") && board==s.document() && s.deletedItemCount()==pending);
+        };
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        for (int n=0;n<4;++n) QVERIFY(s.deleteTrack({K::Track,0},s.revision()));
+        QVERIFY(s.deleteTrack({K::Track,0},s.revision()));
+        reject(1); // 板框全删不能降级成无框简单板。
+        reject(4); // 只还三条边，仍不成环。
+        QVERIFY(s.restoreTracks(s.revision(),5));
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*s.original(),*s.document()).bytes,bytes);
+        QVERIFY(s.undo() && s.deletedItemCount()==5 && s.redo() && !s.deletedItemCount());
+
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        QVERIFY(s.deleteTrack({K::Track,5},s.revision()) && s.deleteTrack({K::Track,4},s.revision()));
+        QVERIFY(s.moveTrack({K::Track,0},s.revision(),{1,0}));
+        reject(2); // 原始板框虽完整，候选已断开。
+        for (int i=1;i<4;++i) QVERIFY(s.moveTrack({K::Track,i},s.revision(),{1,0}));
+        reject(2); // 整框右移 1，A 外框改距板边 9 mil。
+        for (int i=0;i<4;++i) QVERIFY(s.moveTrack({K::Track,i},s.revision(),{-1,0}));
+        QVERIFY(s.restoreTracks(s.revision(),2));
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*s.original(),*s.document()).bytes,bytes);
+
+        s.reset(pt::LegacyPcbReader::parse(bytes).document);
+        QVERIFY(s.deleteTrack({K::Track,3},s.revision()));
+        QVERIFY(s.moveTrack({K::Track,3},s.revision(),{-1,0}));
+        reject(1); // 仅补边也须复核期间移到边缘的存活信号线。
+        QVERIFY(s.undo() && s.restoreTracks(s.revision(),1));
+        QCOMPARE(pt::LegacyPcbWriter::prepare(*s.original(),*s.document()).bytes,bytes);
+    }
+
+    void mixedRestoreGuards() {
+        const QByteArray frame="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1000 8 11\n"
+            "FT\n2000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\n";
+        const QByteArray tail="ENDPCB\n";
+        pt::BoardEditSession s;
+        using K=pt::PrimitiveKind;
+        s.reset(pt::LegacyPcbReader::parse(frame+"FV\n300 300 60 20\nFS\n500 200 60 0 6 7\nY\n"+tail).document);
+        QVERIFY(s.removeLand(s.revision(),{K::Via,0}) && s.removeArtwork(s.revision(),{K::Text,0}));
+        QVERIFY(s.addLand(s.revision(),pt::Pad{{369,300},60,60,1,20,0,13,"P"},false));
+        s.markSaved();
+        QVERIFY(s.repeatLand(s.revision(),1,{200,0}) && s.undo());
+        const auto snapshot=s.document();
+        QString error;
+        QVERIFY(!s.restoreDeleted(s.revision(),2,&error));
+        QVERIFY(error.contains("10 mil") && !s.dirty() && s.canRedo() && s.deletedItemCount()==2);
+        QCOMPARE(s.document(),snapshot);
+        QVERIFY(s.restoreDeleted(s.revision(),1) && !s.canRedo());
+        QVERIFY(!s.restoreDeleted(s.revision(),1) && s.lastPlacedLand());
+        QVERIFY(s.undo() && s.undo() && s.restoreDeleted(s.revision(),2));
+        for (const auto& bytes : {"FF\n0 20 150 50 7\n","FA\n1000000 400 100 15 10 8\n","FS\n-10 200 60 0 6 7\nX\n"}) {
+            s.reset(pt::LegacyPcbReader::parse(frame+bytes+tail).document);
+            const auto k=bytes[1]=='F' ? K::Fill : bytes[1]=='A' ? K::Arc : K::Text;
+            QVERIFY(s.removeArtwork(s.revision(),{k,0}));
+            QVERIFY(!s.restoreDeleted(s.revision(),1) && s.deletedItemCount()==1 && s.undo());
+        }
+        s.reset(pt::LegacyPcbReader::parse("PCB FILE 4\nFV\n1000000 0 60 20\nENDPCB\n").document);
+        QVERIFY(s.removeLand(s.revision(),{K::Via,0}));
+        QVERIFY(!s.restoreDeleted(s.revision(),1) && s.deletedItemCount()==1);
+        s.reset(pt::LegacyPcbReader::parse(frame+"FT\n10 400 1000 400 12 1\n"+tail).document);
+        QVERIFY(s.deleteTrack({K::Track,4},s.revision()));
+        QVERIFY(!s.restoreDeleted(s.revision(),1) && s.deletedItemCount()==1);
+        QVERIFY(s.addArtwork(s.revision(),pt::Fill{{100,100,20,20},7}));
+        QVERIFY(!s.restoreDeleted(s.revision(),1) && s.deletedItemCount()==1);
+    }
+
     void trackAndRecordTransitions() {
         const QByteArray frame="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1000 8 11\n"
             "FT\n2000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\n";
@@ -83,6 +333,10 @@ private slots:
         QVERIFY(s.undo() && s.undo());
         QVERIFY(s.restoreTracks(s.revision(),1));
         QVERIFY(!s.canRedo());
+        QVERIFY(s.removeLand(s.revision(),{pt::PrimitiveKind::Via,1}));
+        QVERIFY(s.restoreDeleted(s.revision(),1));
+        QCOMPARE(s.document()->tracks.last().identity,second);
+        QVERIFY(s.undo() && s.undo() && s.undo() && s.deletedItemCount()==1);
         s.reset(pt::LegacyPcbReader::parse(frame+a+b+tail).document);
         QVERIFY(s.moveTrack(id,s.revision(),{0,-100}));
         QVERIFY(s.changeTrackWidth(id,s.revision(),24));

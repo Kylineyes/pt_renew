@@ -126,7 +126,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("setup.menu_colors", "菜单配色(&M)…", {}, true),
             command("setup.options", "编辑选项与重绘质量(&O)…", {}, true)}},
         {QStringLiteral("U"), QStringLiteral("恢复(&U)"), {
-            command("edit.undelete", "按数量恢复删除的自由走线(&U)…", {}, true)}},
+            command("edit.undelete", "按数量恢复删除的图元或元件(&U)…", {}, true)}},
         {QStringLiteral("Z"), QStringLiteral("视图(&Z)"), {
             command("view.redraw", "重绘(&R)", {"F9"}, true),
             command("view.zoom_in", "放大(&E)", {"Ctrl++", "F6"}, true),

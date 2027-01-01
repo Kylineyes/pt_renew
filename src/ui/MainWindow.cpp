@@ -1330,7 +1330,8 @@ void MainWindow::updateEditingActions() {
     if (m_trackAvailability->text() != availability)
         m_trackAvailability->setText(availability);
     if (generation != m_editActionsGeneration) return;
-    m_actions.value(QStringLiteral("edit.undelete"))->setEnabled(!m_editSession.hasRecordEdits() && m_editSession.deletedTrackCount()>0
+    m_actions.value(QStringLiteral("edit.undelete"))->setEnabled(m_editSession.deletedItemCount()>0
+        && !m_netlistBrowser->netlist() && m_editSession.componentNetworkMatches(nullptr)
         && !m_libraryBrowser->isActiveWindow() && !placing && !m_loading && !m_editSession.hasComponentEdits()
         && m_editSession.original() && m_editSession.original()->sourceBytes.size()<=2*1024*1024
         && m_canvas->document()==m_editSession.document().get() && !m_canvas->measurementMode() && !m_canvas->definingBlock());
@@ -1738,7 +1739,8 @@ bool MainWindow::saveAsFileImpl(const QString& path, const LegacyFreeTrackCodec:
     }
     const auto& current = *m_editSession.document();
     const auto policyEncoding = TrackCreationPolicy::encoding();
-    if (!options && std::any_of(current.tracks.cbegin(), current.tracks.cend(), [](const Track& track) {
+    // 记录历史的 FT 已有完整字节和专用重读校验，不属于简单板的待编码新增段。
+    if (!options && !m_editSession.hasRecordEdits() && std::any_of(current.tracks.cbegin(), current.tracks.cend(), [](const Track& track) {
             return track.identity.kind == TrackIdentity::Kind::Created;
         })) {
         const auto reason = trackPlacementUserEntryAvailable()
@@ -1815,12 +1817,13 @@ void MainWindow::saveAsDialog() {
 
 void MainWindow::restoreTracksDialog(int requested) {
     const auto state=fileState();
-    const auto available=qMin<qsizetype>(5000,m_editSession.deletedTrackCount());
-    const auto recent=m_editSession.recentDeletedTracks(available);
+    if (m_netlistBrowser->netlist() || m_netlistBrowser->readingNetlist()) return;
+    const auto available=qMin<qsizetype>(5000,m_editSession.deletedItemCount());
+    const auto recent=m_editSession.recentDeletedItems(available);
     if (recent.isEmpty()) return;
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("restoreTracksDialog"));
-    dialog.setWindowTitle(QStringLiteral("恢复删除的自由走线"));
+    dialog.setWindowTitle(QStringLiteral("恢复删除的图元或元件"));
     auto* form=new QFormLayout(&dialog);
     auto* count=new QSpinBox(&dialog);
     count->setObjectName(QStringLiteral("restoreTrackCount"));
@@ -1835,7 +1838,8 @@ void MainWindow::restoreTracksDialog(int requested) {
         form->addRow(hint);
     }
     auto* rows=new QListWidget(&dialog);
-    rows->setMinimumWidth(510);
+    rows->setMinimumWidth(660);
+    rows->setWordWrap(true);
     rows->setObjectName(QStringLiteral("restoreTrackRows"));
     form->addRow(rows);
     auto* message=new QLabel(&dialog);
@@ -1851,21 +1855,23 @@ void MainWindow::restoreTracksDialog(int requested) {
     buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
     form->addRow(buttons);
     const auto visible=[&] {
-        for (int i=0;i<count->value();++i) if (!m_canvas->layerVisible(recent.at(i).layer)) return false;
+        for (int i=0;i<count->value();++i)
+            for (int layer : recent.at(i).layers) if (!m_canvas->layerVisible(layer)) return false;
         return true;
     };
     const auto preview=[&] {
         rows->clear();
         for (int i=0;i<count->value();++i) {
             const auto& t=recent.at(i);
-            const auto source=t.identity.kind==TrackIdentity::Kind::Loaded ? QStringLiteral("原第 %1 行").arg(t.source.line)
+            const auto source=t.identity.kind==TrackIdentity::Kind::Loaded ? QStringLiteral("原第 %1 行").arg(t.identity.value)
                 : QStringLiteral("新建 #%1").arg(t.identity.value);
-            rows->addItem(QStringLiteral("%1 · %2 · %3 mil · (%4,%5) → (%6,%7)").arg(source,layerName(t.layer))
-                .arg(t.width).arg(t.start.x()).arg(t.start.y()).arg(t.end.x()).arg(t.end.y()));
+            QStringList layers;
+            for (int layer : t.layers) layers.append(layerName(layer));
+            rows->addItem(QStringLiteral("%1 · %2 · %3").arg(source,layers.join(" / "),t.description));
         }
         ok->setEnabled(visible());
-        message->setText(ok->isEnabled() ? QStringLiteral("保留中间的其它修改，不检查电气连接或重叠。")
-                                         : QStringLiteral("包含隐藏层走线，请先显示对应层。"));
+        message->setText(ok->isEnabled() ? QStringLiteral("最近删除的在前，整件算一条。保留中间修改；不替代电气检查。")
+                                         : QStringLiteral("包含隐藏层图元，请先显示对应层或减少数量。"));
     };
     connect(count,&QSpinBox::valueChanged,&dialog,preview);
     const auto cancel=[&dialog] { if (dialog.isVisible()) dialog.reject(); };
@@ -1875,20 +1881,23 @@ void MainWindow::restoreTracksDialog(int requested) {
     });
     connect(m_canvas,&BoardCanvas::selectionChanged,&dialog,cancel);
     connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,cancel);
+    connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,&dialog,cancel);
+    connect(m_netlistBrowser,&NetlistBrowser::netlistLoaded,&dialog,cancel);
     connect(buttons,&QDialogButtonBox::rejected,&dialog,cancel);
     bool applied=false;
     connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
         if (!isCurrent(state) || m_loading || m_confirmingDiscard || !visible() || QApplication::activeModalWidget()!=&dialog
+            || m_canvas->document()!=state.document.get() || m_netlistBrowser->netlist() || m_netlistBrowser->readingNetlist() || m_pointer
             || !m_actions.value(QStringLiteral("edit.undelete"))->isEnabled()) { cancel(); return; }
         QString error;
-        if (!m_editSession.restoreTracks(state.revision,count->value(),&error)) { message->setText(error); return; }
+        if (!m_editSession.restoreDeleted(state.revision,count->value(),&error)) { message->setText(error); return; }
         applied=true;
         dialog.accept();
     });
     preview();
     dialog.exec();
     if (applied && state.original==m_editSession.original() && m_editSession.revision()==state.revision+1)
-        publishWorkingDocument(QStringLiteral("已恢复 %1 条自由走线，可一次撤销。").arg(count->value()));
+        publishWorkingDocument(QStringLiteral("已恢复 %1 个对象，可一次撤销。").arg(count->value()));
 }
 
 void MainWindow::boardTrackDialog(const QString& command,const NumericValues& values) {

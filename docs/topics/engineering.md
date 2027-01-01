@@ -590,7 +590,35 @@ python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b002
 
 独验 Pi `21a97a29-f84f-4b7c-b9e1-bd161ff58127`，同为 `cyxbmw/gpt-6.3-astra` xhigh。`astra172a` 实跑 `0.172.0-alpha`，`.local-analysis/qa-local/astra172a/receipt.json` SHA-256 `a1f8cbf0a2c4be77895d86c508edfd5931d6e064a8d3f073ac4a35b8c1c72dd7`。CTest 30/30（114.68 秒）、QtTest 2100、Python 71、QA 单测 59 项、必测 155 行通过。首次补充核对把 `moved-fill.pcb` 的填充坐标误定位到第 33 行，实际为第 32 行。改按对象记录复核 20 份 PCB，并重新查看全部 67 张图，均通过。
 
-两批回执的 210 项源码、7 项运行器及 20 份回放 PCB 摘要一致。仅覆盖隔离合成板与工作副本，未量化大板悬停延迟，非原机兼容或生产验收。下版 0.173 为多类图元删除恢复。
+两批回执的 210 项源码、7 项运行器及 20 份回放 PCB 摘要一致。仅覆盖隔离合成板与工作副本，未量化大板悬停延迟，非原机兼容或生产验收。
+
+<a id="qa-mixed-restore"></a>
+
+## 旧板主画布多类删除恢复（0.173 起）
+
+[操作](../usage.md#主画布按数量恢复删除) · [身份及字节复核](editing.md#主画布多类删除恢复)。保留 155 条原门禁，第一轮补 8 条，独验退回后再补 12 条。`CHECKS` 共 175 条，原生 `restore` 组要求 `list.png`、`conflict.png`、`track-batch.png` 三张不同的图。
+
+- `writing` 的 `mixedRestoreBytes/Identity/Guards` 与 `trackAndRecordTransitions` 核对普通前缀及混合 FT、整件内部 CT、同形与交错删除、新增再删、撤销分支、保存点、模板、边距及越界；`library::addAndRemoveBoardComponents` 另核新增整件的位号冲突及整块字节。
+- `studio-workflow::legacyParameterDispatch`、`shell::mixedRestoreKeys` 核对 U、UE 预填、超限、取消、层显隐、另存、外部 NET 读取和重做。`mainwindow-reentry::mixedRestoreMenu` 由 D 菜单删整件、过孔及填充，再移线和加孔；U → U 先拒绝隐藏成员层和间距冲突，再核恢复、撤销、重做及另存重开。
+- 实际 EXE 在原 `keys` 场景后删除焊盘、弧、走线，移动填充并加孔。菜单回车取消；KEY `UE2` 改为 3 确认。`restore-cancel.pcb` 与 `restore-undo.pcb` 相同；`restored.pcb` 重开保留填充 X=975 和 (1650,300) 过孔。保持 0.172 的 20 份对照，新增三份独立预期。
+
+### 0.173.0 首次独验退回，修复后 Dev 与独立 Alpha 复验均通过
+
+开发 Pi `8eddc349-56ef-4164-af62-19c93814b588`，独验 Pi `ef7a1a39-e69a-40fe-9fdb-0c12a6b98689`，仅 `cyxbmw/gpt-6.3-astra` xhigh。`build/astra173/dev` 实跑 `0.173.0-dev`，Release 优化、发行 OFF、走线 ON。证据 `.local-analysis/astra-mainline/v173/`。
+
+`full1/dev1` 通过，回执 `928865708248fde1f61c2627015947c375fe1e1e4e66031129bec3e393d4012a`。看图发现元件行尾需横滚，拓宽清单并支持换行，补测 UE 边界、外网切换等。`qa1.log` 保留单测失败：篡改旧板前提前移除三份新夹具，先报集合不符。调整夹具移除顺序后 `qa2.log` 60 项通过。
+
+修前 `full2/dev2` 回执 SHA-256 `9bd4d917f93faf995edd2eefebd2e9e24557992b3b187f20d019018662cbff9c`，211 项源码及 7 项运行器联合指纹 `57a7a7c75163e464804f58324c19701a0698529854f3c910c408ad360d89e404`。CTest 30/30（96.37 秒）、QtTest 2105、Python 71、关键 163 行通过。原生图 42、程序图 27，`compare2.log` 核对 23 份板图字节。
+
+独验 `astra173a` 拒绝，原失败证据保留。开发 `compile1/ui1` 只加复现用例，主程序与 `full2` 相同。按 U → U 恢复被 B 占位的 A：一条拒绝，改为两条连同底丝印 FT 却成功，两线重合，余量从 2 降至 0。`ui1/shell.log` 的 PASS 表示旧缺陷得到复现，非验收通过；留 `ui1/repro.diff` 和 `ui1/repro.zip`。
+
+修后 `shell::mixedRestoreTrackBatch` 要求两次均拒绝且余量不变，移开 B 后同批可恢复。`mainwindow-reentry::restoreBorderBatchMenu` 再加入板边，验证缺边、补边后仍冲突及合法三项恢复。`writing::restoreTrackClearance` 九行覆盖普通走线、普通转混合和记录历史的 9/10 mil、批内冲突、丝印触边及焊盘占位；`restoreBorderCandidates` 核对删尽、部分恢复、断环、整框平移和仅补边时的存活线。
+
+`full3/dev3` 回执 SHA-256 `54bccca9002bc254903bfb72b8dd6c87fc1d38ee7ba27a5965d1987e79dceeb4`，211 项源码及 7 项运行器联合指纹 `1fa46b6c0a2cd5da8476803fd484383155a42acba1bf06d21f24c6ca20d6b26a`。CTest 30/30（102.92 秒）、QtTest 2117、Python 71、关键 175 行、`qa3.log` 单测 60 项通过。原生图 43、程序图 27，开发已查看恢复组三图；`compare3.log` 核对 23 份板图和新增 12 行。
+
+独立 Alpha 复验 `astra173b` 通过，回执 SHA-256 `bb6f1a2998815a6040eef907d29471b6a162d1b3bd80e52021a906246b927377`。CTest 30/30（99.71 秒）、QtTest 2117、Python 71、QA 单测 60 项、必测 175 行通过，核对 70 张图和 23 份 PCB。B 占用 A 原位时，单独恢复 A 和连同底丝印 FT 恢复两条均被拒绝，两次拒绝后余量均为 2；移开 B 后同批恢复成功。
+
+双批结论限本机合成板隔离离屏，不代表原机兼容或生产验收。下版 0.174 为多类型框选与移动。
 
 ## 下一步怎样推进
 

@@ -1,5 +1,6 @@
 #include "application/BoardEditSession.h"
 #include "application/BoardBorder.h"
+#include "application/TrackCreationPolicy.h"
 #include "io/LegacyLibraryReader.h"
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
@@ -183,7 +184,102 @@ bool BoardEditSession::changeMixedTrack(PrimitiveId id,std::optional<QPoint> del
     } else candidate.tracks.removeAt(id.index);
     const auto output=LegacyPcbWriter::prepare(*input.document,candidate);
     if (!output.succeeded()) return fail(output.error);
+    if (!delta) {
+        // 最长公共前后缀在同形相邻记录间会切到另一条 FT 内部；删除必须记完整的选中区间。
+        RecordEdit edit;
+        if (!prepareSplice(edit,m_revision,"FT",m_current->tracks.at(id.index).source.line,{},error,1,{})) return false;
+        if (edit.afterDigest!=digest(output.bytes)) return fail(QStringLiteral("删除走线的两种区间复核不一致。"));
+        return record(std::move(edit),error);
+    }
     return recordCandidate(input.document->sourceBytes,output.bytes,{},error,intent);
+}
+
+QString BoardEditSession::restoreRejection(const BoardDocument& board,const QSet<qsizetype>& lines) const {
+    // 仅原本就是规范无框简单板的走线历史保留旧的同形、框选和新建段语义。
+    // 不能根据删去板框后的工作副本判为简单板，亦不改变混合记录事务的限制。
+    if (!hasRecordEdits() && !m_framedInput
+        && (m_simpleSource ? *m_simpleSource : TrackCreationPolicy::sourceRejection(*m_original).isEmpty())) return {};
+    if (board.primitiveCount()>2048) return QStringLiteral("恢复后超过 2048 个图元。");
+    const auto framed=[](const BoardDocument& doc) {
+        const auto edge=[](const auto& item) { return item.layer==11; };
+        return std::any_of(doc.tracks.cbegin(),doc.tracks.cend(),edge)
+            || std::any_of(doc.arcs.cbegin(),doc.arcs.cend(),edge) || std::any_of(doc.fills.cbegin(),doc.fills.cend(),edge);
+    };
+    BoardBorder border;
+    const bool hasFrame=framed(board);
+    if ((hasFrame || framed(*m_original)) && !border.collect(board)) return QStringLiteral("恢复需要完整的单环直线板框。");
+    const auto restored=[&](PrimitiveSource source) {
+        return lines.contains(source.component<0 ? source.line : board.components.at(source.component).sourceLine);
+    };
+    // 板边本身也可能是本批的 FT。按最终闭环检查仍在板上的对象，不能借拆边、移线、补边绕过边距。
+    const bool restoringBorder=std::any_of(board.tracks.cbegin(),board.tracks.cend(),[&](const Track& t) {
+        return t.layer==11 && restored(t.source);
+    });
+    const auto edgeConflict=[&](QRectF box) {
+        return restoringBorder && border.shape.edgeClearance(box.translated(-border.origin))<10;
+    };
+    const auto tooClose=QStringLiteral("恢复板框后铜外框越界或距板边不足 10 mil。");
+    const QRectF limits(-1000000,-1000000,2000000,2000000);
+    const auto silk=[&](QRectF box) {
+        return limits.contains(box)
+            && (!hasFrame || border.shape.edgeClearance(box.translated(-border.origin))>0);
+    };
+    const auto outside=QStringLiteral("丝印越界或触及板边，整批未恢复。");
+    for (const auto& a : board.arcs) if (restored(a.source) || restoringBorder) {
+        if (a.radius>1000000 || a.width>1000000 || a.width>=2*a.radius) return outside;
+        const auto box=StudioArc{a.center.toPoint(),a.radius,a.quadrants,a.width,a.layer}.bounds();
+        if (a.layer==7 || a.layer==8) { if (!silk(box)) return outside; }
+        else if (edgeConflict(box)) return tooClose;
+    }
+    for (const auto& f : board.fills) if (restored(f.source) || restoringBorder) {
+        if (f.layer==7 || f.layer==8 || f.layer==12) { if (!silk(f.rectangle)) return outside; }
+        else if (edgeConflict(f.rectangle)) return tooClose;
+    }
+    // 旧文字的预览包络不是字形；按文字基准点检查，不以显示字体推断轮廓。
+    for (const auto& t : board.texts) if ((restored(t.source) || restoringBorder) && hasFrame
+        && border.shape.edgeClearance(t.position-border.origin,t.position-border.origin)<=0) return outside;
+    for (const auto& c : board.components) if (lines.contains(c.sourceLine)) {
+        if (board.components.size()>512) return QStringLiteral("恢复后元件数超过 512。");
+        for (const auto& other : board.components) if (other.sourceLine!=c.sourceLine
+            && c.designator.compare(other.designator,Qt::CaseInsensitive)==0) return QStringLiteral("位号 %1 已被使用。").arg(c.designator);
+    }
+    // 删除时已逐件核实类型和成员；此处针对整批插回后的布局检查，不能漏掉批内冲突。
+    for (qsizetype i=0;i<board.tracks.size();++i) {
+        const auto& t=board.tracks.at(i);
+        const bool adding=restored(t.source);
+        if (!adding && !restoringBorder) continue;
+        if (t.layer==11) {
+            if (t.extra.value_or(0)) return QStringLiteral("板框走线附加值不受支持。");
+            continue; // 已按整环核验，不把板边当成一条需离自身 10 mil 的信号线。
+        }
+        const auto r=t.width/2.0;
+        const auto box=QRectF(t.start,t.end).normalized().adjusted(-r,-r,r,r);
+        if (t.layer==7 || t.layer==8) { if (!silk(box)) return outside; continue; }
+        if (!adding) { if (edgeConflict(box)) return tooClose; continue; }
+        if (!signalLayer(t.layer) || (!hasFrame && hasRecordEdits()) || t.width>200 || t.start==t.end
+            || (t.extra && *t.extra!=0 && *t.extra!=1)) return QStringLiteral("不支持该走线层、几何或附加值，混合记录恢复信号线须有板框。");
+        if (const auto why=isolatedArea(board,box,{PrimitiveKind::Track,i},nullptr,&border); !why.isEmpty()) return why;
+    }
+    for (qsizetype i=0;i<board.pads.size();++i) {
+        const auto& p=board.pads.at(i);
+        const auto box=landBox(p.center,p.width,p.height);
+        if (edgeConflict(box)) return tooClose;
+        if (!restored(p.source)) continue;
+        if (const auto why=validateLand(p,false); !why.isEmpty()) return why;
+        if (!limits.contains(box)) return QStringLiteral("焊盘外框超出坐标范围。");
+        const auto why=isolatedArea(board,box,{PrimitiveKind::Pad,i},nullptr,&border);
+        if (!why.isEmpty()) return why;
+    }
+    for (qsizetype i=0;i<board.vias.size();++i) {
+        const auto& v=board.vias.at(i);
+        const auto box=landBox(v.center,v.diameter,v.diameter);
+        if (edgeConflict(box)) return tooClose;
+        if (!restored(v.source)) continue;
+        if (!limits.contains(box)) return QStringLiteral("过孔外框超出坐标范围。");
+        const auto why=isolatedArea(board,box,{PrimitiveKind::Via,i},nullptr,&border);
+        if (!why.isEmpty()) return why;
+    }
+    return {};
 }
 
 QString BoardEditSession::validateLand(const Pad& p,bool via) {
@@ -494,6 +590,7 @@ bool BoardEditSession::prepareSplice(RecordEdit& edit,quint64 revision,const QBy
     const auto input=LegacyPcbReader::parseWithLayout(raw);
     if (!input.succeeded() || input.layout.insertion.kind!=LegacyPcbInsertionKind::BeforeEndPcb || input.layout.netdefCount)
         return fail(QStringLiteral("无法定位完整的板图记录。"));
+    const auto originalLine=line;
     if (line && !m_recordEdits && m_plainTracks && m_deletedTracks) {
         // 删除 FT 后同一物理行可能已是另一个同类对象；按未删类别中的下标映射，不能直接套用原行号。
         const auto mapped=[&](const auto& items,const auto& parsed,auto sourceLine) -> qsizetype {
@@ -514,8 +611,14 @@ bool BoardEditSession::prepareSplice(RecordEdit& edit,quint64 revision,const QBy
     }
     auto offset=input.layout.endPcbOffset;
     QByteArray removed;
+    TrackIdentity key;
     if (line) {
-        for (const auto& record : input.layout.topLevelRecords) if (record.line==line && record.tag==tag) {
+        const auto& records=input.layout.topLevelRecords;
+        for (qsizetype i=0;i<records.size();++i) {
+            const auto& record=records.at(i);
+            if (record.line!=line || record.tag!=tag) continue;
+            key=hasRecordEdits() ? m_recordKeys.value(i) : TrackIdentity::loaded(originalLine);
+            if (!key.valid()) return fail(QStringLiteral("找不到选中记录的会话身份。"));
             offset=record.beginOffset;
             removed=raw.mid(offset,record.endOffset-offset);
             break;
@@ -544,7 +647,7 @@ bool BoardEditSession::prepareSplice(RecordEdit& edit,quint64 revision,const QBy
         if (cursor!=offset+addition.size()) return fail(QStringLiteral("新增图元的记录长度复核失败。"));
     }
     const auto network=hasRecordEdits() ? std::get<RecordEdit>(m_history.at(m_history.position()-1)).networkDigest : QString{};
-    edit=RecordEdit{offset,removed,addition,input.document->sha256,result.document->sha256,network,!line,std::move(placed)};
+    edit=RecordEdit{offset,removed,addition,input.document->sha256,result.document->sha256,network,!line,std::move(placed),key};
     return true;
 }
 
@@ -555,14 +658,21 @@ bool BoardEditSession::replayRecord(const RecordEdit& edit,bool forward,QString*
     auto bytes=recordInput();
     if (digest(bytes)!=(forward ? edit.beforeDigest : edit.afterDigest) || edit.offset<0 || edit.offset>bytes.size()
         || bytes.mid(edit.offset,prior.size())!=prior) return false;
-    bytes.replace(edit.offset,prior.size(),next);
-    const auto parsed=LegacyPcbReader::parse(bytes,m_original->filePath);
+    if (!edit.restored.isEmpty()) {
+        if (!spliceRestored(bytes,edit.restored,forward)) return false;
+    } else bytes.replace(edit.offset,prior.size(),next);
+    const auto parsed=LegacyPcbReader::parseWithLayout(bytes,m_original->filePath);
     if (!parsed.succeeded() || parsed.document->sha256!=(forward ? edit.afterDigest : edit.beforeDigest)) {
         if (error) *error=QStringLiteral("图元历史的字节复核失败。");
         return false;
     }
     // 当前几何按新布局重建行号；公开来源元数据仍只描述冻结原件。
     auto document=std::make_shared<BoardDocument>(*parsed.document);
+    QList<TrackIdentity> keys;
+    if (!replayKeys(edit,forward,parsed.layout,keys) || !bindTrackKeys(*document,parsed.layout,keys)) {
+        if (error) *error=QStringLiteral("顶层记录身份或顺序冲突，未提交。");
+        return false;
+    }
     document->sourceBytes=m_original->sourceBytes;
     document->sha256=m_original->sha256;
     document->byteSize=m_original->byteSize;
@@ -590,7 +700,13 @@ bool BoardEditSession::replayRecord(const RecordEdit& edit,bool forward,QString*
             || !restore(document->pads,m_original->pads) || !restore(document->texts,m_original->texts)
             || !restore(document->arcs,m_original->arcs) || !restore(document->fills,m_original->fills)) return false;
     }
+    const auto track=[](const QByteArray& piece) { return piece.first(piece.indexOf('\n')).trimmed()=="FT"; };
+    qsizetype deletedTracks=edit.removed.valid() && track(edit.before) ? 1 : 0;
+    for (const auto& piece : edit.restored) if (track(piece.bytes)) --deletedTracks;
+    m_deletedTracks+=forward ? deletedTracks : -deletedTracks;
+    m_deletedItems+=(forward ? 1 : -1)*((edit.removed.valid() ? 1 : 0)-edit.restored.size());
     if (forward) ++m_recordEdits; else --m_recordEdits;
+    m_recordKeys=m_recordEdits ? std::move(keys) : QList<TrackIdentity>{};
     m_recordBytes=m_recordEdits ? std::move(bytes) : QByteArray{};
     document->workingRevision=++m_revision;
     m_current=std::move(document);

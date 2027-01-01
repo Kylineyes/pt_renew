@@ -40,12 +40,13 @@ POINTER_EDGES = ('layer', 'focus', 'measure', 'modal', 'read', 'failed-read', 'd
 # 原生截图按专项分目录，采集与回执复核共用清单；不改变历史场景的输出集合。
 NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOTS, 'current': CURRENT_SHOTS,
                  'silk': SILK_SHOTS, 'pointer': POINTER_SHOTS, 'silk_pointer': SILK_POINTER_SHOTS,
-                 'move_pointer': MOVE_POINTER_SHOTS}
+                 'move_pointer': MOVE_POINTER_SHOTS, 'restore': {'list.png', 'conflict.png', 'track-batch.png'}}
 CHECKS = {
-    'studio-workflow': ['landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
+    'studio-workflow': ['legacyParameterDispatch()', 'landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
-    'mainwindow-reentry': [*(f'movePointerFlow({row})' for row in ('pad', 'via', 'text', 'arc', 'fill', 'track')),
+    'mainwindow-reentry': ['restoreBorderBatchMenu()', 'mixedRestoreMenu()',
+                           *(f'movePointerFlow({row})' for row in ('pad', 'via', 'text', 'arc', 'fill', 'track')),
                            'movePointerComponent(checked)', 'movePointerComponent(mixed)',
                            'silkPointerFlow(arc)', 'silkPointerFlow(fill)', 'silkPointerFlow(text)',
                            'landPointerFlow(pad)', 'landPointerFlow(via)',
@@ -63,8 +64,13 @@ CHECKS = {
     'netlist': ['protectedLoopThroughConfirmation(cancel)', 'protectedLoopThroughConfirmation(layer)',
                 'protectedLoopThroughConfirmation(apply)'],
     'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
-    'writing': ['reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()', 'isolatedWidthPatch()'],
-    'shell': ['movePointerSnap()', 'movePointerMixedTrack()', *(f'movePointerInvalidation({row})' for row in MOVE_EDGES),
+    'library': ['addAndRemoveBoardComponents()'],
+    'writing': ['restoreBorderCandidates()', *(f'restoreTrackClearance({row})' for row in
+                ('silk-9', 'silk-10', 'silk-edge', 'signal-pair', 'prefix-9', 'prefix-10', 'record-9', 'record-10', 'record-pad')),
+                'mixedRestoreBytes()', 'mixedRestoreIdentity()', 'mixedRestoreGuards()', 'trackAndRecordTransitions()',
+                'reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()', 'isolatedWidthPatch()'],
+    'shell': ['mixedRestoreTrackBatch()', 'mixedRestoreKeys()', 'movePointerSnap()', 'movePointerMixedTrack()',
+              *(f'movePointerInvalidation({row})' for row in MOVE_EDGES),
               'silkPointerKey()', 'silkPointerLimits()', *(f'silkPointerInvalidation({row})' for row in POINTER_EDGES),
               'landPointerInput()', 'landPointerLimits()', *(f'landPointerInvalidation({row})' for row in POINTER_EDGES),
               'silkDefaults(arc)', 'silkDefaults(text)', 'silkPlacementBounds()',

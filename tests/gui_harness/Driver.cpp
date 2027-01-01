@@ -215,6 +215,10 @@ class Workflow {
                     CHECK(list->item(i)->text().contains("PT Renew 专用") == (i >= 14));
                 }
             }
+            if (QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 173)) {
+                add("<SHIFT-F3>", start + "U\nE\n2\n<ENTER>");
+                CHECK(list->count() == 17 && list->item(16)->text().contains("可绑定"));
+            }
             child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
         });
     }
@@ -524,6 +528,67 @@ class Workflow {
         CHECK(action("move.fill")->isEnabled());
         eventLine("pointer-move:reject,fill=950,425+line=500,100,undo,redo,reopen");
     }
+    void mixedRestore() const {
+        const auto yes = [](QDialog* box) {
+            auto* prompt = qobject_cast<QMessageBox*>(box);
+            CHECK(prompt && prompt->defaultButton() == prompt->button(QMessageBox::Cancel));
+            prompt->button(QMessageBox::Yes)->click();
+        };
+        pick(800, 600);
+        dialog("deleteLandPrompt", [&] { invoke("delete.pad"); }, yes);
+        pick(520, 400);
+        dialog("deleteSilkPrompt", [&] { invoke("delete.arc"); }, yes);
+        pick(1380, 100);
+        CHECK(action("delete.track")->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_Delete);
+        pick(1050, 450);
+        dialog("silkDialog", [&] { invoke("move.fill"); }, [&](QDialog* box) {
+            number(box, "silkX", 975);
+            child<QPushButton>(box, "silkApply")->click();
+        });
+        dialog("boardLandDialog", [&] { invoke("place.via"); }, [&](QDialog* box) {
+            number(box, "landX", 1650);
+            number(box, "landY", 300);
+            number(box, "landWidth", 60);
+            number(box, "landDrill", 20);
+            child<QPushButton>(box, "landConfirm")->click();
+        });
+        focus();
+        QTest::keyClick(canvas, Qt::Key_U);
+        auto* menu = child<QMenu>(main, "menu.U");
+        CHECK(QTest::qWaitFor([&] { return menu->isVisible(); }));
+        dialog("restoreTracksDialog", [&] { QTest::keyClick(menu, Qt::Key_U); }, [&](QDialog* box) {
+            auto* count = child<QSpinBox>(box, "restoreTrackCount");
+            CHECK(count->value() == 1 && count->maximum() == 3);
+            CHECK(child<QDialogButtonBox>(box)->button(QDialogButtonBox::Cancel)->isDefault());
+            QTest::keyClick(box, Qt::Key_Return);
+        });
+        save("restore-cancel");
+        focus();
+        dialog("restoreTracksDialog", [&] { QTest::keyClick(canvas, Qt::Key_F3, Qt::ShiftModifier); }, [&](QDialog* box) {
+            CHECK(child<QLabel>(box, "restoreKeyHint")->isVisible());
+            CHECK(child<QSpinBox>(box, "restoreTrackCount")->value() == 2);
+            number(box, "restoreTrackCount", 3);
+            auto* rows = child<QListWidget>(box, "restoreTrackRows");
+            CHECK(rows->count() == 3 && rows->item(0)->text().contains("走线"));
+            CHECK(rows->item(1)->text().contains("丝印弧") && rows->item(2)->text().contains("焊盘"));
+            child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
+        });
+        CHECK(!action("edit.undelete")->isEnabled() && action("edit.repeat")->isEnabled());
+        invoke("edit.undo");
+        CHECK(action("edit.undelete")->isEnabled());
+        save("restore-undo");
+        invoke("edit.redo");
+        save("restored");
+        invoke("file.close");
+        file("restored.pcb", false);
+        CHECK(!action("edit.undelete")->isEnabled() && !action("edit.undo")->isEnabled());
+        pick(800, 600);
+        CHECK(action("delete.pad")->isEnabled());
+        pick(1380, 100);
+        CHECK(action("delete.track")->isEnabled());
+        eventLine("mixed-restore:cancel,UE2->3,undo,redo,reopen");
+    }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
@@ -548,6 +613,7 @@ public:
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 170)) landPointer();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 171)) silkPointer();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 172)) pointerMove();
+        if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 173)) mixedRestore();
         CHECK(main->close());
         eventLine("PASS");
     }
