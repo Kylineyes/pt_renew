@@ -254,7 +254,7 @@ class Workflow {
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
-        CHECK(qApp->applicationVersion() == "0.165.0-alpha");
+        CHECK(qApp->applicationVersion() == QStringLiteral(PT_QA_VERSION));
         eventLine(qApp->applicationVersion());
         eventLine(scenario);
         CHECK(child<QListWidget>(main, "layerList")->count() == 13);

@@ -55,6 +55,47 @@ class LocalTests(unittest.TestCase):
         self.assertNotIn('node;', env['PATH'])
         self.assertFalse({'PT_TEST_SCREENSHOT_DIR', 'PYTHONPATH', 'QT_PLUGIN_PATH'} & env.keys())
 
+    def test_alpha_is_bound_to_source_and_program(self):
+        project = self.root / 'CMakeLists.txt'
+        project.write_text('project(PtRenew VERSION 0.172.0 LANGUAGES CXX)\n')
+        version = qa.alpha_version(self.root)
+        self.assertEqual(version, '0.172.0-alpha')
+        config = self.root / 'release-config.txt'
+        actual = self.root / 'version.log'
+        options = 'configuration=Release\nqt_version=6.12.0\ntrack_creation=ON\n'
+        config.write_text(options + f'version={version}\n')
+        actual.write_text(f'pt-renew {version}\n')
+        qa.release_config(self.root, version)
+        for other in ('0.165.0-alpha', '0.172.0-dev', '0.172.0-alpha-extra'):
+            actual.write_text(f'pt-renew {other}\n')
+            with self.assertRaisesRegex(ValueError, '实际版本'):
+                qa.release_config(self.root, version)
+        actual.write_text(f'pt-renew {version}\n')
+        for invalid in ('version=0.165.0-alpha', 'version=0.172.0-dev', f'version={version}\nversion={version}'):
+            config.write_text(options + invalid)
+            with self.assertRaisesRegex(ValueError, '版本或能力'):
+                qa.release_config(self.root, version)
+        project.write_text(project.read_text() * 2)
+        with self.assertRaisesRegex(ValueError, '唯一'):
+            qa.alpha_version(self.root)
+
+    def test_release_configuration_rejects_duplicates_in_either_order(self):
+        version = qa.alpha_version(qa.ROOT)
+        (self.root / 'version.log').write_text(f'pt-renew {version}\n')
+        config = self.root / 'release-config.txt'
+        valid = (f'version={version}\nconfiguration=Release\nqt_version=6.12.0\nqt_dir=C:/a=b/Qt6\n'
+                 'track_creation=ON\ntrack_editing_scope=simple-ft-12mil-top-bottom-v1\ncompiler=MSVC\n'
+                 'compiler_version=19.44\ntoolset=14.44\nwindows_sdk=10.0.26100.0\n')
+        config.write_text(valid)
+        qa.release_config(self.root, version)
+        for extra in ('track_creation=OFF', 'configuration=Debug', 'qt_version=6.11.0', 'compiler=Clang',
+                      'configuration=Release', 'track_creation=ON', ' track_creation=OFF', 'track_creation =OFF',
+                      'TRACK_CREATION=OFF', 'version', 'version=0.165.0-alpha'):
+            for text in (valid + extra + '\n', extra + '\n' + valid):
+                config.write_text(text)
+                with self.subTest(extra=extra, first=text.startswith(extra)), self.assertRaisesRegex(ValueError, '版本或能力'):
+                    qa.release_config(self.root, version)
+
     def test_required_data_rows(self):
         rows = [f'PASS   : EditingTests::{case}' for case in qa.CHECKS['editing']]
         lines = [*rows, 'Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 1ms']
@@ -67,17 +108,22 @@ class LocalTests(unittest.TestCase):
 
     def test_native_flows_are_required_even_if_total_stays_green(self):
         for suite, cases in {
-            'mainwindow-reentry': [*('pendingReadRejectsArtworkDialog(' + row + ')' for row in
+            'studio-workflow': ['landKeyGrammar()'],
+            'mainwindow-reentry': ['landKeyProperties(pad)', 'landKeyProperties(via)',
+                                   *('pendingReadRejectsArtworkDialog(' + row + ')' for row in
                                      ('repeat-replace', 'repeat-failed', 'jump-replace', 'jump-failed')),
                                    *('ownedSaveLosesAuthority(' + row + ')' for row in
                                      ('replace', 'cancel', 'superseded', 'failed', 'pending')),
                                    *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
             'netlist': ['protectedLoopThroughConfirmation(' + row + ')' for row in ('cancel', 'layer', 'apply')],
-            'shell': ['repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()', 'repeatLandSequence()',
+            'shell': ['landKeyGuards(pad)', 'landKeyGuards(via)', 'landKeyConflicts()', 'landKeyRecording()',
+                      'landKeyCheckpoint(pad)', 'landKeyCheckpoint(via)',
+                      'repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()', 'repeatLandSequence()',
                       'jumpPinMenuAndExactKey()', 'jumpNetworkSourceRoundTrip()', 'restoreDeletedTracksInBatches()',
                       'currentTrackAcrossBoards()'],
         }.items():
-            rows = [f'PASS   : Suite::{case}' for case in qa.CHECKS[suite]]
+            methods = ['initTestCase()', *qa.CHECKS[suite], 'cleanupTestCase()']
+            rows = [f'PASS   : Suite::{case}' for case in methods]
             raw = '\n'.join([*rows, f'Totals: {len(rows)} passed, 0 failed, 0 skipped, 0 blacklisted, 1ms']).encode()
             self.assertEqual(qa.qt_result(suite, raw), len(rows))
             for case in cases:
@@ -96,6 +142,19 @@ class LocalTests(unittest.TestCase):
         target.unlink()
         with self.assertRaisesRegex(ValueError, '缺失'):
             qa.studio_shots(self.root)
+
+    def test_land_shots_do_not_accept_missing_or_repeated_windows(self):
+        self.assertEqual(len(qa.LAND_SHOTS), 12)
+        for name in qa.LAND_SHOTS:
+            (self.root / name).write_bytes(b'\x89PNG\r\n\x1a\n' + name.encode())
+        qa.check_shots(self.root, qa.LAND_SHOTS)
+        target = self.root / 'pad-round-linked.png'
+        target.write_bytes((self.root / 'via-ring-rejected.png').read_bytes())
+        with self.assertRaisesRegex(ValueError, '重复'):
+            qa.check_shots(self.root, qa.LAND_SHOTS)
+        target.unlink()
+        with self.assertRaisesRegex(ValueError, '缺失'):
+            qa.check_shots(self.root, qa.LAND_SHOTS)
 
     def test_failure_keeps_exact_program(self):
         exe = self.root / 'pt-editing-tests.exe'

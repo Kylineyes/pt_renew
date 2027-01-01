@@ -307,7 +307,7 @@ MainWindow::~MainWindow() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
-    if (watched==m_canvas && m_boardQueue.remainingKeys()) {
+    if (watched==m_canvas && (m_boardQueue.remainingKeys() || !m_notifyingBoardKey.isEmpty())) {
         if (event->type()==QEvent::FocusOut || event->type()==QEvent::MouseButtonPress || event->type()==QEvent::Hide
             || event->type()==QEvent::WindowDeactivate || event->type()==QEvent::Wheel) stopBoardKeys();
         else if (event->type()==QEvent::KeyPress) {
@@ -687,6 +687,10 @@ bool MainWindow::isCurrent(const FileState& state) const {
 }
 
 void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
+    if (!m_notifyingBoardKey.isEmpty()) {
+        stopBoardKeys();
+        if (id==m_notifyingBoardKey) return;
+    }
     if (id == QStringLiteral("file.studio")) {
         if (m_loading || m_confirmingDiscard || m_libraryBrowser->isActiveWindow() || QApplication::activeModalWidget()) return;
         emit commandInvoked(id);
@@ -708,8 +712,11 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     const auto network = m_netlistBrowser->activeFor(before.document.get());
     const auto networkGeneration=m_networkGeneration;
     const auto keyContext=m_keyContextGeneration;
-    emit commandInvoked(id);
-    // 带参宏已经出队，命令通知内清队也必须作废局部的建议值。
+    // 出队后到通知返回前仍处于调度中，失焦后立刻回焦、重入命令也须作废建议。
+    {
+        QScopedValueRollback<QString> notifying(m_notifyingBoardKey,values.isEmpty() ? m_notifyingBoardKey : id);
+        emit commandInvoked(id);
+    }
     if (!values.isEmpty() && (keyContext!=m_keyContextGeneration || !boardKeysActive())) return;
     if (id==QStringLiteral("library.add") || id==QStringLiteral("library.merge")) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !isCurrent(before) || m_libraryBrowser->isActiveWindow()
@@ -846,7 +853,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
         if (startedDuringLoad || m_loading || m_confirmingDiscard || !selection || !isCurrent(before)
             || m_canvas->selection()!=selection || QApplication::activeModalWidget() || !m_actions.value(id)->isEnabled()) return;
         if (selection->kind!=(id.endsWith(".via") ? PrimitiveKind::Via : PrimitiveKind::Pad)) return;
-        editFreePad(*selection,id.startsWith("move."));
+        editFreePad(*selection,id.startsWith("move."),values);
         return;
     }
     if (id=="edit.string" || id=="edit.arc" || id=="edit.fill" || id=="move.fill" || id=="move.arc" || id=="move.string") {
@@ -1401,14 +1408,14 @@ void MainWindow::updateEditingActions() {
         if (generation!=m_editActionsGeneration) return;
     }
     const bool pad=!m_loading && !placing && selected && !m_libraryBrowser->isActiveWindow()
-        && !m_canvas->measurementMode() && m_canvas->document()==m_editSession.document().get()
+        && !m_canvas->measurementMode() && !m_canvas->definingBlock() && m_canvas->document()==m_editSession.document().get()
         && m_editSession.padEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(primitiveLayer(*m_canvas->document(),*selected));
     for (const auto& id : {"move.pad","edit.pad"}) {
         m_actions.value(QString::fromLatin1(id))->setEnabled(pad);
         if (generation!=m_editActionsGeneration) return;
     }
     const bool via=!m_loading && !placing && selected && !m_libraryBrowser->isActiveWindow()
-        && !m_canvas->measurementMode() && m_canvas->document()==m_editSession.document().get()
+        && !m_canvas->measurementMode() && !m_canvas->definingBlock() && m_canvas->document()==m_editSession.document().get()
         && m_editSession.viaEditable(*selected,m_editSession.revision()) && m_canvas->layerVisible(13);
     for (const auto& id : {"move.via","edit.via"}) {
         m_actions.value(QString::fromLatin1(id))->setEnabled(via);

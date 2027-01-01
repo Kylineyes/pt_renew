@@ -99,6 +99,7 @@ private:
     LegacyKeyQueue m_boardQueue;
     QTimer* m_boardTimer=nullptr;
     bool m_boardKeysEnabled=true;
+    QString m_notifyingBoardKey;
     quint64 m_keyRevision=0, m_keyLoad=0, m_keyContextGeneration=0;
     std::optional<PrimitiveId> m_keySelection;
     bool m_askDeleteTrack=false;
@@ -113,7 +114,7 @@ private:
     Pad m_defaultVia{{},50,50,1,20,0,13,{}};
     void landDialog(bool via,bool defaults);
     void removeLand(PrimitiveId id);
-    void editFreePad(PrimitiveId id,bool moveOnly);
+    void editFreePad(PrimitiveId id,bool moveOnly,const CommandValues& values);
     void editSilk(PrimitiveId id,bool moveOnly,bool placing,const CommandValues& values);
     void removeSilk(PrimitiveId id);
     void changeComponentList(bool adding);

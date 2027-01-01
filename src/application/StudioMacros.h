@@ -17,6 +17,8 @@ struct KeyExpansion {
     QString reason, literal;
     QList<qsizetype> commandKeys;
     bool exclusive = false;
+    // 供需要保留字面字段的调用方核对。整条别名转调不算改写序列中的字符。
+    QString substitutedCharacter;
 };
 class LegacyKeyQueue {
 public:

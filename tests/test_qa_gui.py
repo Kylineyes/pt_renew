@@ -78,6 +78,15 @@ class GuiHarnessTests(unittest.TestCase):
             root = gui.batch('case')
             receipt = gui.sha(root / 'receipt.json')
             gui.audit('case', receipt)
+            with self.assertRaisesRegex(ValueError, '版本'):
+                gui.inspect(root / 'move', 'move', version='0.166.0-alpha')
+            events = root / 'move/events.txt'
+            original = events.read_bytes()
+            events.write_bytes(original.replace(b'0.165.0-alpha', b'0.166.0-alpha'))
+            gui.inspect(root / 'move', 'move', version='0.166.0-alpha')
+            with self.assertRaisesRegex(ValueError, '版本'):
+                gui.inspect(root / 'move', 'move')
+            events.write_bytes(original)
             with self.assertRaisesRegex(ValueError, '外部摘要'):
                 gui.audit('case', 'wrong')
             gui.write(root / 'keys/extra', b'')

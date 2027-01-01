@@ -18,6 +18,7 @@
 #include <QTimer>
 #include <QCryptographicHash>
 #include <QFile>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -1766,6 +1767,343 @@ private slots:
         window.findChild<QAction*>("edit.redo")->trigger();
         QCOMPARE(s.document()->pads.size(),4);
     }
+    void landKeyRecording() {
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(pt::test::withDialog(window, "boardKeyDialog", [&] { window.findChild<QAction*>("setup.keys")->trigger(); }, [&](QDialog* box) {
+            QVERIFY(pt::test::withDialog(*box, "keyEditor", [&] { box->findChild<QPushButton*>("boardKeyNew")->click(); }, [&](QDialog* editor) {
+                auto* body = editor->findChild<QPlainTextEdit*>("legacyInput");
+                editor->findChild<QPushButton*>("recordLegacy")->click();
+                QVERIFY(body && body->isReadOnly());
+                const auto keypad = [&](int key, const QString& text) {
+                    QKeyEvent press(QEvent::KeyPress, key, Qt::KeypadModifier, text);
+                    QApplication::sendEvent(body, &press);
+                    QVERIFY(press.isAccepted());
+                };
+                // 不依赖平台是否给小键盘填 text；主键区及小键盘混录。
+                QTest::keyClicks(body, "ev");
+                keypad(Qt::Key_Enter, "\r");
+                QTest::keyClicks(body, "h9");
+                keypad(Qt::Key_1, {});
+                keypad(Qt::Key_Return, {});
+                QCOMPARE(body->toPlainText(), "e\nv\n<ENTER>\nh\n9\n1\n<ENTER>");
+                for (auto modifier : {Qt::ControlModifier, Qt::AltModifier, Qt::MetaModifier}) {
+                    QKeyEvent shortcut(QEvent::ShortcutOverride, Qt::Key_1, modifier | Qt::KeypadModifier, "1");
+                    QApplication::sendEvent(body, &shortcut);
+                    QVERIFY(!shortcut.isAccepted());
+                }
+                for (int k = 0; k <= 9; ++k) keypad(Qt::Key_0 + k, QString::number(k));
+                // 与实际窗口快捷键共存；录制区不得把 Ctrl+小键盘 1 当作普通 1。
+                auto* shortcut = new QAction(editor);
+                shortcut->setShortcut(QKeySequence(QKeyCombination(Qt::ControlModifier | Qt::KeypadModifier, Qt::Key_1)));
+                editor->addAction(shortcut);
+                QSignalSpy activated(shortcut, &QAction::triggered);
+                QTest::keyClick(body, Qt::Key_1, Qt::ControlModifier | Qt::KeypadModifier);
+                QCOMPARE(activated.size(), 1);
+                QTest::keyClick(body, Qt::Key_End, Qt::ControlModifier);
+                QVERIFY(!body->isReadOnly());
+                QCOMPARE(body->toPlainText(), "e\nv\n<ENTER>\nh\n9\n1\n<ENTER>\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9");
+                editor->reject();
+            }));
+            box->reject();
+        }));
+    }
+
+    void landKeyConflicts() {
+        QTemporaryDir dir;
+        const auto input = dir.filePath("conflict.pcb");
+        QVERIFY(pt::test::writeNew(input, "PCB FILE 4\nFP\n0 0 80 60 2 0 0 1\nA\nENDPCB\n"));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        const QString pad = "<ESC>\n<ESC>\ne\np\n<ENTER>\n";
+        QVERIFY(pt::test::withDialog(window, "boardKeyDialog", [&] { window.findChild<QAction*>("setup.keys")->trigger(); }, [&](QDialog* box) {
+            addKey(box, "<F2>", pad + "X\n4\n0\n1\n<ENTER>");
+            addKey(box, "<F4>", pad + "h\n3\n0\n<ENTER>");
+            addKey(box, "<SHIFT-F2>", pad + "H");
+            addKey(box, "<SHIFT-F4>", "<F2>");
+            addKey(box, "<ALT-F2>", pad + "Y\n4\n0\n<ENTER>");
+            auto* list = box->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(), 5);
+            QVERIFY(list->item(0)->text().contains("仅保留"));
+            QVERIFY(list->item(1)->text().contains("焊盘名称或钻孔"));
+            QVERIFY(list->item(4)->text().contains("可绑定"));
+            addKey(box, "4", "3");
+            addKey(box, "H", "X");
+            for (int i = 0; i < 5; ++i) {
+                const auto text = list->item(i)->text();
+                QVERIFY2(text.contains("仅保留") && text.contains("单字符嵌套宏"), qPrintable(text));
+            }
+            // 显式功能键参数、整条转调和其它正常嵌套仍允许。
+            addKey(box, "<ALT-F7>", "9\n5");
+            addKey(box, "<F7>", pad + "X\n<ALT-F7>\n<ENTER>");
+            addKey(box, "<F8>", "<F7>");
+            addKey(box, "Z", "<PGUP>");
+            addKey(box, "<SHIFT-F7>", "Z\n<PGDN>");
+            QCOMPARE(list->count(), 12);
+            for (int i : {8, 9, 11}) QVERIFY(list->item(i)->text().contains("可绑定"));
+            addKey(box, "<ALT-F8>", "4");
+            addKey(box, "<SHIFT-F8>", pad + "X\n<ALT-F8>\n0\n1\n<ENTER>");
+            addKey(box, "J", "<F7>");
+            addKey(box, "<SHIFT-F10>", "J");
+            QCOMPARE(list->count(), 16);
+            QVERIFY(list->item(13)->text().contains("单字符嵌套宏"));
+            QVERIFY(list->item(15)->text().contains("可绑定"));
+            box->accept();
+        }));
+        QVERIFY(canvas->focusPrimitive({pt::PrimitiveKind::Pad, 0}) && pt::test::focusCanvas(canvas));
+        QSignalSpy invoked(&window, &pt::MainWindow::commandInvoked);
+        bool opened = false;
+        QTimer guard;
+        connect(&guard, &QTimer::timeout, &window, [&] {
+            if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) { opened = true; box->reject(); }
+        });
+        guard.start(5);
+        for (auto key : {Qt::Key_F2, Qt::Key_F4}) {
+            QTest::keyClick(canvas, key);
+            QTest::keyClick(canvas, key, Qt::ShiftModifier);
+        }
+        QTest::keyClick(canvas, Qt::Key_F2, Qt::AltModifier);
+        QTest::keyClick(canvas, Qt::Key_F8, Qt::ShiftModifier);
+        QTest::qWait(30);
+        guard.stop();
+        QVERIFY(!opened && invoked.isEmpty());
+        QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F8, "freePadDialog", [](QDialog* box) {
+            QCOMPARE(box->findChild<QSpinBox*>("freePadWidth")->value(), 95);
+            box->reject();
+        }));
+        QCOMPARE(invoked.size(), 1);
+        QVERIFY(!window.editSession().dirty());
+    }
+
+    void landKeyCheckpoint_data() {
+        QTest::addColumn<bool>("via");
+        QTest::newRow("pad") << false;
+        QTest::newRow("via") << true;
+    }
+
+    void landKeyCheckpoint() {
+        QFETCH(bool, via);
+        QTemporaryDir dir;
+        const auto input = dir.filePath("large.pcb"), next = dir.filePath("same.pcb");
+        const QByteArray source = via ? "PCB FILE 4\nFV\n0 0 0900 0450\nENDPCB\n"
+            : "PCB FILE 4\nFP\n0 0 0900 0450 2 030 1 13\nA\nENDPCB\n";
+        QVERIFY(pt::test::writeNew(input, source) && pt::test::writeNew(next, source));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input));
+        const auto& s = window.editSession();
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        const auto name = via ? "freeViaDialog" : "freePadDialog";
+        const pt::PrimitiveId id{via ? pt::PrimitiveKind::Via : pt::PrimitiveKind::Pad, 0};
+        const QString prefix = via ? "<ESC>\n<ESC>\nE\nV\n<ENTER>\n" : "<ESC>\n<ESC>\nE\nP\n<ENTER>\n";
+        const auto field = prefix + (via ? "S" : "X");
+        QVERIFY(bindKeys(window, {{"<F2>", field}, {"<F4>", prefix + (via ? "H" : "Y")},
+                                  {"<F7>", field + "\n3\n0\n<ENTER>"}}));
+        QVERIFY(canvas->focusPrimitive(id));
+        for (auto key : {Qt::Key_F2, Qt::Key_F4}) {
+            QVERIFY(pt::test::keyDialog(canvas, key, name, [&](QDialog* box) {
+                auto* width = box->findChild<QSpinBox*>("freePadWidth");
+                auto* second = box->findChild<QSpinBox*>("freePadHeight");
+                QCOMPARE(width->value(), 900);
+                QCOMPARE(second->value(), 450);
+                QVERIFY(box->focusWidget() == (key == Qt::Key_F2 ? width : second));
+                if (key == Qt::Key_F2) QTest::keyClick(width, Qt::Key_Return);
+                else {
+                    second->setValue(470);
+                    box->findChild<QPushButton*>("freePadApply")->click();
+                }
+            }));
+        }
+        QVERIFY(s.dirty() && s.canUndo());
+        window.findChild<QAction*>("edit.undo")->trigger();
+        QVERIFY(!s.dirty() && s.canRedo() && canvas->focusPrimitive(id));
+        const auto revision = s.revision();
+        const auto doc = s.document();
+        QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F7, name, [&](QDialog* box) {
+            auto* apply = box->findChild<QPushButton*>("freePadApply");
+            apply->click(); // 原孔径不变，建议尺寸不足，不能清掉重做分支。
+            QVERIFY(box->isVisible() && box->findChild<QLabel*>("freePadNotice")->text().contains("5 mil"));
+            QVERIFY(s.canRedo() && !s.dirty());
+            box->findChild<QSpinBox*>("freePadWidth")->setValue(850);
+            QSignalSpy finished(box, &QDialog::finished);
+            connect(box, &QDialog::rejected, box, [apply] { apply->click(); });
+            QVERIFY(saveMatches(window, dir.filePath("checkpoint.pcb"), source));
+            QCOMPARE(finished.size(), 1);
+            QCOMPARE(finished.first().first().toInt(), int(QDialog::Rejected));
+        }));
+        QCOMPARE(s.document(), doc);
+        QCOMPARE(s.revision(), revision);
+        QVERIFY(!s.dirty() && s.canRedo());
+        window.findChild<QAction*>("edit.redo")->trigger();
+        auto expected = source;
+        expected.replace("0450", "470");
+        QVERIFY(saveMatches(window, dir.filePath("redo.pcb"), expected));
+        QVERIFY(canvas->focusPrimitive(id));
+        QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F2, name, [&](QDialog* box) {
+            box->findChild<QSpinBox*>("freePadWidth")->setValue(880);
+            QSignalSpy finished(box, &QDialog::finished);
+            QVERIFY(window.inspectFile(next));
+            QVERIFY(canvas->focusPrimitive(id));
+            box->findChild<QPushButton*>("freePadApply")->click();
+            QCOMPARE(finished.size(), 1);
+            QCOMPARE(finished.first().first().toInt(), int(QDialog::Rejected));
+        }));
+        QVERIFY(!s.canUndo() && !s.canRedo() && !s.dirty());
+        QVERIFY(s.document() != doc && s.document()->filePath == next);
+        QCOMPARE(s.document()->sourceBytes, source);
+        QCOMPARE(pt::test::readBytes(input), source);
+    }
+
+    void landKeyGuards_data() {
+        QTest::addColumn<bool>("via");
+        QTest::newRow("pad") << false;
+        QTest::newRow("via") << true;
+    }
+
+    void landKeyGuards() {
+        QFETCH(bool, via);
+        QTemporaryDir dir;
+        const auto input = dir.filePath("land.pcb");
+        const QByteArray sample = via ? "PCB FILE 4\nFV\n0 0 80 30\nFV\n100 0 80 30\nENDPCB\n"
+            : "PCB FILE 4\nFP\n0 0 80 80 1 30 0 13\nA\nFP\n100 0 80 80 2 0 0 6\nB\nENDPCB\n";
+        QVERIFY(pt::test::writeNew(input, sample));
+        pt::MainWindow window;
+        expose(window);
+        QVERIFY(window.inspectFile(input));
+        auto* canvas = window.findChild<pt::BoardCanvas*>();
+        const auto& s = window.editSession();
+        const auto original = s.document();
+        const auto revision = s.revision();
+        const pt::PrimitiveId id{via ? pt::PrimitiveKind::Via : pt::PrimitiveKind::Pad, 0}, other{id.kind, 1};
+        const QString pad = "<ESC>\n<ESC>\nE\nP\n<ENTER>\n", hole = "<ESC>\n<ESC>\nE\nV\n<ENTER>\n";
+        const auto field = via ? hole + "S" : pad + "X";
+        const auto key = field + "\n1\n0\n2\n<ENTER>";
+        QVERIFY(pt::test::withDialog(window, "boardKeyDialog", [&] { window.findChild<QAction*>("setup.keys")->trigger(); }, [&](QDialog* box) {
+            addKey(box, "<F7>", key);
+            addKey(box, "<F8>", via ? pad + "Y" : hole + "H");
+            addKey(box, "<F2>", pad + "D\nB\n<ENTER>");
+            addKey(box, "<F4>", pad + "H\n2\n0\n<ENTER>");
+            addKey(box, "<SHIFT-F2>", pad + "D");
+            addKey(box, "<SHIFT-F4>", pad + "H");
+            addKey(box, "<SHIFT-F7>", "<PGUP>\n" + key);
+            addKey(box, "<SHIFT-F8>", key + "\n<ENTER>");
+            addKey(box, "<ALT-F2>", field + "\n4\n0\n1\n<ENTER>");
+            auto* list = box->findChild<QListWidget*>("boardKeyList");
+            QCOMPARE(list->count(), 9);
+            for (int i = 0; i < 9; ++i) QVERIFY(list->item(i)->text().contains(i < 2 ? "可绑定" : "仅保留"));
+            box->accept();
+        }));
+        QSignalSpy invoked(&window, &pt::MainWindow::commandInvoked);
+        bool opened = false;
+        QTimer guard;
+        connect(&guard, &QTimer::timeout, &window, [&] {
+            if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) { opened = true; box->reject(); }
+        });
+        guard.start(5);
+        const auto zoom = canvas->zoom();
+        QVERIFY(pt::test::focusCanvas(canvas));
+        QTest::keyClick(canvas, Qt::Key_F7); // 未选中
+        QVERIFY(canvas->focusPrimitive(id));
+        QTest::keyClick(canvas, Qt::Key_F8); // 类型不符
+        for (auto k : {Qt::Key_F2, Qt::Key_F4}) QTest::keyClick(canvas, k);
+        for (auto k : {Qt::Key_F2, Qt::Key_F4, Qt::Key_F7, Qt::Key_F8}) QTest::keyClick(canvas, k, Qt::ShiftModifier);
+        QTest::keyClick(canvas, Qt::Key_F2, Qt::AltModifier);
+        QTest::qWait(25);
+        QTest::keyClick(canvas, Qt::Key_F7);
+        QVERIFY(canvas->focusPrimitive(other));
+        QVERIFY(canvas->focusPrimitive(id));
+        QTest::qWait(25);
+        QTest::keyClick(canvas, Qt::Key_F7);
+        canvas->setLayerVisible(13, false);
+        canvas->setLayerVisible(13, true);
+        QVERIFY(canvas->focusPrimitive(id));
+        QTest::qWait(25);
+        QVERIFY(!opened && invoked.isEmpty());
+        QTest::keyClick(canvas, Qt::Key_F7);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::qWait(25);
+        // 只执行内置 Esc 命令，不吞按键，也不再调度排队的属性框。
+        QVERIFY(!opened && !canvas->selection());
+        QCOMPARE(invoked.count(), 1);
+        QCOMPARE(invoked.takeFirst().first().toString(), "selection.clear");
+        QCOMPARE(canvas->zoom(), zoom);
+        // 动作已经出队，通知槽内切走再切回；不能凭最终焦点或选择相同继续打开。
+        for (bool focus : {true, false}) {
+            QVERIFY(canvas->focusPrimitive(id) && pt::test::focusCanvas(canvas));
+            const auto hook = connect(&window, &pt::MainWindow::commandInvoked, &window, [&](const QString&) {
+                if (focus) { canvas->clearFocus(); canvas->setFocus(); }
+                else { QVERIFY(canvas->focusPrimitive(other)); QVERIFY(canvas->focusPrimitive(id)); }
+            });
+            QTest::keyClick(canvas, Qt::Key_F7);
+            QTRY_COMPARE(invoked.count(), 1);
+            disconnect(hook);
+            invoked.clear();
+            QVERIFY(!opened && canvas->hasFocus() && canvas->selection() == id);
+        }
+        const auto edit = window.findChild<QAction*>(via ? "edit.via" : "edit.pad");
+        QVERIFY(edit && edit->isEnabled());
+        connect(&window, &pt::MainWindow::commandInvoked, &window, [&](const QString&) {
+            edit->trigger(); // 通知槽重入同一菜单，不能打开第二个无参数窗口。
+        }, Qt::SingleShotConnection);
+        QTest::keyClick(canvas, Qt::Key_F7);
+        QTRY_COMPARE(invoked.count(), 1);
+        QVERIFY(!opened);
+        guard.stop();
+        const auto name = via ? "freeViaDialog" : "freePadDialog";
+        QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F7, name, [&](QDialog* box) {
+            auto* width = box->findChild<QSpinBox*>("freePadWidth");
+            auto* height = box->findChild<QSpinBox*>("freePadHeight");
+            auto* apply = box->findChild<QPushButton*>("freePadApply");
+            auto* notice = box->findChild<QLabel*>("freePadNotice");
+            QCOMPARE(width->value(), 102);
+            QCOMPARE(height->value(), via ? 30 : 102);
+            apply->click(); // 目标外框间距 9 mil，另一面同样拒绝。
+            QVERIFY(box->isVisible() && notice->text().contains("10 mil"));
+            width->setValue(39);
+            apply->click();
+            QVERIFY(box->isVisible() && notice->text().contains("5 mil"));
+            width->setValue(80);
+            apply->click();
+            QVERIFY(box->isVisible() && notice->text().contains("没有变化"));
+            width->setValue(100);
+            QSignalSpy finished(box, &QDialog::finished);
+            canvas->setLayerVisible(13, false);
+            canvas->setLayerVisible(13, true);
+            QVERIFY(canvas->focusPrimitive(id));
+            apply->click();
+            QCOMPARE(finished.size(), 1);
+            QCOMPARE(finished.first().first().toInt(), int(QDialog::Rejected));
+        }));
+        QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F7, name, [&](QDialog* box) {
+            box->findChild<QSpinBox*>("freePadWidth")->setValue(100);
+            QSignalSpy finished(box, &QDialog::finished);
+            QDialog nested(box);
+            nested.open();
+            QVERIFY(QApplication::activeModalWidget() == &nested);
+            box->findChild<QPushButton*>("freePadApply")->click();
+            nested.reject();
+            QCOMPARE(finished.size(), 1);
+            QCOMPARE(finished.first().first().toInt(), int(QDialog::Rejected));
+        }));
+        QSignalSpy loads(&window, &pt::MainWindow::boardLoadFinished);
+        QVERIFY(pt::test::keyDialog(canvas, Qt::Key_F7, name, [&](QDialog* box) {
+            box->findChild<QSpinBox*>("freePadWidth")->setValue(100);
+            QSignalSpy finished(box, &QDialog::finished);
+            window.requestOpenFile(dir.filePath("missing.pcb"));
+            QVERIFY(!box->isVisible() && loads.isEmpty());
+            QCOMPARE(finished.size(), 1);
+            QCOMPARE(finished.first().first().toInt(), int(QDialog::Rejected));
+        }));
+        QTRY_COMPARE(loads.size(), 1);
+        QVERIFY(!loads.first().first().toBool());
+        QCOMPARE(s.document(), original);
+        QCOMPARE(s.revision(), revision);
+        QVERIFY(!s.dirty() && !s.canUndo() && !s.canRedo());
+        QCOMPARE(pt::test::readBytes(input), sample);
+    }
+
     void keySilkGuards() {
         QTemporaryDir dir;
         QFile input(dir.filePath("guard.pcb"));

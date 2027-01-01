@@ -14,7 +14,7 @@
 
 ## 配置、构建与测试
 
-**只做 0.165 Alpha 回归时**，可在工程根目录运行 `pwsh -NoProfile -NonInteractive -File scripts/Test-LocalQA.ps1 -Slot local1`（换用未占用的批次名）。[独立源码回归](topics/engineering.md#qa-local)自动隔离编译、运行 30 项 CTest 和两个真实程序离屏场景，不需要旧 EXE、PVE、原软件或历史验收目录。需要保留增量开发构建时仍用下面的预设。新回归另核[独立画板六行与四图](topics/engineering.md#qa-studio)。同一构建树从 Alpha 切到 Dev 时，`generated/release-config.txt` 可能仍来自 Alpha（仅发行配置写入）。核对 Dev 请看 `CMakeCache.txt` 的 `PT_RENEW_RELEASE_BUILD:BOOL=OFF`、`generated/application/Version.h` 及新编程序 `--version`，不可把残留的发行配置用作 Dev 证明。
+**只做当前源码的 Alpha 回归时**，可在工程根目录运行 `pwsh -NoProfile -NonInteractive -File scripts/Test-LocalQA.ps1 -Slot local1`（换用未占用的批次名）。[独立源码回归](topics/engineering.md#qa-local)自动隔离编译、运行 30 项 CTest 和两个真实程序离屏场景，不需要旧 EXE、PVE、原软件或历史验收目录。需要保留增量开发构建时仍用下面的预设。另核[独立画板六行与四图](topics/engineering.md#qa-studio)及[盘孔属性 KEY 九行与十二图](topics/engineering.md#qa-land-key)。同一构建树从 Alpha 切到 Dev 时，`generated/release-config.txt` 可能仍来自 Alpha（仅发行配置写入）。核对 Dev 请看 `CMakeCache.txt` 的 `PT_RENEW_RELEASE_BUILD:BOOL=OFF`、`generated/application/Version.h` 及新编程序 `--version`，不可把残留的发行配置用作 Dev 证明。
 
 在项目根目录打开**独立的 PowerShell 终端**。以下示例使用 Scoop 的 Qt 6.12.0 MSVC x64 和 Release 预设；其他安装位置要调整 QtPrefix。调试时把三个预设名一起改成 `debug`。先核对构建目录，不能覆盖已冻结的验收候选。
 

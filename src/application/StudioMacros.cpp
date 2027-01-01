@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <tuple>
 
 namespace pt {
 namespace {
@@ -154,17 +155,22 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
     if (!bindings.contains(key)) { result.reason = QStringLiteral("触发键未定义"); return result; }
     constexpr qsizetype capacity = LegacyKeyQueue::capacity;
     constexpr int maxDepth = 10;
-    QMap<QPair<qsizetype,int>,KeyExpansion> cache;
-    const auto flatten = [&](auto&& self,qsizetype index,int depth) -> KeyExpansion {
+    QMap<std::tuple<qsizetype,int,bool>,KeyExpansion> cache;
+    const auto flatten = [&](auto&& self,qsizetype index,int depth,bool fragment) -> KeyExpansion {
         KeyExpansion out;
         if (depth >= maxDepth) { out.depthLimit = true; return out; }
-        const auto id = qMakePair(index,depth);
+        const auto id = std::make_tuple(index,depth,fragment);
         if (const auto i = cache.constFind(id); i != cache.cend()) return i.value();
-        for (const auto& token : m_entries.at(index).tokens) {
+        const auto& body = m_entries.at(index).tokens;
+        // 整条转调是别名；一旦拼入其它按键，单键子定义也可能改写字段或数字。
+        const bool part = fragment || body.size()>1;
+        for (const auto& token : body) {
             if (out.keys.size() == capacity) { out.queueFull = true; break; }
             const auto callee = bindings.constFind(token.toUpper());
             if (callee == bindings.cend()) { out.keys.append(token); continue; }
-            const auto nested = self(self,callee.value(),depth+1);
+            const auto nested = self(self,callee.value(),depth+1,part);
+            if (out.substitutedCharacter.isEmpty())
+                out.substitutedCharacter = token.size()==1 && part ? token : nested.substitutedCharacter;
             const auto room = capacity - out.keys.size();
             out.depthLimit |= nested.depthLimit;
             out.queueFull |= nested.queueFull || nested.keys.size() > room;
@@ -175,7 +181,7 @@ KeyExpansion LegacyKeyTable::expand(const QString& trigger, bool manual) const {
         return out;
     };
     const auto& entry = m_entries.at(bindings.value(key));
-    result = flatten(flatten,bindings.value(key),0);
+    result = flatten(flatten,bindings.value(key),0,false);
     if (result.queueFull) result.reason = QStringLiteral("超过 2000 键，未执行");
     else if (result.depthLimit) result.reason = QStringLiteral("超过 10 层调用，未执行");
     else if (!manual && entry.shortcut().isEmpty()) result.reason = QStringLiteral("保留触发键，不绑定");

@@ -24,6 +24,17 @@
 namespace pt {
 KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKey& entry,CommandValues* values) const {
     auto plan=table.expand(entry.trigger);
+    // 原定义和展开结果双向检查；不能把禁改字段或越界数值先展开成另一条合法命令。
+    const auto landFields=[](const QStringList& keys) {
+        return keys.size()>5 && keys[0]=="<ESC>" && keys[1]=="<ESC>" && keys[2].toUpper()=="E"
+            && (keys[3].toUpper()=="P" || keys[3].toUpper()=="V") && keys[4]=="<ENTER>";
+    };
+    if (!plan.substitutedCharacter.isEmpty() && (landFields(entry.tokens) || landFields(plan.keys))
+        && !plan.depthLimit && !plan.queueFull && !entry.shortcut().isEmpty()) {
+        plan.reason=QStringLiteral("盘孔字段或数值与单字符嵌套宏“%1”冲突，请改用其它触发键").arg(plan.substitutedCharacter);
+        plan.commands.clear();
+        return plan;
+    }
     if (plan.commands.isEmpty()) return plan;
     const auto direct=entry.tokens.mid(0,4).join('|').toUpper();
     const bool rawText=(direct=="<ESC>|<ESC>|P|S" && entry.tokens.size()>4)
@@ -69,15 +80,27 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
         }
         if (command.startsWith("item:")) {
             const auto field=command.section(':',1,1);
-            const bool arc=field=="radiusArc" || field=="widthArc";
-            if (arc || field=="valueText" || field=="heightText" || field=="strokeText") {
+            // 只接通主画布已有的可编辑字段。数值和整条独占序列由原式表统一校验。
+            static const QMap<QString,QString> editors{
+                {"radiusArc","edit.arc"},{"widthArc","edit.arc"},
+                {"valueText","edit.string"},{"heightText","edit.string"},{"strokeText","edit.string"},
+                {"widthPad","edit.pad"},{"heightPad","edit.pad"},
+                {"sizeVia","edit.via"},{"drillVia","edit.via"}
+            };
+            if (field=="namePad" || field=="drillPad") {
+                plan.reason=QStringLiteral("主画布不支持修改焊盘名称或钻孔");
+                plan.commands.clear();
+                return plan;
+            }
+            const auto editor=editors.constFind(field);
+            if (editor!=editors.cend()) {
                 if (values) {
                     values->field=field;
                     const auto value=command.section(':',2);
                     if (field=="valueText") values->text=value;
                     else if (!value.isEmpty()) values->numbers.insert(field,value.toInt());
                 }
-                plan.commands={arc ? QStringLiteral("edit.arc") : QStringLiteral("edit.string")};
+                plan.commands={editor.value()};
                 return plan;
             }
         }
@@ -174,7 +197,7 @@ KeyExpansion MainWindow::boardKeyPlan(const LegacyKeyTable& table,const LegacyKe
 }
 
 bool MainWindow::boardKeysActive() const {
-    return m_boardKeysEnabled && !m_loading && !m_confirmingDiscard && m_canvas->hasFocus()
+    return m_boardKeysEnabled && m_notifyingBoardKey.isEmpty() && !m_loading && !m_confirmingDiscard && m_canvas->hasFocus()
         && !QApplication::activeModalWidget() && !QApplication::activePopupWidget() && !m_libraryBrowser->isActiveWindow()
         && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode() && !m_canvas->definingBlock()
         && m_canvas->document() && m_canvas->document()==m_editSession.document().get();

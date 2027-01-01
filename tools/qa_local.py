@@ -24,10 +24,14 @@ track-placement-controller track-preflight-workflow track-created-writing track-
 track-created-workflow mainwindow-created-save mainwindow-reentry product-track-creation track-creation
 writing editing shell pcb selection navigation endpoint-snap library netlist copper'''.split()
 STUDIO_SHOTS = {'v20a-' + name + '.png' for name in ('preview', 'violation', 'clean', 'reopened')}
+LAND_SHOTS = {kind + '-' + name + '.png' for kind in ('pad', 'via')
+              for name in ('first-focus', 'second-focus', 'first-apply', 'second-apply', 'reopened')}
+LAND_SHOTS.update({'pad-round-linked.png', 'via-ring-rejected.png'})
 CHECKS = {
+    'studio-workflow': ['landKeyGrammar()'],
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
-    'mainwindow-reentry': ['staleDiscardPreservesCheckpoint(successor)',
+    'mainwindow-reentry': ['landKeyProperties(pad)', 'landKeyProperties(via)', 'staleDiscardPreservesCheckpoint(successor)',
                            'staleSaveCannotWriteReplacement(asynchronous)',
                            'pendingReadRejectsArtworkDialog(repeat-replace)', 'pendingReadRejectsArtworkDialog(repeat-failed)',
                            'pendingReadRejectsArtworkDialog(jump-replace)', 'pendingReadRejectsArtworkDialog(jump-failed)',
@@ -39,7 +43,9 @@ CHECKS = {
                 'protectedLoopThroughConfirmation(apply)'],
     'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
     'writing': ['reviewIndependentBoardLoops()', 'keepManyLoopSegments()', 'repeatArtworkHistory()'],
-    'shell': ['jumpKeyTargets()', 'restoreTrackKey()', 'currentTrackKey()', 'keySilkFields()', 'keySilkGuards()',
+    'shell': ['landKeyGuards(pad)', 'landKeyGuards(via)', 'landKeyConflicts()', 'landKeyRecording()',
+              'landKeyCheckpoint(pad)', 'landKeyCheckpoint(via)',
+              'jumpKeyTargets()', 'restoreTrackKey()', 'currentTrackKey()', 'keySilkFields()', 'keySilkGuards()',
               'repeatMixedArtworkFromMenu()', 'jumpStringMenuAndExactKey()', 'repeatLandSequence()',
               'jumpPinMenuAndExactKey()', 'jumpNetworkSourceRoundTrip()', 'restoreDeletedTracksInBatches()',
               'currentTrackAcrossBoards()'],
@@ -109,6 +115,14 @@ def execute(cmd, cwd, env, log, timeout):
         raise RuntimeError(f'{log.name} 退出 {result.returncode}')
 
 
+def alpha_version(root):
+    # 期望值来自本批源码，不从待验程序、缓存或事件反推。
+    projects = re.findall(r'(?m)^project\(PtRenew VERSION (\d+\.\d+\.\d+) LANGUAGES CXX\)$',
+                          (root / 'CMakeLists.txt').read_text(encoding='utf8'), re.ASCII)
+    require(len(projects) == 1, '无法确定唯一的工程版本')
+    return projects[0] + '-alpha'
+
+
 def compile_project(src, build, driver, qt, temp, out):
     env = dict(os.environ, TEMP=str(temp), TMP=str(temp), CMAKE_PREFIX_PATH=str(qt))
     for key in ('CMAKE_TOOLCHAIN_FILE', 'CMAKE_PROJECT_INCLUDE', 'CMAKE_GENERATOR', 'CMAKE_BUILD_TYPE',
@@ -118,7 +132,8 @@ def compile_project(src, build, driver, qt, temp, out):
               '-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF', '-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF']
     execute([*common, '-S', src, '-B', build, '-DPT_RENEW_RELEASE_BUILD=ON', '-DBUILD_TESTING=ON',
              f'-DPython3_EXECUTABLE={sys.executable}'], src, env, out / 'configure.log', 180)
-    execute([*common, '-S', src / 'tests/gui_harness', '-B', driver], src, env, out / 'plugin-configure.log', 180)
+    execute([*common, '-S', src / 'tests/gui_harness', '-B', driver, '-DPT_QA_VERSION=' + alpha_version(src)],
+            src, env, out / 'plugin-configure.log', 180)
     execute(['cmake', '--build', driver, '--parallel', '2'], src, env, out / 'plugin-build.log', 300)
     targets = [f'pt-{name}-tests' for name in QT]
     execute(['cmake', '--build', build, '--parallel', '4', '--target', 'pt-renew', *targets],
@@ -139,20 +154,39 @@ def qt_result(name, raw):
     return len(passed)
 
 
-def studio_shots(folder):
+def check_shots(folder, expected):
     check_root(folder)
-    require({p.relative_to(folder).as_posix() for p in walk(folder)} == STUDIO_SHOTS, '画板回归图缺失或多余')
-    for name in STUDIO_SHOTS:
+    require({p.relative_to(folder).as_posix() for p in walk(folder)} == expected, f'{folder.name} 截图缺失或多余')
+    for name in expected:
         with (folder / name).open('rb') as f:
-            require(f.read(8) == b'\x89PNG\r\n\x1a\n', f'画板截图格式不符：{name}')
-    require(len({sha(folder / name) for name in STUDIO_SHOTS}) == len(STUDIO_SHOTS), '画板截图重复')
+            require(f.read(8) == b'\x89PNG\r\n\x1a\n', f'截图格式不符：{name}')
+    require(len({sha(folder / name) for name in expected}) == len(expected), f'{folder.name} 截图重复')
+
+
+def studio_shots(folder):
+    check_shots(folder, STUDIO_SHOTS)
+
+
+def release_config(out, version):
+    config = {}
+    for line in (out / 'release-config.txt').read_text(encoding='utf8').splitlines():
+        key, sep, value = line.partition('=')
+        require(sep and re.fullmatch('[a-z_]+', key) and key not in config, '版本或能力配置键重复或无效')
+        config[key] = value
+    expected = {'version': version, 'configuration': 'Release', 'qt_version': '6.12.0', 'track_creation': 'ON'}
+    require(all(config.get(key) == value for key, value in expected.items()), '版本或能力配置不符')
+    require((out / 'version.log').read_bytes().splitlines() == [b'pt-renew ' + version.encode('ascii')],
+            '受验主程序实际版本不符')
 
 
 def results(out):
+    release_config(out, alpha_version(ROOT))
+    return test_results(out)
+
+
+def test_results(out):
     studio_shots(out / 'studio')
-    config = (out / 'release-config.txt').read_text(encoding='utf8').splitlines()
-    require({'version=0.165.0-alpha', 'configuration=Release', 'qt_version=6.12.0', 'track_creation=ON'}
-            <= set(config), '版本或能力配置不符')
+    check_shots(out / 'land', LAND_SHOTS)
     raw = (out / 'ctest.xml').read_bytes()
     junit(raw)
     cases = {case.get('name'): case for case in ET.fromstring(raw).findall('testcase')}
@@ -167,11 +201,11 @@ def results(out):
     return {'ctest': len(cases), 'python': python, 'qt': qt}
 
 
-def run_tests(build, out, env, ctest):
-    shots = out / 'studio'
-    shots.mkdir()
-    check_root(shots)
-    env = dict(env, PT_QA_STUDIO_SHOTS=str(shots))
+def collect_tests(build, out, env, ctest):
+    for folder in (out / 'studio', out / 'land'):
+        folder.mkdir()
+        check_root(folder)
+    env = dict(env, PT_QA_STUDIO_SHOTS=str(out / 'studio'), PT_QA_LAND_SHOTS=str(out / 'land'))
     try:
         execute([ctest, '--test-dir', build, '--no-tests=error', '--output-on-failure', '--output-junit',
                  out / 'ctest.xml', '-j', '1'], build, env, out / 'ctest.log', 900)
@@ -185,6 +219,10 @@ def run_tests(build, out, env, ctest):
         for path in build.glob('*-test-results.txt'):
             plain(path)
             shutil.copyfile(path, out / path.name)
+
+
+def run_tests(build, out, env, ctest):
+    collect_tests(build, out, env, ctest)
     totals = results(out)
     print('CTest', totals['ctest'], 'QtTest', sum(totals['qt'].values()), 'Python', totals['python'], flush=True)
     return totals
@@ -207,7 +245,7 @@ def package(out, paths, expected, filename='candidate.zip'):
         deployment(archive, expected)
 
 
-def replay(out, paths, driver, env):
+def replay(out, paths, driver, env, version):
     for scene in gui.SHOTS:
         dest = out / scene
         dest.mkdir()
@@ -219,14 +257,14 @@ def replay(out, paths, driver, env):
             proc = subprocess.run([paths['pt-renew.exe'], '-plugin', 'ptqa'], cwd=dest, env=child,
                                   stdout=stdout, stderr=stderr, timeout=60)
         require(proc.returncode == 0, f'{scene} 离屏程序退出 {proc.returncode}')
-        files = gui.inspect(dest, scene)
+        files = gui.inspect(dest, scene, version=version)
         for name in data:
             board = dest / (name + '.pcb')
             report = json.loads(subprocess.run([paths['pt-pcb-check.exe'], board], env=env, cwd=dest,
                                                capture_output=True, timeout=20, check=True).stdout)
             require(report['succeeded'] and report['sha256'] == files[board.name]
                     and report['originalSoftwareCompatibilityVerified'] is False, f'检查器结果不符：{board.name}')
-        require(gui.inspect(dest, scene) == files, '板图重读期间输出变化')
+        require(gui.inspect(dest, scene, version=version) == files, '板图重读期间输出变化')
         print(scene, '截图', len(gui.SHOTS[scene]), '板图', len(data), flush=True)
 
 
@@ -266,8 +304,11 @@ def run(slot):
             receipt['images'] = inventory(paths)
             package(out, paths, receipt['images'])
             env = runtime(qt, private)
+            version = alpha_version(src)
+            execute([paths['pt-renew.exe'], '--version'], private, env, out / 'version.log', 20)
+            release_config(out, version)
             receipt['tests'] = run_tests(build, out, env, ctest)
-            replay(out, paths, driver, env)
+            replay(out, paths, driver, env, version)
             require(inventory(paths) == receipt['images'], '运行期间候选身份变化')
             check_snapshot(src, receipt['sources'])
             require(sources(ROOT) == receipt['sources'] and runner() == receipt['runner'], '运行期间源文件变化')
@@ -292,10 +333,10 @@ def audit(slot, expected):
         deployment(archive, row['images'])
     require(results(out) == row['tests'], '测试统计变化')
     for scene in gui.SHOTS:
-        gui.inspect(out / scene, scene)
+        gui.inspect(out / scene, scene, version=alpha_version(ROOT))
     print('独立回归证据通过：', slot, 'CTest', row['tests']['ctest'], 'QtTest', sum(row['tests']['qt'].values()),
           'Python', row['tests']['python'], '程序回放截图', sum(map(len, gui.SHOTS.values())),
-          '原生画板截图', len(STUDIO_SHOTS))
+          '原生画板截图', len(STUDIO_SHOTS), '盘孔字段截图', len(LAND_SHOTS))
 
 
 if __name__ == '__main__':

@@ -424,6 +424,41 @@ python -X utf8 -I -B tools/qa_local.py audit studio2 --receipt be5984534a9104a33
 python -X utf8 -I -B tools/qa_drivers.py --studio studio2 be5984534a9104a33b17b99453b38aea930cefbad5f9a9b6f6f540ab51990f05
 ```
 
+<a id="qa-land-key"></a>
+
+## 主画布盘孔属性 KEY 回归（0.166 起）
+
+[独立入口](#qa-local)从源码 `project(PtRenew VERSION …)` 确定完整 Alpha 版本，逐一核对发行配置、实际 `pt-renew.exe --version`、离屏插件内的应用版本与场景事件。驱动构建时显式传 `PT_QA_VERSION`，不从受验 EXE 推测期望值。[固定候选回放](#qa-harness)仍只验 0.165 Alpha 和原程序摘要；原 `a` 回执只读审计从本地 `qa-harness-v1` 的固定提交读取已变更的三个 LF 文件，不执行旧脚本、不下载。`qa-local/studio2` 仍须在 `qa-harness-v5` 原检出复核。
+
+实际操作见[盘孔属性 KEY](../usage.md#主画布盘孔属性-key)。发行配置逐键读取，拒绝重复键（包括同值重复），并要求版本、Release、Qt 6.12.0 和走线能力 ON 精确匹配，不能用一行正确值抵消另一行 Debug 或 OFF。原有 30 项 CTest 内新增九条必测行：
+
+- `pt-studio-workflow-tests landKeyGrammar` 核对四字段、数值边界、超长、缺回车、前后缀及独占键数。
+- `pt-shell-tests landKeyGuards` 的 `pad`、`via` 两行核对不支持的字段、类型、选择及焦点往返、Esc、切层、9 mil 间距、孔环、未变化及在途读取只拒绝一次。
+- `pt-shell-tests landKeyRecording landKeyConflicts`：混录主键区和小键盘，核对全部十个数字、两种回车及 Ctrl+小键盘 1 快捷键；拒绝 `4→3`、`H→X` 和经功能键片段间接改写，保留显式参数调用、整条别名与视图嵌套。
+- `pt-shell-tests landKeyCheckpoint` 的 `pad`、`via` 两行：定位 900/450 mil 原值，手改第二项为 470 并撤销；孔环非法、另存使旧框失效及拒绝信号内重入均保留重做，重做后只改第二项。换到相同原字节的新板再选同序号，旧确认不得生效。
+- `pt-mainwindow-reentry-tests landKeyProperties` 的 `pad`、`via` 两行实际点选，比较 E 菜单和 S → K，导入后改写无效的 401、混用小键盘录制 F8 并另存 KEY。F2/F4 定位，F7/F8 预填。矩形 80×60 → 120×90，圆盘 Y 建议 90 手改 96 联动；过孔 80/30 → 100/30，100/91 拒绝，在原窗口改 100/90。逐字节比对取消、提交、撤销、重做及重开。
+
+独立回归用 `pwsh -NoProfile -NonInteractive -File scripts/Test-LocalQA.ps1 -Slot 新批次名`（替换为未占用的英文批次名，勿复用 `astra166a`）。逐图核对 `land/` 下的字段选择、建议、联动／拒绝及重开共 12 图。另有 `studio/` 四图及真实 EXE `move/`、`keys/` 27 图和 14 份板图。单跑专项可在隔离 Qt 离屏环境给 `PT_QA_LAND_SHOTS` 指定已建空目录后运行该批 `pt-mainwindow-reentry-tests.exe landKeyProperties`；不会覆盖同名图。不以开发回执代替 Alpha。
+
+0.166 开发证据 `.local-analysis/astra-mainline/v166/`：`ui2` 首轮保护测试错误地要求 Esc 不触发任何命令，实际须且只须触发内置 `selection.clear`，失败程序和日志保留；`qa1.log` 的合成日志缺初始化和清理，补齐后 `qa2.log` 52 项通过。`dev1` 通过后再补同名动作重入与嵌套模态拒绝，预审前 `dev2/receipt.json` 为 Release 优化、`0.166.0-dev`，CTest 30/30，QtTest 1992 条（含初始化和清理），Python 71 项。专项 12 张为真实 Qt 窗口截图，不是外部桌面或原软件实测。`samples/` 中两组同名合成 PCB、KEY 供另建副本核对，原式表均经 `pt-key-check` 规范重编码，逐字节相同且未执行。
+
+### 0.166.0-alpha 交付结论：Dev 与独立 Alpha 均通过
+
+预审修正后复用 `build/astra166/dev`，增量全编 `full3`，专项 `ui8` 九行全过（含套件初始化清理共 15 条）。`ui6` 曾把内置居中键 F10 误当空闲键，测试失败，保留原日志和 `failed-test.zip`；改用 Shift+F10，不放宽内置键保护。`qa3.log` 53 项通过。开发会话 `0cfe73b3-62b6-4d15-a375-d674a8cd4298` 日志第 370、372 行为服务端 HTTP 503 暂时不可用，随后同会话恢复，不是测试失败。
+
+| 批次及回执 | 实际程序 | CTest | 回执 SHA-256 |
+| --- | --- | --- | --- |
+| `.local-analysis/astra-mainline/v166/dev3/receipt.json` | `0.166.0-dev` | 30/30，81.05 秒 | `ccbb7192b07784bf143a1ddbfba5a5d73c8e8f32ac4fad40d0aa700367afc1e0` |
+| `.local-analysis/qa-local/astra166a/receipt.json` | `0.166.0-alpha` | 30/30，86.76 秒 | `0a7ff3a3d01b0025089e3dcfcb52ae13ae6d6f8cbc7620164e144d3301e55107` |
+
+独验 Pi `43134aa8-526a-4e73-8083-27247e5ed219`，与开发同为 `cyxbmw/gpt-6.3-astra` xhigh。QA 单测 53/53；71 次工具调用与返回配对，43/43 张截图原字节及目视检查通过。两批各 QtTest 1996 条、Python 71 项，九条盘孔专项各唯一通过。复核 Dev 95 项、Alpha 98 项输出及候选包，14 份 PCB、盘孔 12 图和画板 4 图跨配置逐字节一致。209 项源码和 7 项运行器联合指纹 `75f87613f0a5e3db3fc2f171ac8380cc7d2ad49fb64b5c795223e363fc47c611`。结论限本版隔离离屏交付，不代表原机往返或生产放行。下版 0.167 为已有走线宽度 KEY。
+
+对应源码下只读复核独验回执：
+
+```powershell
+python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b0025089e3dcfcb52ae13ae6d6f8cbc7620164e144d3301e55107
+```
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。

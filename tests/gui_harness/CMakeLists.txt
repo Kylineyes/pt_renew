@@ -4,7 +4,13 @@ if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_BUILD_TYPE STREQUAL 
     message(FATAL_ERROR "离屏验收驱动需要 MSVC x64 Release")
 endif()
 find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS Widgets Test)
+# 独立运行历史驱动仍固定在原候选；当前源码构建显式传入要核对的完整版本。
+set(PT_QA_VERSION "0.165.0-alpha" CACHE STRING "受验程序的完整版本")
+if(NOT PT_QA_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+-(alpha|dev)$")
+    message(FATAL_ERROR "离屏验收版本无效")
+endif()
 add_library(ptqa MODULE Driver.cpp)
+target_compile_definitions(ptqa PRIVATE PT_QA_VERSION="${PT_QA_VERSION}")
 set_target_properties(ptqa PROPERTIES AUTOMOC ON LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/generic"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/generic")
 target_compile_features(ptqa PRIVATE cxx_std_17)

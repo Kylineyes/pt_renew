@@ -1,5 +1,6 @@
 #include "ui/MainWindow.h"
 #include "ui/BoardCanvas.h"
+#include "ui/BoardCommandDialog.h"
 #include "ui/LibraryBrowser.h"
 #include <QApplication>
 #include <QComboBox>
@@ -122,11 +123,20 @@ void MainWindow::removeLand(PrimitiveId id) {
     else statusBar()->showMessage(error,10000);
 }
 
-void MainWindow::editFreePad(PrimitiveId id,bool moveOnly) {
+void MainWindow::editFreePad(PrimitiveId id,bool moveOnly,const CommandValues& values) {
     const auto state=fileState();
+    const auto keyContext=m_keyContextGeneration;
     const bool via=id.kind==PrimitiveKind::Via;
+    const bool fromKey=!values.isEmpty();
+    const bool secondField=values.field==(via ? "drillVia" : "heightPad");
+    if (fromKey) {
+        if (moveOnly || !values.text.isEmpty()) return;
+        if (!secondField && values.field!=(via ? "sizeVia" : "widthPad")) return;
+        if (!values.numbers.isEmpty() && (values.numbers.size()!=1 || !values.numbers.contains(values.field))) return;
+    }
     const auto current=[&] {
         return isCurrent(state) && state.document && m_canvas->document()==state.document.get()
+            && (!fromKey || keyContext==m_keyContextGeneration) && !m_canvas->definingBlock()
             && m_canvas->selection()==id && !m_libraryBrowser->isActiveWindow() && !m_loading && !m_confirmingDiscard
             && trackPlacement().state()==TrackPlacementState::Idle && !m_canvas->measurementMode()
             && (via ? m_editSession.viaEditable(id,state.revision) : m_editSession.padEditable(id,state.revision))
@@ -138,7 +148,7 @@ void MainWindow::editFreePad(PrimitiveId id,bool moveOnly) {
     const auto center=via ? hole->center : pad->center;
     const int originalWidth=via ? hole->diameter : pad->width;
     const int secondSize=via ? hole->drill : pad->height;
-    QDialog dialog(this);
+    BoardCommandDialog dialog(this);
     dialog.setObjectName(via ? QStringLiteral("freeViaDialog") : QStringLiteral("freePadDialog"));
     dialog.setWindowTitle(via ? (moveOnly ? QStringLiteral("移动隔离自由过孔") : QStringLiteral("编辑隔离自由过孔"))
                               : (moveOnly ? QStringLiteral("移动隔离自由焊盘") : QStringLiteral("编辑隔离自由焊盘")));
@@ -161,14 +171,34 @@ void MainWindow::editFreePad(PrimitiveId id,bool moveOnly) {
     auto* y=field("freePadY",QStringLiteral("中心 Y"),int(center.y()),false);
     auto* width=field("freePadWidth",via ? QStringLiteral("外径") : QStringLiteral("宽度"),originalWidth,true);
     auto* height=field("freePadHeight",via ? QStringLiteral("孔径") : QStringLiteral("高度"),secondSize,true);
+    auto* selected=secondField ? height : width;
     if (pad && pad->shape==1) {
-        height->setEnabled(false);
-        connect(width,&QSpinBox::valueChanged,height,&QSpinBox::setValue);
+        // 圆盘只有一个直径，Y 宏也必须能在指定的输入框继续修改。
+        auto* linked=secondField ? width : height;
+        linked->setEnabled(false);
+        connect(selected,&QSpinBox::valueChanged,linked,&QSpinBox::setValue);
+    }
+    if (fromKey) {
+        const auto value=values.numbers.constFind(values.field);
+        const bool suggested=value!=values.numbers.cend();
+        if (suggested) {
+            if (*value<selected->minimum() || *value>selected->maximum()) return;
+            selected->setValue(*value);
+        }
+        const auto label=via ? (secondField ? QStringLiteral("H 孔径") : QStringLiteral("S 外径"))
+                             : (secondField ? QStringLiteral("Y 高度") : QStringLiteral("X 宽度"));
+        auto* hint=new QLabel(suggested ? QStringLiteral("KEY · %1 建议 %2 mil，可修改后再提交。").arg(label).arg(*value)
+                                       : QStringLiteral("KEY · 已定位到 %1，尚未修改。").arg(label),&dialog);
+        hint->setObjectName(QStringLiteral("freePadKeyHint"));
+        form->insertRow(0,hint);
+        selected->setFocus();
+        selected->selectAll();
     }
     form->addRow(new QLabel(QStringLiteral("原位和目标均须隔离，距其他盘、孔、线外框及已有板边至少 10 mil。\n不会拖线，不代表生产检查。可接着增删图元或编辑自由丝印。")));
     auto* notice=new QLabel(&dialog);
     notice->setObjectName(QStringLiteral("freePadNotice"));
     notice->setWordWrap(true); notice->setTextFormat(Qt::PlainText);
+    notice->setMinimumHeight(notice->fontMetrics().lineSpacing()*2);
     form->addRow(notice);
     for (auto* spin : {x,y,width,height}) connect(spin,&QSpinBox::valueChanged,notice,&QLabel::clear);
     auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
@@ -178,12 +208,17 @@ void MainWindow::editFreePad(PrimitiveId id,bool moveOnly) {
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
     form->addRow(buttons);
-    connect(m_canvas,&BoardCanvas::selectionChanged,&dialog,&QDialog::reject);
-    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,&QDialog::reject);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     bool committed=false;
-    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&] {
-        if (QApplication::activeModalWidget()!=&dialog || !current()) { dialog.reject(); return; }
+    const auto cancel=[&] { if (!committed && dialog.isVisible()) dialog.reject(); };
+    QObject guard;
+    connect(m_canvas,&BoardCanvas::selectionChanged,&guard,cancel);
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&guard,cancel);
+    connect(this,&MainWindow::editingContextRefreshed,&guard,[&] {
+        if (!current()) cancel();
+    });
+    connect(buttons,&QDialogButtonBox::rejected,&guard,cancel);
+    connect(buttons,&QDialogButtonBox::accepted,&guard,[&] {
+        if (committed || !dialog.isVisible() || QApplication::activeModalWidget()!=&dialog || !current()) { cancel(); return; }
         QString error;
         const QPoint target(x->value(),y->value());
         const int first=moveOnly ? originalWidth : width->value();

@@ -1,5 +1,6 @@
 """独立构建 Qt 离屏驱动，运行固定候选，或只读复查一批合成板证据。"""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -112,13 +113,24 @@ def batch(slot):
     return EVIDENCE / slot
 
 
-def identity(driver):
+def identity(driver, *, historical=False):
     sources = driver_sources()
+    script = sha(Path(__file__).absolute())
+    if historical:
+        # 仅旧回执 a：这三个 LF 文件随版本支持而改变。读 qa-harness-v1 的原始字节，
+        # 不运行历史脚本；未改的头文件和元数据仍须原位相符。
+        def original(name):
+            blob = subprocess.check_output(['git', '--no-lazy-fetch', 'cat-file', 'blob',
+                                            'a808844d6463a7acafad63195ac57ea230b8ce31:' + name], cwd=ROOT)
+            return hashlib.sha256(blob).hexdigest()
+        for name in ('tests/gui_harness/Driver.cpp', 'tests/gui_harness/CMakeLists.txt'):
+            sources[name] = original(name)
+        script = original('tools/qa_gui.py')
     folder = BUILD / fingerprint(sources)
     require(driver_id(folder, sources) == driver, '不是指定的验收驱动')
     files = {p.name: sha(p) for p in (APP, CHECKER)}
     require(files == PINS, '不是已验收的 0.165 Alpha 候选和检查器')
-    return dict(files, driver=driver, sources=sources, script=sha(Path(__file__).absolute()))
+    return dict(files, driver=driver, sources=sources, script=script)
 
 
 def environment(out, scenario):
@@ -130,7 +142,7 @@ def environment(out, scenario):
     return env
 
 
-def inspect(out, scenario):
+def inspect(out, scenario, *, version='0.165.0-alpha'):
     check_root(out)
     expected = boards(scenario)
     names = {'events.txt', 'stdout.txt', 'stderr.txt'} | {name + '.pcb' for name in expected}
@@ -140,7 +152,7 @@ def inspect(out, scenario):
     for name, data in expected.items():
         require((out / (name + '.pcb')).read_bytes() == data, f'{scenario}/{name} 板图字节不符')
     events = (out / 'events.txt').read_text(encoding='utf8').splitlines()
-    require(events == ['0.165.0-alpha', scenario, *SHOTS[scenario], 'PASS'], '事件或截图顺序不符')
+    require(events == [version, scenario, *SHOTS[scenario], 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:
             require(image.read(8) == b'\x89PNG\r\n\x1a\n', f'截图格式不符：{name}')
@@ -200,8 +212,9 @@ def audit(slot, expected):
     path = root / 'receipt.json'
     require(plain(path) < 1024**2 and sha(path) == expected, '回执与外部摘要不符')
     receipt = json.loads(path.read_bytes())
+    historical = slot == 'a' and expected == '70550aaea55576adab74d85968bb32b279ebe1b1b8eddfef22b2f31e1e9bca36'
     require(receipt['slot'] == slot and receipt['passed'] is True and receipt['before'] == receipt['after']
-            and receipt['before'] == identity(receipt['before']['driver']), '回执未通过或输入身份变化')
+            and receipt['before'] == identity(receipt['before']['driver'], historical=historical), '回执未通过或输入身份变化')
     require({scene: inspect(root / scene, scene) for scene in SHOTS} == receipt['outputs'], '输出摘要变化')
     print('回执、候选、驱动、合成板及截图摘要一致：', slot)
 

@@ -739,6 +739,45 @@ private slots:
         QVERIFY(table.expand("<F9>").commands.isEmpty());
     }
 
+    void landKeyGrammar() {
+        pt::LegacyKeyTable table;
+        struct Field { const char* type; const char* key; const char* name; int low, high; };
+        for (const Field& field : {Field{"p","x","widthPad",2,400}, Field{"p","y","heightPad",2,400},
+                                   Field{"v","s","sizeVia",2,400}, Field{"v","h","drillVia",1,399}}) {
+            const QStringList head{"<ESC>","<ESC>","e",field.type,"<ENTER>",field.key};
+            const auto command = QStringLiteral("item:") + field.name;
+            const auto number = [&](const QString& value) {
+                auto keys = head;
+                for (auto ch : value) keys.append(QString(ch));
+                keys.append("<ENTER>");
+                return keys;
+            };
+            for (const QString& value : {QString{}, QString::number(field.low), QString::number(field.high), QString("00025")}) {
+                const auto keys = value.isEmpty() ? head : number(value);
+                QVERIFY(table.update(table.entries().isEmpty() ? -1 : 0, {"field","<F7>",keys}).isEmpty());
+                const auto plan = table.expand("<F7>");
+                QCOMPARE(plan.commands, QStringList{value.isEmpty() ? command : command + ':' + value});
+                QVERIFY(plan.exclusive && plan.reason.isEmpty());
+                QCOMPARE(plan.commandKeys, QList<qsizetype>{keys.size()});
+                pt::LegacyKeyQueue queue;
+                QVERIFY(queue.enqueue(plan).isEmpty());
+                QVERIFY(!queue.enqueue(plan).isEmpty());
+                QCOMPARE(queue.remainingKeys(), keys.size());
+                QCOMPARE(queue.takeNext(), plan.commands.first());
+                QCOMPARE(queue.remainingKeys(), 0);
+            }
+            for (const auto& bad : QList<QStringList>{number(""), number("-2"), number("+2"), number("2.0"), number(" 2"),
+                     number(QString::number(field.low-1)), number(QString::number(field.high+1)), number("000002"),
+                     head + QStringList{"3","0"}, head + QStringList{"<F2>","<ENTER>"}, number("30") + QStringList{"<ENTER>"},
+                     number("30") + QStringList{"<HOME>"}, QStringList{"<PGUP>"} + number("30"),
+                     number("30") + number("40"), number("30") + QStringList{"|"}}) {
+                QVERIFY(table.update(0, {"field","<F7>",bad}).isEmpty());
+                const auto plan = table.expand("<F7>");
+                QVERIFY2(plan.commands.isEmpty() && !plan.reason.isEmpty(), qPrintable(bad.join(' ')));
+            }
+        }
+    }
+
     void keySelectedContext() {
         pt::LegacyKeyTable table;
         QVERIFY(table.update(-1,{"width","<F7>",{"<ESC>","<ESC>","E","T","<ENTER>","W"}}).isEmpty());

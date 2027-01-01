@@ -16,6 +16,12 @@ namespace {
 QString keyName(const QKeyEvent& e) {
     const int k = e.key();
     const auto mods = e.modifiers();
+    // 小键盘的位置标志不是数字或回车的组合键。只接受这两类，不能抹掉 Ctrl/Alt 等修饰。
+    if (mods == Qt::KeypadModifier) {
+        if (k >= Qt::Key_0 && k <= Qt::Key_9) return QString(QChar(k));
+        if (k == Qt::Key_Enter || k == Qt::Key_Return) return "<ENTER>";
+        return {};
+    }
     if (k >= Qt::Key_F1 && k <= Qt::Key_F10) {
         QString prefix;
         if (mods == Qt::ControlModifier) prefix = "^";
@@ -59,11 +65,15 @@ protected:
             return QPlainTextEdit::event(event);
         auto* key = static_cast<QKeyEvent*>(event);
         if (key->key() == Qt::Key_F4 && key->modifiers() == Qt::AltModifier) return QPlainTextEdit::event(event);
+        const auto token = keyName(*key);
+        if (key->modifiers().testFlag(Qt::KeypadModifier) && token.isEmpty()) {
+            event->ignore();
+            return false;
+        }
         event->accept();
         if (event->type() == QEvent::ShortcutOverride || key->isAutoRepeat()) return true;
         if (key->key() == Qt::Key_End && key->modifiers() == Qt::ControlModifier) { finish(); return true; }
         if (key->key() == Qt::Key_Control || key->key() == Qt::Key_Shift || key->key() == Qt::Key_Alt) return true;
-        const auto token = keyName(*key);
         if (token.isEmpty()) { info->setText(QStringLiteral("此键未收录；Ctrl+End 停止。")); return true; }
         if (keys.size() >= 100) { info->setText(QStringLiteral("已达 100 键上限，后续键不收录；Ctrl+End 停止。")); return true; }
         keys.append(token);
