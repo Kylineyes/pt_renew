@@ -414,6 +414,49 @@ BoardReadResult patchedComponents(const BoardDocument& original, const BoardDocu
 }
 }
 
+BoardWriteResult LegacyPcbWriter::prepareBlockTranslation(const LegacyPcbLayoutReadResult& input,
+    const BoardDocument& working,const BoardDocument& candidate,QMap<qsizetype,QByteArray> lines,QPoint delta) {
+    const auto fail=[] { return BoardWriteResult{{},{},{},QStringLiteral("框选记录、坐标或平移后重读与预期不符。")}; };
+    const auto& board=*input.document;
+    // 删除前缀可能改变物理行和重读身份，先按各类下标核对当前几何，再只按本次解析的边界落笔。
+    if (!sameList(board.tracks,working.tracks,false) || !sameOtherGeometry(board,working,false)
+        || input.layout.netdefCount || lines.isEmpty()) return fail();
+    const auto& raw=board.sourceBytes;
+    QByteArray bytes;
+    qsizetype copied=0,component=0;
+    for (const auto& row : input.layout.topLevelRecords) {
+        const auto index=row.tag=="COMP" ? component++ : -1;
+        if (!lines.contains(row.line)) continue;
+        if (lines.take(row.line)!=row.tag || row.beginOffset<copied) return fail();
+        if (index>=0) {
+            const auto error=appendComponentPatch(raw,input.layout.components.at(index),row,
+                board.components.at(index).origin.toPoint(),delta,0,bytes,copied);
+            if (!error.isEmpty()) return {{},{},{},error};
+            continue;
+        }
+        // FF 保留原始两角次序；不变轴的正号、前导零以及坐标间所有空白原样保留。
+        auto cursor=raw.indexOf('\n',row.beginOffset)+1;
+        if (cursor<=row.beginOffset || cursor>=row.endOffset) return fail();
+        const int fields=row.tag=="FT" || row.tag=="FF" ? 4 : 2;
+        for (int i=0;i<fields;++i) {
+            const auto word=nextField(raw,cursor,row.endOffset);
+            bool ok=false;
+            const auto offset=i%2 ? delta.y() : delta.x();
+            const qint64 value=qint64(word.toInt(&ok))+offset;
+            if (!ok || std::abs(value)>1000000 || cursor-word.size()<copied) return fail();
+            if (!offset) continue;
+            bytes.append(raw.constData()+copied,cursor-word.size()-copied).append(QByteArray::number(value));
+            copied=cursor;
+        }
+    }
+    if (!lines.isEmpty()) return fail();
+    bytes+=raw.mid(copied);
+    const auto result=LegacyPcbReader::parse(bytes,board.filePath);
+    if (!result.succeeded() || result.document->embeddedNetlist || board.recordCounts!=result.document->recordCounts
+        || !sameList(candidate.tracks,result.document->tracks,true) || !sameOtherGeometry(candidate,*result.document,true)) return fail();
+    return {bytes,{},result.document->sha256,{}};
+}
+
 BoardWriteResult LegacyPcbWriter::prepareComponentTranslation(const BoardDocument& original,
                                                               qsizetype componentLine, QPoint delta) {
     if (componentLine <= 0 || delta.isNull()) return {{}, {}, {}, QStringLiteral("需要有效来源行和非零位移。")};

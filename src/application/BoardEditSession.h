@@ -72,6 +72,9 @@ public:
     bool rotateComponent(qsizetype componentLine, quint64 revision, QPointF delta, int quarterTurns,
                          QString* error = nullptr);
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr,Intent intent=Intent::Commit);
+    bool canSelectMixedBlock(quint64 revision,const Netlist* active) const;
+    bool moveMixedBlock(const MixedBlock& block,quint64 revision,QPointF delta,const Netlist* active,
+                        QString* error=nullptr,Intent intent=Intent::Commit);
     bool moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
     bool copyTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
     QByteArray trackBlock(const QList<qsizetype>& indices, quint64 revision, QString* error = nullptr) const;
@@ -195,6 +198,7 @@ private:
         QList<Insertion> restored;
         quint64 firstSequence=0;
         QList<TrackIdentity> beforeNetwork;
+        bool mixedBlock=false;
     };
     // 顶层记录按冻结行号或新增序号排序，不把重读后的物理行号当作会话身份。
     QList<TrackIdentity> m_recordKeys;
@@ -221,7 +225,8 @@ private:
     enum class HistoryAction { Commit, Undo, Redo };
     bool apply(const HistoryEntry& entry, HistoryAction action, QString* error = nullptr);
     QByteArray recordInput() const;
-    bool recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error,Intent intent=Intent::Commit);
+    bool recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error,
+                         Intent intent=Intent::Commit,bool mixedBlock=false);
     bool recordProperty(HistoryEntry entry,QString* error,Intent intent=Intent::Commit);
     const HistoryEntry* lastPlacement() const;
     bool record(HistoryEntry entry, QString* error = nullptr);

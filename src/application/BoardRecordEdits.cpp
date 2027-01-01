@@ -11,8 +11,8 @@
 namespace pt {
 namespace {
 constexpr qsizetype recordLimit=2*1024*1024;
-bool validPoint(QPointF p) {
-    for (auto v : {p.x(),p.y()}) if (!std::isfinite(v) || std::abs(v)>1000000 || std::trunc(v)!=v) return false;
+bool validPoint(QPointF p,int limit=1000000) {
+    for (auto v : {p.x(),p.y()}) if (!std::isfinite(v) || std::abs(v)>limit || std::trunc(v)!=v) return false;
     return true;
 }
 QByteArray fields(std::initializer_list<int> values) {
@@ -44,7 +44,8 @@ QByteArray BoardEditSession::recordInput() const {
     return fields.succeeded() && fields.bytes.size()<=recordLimit ? fields.bytes : QByteArray{};
 }
 
-bool BoardEditSession::recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error,Intent intent) {
+bool BoardEditSession::recordCandidate(const QByteArray& before,const QByteArray& after,const QString& networkDigest,QString* error,
+                                       Intent intent,bool mixedBlock) {
     if (before.isEmpty() || after.isEmpty() || before==after || after.size()>recordLimit) {
         if (error) *error=QStringLiteral("图元候选无变化或超过 2 MiB。");
         return false;
@@ -54,8 +55,10 @@ bool BoardEditSession::recordCandidate(const QByteArray& before,const QByteArray
     const auto length=qMin(before.size(),after.size());
     while (first<length && before.at(first)==after.at(first)) ++first;
     while (last<length-first && before.at(before.size()-1-last)==after.at(after.size()-1-last)) ++last;
-    return record(RecordEdit{first,before.mid(first,before.size()-first-last),after.mid(first,after.size()-first-last),
-                             digest(before),digest(after),networkDigest},error);
+    RecordEdit edit{first,before.mid(first,before.size()-first-last),after.mid(first,after.size()-first-last),
+                    digest(before),digest(after),networkDigest};
+    edit.mixedBlock=mixedBlock;
+    return record(std::move(edit),error);
 }
 
 bool BoardEditSession::recordProperty(HistoryEntry entry,QString* error,Intent intent) {
@@ -99,7 +102,7 @@ QRectF landBox(QPointF center,int width,int height) {
     return QRectF(center-QPointF(width/2.0,height/2.0),QSizeF(width,height));
 }
 QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={},const Track* connection=nullptr,
-                     BoardBorder* batchBorder=nullptr) {
+                     BoardBorder* batchBorder=nullptr,qsizetype skipComponent=-1) {
     if (board.primitiveCount()>2048) return QStringLiteral("隔离检查限 2048 个图元。");
     const auto keep=area.adjusted(-10,-10,10,10);
     bool framed=false;
@@ -134,6 +137,7 @@ QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={},
     for (qsizetype i=0;i<board.pads.size();++i) {
         if (skip==PrimitiveId{PrimitiveKind::Pad,i}) continue;
         const auto& p=board.pads.at(i);
+        if (skipComponent>=0 && p.source.component==skipComponent) continue;
         if ((!signalLayer(p.layer) && p.layer!=13) || p.planeFlags>1) return QStringLiteral("存在未支持的焊盘层或平面标志。");
         if (connection && (p.center==connection->start || p.center==connection->end)
             && (p.layer==13 || p.layer==connection->layer) && BoardEditSession::validateLand(p,false).isEmpty()
@@ -155,6 +159,137 @@ QString isolatedArea(const BoardDocument& board,QRectF area,PrimitiveId skip={},
     }
     return {};
 }
+
+// 两次都面对完整布局。只挑本批记录做主体检查，但障碍始终取全板，含不可见层和同批其余对象。
+QString blockAreaRejection(const BoardDocument& board,const QMap<qsizetype,QByteArray>& lines) {
+    BoardBorder border;
+    if (!border.collect(board)) return QStringLiteral("需要完整单环直线板框。");
+    const QRectF limits(-1000000,-1000000,2000000,2000000);
+    const auto selected=[&](PrimitiveSource source) {
+        return lines.contains(source.component<0 ? source.line : board.components.at(source.component).sourceLine);
+    };
+    QMap<qsizetype,QRectF> parts;
+    QMap<qsizetype,QSet<QString>> pins;
+    const auto outside=QStringLiteral("图元越界或丝印触及板边。");
+    const auto check=[&](QRectF box,PrimitiveSource source,PrimitiveId copper={}) -> QString {
+        if (!box.isValid() || !limits.contains(box)) return outside;
+        if (source.component>=0) parts[source.component]|=box;
+        if (copper.index>=0) return isolatedArea(board,box,copper,nullptr,&border);
+        return border.shape.edgeClearance(box.translated(-border.origin))>0 ? QString{} : outside;
+    };
+    for (qsizetype i=0;i<board.tracks.size();++i) {
+        const auto& t=board.tracks.at(i);
+        if (t.layer==11 && t.extra.value_or(0)) return QStringLiteral("板框附加词不受支持。");
+        if (!selected(t.source)) continue;
+        const bool silk=t.layer==7 || t.layer==8;
+        if ((!silk && (!signalLayer(t.layer) || t.source.component>=0)) || t.width<1 || t.width>200 || t.start==t.end
+            || (t.extra && *t.extra!=0 && *t.extra!=1)) return QStringLiteral("走线层、长度、线宽、附加词或元件内部铜线不受支持。");
+        const double r=t.width/2.0;
+        const auto box=QRectF(t.start,t.end).normalized().adjusted(-r,-r,r,r);
+        if (const auto why=check(box,t.source,silk ? PrimitiveId{} : PrimitiveId{PrimitiveKind::Track,i}); !why.isEmpty()) return why;
+    }
+    for (qsizetype i=0;i<board.pads.size();++i) {
+        const auto& p=board.pads.at(i);
+        if (!selected(p.source)) continue;
+        if (const auto why=BoardEditSession::validateLand(p,false); !why.isEmpty()) return why;
+        if (p.source.component>=0) {
+            auto& names=pins[p.source.component];
+            if (names.contains(p.name.toCaseFolded())) return QStringLiteral("元件引脚重名。");
+            names.insert(p.name.toCaseFolded());
+        }
+        if (const auto why=check(landBox(p.center,p.width,p.height),p.source,{PrimitiveKind::Pad,i}); !why.isEmpty()) return why;
+    }
+    for (qsizetype i=0;i<board.vias.size();++i) {
+        const auto& v=board.vias.at(i);
+        if (!selected(v.source)) continue;
+        if (v.source.component>=0) return QStringLiteral("暂不支持含内部过孔的元件。");
+        if (const auto why=BoardEditSession::validateLand({v.center,v.diameter,v.diameter,1,v.drill},true); !why.isEmpty()) return why;
+        if (const auto why=check(landBox(v.center,v.diameter,v.diameter),v.source,{PrimitiveKind::Via,i}); !why.isEmpty()) return why;
+    }
+    const auto silk=[&](const auto& item,QRectF box) {
+        if (item.layer!=7 && item.layer!=8) return QStringLiteral("弧、填充与文字限两面丝印，铜面与禁布区不可移动。");
+        const auto why=BoardEditSession::validateArtworkParameters(item);
+        return why.isEmpty() ? check(box,item.source) : why;
+    };
+    for (const auto& a : board.arcs) if (selected(a.source)) {
+        const auto box=StudioArc{a.center.toPoint(),a.radius,a.quadrants,a.width,a.layer}.bounds();
+        if (const auto why=silk(a,box); !why.isEmpty()) return why;
+    }
+    for (const auto& f : board.fills) if (selected(f.source)) {
+        if (const auto why=silk(f,f.rectangle); !why.isEmpty()) return why;
+    }
+    for (const auto& t : board.texts) if (selected(t.source)) {
+        const auto box=StudioText{t.position.toPoint(),t.value,t.height,t.direction,t.stroke,t.layer,t.mirrored}.bounds();
+        if (const auto why=silk(t,box); !why.isEmpty()) return why;
+    }
+    for (qsizetype i=0;i<board.components.size();++i) {
+        const auto& part=board.components.at(i);
+        if (!lines.contains(part.sourceLine)) continue;
+        if (part.placement!=2 || part.designator.trimmed().isEmpty() || pins.value(i).isEmpty()
+            || border.shape.edgeClearance(part.origin-border.origin,part.origin-border.origin)<=0)
+            return QStringLiteral("元件放置状态、位号、原点或引脚不符合整件移动条件。");
+        for (const auto& other : board.components) if (other.sourceLine!=part.sourceLine
+            && other.designator.compare(part.designator,Qt::CaseInsensitive)==0) return QStringLiteral("元件位号不唯一。");
+        // 引脚逐一核验过，再用整件包络避开其它铜、禁布与板边；只排除自身的脚。
+        if (const auto why=isolatedArea(board,parts.value(i),{},nullptr,&border,i); !why.isEmpty()) return part.designator+QStringLiteral("：")+why;
+    }
+    return {};
+}
+}
+
+bool BoardEditSession::canSelectMixedBlock(quint64 revision,const Netlist* active) const {
+    return !active && m_framedInput && canEditRecords(revision) && m_current->primitiveCount()<=2048
+        && m_current->components.size()<=512 && componentNetworkMatches(nullptr);
+}
+
+bool BoardEditSession::moveMixedBlock(const MixedBlock& block,quint64 revision,QPointF delta,const Netlist* active,
+                                      QString* error,Intent intent) {
+    if (error) error->clear();
+    const auto fail=[&](const QString& reason) { if (error) *error=reason; return false; };
+    if (!canSelectMixedBlock(revision,active) || block.isEmpty() || block.free.size()>m_current->primitiveCount()
+        || block.components.size()>m_current->components.size())
+        return fail(QStringLiteral("请选择当前修订的有框混合板对象，限无外部 NET 和 NETDEF、2 MiB、2048 图元。"));
+    if (!validPoint(delta,2000000))
+        return fail(QStringLiteral("两轴位移须为 ±2000000 mil 内的整数。"));
+    if (delta.isNull()) return fail(QStringLiteral("位移不能同时为零。"));
+    const auto input=LegacyPcbReader::parseWithLayout(recordInput(),m_original->filePath);
+    if (!input.succeeded() || input.layout.netdefCount) return fail(QStringLiteral("无法复核无 NETDEF 的当前记录。"));
+    const auto& board=*input.document;
+    auto candidate=board;
+    QMap<qsizetype,QByteArray> lines;
+    const auto mark=[&](PrimitiveSource source,const char* tag) {
+        if (source.component>=0 || source.line<1 || lines.contains(source.line)) return false;
+        lines.insert(source.line,tag);
+        return true;
+    };
+    const auto invalid=QStringLiteral("选区包含重复、失效、不可移动的记录或元件子图元。");
+    for (const auto id : block.free) {
+        const auto shift=[&](auto& list,const char* tag,auto translate) {
+            if (id.index<0 || id.index>=list.size() || !mark(list.at(id.index).source,tag)) return false;
+            translate(list[id.index]);
+            return true;
+        };
+        const auto center=[&](auto& item){ item.center+=delta; };
+        bool ok=false;
+        switch (id.kind) {
+        case PrimitiveKind::Track: ok=shift(candidate.tracks,"FT",[&](Track& t){ t.start+=delta; t.end+=delta; }); break;
+        case PrimitiveKind::Pad: ok=shift(candidate.pads,"FP",center); break;
+        case PrimitiveKind::Via: ok=shift(candidate.vias,"FV",center); break;
+        case PrimitiveKind::Arc: ok=shift(candidate.arcs,"FA",center); break;
+        case PrimitiveKind::Fill: ok=shift(candidate.fills,"FF",[&](Fill& f){ f.rectangle.translate(delta); }); break;
+        case PrimitiveKind::Text: ok=shift(candidate.texts,"FS",[&](BoardText& t){ t.position+=delta; }); break;
+        }
+        if (!ok) return fail(invalid);
+    }
+    for (const auto index : block.components) {
+        if (index<0 || index>=board.components.size() || !mark({board.components.at(index).sourceLine},"COMP")) return fail(invalid);
+        if (!translateComponentGeometry(candidate,index,delta.toPoint())) return fail(QStringLiteral("整件移动后坐标越界（含隐藏标注）。"));
+    }
+    if (const auto why=blockAreaRejection(board,lines); !why.isEmpty()) return fail(QStringLiteral("原位：")+why);
+    if (const auto why=blockAreaRejection(candidate,lines); !why.isEmpty()) return fail(QStringLiteral("目标：")+why);
+    const auto output=LegacyPcbWriter::prepareBlockTranslation(input,*m_current,candidate,lines,delta.toPoint());
+    if (!output.succeeded()) return fail(output.error);
+    return recordCandidate(board.sourceBytes,output.bytes,{},error,intent,true);
 }
 
 bool BoardEditSession::mixedTrackEditable(PrimitiveId id,quint64 revision) const {

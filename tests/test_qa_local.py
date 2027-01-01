@@ -110,11 +110,14 @@ class LocalTests(unittest.TestCase):
         for suite, cases in {
             'studio-workflow': ['legacyParameterDispatch()', 'landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
             'library': ['addAndRemoveBoardComponents()'],
-            'writing': ['restoreBorderCandidates()', *(f'restoreTrackClearance({row})' for row in
+            'writing': ['mixedBlockHistory()', 'mixedBlockRestrictions()', 'mixedBlockConcave()', *(f'mixedBlockClearance({row})' for row in
+                        ('cross-source', 'cross-target', 'other-layer-9', 'other-layer-10', 'via', 'pad', 'arc', 'copper', 'keepout',
+                         'edge-9', 'edge-10', 'silk-edge', 'silk-inside', 'netdef')),
+                        'restoreBorderCandidates()', *(f'restoreTrackClearance({row})' for row in
                         ('silk-9', 'silk-10', 'silk-edge', 'signal-pair', 'prefix-9', 'prefix-10', 'record-9', 'record-10', 'record-pad')),
                         'mixedRestoreBytes()', 'mixedRestoreIdentity()', 'mixedRestoreGuards()',
                         'trackAndRecordTransitions()', 'isolatedWidthPatch()'],
-            'mainwindow-reentry': ['restoreBorderBatchMenu()', 'mixedRestoreMenu()',
+            'mainwindow-reentry': ['mixedBlockFlow()', 'restoreBorderBatchMenu()', 'mixedRestoreMenu()',
                                    *(f'movePointerFlow({row})' for row in ('pad', 'via', 'text', 'arc', 'fill', 'track')),
                                    'movePointerComponent(checked)', 'movePointerComponent(mixed)',
                                    'silkPointerFlow(arc)', 'silkPointerFlow(fill)', 'silkPointerFlow(text)',
@@ -128,7 +131,11 @@ class LocalTests(unittest.TestCase):
                                      ('replace', 'cancel', 'superseded', 'failed', 'pending')),
                                    *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
             'netlist': ['protectedLoopThroughConfirmation(' + row + ')' for row in ('cancel', 'layer', 'apply')],
-            'shell': ['mixedRestoreTrackBatch()', 'mixedRestoreKeys()', 'movePointerSnap()', 'movePointerMixedTrack()',
+            'shell': [*(f'mixedBlockRetry({row})' for row in ('click', 'short', 'flat', 'outside', 'blank', 'simple-ft')),
+                      'mixedBlockVisibility()', *(f'mixedBlockInvalidation({row})' for row in
+                      ('focus', 'layer', 'selection', 'network', 'reload', 'dialog-save', 'dialog-reselect', 'escape', 'publish-undo',
+                       'command-focus', 'dialog-focus', 'network-failed', 'command-layer')),
+                      'mixedRestoreTrackBatch()', 'mixedRestoreKeys()', 'movePointerSnap()', 'movePointerMixedTrack()',
                       *(f'movePointerInvalidation({edge})' for edge in
                       ('focus', 'layer', 'selection', 'dialog-reselect', 'dialog-reload', 'reload', 'failed-read',
                        'dialog-save', 'save', 'measure', 'publish-click', 'publish-undo', 'modal')),
@@ -197,6 +204,20 @@ class LocalTests(unittest.TestCase):
         qa.check_shots(self.root, expected)
         target = self.root / 'pad-rejected.png'
         target.write_bytes((self.root / 'pad-preview.png').read_bytes())
+        with self.assertRaisesRegex(ValueError, '重复'):
+            qa.check_shots(self.root, expected)
+        target.unlink()
+        with self.assertRaisesRegex(ValueError, '缺失'):
+            qa.check_shots(self.root, expected)
+
+    def test_mixed_block_requires_selection_preview_and_rejection(self):
+        expected = {'selected.png', 'preview.png', 'rejected.png'}
+        self.assertEqual(qa.NATIVE_GROUPS['mixed_block'], expected)
+        for name in expected:
+            (self.root / name).write_bytes(b'\x89PNG\r\n\x1a\n' + name.encode())
+        qa.check_shots(self.root, expected)
+        target = self.root / 'rejected.png'
+        target.write_bytes((self.root / 'preview.png').read_bytes())
         with self.assertRaisesRegex(ValueError, '重复'):
             qa.check_shots(self.root, expected)
         target.unlink()

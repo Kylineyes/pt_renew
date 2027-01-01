@@ -60,6 +60,14 @@ struct Component {
     ComponentLabel commentLabel, designatorLabel;
 };
 
+// 仅对同一修订有效。元件按整件编号，不允许将其成员混入自由记录。
+struct MixedBlock {
+    QList<PrimitiveId> free;
+    QList<qsizetype> components;
+    bool isEmpty() const { return free.isEmpty() && components.isEmpty(); }
+    bool operator==(const MixedBlock& other) const { return free==other.free && components==other.components; }
+};
+
 struct BoardDocument {
     // 摘要、字节数与记录数始终描述原输入，工作副本仅更新图元和修订身份。
     quint64 workingRevision = 0;

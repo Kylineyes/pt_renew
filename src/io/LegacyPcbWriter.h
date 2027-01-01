@@ -47,6 +47,8 @@ private:
     friend class MainWindow;
     static BoardReadResult prepareRoutingPatch(const BoardDocument& board,QMap<qsizetype,QByteArray> erase,
                                                QSet<qsizetype> layerLines={},int newLayer=0);
+    static BoardWriteResult prepareBlockTranslation(const struct LegacyPcbLayoutReadResult& input,
+        const BoardDocument& working,const BoardDocument& candidate,QMap<qsizetype,QByteArray> lines,QPoint delta);
     static BoardWriteResult prepareProperties(const BoardEditSession& session,quint64 revision);
     static BoardWriteResult prepareRecords(const BoardEditSession& session,quint64 revision,const Netlist* active);
     static BoardWriteResult publishVerifiedCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified);

@@ -11,18 +11,6 @@
 #include <cmath>
 
 namespace pt {
-namespace {
-QPainterPath moveOutline(const BoardDocument& board,PrimitiveId id,bool& glyphs) {
-    if (id.kind==PrimitiveKind::Text) return boardTextOutline(board.texts.at(id.index),glyphs);
-    auto path=primitiveOutline(board,id);
-    const auto drill=[&](const auto& land) {
-        if (land.drill>0) path.addEllipse(land.center,land.drill/2.0,land.drill/2.0);
-    };
-    if (id.kind==PrimitiveKind::Pad) drill(board.pads.at(id.index));
-    if (id.kind==PrimitiveKind::Via) drill(board.vias.at(id.index));
-    return path;
-}
-}
 
 QPushButton* MainWindow::movePointerButton(QDialog& dialog) {
     auto* button=new QPushButton(QStringLiteral("在画布移动（25 mil 网格）"),&dialog);
@@ -109,6 +97,7 @@ bool MainWindow::movePointerTarget(const PointerMove& move,QPoint target,bool co
         return !commit || plan.apply(m_editSession,net,&reason);
     }
     const auto intent=commit ? BoardEditSession::Intent::Commit : BoardEditSession::Intent::Preview;
+    if (!move.block.isEmpty()) return m_editSession.moveMixedBlock(move.block,revision,delta,m_netlistBrowser->netlist(),&reason,intent);
     const auto id=*move.id;
     switch (id.kind) {
     case PrimitiveKind::Track:

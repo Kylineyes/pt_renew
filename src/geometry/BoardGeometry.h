@@ -23,6 +23,7 @@ QTransform boardTextTransform(const BoardText& text);
 QRectF boardTextLocalBounds(const QString& value);
 QPainterPath boardTextOutline(const BoardText& text,bool& glyphs);
 QPainterPath primitiveOutline(const BoardDocument& board, PrimitiveId id);
+QPainterPath moveOutline(const BoardDocument& board,PrimitiveId id,bool& glyphs);
 QRectF primitiveBounds(const BoardDocument& board, PrimitiveId id);
 int primitiveLayer(const BoardDocument& board, PrimitiveId id);
 PrimitiveSource primitiveSource(const BoardDocument& board, PrimitiveId id);

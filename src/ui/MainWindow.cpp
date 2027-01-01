@@ -113,8 +113,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     tabifyDockWidget(m_componentBrowser,m_netlistBrowser);layerDock->raise();
     connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,this,[this] {
         ++m_networkGeneration;
+        if (m_canvas->mixedBlock()) m_canvas->clearSelection();
         stopBoardKeys();
         updateEditingActions();
+    });
+    connect(m_netlistBrowser,&NetlistBrowser::netlistLoaded,this,[this](bool succeeded) {
+        // 读取失败没有 activeNetlistChanged；同样作废读取前的块交互，重算读入期间禁用的入口。
+        if (!succeeded && m_editSession.canSelectMixedBlock(m_editSession.revision(),nullptr)) {
+            if (m_canvas->mixedBlock()) m_canvas->clearSelection();
+            else updateEditingActions();
+        }
     });
     connect(m_netlistBrowser,&NetlistBrowser::padsHighlighted,m_canvas,&BoardCanvas::setNetPads);
     connect(m_netlistBrowser,&NetlistBrowser::padActivated,this,[this](qsizetype index) {
@@ -302,7 +310,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (!m_editSession.dirty()) return;
         if (!invalidatePendingLoad() || !manager.allowsInteraction() || !confirmDiscard()) manager.cancel();
     });
-    connect(qApp, &QApplication::focusChanged, this, [this] {
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*,QWidget* now) {
+        // 选块命令通知期间焦点转交其它面板，即便马上回到画布，也不复用旧请求。
+        if (m_pointerCommand && m_canvas->mixedBlock() && now && now!=m_canvas && now->window()==this) stopBoardKeys();
         if (QApplication::activeModalWidget() || m_libraryBrowser->isActiveWindow()) cancelTrackPlacement();
         updateEditingActions();
     });
@@ -649,7 +659,7 @@ void MainWindow::createMenus() {
         menu->setObjectName(QStringLiteral("menu.") + spec.key);
         menu->setToolTipsVisible(true);
         m_menus.insert(spec.key, menu);
-        if (spec.key=="C" || spec.key=="J" || spec.key=="M" || spec.key=="R" || spec.key=="U") {
+        if (spec.key=="B" || spec.key=="C" || spec.key=="J" || spec.key=="M" || spec.key=="R" || spec.key=="U") {
             connect(menu,&QMenu::aboutToShow,menu,[menu] {
                 const auto font=menu->fontMetrics();
                 int titleWidth=0,shortcutWidth=0;
@@ -726,7 +736,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     const bool silkDefaultCommand=id=="current.arc_width" || id=="current.text_height";
     const bool silkPlacement=id=="place.arc" || id=="place.fill" || id=="place.string";
     const bool pointerMove=id=="move.pad" || id=="move.via" || id=="move.string" || id=="move.arc" || id=="move.fill"
-        || id=="move.track" || id=="move.component" || id=="edit.component";
+        || id=="move.track" || id=="move.component" || id=="edit.component" || (id=="block.move" && m_canvas->mixedBlock());
     const bool pointerEntry=pointerMove || silkPlacement || id=="place.pad" || id=="place.via";
     if (!m_notifyingBoardKey.isEmpty()) {
         stopBoardKeys();
@@ -943,8 +953,18 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     }
     if (id == QStringLiteral("block.define") || id == QStringLiteral("block.move")
         || id == QStringLiteral("block.copy") || id == QStringLiteral("block.join") || id == QStringLiteral("block.delete")) {
-        if (!isCurrent(before) || selection != m_canvas->selection() || block != m_canvas->selectedTracks()
-            || !blockSelectionAvailable() || m_confirmingDiscard || QApplication::activeModalWidget()) return;
+        if (startedDuringLoad || !isCurrent(before) || selection != m_canvas->selection() || block != m_canvas->selectedTracks()
+            || m_confirmingDiscard || QApplication::activeModalWidget()) return;
+        if (mixedBlockAvailable()) {
+            if (keyContext!=m_keyContextGeneration || networkGeneration!=m_networkGeneration || !m_actions.value(id)->isEnabled()) return;
+            if (id=="block.define") {
+                m_canvas->setFocus(Qt::ShortcutFocusReason);
+                if (isCurrent(before) && mixedBlockAvailable() && keyContext==m_keyContextGeneration
+                    && !QApplication::activeModalWidget()) m_canvas->beginBlockSelection(true);
+            } else if (id=="block.move" && m_canvas->mixedBlock()) mixedBlockDialog();
+            return;
+        }
+        if (!blockSelectionAvailable()) return;
         if (id == QStringLiteral("block.define")) {
             m_canvas->setFocus(Qt::ShortcutFocusReason);
             if (isCurrent(before) && blockSelectionAvailable()) m_canvas->beginBlockSelection();
@@ -1349,7 +1369,8 @@ void MainWindow::updateEditingActions() {
         && !m_canvas->definingBlock() && (canRepeatTrack || canRepeatRecord));
     if (generation!=m_editActionsGeneration) return;
     const bool canDefine = blockSelectionAvailable();
-    m_actions.value(QStringLiteral("block.define"))->setEnabled(canDefine);
+    const bool canMix=mixedBlockAvailable();
+    m_actions.value(QStringLiteral("block.define"))->setEnabled(canDefine || canMix);
     if (generation != m_editActionsGeneration) return;
     const bool selectedBlock = canDefine && !m_canvas->selectedTracks().isEmpty();
     m_actions.value(QStringLiteral("block.read"))->setEnabled(!placing && rejection.isEmpty() && !m_canvas->measurementMode()
@@ -1357,7 +1378,8 @@ void MainWindow::updateEditingActions() {
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("block.write"))->setEnabled(selectedBlock);
     if (generation != m_editActionsGeneration) return;
-    m_actions.value(QStringLiteral("block.move"))->setEnabled(selectedBlock);
+    const bool selectedMixed=canMix && m_canvas->mixedBlock() && !m_canvas->mixedBlock()->records.isEmpty();
+    m_actions.value(QStringLiteral("block.move"))->setEnabled(selectedBlock || selectedMixed);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("block.join"))->setEnabled(selectedBlock && m_canvas->selectedTracks().size() == 2);
     if (generation != m_editActionsGeneration) return;
@@ -1371,7 +1393,7 @@ void MainWindow::updateEditingActions() {
     copy->setStatusTip(copyReason.isEmpty() ? QStringLiteral("按整数位移复制框选的非零长度走线，原线不动。") : copyReason);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("selection.clear"))->setEnabled(placing || m_canvas->measurementMode()
-        || m_canvas->definingBlock() || !m_canvas->selectedTracks().isEmpty()
+        || m_canvas->definingBlock() || m_canvas->mixedBlock() || !m_canvas->selectedTracks().isEmpty()
         || m_canvas->selection().has_value() || m_canvas->focusedComponent().has_value());
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("move.preview"))->setEnabled(!m_loading && !placing && m_canvas->focusedComponent()
@@ -1610,6 +1632,8 @@ bool MainWindow::pointerCurrent() const {
     if (!m_pointer || !isCurrent(m_pointer->state) || m_loading || m_confirmingDiscard) return false;
     if (const auto* move=std::get_if<PointerMove>(&m_pointer->placement)) {
         const auto net=m_netlistBrowser->activeFor(m_pointer->state.document.get());
+        if (!move->block.isEmpty() && (!m_canvas->mixedBlock() || !(move->block==m_canvas->mixedBlock()->records)
+            || m_netlistBrowser->readingNetlist() || !m_editSession.canSelectMixedBlock(m_pointer->state.revision,m_netlistBrowser->netlist()))) return false;
         if (move->networkGeneration!=m_networkGeneration || move->component!=m_canvas->focusedComponent()
             || move->id!=m_canvas->selection() || !m_editSession.componentNetworkMatches(net.get())
             || (move->component && (!net || !componentPadsVisible()))) return false;
@@ -2577,6 +2601,16 @@ void MainWindow::updateSelectionInfo() {
     updateEditingActions();
     const auto id=m_canvas->selection();
     m_actions.value(QStringLiteral("selection.next"))->setEnabled(m_canvas->overlapCount()>1);
+    if (const auto& mixed=m_canvas->mixedBlock()) {
+        auto text=mixed->summary;
+        if (m_canvas->definingBlock() || text.isEmpty()) text=QStringLiteral("按住左键拖框，完整包入可见图元。\n元件须全部成员可见且入框。");
+        else if (!mixed->records.isEmpty()) text+=QStringLiteral("\nB → M 或 Ctrl+Shift+B 整批移动。");
+        text+=QStringLiteral("\n板框和隐藏层不选。仅隔离铜与两面丝印，任一不合格整批拒绝。Esc 清除。");
+        if (!mixed->records.isEmpty()) text+=QStringLiteral("\n整件按一项计，成员不另计数。");
+        m_selectionText->setPlainText(text);
+        m_selectionDock->show(); m_selectionDock->raise();
+        return;
+    }
     if (m_canvas->definingBlock() || !m_canvas->selectedTracks().isEmpty()) {
         const auto* copy = m_actions.value(QStringLiteral("block.copy"));
         m_selectionText->setPlainText(m_canvas->definingBlock()

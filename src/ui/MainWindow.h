@@ -121,6 +121,7 @@ private:
         quint64 networkGeneration;
         int turns;
         bool mixed;
+        MixedBlock block;
     };
     struct PointerSession {
         FileState state;
@@ -157,6 +158,8 @@ private:
     void boardAutomationDialog(bool routing);
     void trackBlockFile(bool write);
     bool blockSelectionAvailable() const;
+    bool mixedBlockAvailable() const;
+    void mixedBlockDialog();
     enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };
     void trackActionDialog(TrackAction action);
     void restoreTracksDialog(int requested);

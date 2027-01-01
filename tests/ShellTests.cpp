@@ -1691,6 +1691,222 @@ private slots:
             QVERIFY(opened && !s.canUndo() && !s.dirty() && s.revision()==rev);
         }
     }
+    void mixedBlockRetry_data() {
+        QTest::addColumn<QByteArray>("gesture");
+        for (auto name : {"click","short","flat","outside","blank","simple-ft"})
+            QTest::newRow(name) << QByteArray(name);
+    }
+
+    void mixedBlockRetry() {
+        QFETCH(QByteArray,gesture);
+        const bool simple=gesture=="simple-ft";
+        const auto bytes=simple ? QByteArray("PCB FILE 4\r\nFT\r\n100 100 1000 100 12 1 1\r\nENDPCB\r\n")
+                                : artworkFrame()+"FV\n450 500 60 20\nFF\n600 550 700 650 7\nENDPCB\n";
+        QTemporaryDir dir;
+        const auto path=dir.filePath("retry.pcb");
+        QVERIFY(pt::test::writeNew(path,bytes));
+        pt::MainWindow w;
+        expose(w);
+        QVERIFY(w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();
+        auto* move=w.findChild<QAction*>("block.move");
+        auto* info=w.findChild<QPlainTextEdit*>("selectionText");
+        const auto& session=w.editSession();
+        const auto original=session.document();
+        const auto revision=session.revision();
+        const auto drag=[&](QPoint a,QPoint b) {
+            QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,a);
+            QTest::mouseMove(c,b);
+            QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,b);
+        };
+        QVERIFY(pt::test::focusCanvas(c));
+        QTest::keyClick(c,Qt::Key_D,Qt::ControlModifier);
+        QVERIFY(c->definingBlock() && c->mixedBlock().has_value()!=simple);
+        const auto p=c->rect().center();
+        if (gesture=="short") { QVERIFY(QApplication::startDragDistance()>2); drag(p,p+QPoint(1,1)); }
+        else if (gesture=="flat") drag(p,p+QPoint(60,0));
+        else if (gesture=="outside") drag(p,{-10,10});
+        else if (gesture=="blank") drag(c->boardToScreen({1200,300}).toPoint(),c->boardToScreen({1800,900}).toPoint());
+        else QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,p);
+        QVERIFY(!move->isEnabled() && !c->selection() && c->selectedTracks().isEmpty());
+        const bool retry=!simple && gesture!="blank";
+        QCOMPARE(info->toPlainText().contains("按住左键拖框"),retry);
+        QCOMPARE(c->definingBlock(),retry);
+        QCOMPARE(c->cursor().shape(),retry ? Qt::CrossCursor : Qt::ArrowCursor);
+        if (simple) {
+            QVERIFY(!c->mixedBlock());
+            QTest::keyClick(c,Qt::Key_D,Qt::ControlModifier);
+            drag({4,4},c->rect().bottomRight()-QPoint(4,4));
+            QCOMPARE(c->selectedTracks(),QList<qsizetype>{0});
+            QVERIFY(!c->mixedBlock() && move->isEnabled());
+        } else if (retry) {
+            QVERIFY(c->mixedBlock() && c->mixedBlock()->records.isEmpty() && c->mixedBlock()->outline.isEmpty());
+            // 不重新下达框选命令，下一次有效拖框必须直接选中这两项。
+            drag(c->boardToScreen({300,350}).toPoint(),c->boardToScreen({850,850}).toPoint());
+            QVERIFY(!c->definingBlock() && c->mixedBlock() && move->isEnabled());
+            QCOMPARE(c->mixedBlock()->records.free.size(),2);
+            QVERIFY(info->toPlainText().contains("已框选 2 项"));
+            QTest::keyClick(c,Qt::Key_D,Qt::ControlModifier);
+            QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,p);
+            QVERIFY(c->definingBlock() && !move->isEnabled());
+        } else {
+            QVERIFY(info->toPlainText().contains("已框选 0 项"));
+            QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({450,500}).toPoint());
+            QVERIFY(!c->mixedBlock() && c->selection() && c->selection()->kind==pt::PrimitiveKind::Via);
+        }
+        QTest::keyClick(c,Qt::Key_Escape);
+        QVERIFY(!c->definingBlock() && !c->mixedBlock() && !c->selection() && c->selectedTracks().isEmpty());
+        QVERIFY(!move->isEnabled() && !info->toPlainText().contains("按住左键拖框"));
+        QCOMPARE(c->cursor().shape(),Qt::ArrowCursor);
+        QCOMPARE(session.document(),original);
+        QCOMPARE(session.revision(),revision);
+        QVERIFY(!session.dirty() && !session.canUndo() && !session.canRedo() && !session.deletedItemCount());
+        QCOMPARE(pt::test::readBytes(path),bytes);
+    }
+
+    void mixedBlockVisibility() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("block.pcb"),net=dir.filePath("external.net");
+        const QByteArray pad="FP\n450 500 100 60 2 0 0 6\nP\n";
+        const QByteArray rest="FV\n820 500 60 20\nFA\n700 700 100 1 12 8\nFF\n500 780 350 650 7\n"
+            "COMP\nU1\nPAIR\nX\n500 300 60 0 5 7\n500 300 60 0 5 7\n500 300 2 2 2\n"
+            "CP\n500 300 80 80 1 30 0 13\n1\nCP\n1500 300 80 80 1 30 0 13\n2\nENDCOMP\nENDPCB\n";
+        QVERIFY(pt::test::writeNew(path,artworkFrame()+pad+rest) && pt::test::writeNew(net,"(\nGND\nU1-1\n)\n"));
+        pt::MainWindow w;
+        expose(w);
+        QVERIFY(w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();
+        auto* browser=w.findChild<pt::NetlistBrowser*>();
+        const auto& s=w.editSession();
+        const auto select=[&](int right) {
+            QVERIFY(pt::test::focusCanvas(c));
+            QTest::keyClick(c,Qt::Key_D,Qt::ControlModifier);
+            QVERIFY(c->definingBlock());
+            QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({200,180}).toPoint());
+            QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({qreal(right),900}).toPoint());
+            QVERIFY(c->mixedBlock() && !c->definingBlock());
+        };
+        select(830); // 孔的中心在框内，但外缘跨界。元件只有一个脚入框。
+        QVERIFY(c->mixedBlock() && c->mixedBlock()->records.components.isEmpty());
+        QCOMPARE(c->mixedBlock()->records.free.size(),3);
+        QVERIFY(c->mixedBlock()->summary.contains("未选 1"));
+        c->setLayerVisible(13,false);
+        QVERIFY(!c->mixedBlock() && !w.findChild<QAction*>("block.move")->isEnabled());
+        select(1800);
+        QVERIFY(c->mixedBlock() && c->mixedBlock()->records.components.isEmpty());
+        QCOMPARE(c->mixedBlock()->records.free.size(),3);
+        c->setLayerVisible(13,true);
+        c->setLayerVisible(6,false);
+        select(1050);
+        QVERIFY(c->mixedBlock());
+        QCOMPARE(c->mixedBlock()->records.free.size(),3);
+        const auto rev=s.revision();
+        QVERIFY(pt::test::withDialog(w,"mixedBlockDialog",[&]{ QTest::keyClick(c,Qt::Key_B,Qt::ControlModifier|Qt::ShiftModifier); },[&](QDialog* box){
+            auto* x=box->findChild<QLineEdit*>("moveDeltaX");
+            auto* ok=box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            x->setText("-370"); ok->click(); // 隐藏盘仍阻挡孔。
+            QVERIFY(box->isVisible() && box->findChild<QLabel*>("moveError")->text().contains("焊盘"));
+            x->setText("100"); ok->click();
+        }));
+        QCOMPARE(s.revision(),rev+1);
+        auto changed=rest;
+        changed.replace("820 500","920 500").replace("700 700","800 700").replace("500 780 350 650","600 780 450 650");
+        QVERIFY(saveMatches(w,dir.filePath("selected.pcb"),artworkFrame()+pad+changed));
+        w.findChild<QAction*>("edit.undo")->trigger();
+        QVERIFY(browser->loadFile(net));
+        QVERIFY(s.canRedo() && !w.findChild<QAction*>("edit.redo")->isEnabled() && !w.findChild<QAction*>("block.define")->isEnabled());
+        browser->clearExternal();
+        QVERIFY(w.findChild<QAction*>("edit.redo")->isEnabled());
+        w.findChild<QAction*>("edit.redo")->trigger();
+        QVERIFY(!s.dirty());
+    }
+
+    void mixedBlockInvalidation_data() {
+        QTest::addColumn<QByteArray>("edge");
+        for (auto edge : {"focus","layer","selection","network","reload","dialog-save","dialog-reselect","escape","publish-undo",
+                          "command-focus","dialog-focus","network-failed","command-layer"})
+            QTest::newRow(edge) << QByteArray(edge);
+    }
+
+    void mixedBlockInvalidation() {
+        QFETCH(QByteArray,edge);
+        QTemporaryDir dir;
+        const auto path=dir.filePath("block.pcb"),net=dir.filePath("pins.net");
+        const auto bytes=artworkFrame()+"FV\n450 500 60 20\nFF\n600 550 700 650 7\nENDPCB\n";
+        QVERIFY(pt::test::writeNew(path,bytes) && pt::test::writeNew(net,"(\nGND\nU1-1\n)\n"));
+        pt::MainWindow w;
+        expose(w);
+        QVERIFY(w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();
+        const auto& s=w.editSession();
+        const auto original=s.document();
+        const auto select=[&] {
+            w.findChild<QAction*>("block.define")->trigger();
+            QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({300,350}).toPoint());
+            QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({850,850}).toPoint());
+            QVERIFY(c->mixedBlock() && c->mixedBlock()->records.free.size()==2);
+        };
+        select();
+        auto* move=w.findChild<QAction*>("block.move");
+        QVERIFY(move->isEnabled());
+        QSignalSpy calls(&w,&pt::MainWindow::commandInvoked);
+        auto* panel=w.findChild<QPlainTextEdit*>("fileInfoText");
+        connect(&w,&pt::MainWindow::commandInvoked,&w,[&](const QString& name) {
+            if (name!="block.move" || calls.size()!=1) return;
+            move->trigger();
+            if (edge=="command-focus") { panel->setFocus(); c->setFocus(); }
+            if (edge=="command-layer") { c->setLayerVisible(13,false); c->setLayerVisible(13,true); select(); }
+        });
+        if (edge.startsWith("command-")) {
+            QVERIFY(pt::test::focusCanvas(c));
+            bool opened=false;
+            QTimer::singleShot(0,&w,[&]{
+                if (auto* box=qobject_cast<QDialog*>(QApplication::activeModalWidget())) { opened=true; box->reject(); }
+            });
+            move->trigger();
+            QCoreApplication::processEvents();
+            QVERIFY(!opened && !c->pointerMode() && s.document()==original && !s.canUndo());
+            return;
+        }
+        QVERIFY(pt::test::withDialog(w,"mixedBlockDialog",[&]{ move->trigger(); },[&](QDialog* box){
+            if (edge.startsWith("dialog-")) connect(box,&QDialog::finished,&w,[&]{
+                if (edge=="dialog-save") QVERIFY(saveMatches(w,dir.filePath("saved.pcb"),bytes));
+                else if (edge=="dialog-focus") panel->setFocus();
+                else { c->clearSelection(); select(); }
+            });
+            QTest::mouseClick(box->findChild<QPushButton*>("movePointer"),Qt::LeftButton);
+        }));
+        QVERIFY(pt::test::focusCanvas(c));
+        const auto target=c->boardToScreen({1100,600}).toPoint();
+        if (!edge.startsWith("dialog-")) {
+            QCOMPARE(calls.size(),1);
+            QVERIFY(c->pointerMode());
+            QTest::mouseMove(c,target+QPoint(25,25)); QTest::mouseMove(c,target);
+            QVERIFY(c->pointerPreview() && c->pointerPreview()->rejection.isEmpty());
+        }
+        if (edge=="focus") w.findChild<QPlainTextEdit*>("fileInfoText")->setFocus();
+        else if (edge=="layer") {
+            connect(c,&pt::BoardCanvas::trackPlacementContextChanged,&w,[&]{ QVERIFY(!c->mixedBlock()); });
+            c->setLayerVisible(7,false); c->setLayerVisible(7,true);
+        }
+        else if (edge=="selection") c->clearSelection();
+        else if (edge=="network-failed") QVERIFY(!w.findChild<pt::NetlistBrowser*>()->loadFile(dir.filePath("missing.net")));
+        else if (edge=="network") QVERIFY(w.findChild<pt::NetlistBrowser*>()->loadFile(net));
+        else if (edge=="reload") QVERIFY(w.inspectFile(path));
+        else if (edge=="escape") QTest::keyClick(c,Qt::Key_Escape);
+        else if (edge=="publish-undo") {
+            connect(c,&pt::BoardCanvas::selectionChanged,&w,[&]{ w.findChild<QAction*>("edit.undo")->trigger(); },Qt::SingleShotConnection);
+            QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,target);
+        }
+        QVERIFY(!c->pointerMode() && !c->pointerPreview() && !c->pointerOrigin());
+        QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,target);
+        QVERIFY(!s.canUndo() && !s.dirty());
+        QCOMPARE(s.canRedo(),edge=="publish-undo");
+        if (edge!="publish-undo" && edge!="reload") QCOMPARE(s.document(),original);
+        QCOMPARE(s.document()->vias.first().center,QPointF(450,500));
+        QCOMPARE(pt::test::readBytes(path),bytes);
+    }
+
     void movePointerInvalidation_data() {
         QTest::addColumn<QByteArray>("edge");
         for (const auto* edge : {"focus","layer","selection","dialog-reselect","dialog-reload","reload","failed-read",

@@ -589,6 +589,58 @@ class Workflow {
         CHECK(action("delete.track")->isEnabled());
         eventLine("mixed-restore:cancel,UE2->3,undo,redo,reopen");
     }
+    void mixedBlock() const {
+        // 重开后的整板含两面丝印、走线、盘孔。用实际视口拖框，不调用应用内部的选择接口。
+        invoke("view.reset");
+        focus();
+        QTest::keyClick(canvas, Qt::Key_B);
+        auto* menu = child<QMenu>(main, "menu.B");
+        CHECK(QTest::qWaitFor([&] { return menu->isVisible(); }));
+        QTest::keyClick(menu, Qt::Key_D);
+        focus();
+        const QPoint start(4, 4), end = canvas->rect().bottomRight() - start;
+        // 单击无效，Esc 退出；再入框选后短拖也无效，直接拖出有效矩形，不重新发命令。
+        auto* info = child<QPlainTextEdit>(main, "selectionText");
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, start);
+        CHECK(canvas->cursor().shape() == Qt::CrossCursor && info->toPlainText().contains("按住左键拖框"));
+        CHECK(!action("block.move")->isEnabled() && !action("edit.undo")->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        CHECK(canvas->cursor().shape() == Qt::ArrowCursor && !info->toPlainText().contains("按住左键拖框"));
+        QTest::keyClick(canvas, Qt::Key_D, Qt::ControlModifier);
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, start + QPoint(1, 1));
+        CHECK(canvas->cursor().shape() == Qt::CrossCursor && !action("block.move")->isEnabled());
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(canvas, end);
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, end);
+        const auto summary = info->toPlainText();
+        CHECK(canvas->cursor().shape() == Qt::ArrowCursor && !action("edit.undo")->isEnabled());
+        CHECK(summary.contains("已框选 12 项") && summary.contains("走线 1") && summary.contains("文字 3"));
+        CHECK(action("block.move")->isEnabled() && !action("block.copy")->isEnabled());
+        dialog("mixedBlockDialog", [&] { QTest::keyClick(canvas, Qt::Key_B, Qt::ControlModifier | Qt::ShiftModifier); }, [&](QDialog* box) {
+            auto* buttons = child<QDialogButtonBox>(box);
+            CHECK(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+            auto* y = child<QLineEdit>(box, "moveDeltaY");
+            y->setText("-90");
+            buttons->button(QDialogButtonBox::Ok)->click();
+            CHECK(box->isVisible() && child<QLabel>(box, "moveError")->text().contains("板边"));
+            y->setText("50");
+            buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        invoke("edit.undo");
+        CHECK(!action("edit.undo")->isEnabled() && action("edit.redo")->isEnabled());
+        save("block-undo");
+        invoke("edit.redo");
+        save("block-moved");
+        invoke("file.close");
+        file("block-moved.pcb", false);
+        CHECK(!action("edit.undo")->isEnabled() && !action("block.move")->isEnabled());
+        pick(800, 650);
+        CHECK(action("delete.pad")->isEnabled());
+        pick(1300, 850);
+        CHECK(action("delete.via")->isEnabled());
+        eventLine("mixed-block:12,reject,dy=50,undo,redo,reopen");
+    }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
@@ -614,6 +666,7 @@ public:
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 171)) silkPointer();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 172)) pointerMove();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 173)) mixedRestore();
+        if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 174)) mixedBlock();
         CHECK(main->close());
         eventLine("PASS");
     }

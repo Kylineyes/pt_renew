@@ -618,7 +618,32 @@ python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b002
 
 独立 Alpha 复验 `astra173b` 通过，回执 SHA-256 `bb6f1a2998815a6040eef907d29471b6a162d1b3bd80e52021a906246b927377`。CTest 30/30（99.71 秒）、QtTest 2117、Python 71、QA 单测 60 项、必测 175 行通过，核对 70 张图和 23 份 PCB。B 占用 A 原位时，单独恢复 A 和连同底丝印 FT 恢复两条均被拒绝，两次拒绝后余量均为 2；移开 B 后同批恢复成功。
 
-双批结论限本机合成板隔离离屏，不代表原机兼容或生产验收。下版 0.174 为多类型框选与移动。
+双批结论限本机合成板隔离离屏，不代表原机兼容或生产验收。
+
+<a id="qa-mixed-block"></a>
+
+### 0.174.0 多类框选与整批移动 · 首次独验退回，修复后 Dev 与独立 Alpha 复验均通过
+
+开发 Pi `f8993c39-d1ac-40c4-a1a1-e06a11ea3a27`，独验 Pi `94f77521-fd2c-4c8a-abfc-79f238ab7b43`，仅 `cyxbmw/gpt-6.3-astra` xhigh。`feat/main-mixed-block-174` 基于 `baa3dc8f`，`build/astra174/dev` 实跑 `0.174.0-dev`，Release 优化、发行 OFF、走线 ON。证据 `.local-analysis/astra-mainline/v174/`，仅限本机合成板隔离离屏，不代表原软件兼容或制造放行。
+
+- [混合块事务](editing.md#主画布混合块移动)：`writing::mixedBlockHistory` 在删线前缀上令 A 占用同批 B 的旧位置，检查同形 FF、恢复、分支、重做与新增身份。`mixedBlockClearance` 14 行覆盖源端和目标跨层相交、9/10 mil、孔盘、铜弧、铜填充、禁布、板边、丝印和 NETDEF。另查凹框、残框、非法附加词、整件与隐藏标注越界等。
+- `shell::mixedBlockVisibility` 拖框核对孔外缘、部分元件、隐藏盘阻挡、数值确认与外部 NET 禁重做。`mixedBlockInvalidation` 13 行覆盖命令通知、图层、焦点、换选、关框、网表、切板、Esc 与发布时撤销。
+- `mainwindow-reentry::mixedBlockFlow` 实按 B → D 反向拖框，六类自由对象和一整件，B → M 先拒绝非法数值再改用鼠标，ΔX=1150 与底层线冲突，ΔX=1000 成功。逐字节另存、撤销、重做、重开，原件不变。`NATIVE_GROUPS` 新增 `mixed_block`，空目录变量 `PT_QA_MIXED_BLOCK_SHOTS`，已查看 `selected.png`、`preview.png`、`rejected.png`。
+- 实际程序 `keys` 重开恢复板，整板框选 12 项，拒绝 ΔY=-90，改为 +50，整笔撤销重做并重开。强制事件 `mixed-block:12,reject,dy=50,undo,redo,reopen`。`compare3.log` 核对原 23 份 PCB 与 0.173 预期逐字节一致，加 `block-undo.pcb`、`block-moved.pcb` 共 25 份。
+
+开发初查两次只读检索分别误用花括号和 `git grep` 选项顺序，已改正。`full1/dev1` 失败回执 `1db2152af90927bc358f32bce8a7366f3693f7b10dccdbfdf6527aa45b336875`，CTest 28/30：离屏模态返回时窗口未重新激活，即时 `hasFocus()` 误拒数值提交和取点。改为检查本窗焦点归属，取点时仍要求画布实际获焦。`full2/dev2` 通过，回执 `7a727f629f74a8926ea901850dec0dda77b8583bf8f42a07db44a2969c32004e`。其后补强焦点、图层通知重入和网表失败保护，增加凹框等测试。
+
+首次送验 `full3/dev3` 回执 SHA-256 `9a57776a7c97c3abe735f801c541abcbfa4c67ec8d0e81456e9268f4ae91cec2`，联合输入指纹 `2c733f677259ef7662a427f95fc30e9ca50bf27b4ac50718cae6d12b41e38938`。CTest 30/30（91.96 秒），QtTest 2149、Python 71、必测 207 行（新增 32）、`qa3.log` 单测 61 项通过。原生图 46、程序回放图 27。
+
+原树 `c9dd8730483af7f3d7b24ddd869dedd963b185bc`，据协调者反馈，`astra174a` 回执 `bd118f02bd4797767ef56b2e588f64abe21c2d80e5a013fbd20432e699799691` 自动测试及 73 图通过。首次独验先因暂停、后因超时中断，原会话续审后退回：无效松手退出混合框选却仍提示继续拖框。先仅增 `shell::mixedBlockRetry`，`compile4` 与 `full3` 主程序一致；`ui4/shell.log` 单击、短拖、零面积、画布外松手四行均在提示仍为拖框时实测 `definingBlock()` 为假，有效空框、规范 FT 对照通过。保留 `ui4/failed-test.zip`。
+
+修复仅调整混合板无效松手：撤回临时矩形，保留框选模式、十字光标和提示。六行全部纳入必测，检查直接重拖、Esc、有效空框后普通选取、规范 FT 原行为及历史不变。程序 `keys` 回放先单击、Esc、重新进入、短拖，再直接框出 12 项，沿用原移动与重开断言。
+
+修复后 `full4/dev4` 回执 `4c90c147e5289cc513fb5f1cfc5380b5ff13b57f3e3429ad341e97c650d2b49e`，联合输入 `0fa5028e63bec0c02adc955cbd565864b0112127249072f85eb6da34943b29ab`。CTest 30/30（85.29 秒），QtTest 2155、Python 71、必测 213 行、`qa4.log` 单测 61 项通过。`compare4.log` 核对 25 份 PCB 和混合块三图均与 `dev3` 字节一致。
+
+独立 Alpha 新槽 `astra174b` 实跑 `0.174.0-alpha`，`.local-analysis/qa-local/astra174b/receipt.json` SHA-256 `1b4c24d265adb43dd86423ee7d628422745e32b6d7b685cb42e5cf625290e57b`。CTest 30/30（92.64 秒），QtTest 2155、Python 71、QA 单测 61 项、必测 213 行（含混合块 38 行）通过。仅有离屏插件与字体目录提示。
+
+协调者核实复验前后树均为 `edb84dc6c286b68e178d3a51813cc843760150f6`。独验逐图查看并核对原始字节 73/73，混合块图显示六类自由图元与整件共 7 项。四种无效手势和两项对照均通过；真实程序 `keys` 单击后按 Esc，重新进入、短拖后直接框出 12 项，拒绝板边间距不足的 ΔY=-90，改为上移 50 mil，撤销、重做、重开均通过。Dev 与独立 Alpha 两批各 25 份 PCB 按类型与预期逐字节一致。待协调者结算，下一步为 0.175 混合复制与重复。
 
 ## 下一步怎样推进
 

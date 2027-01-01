@@ -169,6 +169,92 @@ private slots:
 #endif
     }
 
+    void mixedBlockFlow() {
+        constexpr auto shots="PT_QA_MIXED_BLOCK_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots,QStringLiteral("整批移动框选焊盘走线过孔填充圆弧文字基点间距"));
+        const QByteArray head="PCB FILE 4\r\nFT\n0 0 2400 0 8 11\nFT\n2400 0 2400 1400 8 11\n"
+            "FT\n2400 1400 0 1400 8 11\nFT\n0 1400 0 0 8 11\n";
+        const QByteArray source=" FT \n+0200  300 550 300 024 1 01\r\nFP\n350 600 120 100 2 40 0 13\nP\nFV\n700 +0600 90 40\n"
+            "FA\n300 900 130 9 16 7\nFF\n750 1000 570 920 8\nFS\n925 760 90 17 8 8\nF7\n"
+            "COMP\nU1\nPAIR\nX\n800 360 50 0 5 7\n850 500 50 0 5 7\n850 400 2 2 2\n"
+            "CP\n850 400 80 80 1 30 0 13\n1\nCT\n780 475 925 475 10 7\nENDCOMP\n";
+        const QByteArray moved=" FT \n1200  300 1550 300 024 1 01\r\nFP\n1350 600 120 100 2 40 0 13\nP\nFV\n1700 +0600 90 40\n"
+            "FA\n1300 900 130 9 16 7\nFF\n1750 1000 1570 920 8\nFS\n1925 760 90 17 8 8\nF7\n"
+            "COMP\nU1\nPAIR\nX\n1800 360 50 0 5 7\n1850 500 50 0 5 7\n1850 400 2 2 2\n"
+            "CP\n1850 400 80 80 1 30 0 13\n1\nCT\n1780 475 1925 475 10 7\nENDCOMP\n";
+        const QByteArray tail="FT\r\n1500 500 1500 850 020 6\r\nENDPCB\r\n\x1a";
+        QTemporaryDir dir;
+        const auto input=dir.filePath("block.pcb"),saved=dir.filePath("shifted.pcb");
+        QVERIFY(create(input,head+source+tail));
+        pt::MainWindow w;
+        w.resize(1540,930);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(input));
+        auto* c=w.findChild<pt::BoardCanvas*>();
+        auto* info=w.findChild<QPlainTextEdit*>("selectionText");
+        const auto& s=w.editSession();
+        const auto rev=s.revision();
+        const auto pos=[&](int x,int y){ return c->boardToScreen({qreal(x),qreal(y)}).toPoint(); };
+        auto* menu=w.findChild<QMenu*>("menu.B");
+        QVERIFY(pt::test::openMenu(c,menu,Qt::Key_B));
+        QTest::keyClick(menu,Qt::Key_D);
+        QVERIFY(c->definingBlock() && pt::test::focusCanvas(c));
+        QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,pos(1040,1160));
+        QTest::mouseMove(c,pos(110,190));
+        QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,pos(110,190));
+        QVERIFY(c->mixedBlock() && c->selectedTracks().isEmpty() && !c->selection());
+        const auto selection=*c->mixedBlock();
+        QCOMPARE(selection.records.free.size(),6);
+        QCOMPARE(selection.records.components,QList<qsizetype>{0});
+        QCOMPARE(selection.anchor,QPointF(200,300));
+        QVERIFY(!selection.outline.contains({350,600}) && selection.outline.contains({400,600}));
+        QVERIFY(selection.outline.contains({430,900}) && selection.outline.contains({810,475}));
+        for (auto word : {"已框选 7 项","整件 1","走线 1","焊盘 1","过孔 1","圆弧 1","填充 1","文字 1"})
+            QVERIFY(info->toPlainText().contains(QString::fromUtf8(word)));
+        for (auto id : {"block.copy","block.write","block.delete","block.join"}) QVERIFY(!action(w,id)->isEnabled());
+        capture(w,"selected",shots);
+        QVERIFY(pt::test::menuDialog(c,Qt::Key_B,Qt::Key_M,"mixedBlockDialog",[&](QDialog* box){
+            auto* buttons=box->findChild<QDialogButtonBox*>();
+            QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+            auto* x=box->findChild<QLineEdit*>("moveDeltaX");
+            for (auto bad : {"0","1.5","-500","1150"}) {
+                x->setText(bad);
+                buttons->button(QDialogButtonBox::Ok)->click();
+                QVERIFY(box->isVisible() && s.revision()==rev && !s.dirty());
+            }
+            QVERIFY(box->findChild<QLabel*>("moveError")->text().contains("10 mil"));
+            QTest::mouseClick(box->findChild<QPushButton*>("movePointer"),Qt::LeftButton);
+        }));
+        QVERIFY(pt::test::focusCanvas(c) && c->pointerMode() && c->pointerOrigin());
+        QTest::mouseMove(c,pos(1203,304));
+        QVERIFY(c->pointerPreview());
+        QVERIFY2(c->pointerPreview()->rejection.isEmpty(),qPrintable(c->pointerPreview()->rejection));
+        QCOMPARE(c->pointerPreview()->point,QPointF(1200,300));
+        QCOMPARE(c->pointerPreview()->outline.boundingRect(),selection.outline.boundingRect().translated(1000,0));
+        QCOMPARE(c->pointerPreview()->outline.elementCount(),selection.outline.elementCount());
+        capture(*c,"preview",shots);
+        QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,pos(1350,300));
+        QVERIFY(c->pointerPreview() && c->pointerPreview()->rejection.contains("10 mil"));
+        capture(*c,"rejected",shots);
+        QVERIFY(s.revision()==rev && !s.dirty() && !s.canUndo());
+        QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,pos(1201,298));
+        QVERIFY(!c->pointerMode() && !c->mixedBlock() && s.dirty() && s.revision()==rev+1);
+        QVERIFY(!w.saveAsFile(input) && w.saveAsFile(saved));
+        QCOMPARE(bytesOf(saved),head+moved+tail);
+        action(w,"edit.undo")->trigger();
+        QVERIFY(!s.canUndo() && s.canRedo() && s.dirty());
+        QVERIFY(w.saveAsFile(dir.filePath("undo.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("undo.pcb")),head+source+tail);
+        action(w,"edit.redo")->trigger();
+        QVERIFY(w.saveAsFile(dir.filePath("redo.pcb")));
+        QCOMPARE(bytesOf(dir.filePath("redo.pcb")),head+moved+tail);
+        QVERIFY(w.inspectFile(saved) && !s.canUndo() && !s.canRedo());
+        QCOMPARE(s.document()->components.first().origin,QPointF(1850,400));
+        QCOMPARE(s.document()->texts.first().position,QPointF(1925,760));
+        QCOMPARE(bytesOf(input),head+source+tail);
+    }
+
     void restoreBorderBatchMenu() {
         constexpr auto shots="PT_QA_RESTORE_SHOTS";
         KeyShotFont font;

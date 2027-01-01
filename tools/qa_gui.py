@@ -69,6 +69,14 @@ def boards(scenario, version='0.165.0-alpha'):
         deleted = data['restored'].replace(b'FP\r\n800 600 96 80 1 30 0 13\r\nP\r\n', b'')
         deleted = deleted.replace(b'FA\r\n450 400 70 9 12 8\r\n', b'')
         data['restore-cancel'] = data['restore-undo'] = deleted.replace(b'FT\r\n500 100 1400 100 012 1 0\r\n', b'')
+    if number >= (0, 174, 0):
+        data['block-undo'] = data['restored']
+        data['block-moved'] = (head.split(b'FT\r\n100 100')[0] + b'FT\r\n500 150 1400 150 012 1 0\r\n'
+                               b'FS\n80 1150 80 0 6 7\nA: B\nFA\n500  850 120 9 12 7\n'
+                               b'FS\r\n1300 550 100 0 6 7\r\na+ <F1>|:\r\nFF\r\n700 1000 825 1040 7\r\n'
+                               b'FA\r\n1200 1000 70 9 12 8\r\nFP\r\n800 650 96 80 1 30 0 13\r\nP\r\n'
+                               b'FV\r\n1300 850 60 50\r\nFA\r\n450 450 70 9 12 8\r\nFF\r\n975 475 1095 515 7\r\n'
+                               b'FS\r\n1500 850 64 19 6 8\r\na+ <F1>|:\r\nFV\r\n1650 350 60 20\r\n' + tail)
     return data
 
 
@@ -191,6 +199,8 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
             steps.append('pointer-move:reject,fill=950,425+line=500,100,undo,redo,reopen')
         if number >= (0, 173, 0):
             steps.append('mixed-restore:cancel,UE2->3,undo,redo,reopen')
+        if number >= (0, 174, 0):
+            steps.append('mixed-block:12,reject,dy=50,undo,redo,reopen')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:

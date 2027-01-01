@@ -92,8 +92,9 @@ class GuiHarnessTests(unittest.TestCase):
             for version in ('0.167.0-dev', '0.167.0-alpha', '0.168.0-dev', '0.168.0-alpha',
                             '0.169.0-dev', '0.169.0-alpha', '0.170.0-dev', '0.170.0-alpha',
                             '0.171.0-dev', '0.171.0-alpha', '0.172.0-dev', '0.172.0-alpha',
-                            '0.173.0-dev', '0.173.0-alpha', '0.175.0-alpha'):
-                restore = version.startswith(('0.173.', '0.175.'))
+                            '0.173.0-dev', '0.173.0-alpha', '0.174.0-dev', '0.174.0-alpha', '0.175.0-alpha'):
+                block = version.startswith(('0.174.', '0.175.'))
+                restore = block or version.startswith('0.173.')
                 move = restore or version.startswith('0.172.')
                 silk_pointer = move or version.startswith('0.171.')
                 pointer = silk_pointer or version.startswith('0.170.')
@@ -141,6 +142,21 @@ class GuiHarnessTests(unittest.TestCase):
                     recovered = {root / 'keys/restored.pcb': restored, root / 'keys/restore-cancel.pcb': stripped,
                                  root / 'keys/restore-undo.pcb': stripped}
                     for path, content in recovered.items():
+                        with self.assertRaisesRegex(ValueError, '输出集合'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                        gui.write(path, content)
+                if block:
+                    shifted = restored
+                    for before, after in ((b'500 100 1400 100', b'500 150 1400 150'), (b'80 1100', b'80 1150'),
+                                          (b'500  +0800', b'500  850'), (b'1300 500', b'1300 550'),
+                                          (b'700 950 825 990', b'700 1000 825 1040'), (b'1200 950', b'1200 1000'),
+                                          (b'800 600', b'800 650'), (b'1300 800', b'1300 850'), (b'450 400', b'450 450'),
+                                          (b'975 425 1095 465', b'975 475 1095 515'), (b'1500 800', b'1500 850'),
+                                          (b'1650 300', b'1650 350')):
+                        self.assertEqual(shifted.count(before), 1)
+                        shifted = shifted.replace(before, after)
+                    batch = {root / 'keys/block-moved.pcb': shifted, root / 'keys/block-undo.pcb': restored}
+                    for path, content in batch.items():
                         with self.assertRaisesRegex(ValueError, '输出集合'):
                             gui.inspect(root / 'keys', 'keys', version=version)
                         gui.write(path, content)
@@ -220,12 +236,28 @@ class GuiHarnessTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, '板图字节'):
                             gui.inspect(root / 'keys', 'keys', version=version)
                         path.write_bytes(content)
+                if block:
+                    old = keys.read_bytes()
+                    event = b'mixed-block:12,reject,dy=50,undo,redo,reopen\n'
+                    for invalid in (old, old.replace(b'PASS', event * 2 + b'PASS'), old.replace(b'mixed-restore:', event + b'mixed-restore:')):
+                        keys.write_bytes(invalid)
+                        with self.assertRaisesRegex(ValueError, '事件'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                    keys.write_bytes(old.replace(b'PASS', event + b'PASS'))
+                    for path, content in batch.items():
+                        path.write_bytes(content.replace(b'96 80 1 30', b'96 80 1 31'))
+                        with self.assertRaisesRegex(ValueError, '板图字节'):
+                            gui.inspect(root / 'keys', 'keys', version=version)
+                        path.write_bytes(content)
                 gui.inspect(root / 'keys', 'keys', version=version)
                 if silk:
                     geometry.write_bytes(data.replace(b'70 9 12', b'70 1 12'))
                     with self.assertRaisesRegex(ValueError, '板图字节'):
                         gui.inspect(root / 'keys', 'keys', version=version)
                     geometry.unlink()
+                if block:
+                    for path in batch:
+                        path.unlink()
                 if restore:
                     for path in recovered:
                         path.unlink()

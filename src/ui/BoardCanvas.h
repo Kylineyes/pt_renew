@@ -50,7 +50,15 @@ public:
     std::optional<PrimitiveId> selection() const { return m_selection; }
     qsizetype overlapCount() const { return m_hits.size(); }
     qsizetype overlapPosition() const { return m_hitPosition; }
-    void beginBlockSelection();
+    struct BlockSelection {
+        MixedBlock records;
+        QPainterPath outline;
+        QPointF anchor;
+        int layer=0;
+        QString summary;
+    };
+    void beginBlockSelection(bool mixed=false);
+    const std::optional<BlockSelection>& mixedBlock() const { return m_mixedBlock; }
     bool definingBlock() const { return m_definingBlock; }
     const QList<qsizetype>& selectedTracks() const { return m_selectedTracks; }
     void clearSelection();
@@ -129,7 +137,9 @@ private:
     std::optional<SnapPoint> m_pointerSnap;
     std::optional<QPointF> m_pointerScreen;
     std::optional<PointerPreview> m_pointerPreview;
-    void resetSelection(bool definingBlock);
+    void resetSelection(bool definingBlock,bool mixed=false);
+    void selectMixedBlock(QRectF area);
+    std::optional<BlockSelection> m_mixedBlock;
     qreal baseScale() const;
     void zoomAt(qreal factor, const QPointF& anchor);
     std::optional<SnapPoint> measurementSnapAt(const QPointF& screen);

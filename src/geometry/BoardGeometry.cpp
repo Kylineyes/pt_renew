@@ -165,6 +165,19 @@ QPainterPath primitiveOutline(const BoardDocument& board, PrimitiveId id) {
     return path;
 }
 
+QPainterPath moveOutline(const BoardDocument& board,PrimitiveId id,bool& glyphs) {
+    glyphs=false;
+    if (!valid(board,id)) return {};
+    if (id.kind==PrimitiveKind::Text) return boardTextOutline(board.texts.at(id.index),glyphs);
+    auto path=primitiveOutline(board,id);
+    const auto drill=[&](const auto& land) {
+        if (land.drill>0) path.addEllipse(land.center,land.drill/2.0,land.drill/2.0);
+    };
+    if (id.kind==PrimitiveKind::Pad) drill(board.pads.at(id.index));
+    if (id.kind==PrimitiveKind::Via) drill(board.vias.at(id.index));
+    return path;
+}
+
 QRectF primitiveBounds(const BoardDocument& board, PrimitiveId id) {
     if (!valid(board,id)) return {};
     switch (id.kind) {

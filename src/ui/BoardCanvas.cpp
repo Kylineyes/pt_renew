@@ -1,6 +1,7 @@
 #include "ui/BoardCanvas.h"
 
 #include "application/CommandCatalog.h"
+#include "application/StudioBoard.h"
 #include "ui/BoardRenderer.h"
 #include <QApplication>
 #include <QLineF>
@@ -107,6 +108,7 @@ void BoardCanvas::setDocument(std::shared_ptr<const BoardDocument> document, boo
     setTrackPlacementPreview(false);
     const bool snap = m_measurementSnap;
     m_selectedTracks.clear();
+    m_mixedBlock.reset();
     m_document = std::move(document);
     m_preview = preview;
     m_highlightPath.clear();
@@ -195,6 +197,8 @@ void BoardCanvas::setLayerVisible(int layer, bool visible) {
     if (layer == m_trackLayer) clearTrackHover();
     if (visible) m_visibleLayers.insert(layer); else m_visibleLayers.remove(layer);
     m_background = {};
+    // 通知可同步重入块命令。先撤回旧图层组合的整批身份，再通知控制器退出取点。
+    m_mixedBlock.reset();
     emit trackPlacementContextChanged();
     if (m_definingBlock || !m_selectedTracks.isEmpty()
         || (m_selection && m_document && !visible && primitiveLayer(*m_document,*m_selection)==layer)) {
@@ -225,16 +229,80 @@ QPointF BoardCanvas::screenToBoard(const QPointF& point) const {
     return (m_document?m_boardBounds.center():QPointF())+QPointF(delta.x()/scale,-delta.y()/scale);
 }
 
-void BoardCanvas::beginBlockSelection() {
+void BoardCanvas::beginBlockSelection(bool mixed) {
     if (!m_document || pointerMode() || m_trackPlacementMode || m_measurementMode || m_panning) return;
-    resetSelection(true);
+    resetSelection(true,mixed);
+}
+
+void BoardCanvas::selectMixedBlock(QRectF area) {
+    const auto& board=*m_document;
+    auto& selection=*m_mixedBlock;
+    auto& block=selection.records;
+    std::array<int,6> counts{};
+    QMap<qsizetype,QList<PrimitiveId>> members;
+    QSet<qsizetype> incomplete;
+    const auto highlight=[&](PrimitiveId id,QPointF anchor) {
+        if (!selection.layer) {
+            selection.anchor=anchor;
+            selection.layer=primitiveLayer(board,id);
+        }
+        bool glyphs=false;
+        // 超长旧正文不可移动，只标出命中框，避免为拒绝项缓存数万字的字形路径。
+        selection.outline.addPath(id.kind==PrimitiveKind::Text && board.texts.at(id.index).value.size()>32
+            ? primitiveOutline(board,id) : moveOutline(board,id,glyphs));
+    };
+    const auto collect=[&](PrimitiveKind kind,const auto& list,auto anchor) {
+        for (qsizetype i=0;i<list.size();++i) {
+            const PrimitiveId id{kind,i};
+            const auto part=list.at(i).source.component;
+            const int layer=primitiveLayer(board,id);
+            if (layer==11 || !layerVisible(layer)) {
+                if (part>=0) incomplete.insert(part);
+                continue;
+            }
+            auto box=primitiveBounds(board,id);
+            if (kind==PrimitiveKind::Arc) {
+                const auto& a=board.arcs.at(i);
+                box=StudioArc{a.center.toPoint(),a.radius,a.quadrants,a.width,a.layer}.bounds();
+            }
+            // 丝印弧取实际象限，文字取随方向与镜像变换的命中框。整件还须全部成员可见、完整入框。
+            const bool inside=box.isValid() && area.contains(boardToScreen(box.topLeft())) && area.contains(boardToScreen(box.bottomRight()));
+            if (part>=0) {
+                if (inside) members[part].append(id); else incomplete.insert(part);
+            } else if (inside) {
+                block.free.append(id);
+                ++counts[size_t(kind)];
+                highlight(id,anchor(list.at(i)));
+            }
+        }
+    };
+    const auto center=[](const auto& item){ return item.center; };
+    collect(PrimitiveKind::Track,board.tracks,[](const Track& t){ return t.start; });
+    collect(PrimitiveKind::Pad,board.pads,center);
+    collect(PrimitiveKind::Via,board.vias,center);
+    collect(PrimitiveKind::Arc,board.arcs,center);
+    collect(PrimitiveKind::Fill,board.fills,[](const Fill& f){ return f.rectangle.topLeft(); });
+    collect(PrimitiveKind::Text,board.texts,[](const BoardText& t){ return t.position; });
+    int skipped=0;
+    for (auto it=members.cbegin();it!=members.cend();++it) {
+        if (incomplete.contains(it.key())) { ++skipped; continue; }
+        block.components.append(it.key());
+        for (const auto id : it.value()) highlight(id,board.components.at(it.key()).origin);
+    }
+    selection.summary=QStringLiteral("已框选 %1 项 · 整件 %2\n走线 %3　焊盘 %4　过孔 %5\n圆弧 %6　填充 %7　文字 %8")
+        .arg(block.free.size()+block.components.size()).arg(block.components.size())
+        .arg(counts[0]).arg(counts[1]).arg(counts[2]).arg(counts[3]).arg(counts[4]).arg(counts[5]);
+    if (!block.isEmpty()) selection.summary+=QStringLiteral("\n基点 (%1, %2) mil").arg(selection.anchor.x()).arg(selection.anchor.y());
+    if (skipped) selection.summary+=QStringLiteral("\n未选 %1 个部分入框或含隐藏层的元件。").arg(skipped);
 }
 
 void BoardCanvas::clearSelection() {
     resetSelection(false);
 }
 
-void BoardCanvas::resetSelection(bool definingBlock) {
+void BoardCanvas::resetSelection(bool definingBlock,bool mixed) {
+    m_mixedBlock.reset();
+    if (mixed) m_mixedBlock.emplace();
     if (m_definingBlock || definingBlock)
         setCursor(definingBlock || m_trackPlacementMode || m_measurementMode ? Qt::CrossCursor : Qt::ArrowCursor);
     m_definingBlock = definingBlock;
@@ -446,7 +514,10 @@ void BoardCanvas::pointAt(QPointF screen,bool commit) {
         const bool line=m_selection && m_selection->kind==PrimitiveKind::Track;
         const auto visible=line ? QSet<int>{primitiveLayer(*m_document,*m_selection)} : m_visibleLayers;
         const auto exclude=[&](PrimitiveId id) {
-            return id==m_selection || (m_focusedComponent && primitiveSource(*m_document,id).component==*m_focusedComponent);
+            const auto component=primitiveSource(*m_document,id).component;
+            if (m_mixedBlock) return component>=0 ? m_mixedBlock->records.components.contains(component)
+                                                  : m_mixedBlock->records.free.contains(id);
+            return id==m_selection || (m_focusedComponent && component==*m_focusedComponent);
         };
         m_pointerSnap=m_snapIndex->nearest(raw,snapRadiusPixels/(baseScale()*m_zoom),visible,
             line ? std::optional(PrimitiveKind::Track) : std::nullopt,exclude);
@@ -722,6 +793,18 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             painter.setPen(netPen);painter.setBrush(Qt::NoBrush);
             for (const auto index:m_netPads) if (m_visibleLayers.contains(m_document->pads[index].layer)) painter.drawPath(padOutline(m_document->pads[index]));
         }
+        if (m_mixedBlock && !m_pointerOrigin && !m_mixedBlock->records.isEmpty()) {
+            painter.save();
+            QPen pen(QColor(255,224,100),2);
+            pen.setCosmetic(true);
+            painter.setPen(pen);
+            painter.setBrush(QColor(255,224,100,65));
+            painter.drawPath(m_mixedBlock->outline);
+            painter.resetTransform();
+            painter.setBrush(Qt::NoBrush);
+            painter.drawEllipse(boardToScreen(m_mixedBlock->anchor),6,6);
+            painter.restore();
+        }
         if (!m_selectedTracks.isEmpty()) {
             QPen pen(QColor(255, 224, 100), 3);
             pen.setCosmetic(true);
@@ -909,6 +992,7 @@ void BoardCanvas::mousePressEvent(QMouseEvent* event) {
             event->accept(); return;
         }
         m_selectedTracks.clear();
+        m_mixedBlock.reset();
         if (m_endpointDragEnabled && !m_panning && event->modifiers() == Qt::ShiftModifier
             && m_selection && m_selection->kind == PrimitiveKind::Track) {
             const auto& track = m_document->tracks[m_selection->index];
@@ -998,18 +1082,26 @@ void BoardCanvas::mouseReleaseEvent(QMouseEvent* event) {
         const auto start = m_blockDrag->topLeft();
         const auto area = QRectF(start, event->position()).normalized();
         m_blockDrag.reset();
+        const bool validDrag = m_document && area.isValid() && rect().contains(event->position().toPoint())
+            && (event->position() - start).manhattanLength() >= QApplication::startDragDistance();
+        // 混合板无效手势只撤掉临时矩形，保留十字光标和拖框提示；有效空框仍正常结束。
+        if (m_mixedBlock && !validDrag) {
+            update();
+            event->accept();
+            return;
+        }
         m_definingBlock = false;
-        setCursor(Qt::ArrowCursor);
-        if (m_document && area.isValid() && rect().contains(event->position().toPoint())
-            && (event->position() - start).manhattanLength() >= QApplication::startDragDistance()) {
-            // 按中心线两端的精确屏幕位置框选，不把线宽、端帽或单击容差算入。
-            for (qsizetype i = 0; i < m_document->tracks.size(); ++i) {
+        if (validDrag) {
+            if (m_mixedBlock) selectMixedBlock(area);
+            // 规范板仍按中心线两端的精确屏幕位置框选，不算线宽、端帽或单击容差。
+            else for (qsizetype i = 0; i < m_document->tracks.size(); ++i) {
                 const auto& track = m_document->tracks[i];
                 if (track.source.component < 0 && m_visibleLayers.contains(track.layer)
                     && area.contains(boardToScreen(track.start)) && area.contains(boardToScreen(track.end)))
                     m_selectedTracks.append(i);
             }
         }
+        setCursor(Qt::ArrowCursor);
         update();
         event->accept();
         emit selectionChanged();

@@ -230,7 +230,7 @@ bool BoardEditSession::componentNetworkMatches(const Netlist* active, bool forRe
     if (forRedo ? !canRedo() : !m_history.position()) return true;
     const auto& entry = m_history.at(forRedo ? m_history.position() : m_history.position()-1);
     if (forRedo && active && !active->embedded) {
-        if (const auto* edit=std::get_if<RecordEdit>(&entry); edit && !edit->restored.isEmpty()) return false;
+        if (const auto* edit=std::get_if<RecordEdit>(&entry); edit && (edit->mixedBlock || !edit->restored.isEmpty())) return false;
         if (const auto* block=std::get_if<BlockEdit>(&entry); block && block->action==BlockAction::Restore) return false;
     }
     if (const auto* patch=std::get_if<RecordEdit>(&entry))
