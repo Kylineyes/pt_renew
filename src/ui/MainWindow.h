@@ -122,6 +122,8 @@ private:
         int turns;
         bool mixed;
         MixedBlock block;
+        QList<QPainterPath> copies;
+        bool repeating=false;
     };
     struct PointerSession {
         FileState state;
@@ -159,7 +161,8 @@ private:
     void trackBlockFile(bool write);
     bool blockSelectionAvailable() const;
     bool mixedBlockAvailable() const;
-    void mixedBlockDialog();
+    bool mixedRepeatAvailable() const;
+    void mixedBlockDialog(bool copying=false,bool repeating=false,const NumericValues& values={});
     enum class TrackAction { MoveSingle, MoveBlock, CopyBlock, JoinBlock, DeleteBlock };
     void trackActionDialog(TrackAction action);
     void restoreTracksDialog(int requested);

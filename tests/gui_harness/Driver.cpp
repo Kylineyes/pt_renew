@@ -616,7 +616,8 @@ class Workflow {
         const auto summary = info->toPlainText();
         CHECK(canvas->cursor().shape() == Qt::ArrowCursor && !action("edit.undo")->isEnabled());
         CHECK(summary.contains("已框选 12 项") && summary.contains("走线 1") && summary.contains("文字 3"));
-        CHECK(action("block.move")->isEnabled() && !action("block.copy")->isEnabled());
+        CHECK(action("block.move")->isEnabled());
+        CHECK(action("block.copy")->isEnabled() == (QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 175)));
         dialog("mixedBlockDialog", [&] { QTest::keyClick(canvas, Qt::Key_B, Qt::ControlModifier | Qt::ShiftModifier); }, [&](QDialog* box) {
             auto* buttons = child<QDialogButtonBox>(box);
             CHECK(buttons->button(QDialogButtonBox::Cancel)->isDefault());
@@ -640,6 +641,61 @@ class Workflow {
         pick(1300, 850);
         CHECK(action("delete.via")->isEnabled());
         eventLine("mixed-block:12,reject,dy=50,undo,redo,reopen");
+    }
+    void mixedCopy() const {
+        // 在重开的上移板上居中，框入通孔焊盘与丝印填充。仅通过真实菜单、鼠标和对话框操作。
+        invoke("view.reset");
+        pick(920, 565);
+        QTest::keyClick(canvas, Qt::Key_D, Qt::ControlModifier);
+        const auto center = canvas->rect().center();
+        const auto scale = qMin((canvas->width() - 80) / 2008., (canvas->height() - 80) / 1650.);
+        const QPoint radius(qRound(214 * scale), qRound(155 * scale));
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, center - radius);
+        QTest::mouseMove(canvas, center + radius);
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, center + radius);
+        const auto summary = child<QPlainTextEdit>(main, "selectionText")->toPlainText();
+        CHECK(summary.contains("已框选 2 项") && summary.contains("焊盘 1") && summary.contains("填充 1"));
+        CHECK(action("block.copy")->isEnabled() && !action("edit.repeat")->isEnabled());
+        focus();
+        QTest::keyClick(canvas, Qt::Key_B);
+        auto* block = child<QMenu>(main, "menu.B");
+        CHECK(QTest::qWaitFor([&] { return block->isVisible(); }));
+        dialog("mixedCopyDialog", [&] { QTest::keyClick(block, Qt::Key_C); }, [&](QDialog* box) {
+            auto* buttons = child<QDialogButtonBox>(box);
+            CHECK(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+            child<QLineEdit>(box, "copyCount")->setText("2");
+            auto* x = child<QLineEdit>(box, "moveDeltaX");
+            x->setText("-100");
+            child<QLineEdit>(box, "moveDeltaY")->setText("0");
+            buttons->button(QDialogButtonBox::Ok)->click();
+            CHECK(box->isVisible() && child<QLabel>(box, "moveError")->text().contains("10 mil"));
+            x->setText("-225");
+            buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        CHECK(action("edit.repeat")->isEnabled());
+        focus();
+        QTest::keyClick(canvas, Qt::Key_R);
+        auto* repeat = child<QMenu>(main, "menu.R");
+        CHECK(QTest::qWaitFor([&] { return repeat->isVisible(); }));
+        dialog("mixedCopyDialog", [&] { QTest::keyClick(repeat, Qt::Key_R); }, [&](QDialog* box) {
+            CHECK(child<QLineEdit>(box, "moveDeltaX")->text() == "-225");
+            CHECK(child<QLineEdit>(box, "copyCount")->text() == "2");
+            child<QLineEdit>(box, "copyCount")->setText("1");
+            child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
+        });
+        invoke("edit.undo");
+        save("copy-array");
+        invoke("edit.undo");
+        CHECK(!action("edit.repeat")->isEnabled() && !action("edit.undo")->isEnabled());
+        invoke("edit.redo");
+        invoke("edit.redo");
+        save("copy-repeat");
+        invoke("file.close");
+        file("copy-repeat.pcb", false);
+        CHECK(!action("edit.repeat")->isEnabled() && !action("edit.undo")->isEnabled());
+        pick(125, 650);
+        CHECK(action("delete.pad")->isEnabled());
+        eventLine("mixed-copy:pad+fill,reject,2x-225,repeat1,undo,redo,reopen");
     }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
@@ -667,6 +723,7 @@ public:
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 172)) pointerMove();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 173)) mixedRestore();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 174)) mixedBlock();
+        if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 175)) mixedCopy();
         CHECK(main->close());
         eventLine("PASS");
     }

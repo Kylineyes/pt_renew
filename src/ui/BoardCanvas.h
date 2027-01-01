@@ -57,6 +57,7 @@ public:
         int layer=0;
         QString summary;
     };
+    BlockSelection describeMixedBlock(QRectF area,const MixedBlock* repeat=nullptr) const;
     void beginBlockSelection(bool mixed=false);
     const std::optional<BlockSelection>& mixedBlock() const { return m_mixedBlock; }
     bool definingBlock() const { return m_definingBlock; }
@@ -94,6 +95,7 @@ public:
         QPointF point;
         QPainterPath outline;
         int turns=-1; // 仅整件移动可旋转。
+        MixedBlock copySource;
     };
     void setPointerTool(const QString& caption,std::optional<PointerOrigin> origin={});
     void setPointerTurns(int turns);
@@ -138,7 +140,6 @@ private:
     std::optional<QPointF> m_pointerScreen;
     std::optional<PointerPreview> m_pointerPreview;
     void resetSelection(bool definingBlock,bool mixed=false);
-    void selectMixedBlock(QRectF area);
     std::optional<BlockSelection> m_mixedBlock;
     qreal baseScale() const;
     void zoomAt(qreal factor, const QPointF& anchor);

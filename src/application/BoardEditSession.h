@@ -2,6 +2,7 @@
 
 #include "application/EditHistory.h"
 #include "domain/BoardDocument.h"
+#include <QSet>
 #include <variant>
 #include <vector>
 
@@ -43,7 +44,14 @@ public:
     bool repeatLand(quint64 revision,int count,QPoint delta,QString* error=nullptr);
     bool removeLand(quint64 revision,PrimitiveId id,QString* error=nullptr);
     using Artwork=std::variant<Arc,Fill,BoardText>;
-    using RecordPlacement=std::variant<Artwork,PlacedLand>;
+    struct PlacedBlock {
+        int count;
+        QPoint step;
+        qsizetype groupSize;
+        quint64 lastOffset;
+        QSet<int> layers;
+    };
+    using RecordPlacement=std::variant<Artwork,PlacedLand,PlacedBlock>;
     static QString validateArtworkParameters(const Artwork& art);
     QString artworkRejection(quint64 revision,const Artwork& art) const;
     bool addArtwork(quint64 revision,const Artwork& art,QString* error=nullptr);
@@ -74,6 +82,12 @@ public:
     bool moveTrack(PrimitiveId id, quint64 revision, QPointF delta, QString* error = nullptr,Intent intent=Intent::Commit);
     bool canSelectMixedBlock(quint64 revision,const Netlist* active) const;
     bool moveMixedBlock(const MixedBlock& block,quint64 revision,QPointF delta,const Netlist* active,
+                        QString* error=nullptr,Intent intent=Intent::Commit);
+    std::optional<PlacedBlock> lastPlacedBlock() const;
+    MixedBlock lastMixedGroup() const;
+    // 各份尚未平移的几何，含按原记录顺序分配的新位号；仅供显示，提交重新生成。
+    QList<BoardDocument> mixedCopyTemplates(const MixedBlock& block,quint64 revision,int count,const Netlist* active,QString* error) const;
+    bool copyMixedBlock(const MixedBlock& block,quint64 revision,int count,QPointF step,const Netlist* active,
                         QString* error=nullptr,Intent intent=Intent::Commit);
     bool moveTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
     bool copyTracks(const QList<qsizetype>& indices, quint64 revision, QPointF delta, QString* error = nullptr);
@@ -211,6 +225,8 @@ private:
     bool m_framedInput=false;
     QList<Track> m_prefixTracks;
     bool changeMixedTrack(PrimitiveId id,std::optional<QPoint> delta,QString* error,Intent intent=Intent::Commit);
+    QList<BoardDocument> prepareMixedCopies(const MixedBlock& block,quint64 revision,int count,const Netlist* active,
+        struct LegacyPcbLayoutReadResult& input,QMap<qsizetype,QByteArray>& lines,QString* error) const;
     QByteArray m_recordBytes;
     bool prepareArtwork(RecordEdit& edit,quint64 revision,const Artwork& art,QString* error) const;
     bool prepareLand(RecordEdit& edit,quint64 revision,const Pad& pad,bool via,QString* error) const;

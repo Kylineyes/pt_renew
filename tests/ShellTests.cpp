@@ -28,6 +28,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QSet>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QWheelEvent>
@@ -1790,6 +1791,7 @@ private slots:
         QVERIFY(c->mixedBlock() && c->mixedBlock()->records.components.isEmpty());
         QCOMPARE(c->mixedBlock()->records.free.size(),3);
         QVERIFY(c->mixedBlock()->summary.contains("未选 1"));
+        QVERIFY(c->mixedBlock()->records.partialComponent && !w.findChild<QAction*>("block.copy")->isEnabled());
         c->setLayerVisible(13,false);
         QVERIFY(!c->mixedBlock() && !w.findChild<QAction*>("block.move")->isEnabled());
         select(1800);
@@ -1821,6 +1823,70 @@ private slots:
         QVERIFY(!s.dirty());
     }
 
+    void mixedCopyRepeat() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("pair.pcb"),net=dir.filePath("pins.net");
+        const auto prefix=artworkFrame()+"FV\n300 500 60 20\nFF\n400 550 500 650 7\nFP\n600 500 60 60 1 0 0 6\nP\n";
+        const auto first=prefix+"FV\n800 500 60 20\nFF\n900 550 1000 650 7\n";
+        const auto tail=QByteArray("ENDPCB\n");
+        QVERIFY(pt::test::writeNew(path,prefix+tail) && pt::test::writeNew(net,"(\nGND\nU1-1\n)\n"));
+        pt::MainWindow w;
+        expose(w);
+        QVERIFY(w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();
+        auto* browser=w.findChild<pt::NetlistBrowser*>();
+        auto* repeat=w.findChild<QAction*>("edit.repeat");
+        const auto& s=w.editSession();
+        QVERIFY(bindKeys(w,{{"<F8>","<ESC>\n<ESC>\nR\nE\n2\n<ENTER>"}}));
+        c->setLayerVisible(6,false);
+        QVERIFY(pt::test::focusCanvas(c));
+        QTest::keyClick(c,Qt::Key_D,Qt::ControlModifier);
+        QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({180,350}).toPoint());
+        QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({700,700}).toPoint());
+        QVERIFY(c->mixedBlock() && c->mixedBlock()->records.free.size()==2);
+        QVERIFY(pt::test::withDialog(w,"mixedCopyDialog",[&]{ QTest::keyClick(c,Qt::Key_C,Qt::ControlModifier|Qt::ShiftModifier); },[&](QDialog* box){
+            auto* x=box->findChild<QLineEdit*>("moveDeltaX");
+            auto* ok=box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            x->setText("300"); ok->click();
+            QVERIFY(box->isVisible() && box->findChild<QLabel*>("moveError")->text().contains("焊盘"));
+            x->setText("500"); ok->click();
+        }));
+        QVERIFY(repeat->isEnabled() && saveMatches(w,dir.filePath("first.pcb"),first+tail));
+        const auto original=s.document();
+        c->setLayerVisible(7,false); QVERIFY(!repeat->isEnabled());
+        c->setLayerVisible(7,true); QVERIFY(repeat->isEnabled());
+        QVERIFY(browser->loadFile(net) && !repeat->isEnabled());
+        browser->clearExternal();
+        QVERIFY(pt::test::focusCanvas(c));
+        QVERIFY(pt::test::withDialog(w,"mixedCopyDialog",[&]{ QTest::keyClick(c,Qt::Key_F8); },[&](QDialog* box){
+            QCOMPARE(box->findChild<QLineEdit*>("copyCount")->text(),QStringLiteral("2"));
+            QTest::keyClick(box,Qt::Key_Return);
+        }));
+        QVERIFY(s.document()==original && repeat->isEnabled());
+        const auto pointer=[&]{
+            QVERIFY(pt::test::menuDialog(c,Qt::Key_R,Qt::Key_R,"mixedCopyDialog",[&](QDialog* box){
+                box->findChild<QPushButton*>("movePointer")->click();
+            }));
+            QVERIFY(pt::test::focusCanvas(c) && c->pointerMode());
+            // 两轮都要真正移动鼠标，离屏平台不会为停在同一像素的光标再发移动事件。
+            QTest::mouseMove(c,c->boardToScreen({1250,550}).toPoint());
+            QTest::mouseMove(c,c->boardToScreen({1300,500}).toPoint());
+            QVERIFY(c->pointerPreview());
+            QCOMPARE(c->pointerPreview()->point,QPointF(1300,500));
+            QVERIFY2(c->pointerPreview()->rejection.isEmpty(),qPrintable(c->pointerNotice()));
+        };
+        pointer();
+        c->setLayerVisible(7,false); c->setLayerVisible(7,true);
+        QVERIFY(!c->pointerMode() && s.document()==original);
+        pointer();
+        QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({1300,500}).toPoint());
+        QVERIFY(saveMatches(w,dir.filePath("next.pcb"),first+"FV\n1300 500 60 20\nFF\n1400 550 1500 650 7\n"+tail));
+        w.findChild<QAction*>("edit.undo")->trigger();
+        QVERIFY(browser->loadFile(net) && s.canRedo() && !w.findChild<QAction*>("edit.redo")->isEnabled());
+        browser->clearExternal(); w.findChild<QAction*>("edit.redo")->trigger();
+        QVERIFY(!s.dirty() && w.inspectFile(path) && !repeat->isEnabled() && !s.canUndo());
+    }
+
     void mixedBlockInvalidation_data() {
         QTest::addColumn<QByteArray>("edge");
         for (auto edge : {"focus","layer","selection","network","reload","dialog-save","dialog-reselect","escape","publish-undo",
@@ -1828,7 +1894,15 @@ private slots:
             QTest::newRow(edge) << QByteArray(edge);
     }
 
-    void mixedBlockInvalidation() {
+    void mixedBlockInvalidation() { blockInvalidation(false); }
+    void mixedCopyInvalidation_data() {
+        mixedBlockInvalidation_data();
+        for (auto edge : {"dialog-count","dialog-step"}) QTest::newRow(edge) << QByteArray(edge);
+    }
+    void mixedCopyInvalidation() { blockInvalidation(true); }
+
+private:
+    void blockInvalidation(bool copying) {
         QFETCH(QByteArray,edge);
         QTemporaryDir dir;
         const auto path=dir.filePath("block.pcb"),net=dir.filePath("pins.net");
@@ -1847,12 +1921,12 @@ private slots:
             QVERIFY(c->mixedBlock() && c->mixedBlock()->records.free.size()==2);
         };
         select();
-        auto* move=w.findChild<QAction*>("block.move");
+        auto* move=w.findChild<QAction*>(copying ? "block.copy" : "block.move");
         QVERIFY(move->isEnabled());
         QSignalSpy calls(&w,&pt::MainWindow::commandInvoked);
         auto* panel=w.findChild<QPlainTextEdit*>("fileInfoText");
         connect(&w,&pt::MainWindow::commandInvoked,&w,[&](const QString& name) {
-            if (name!="block.move" || calls.size()!=1) return;
+            if (name!=move->objectName() || calls.size()!=1) return;
             move->trigger();
             if (edge=="command-focus") { panel->setFocus(); c->setFocus(); }
             if (edge=="command-layer") { c->setLayerVisible(13,false); c->setLayerVisible(13,true); select(); }
@@ -1868,7 +1942,19 @@ private slots:
             QVERIFY(!opened && !c->pointerMode() && s.document()==original && !s.canUndo());
             return;
         }
-        QVERIFY(pt::test::withDialog(w,"mixedBlockDialog",[&]{ move->trigger(); },[&](QDialog* box){
+        QVERIFY(pt::test::withDialog(w,copying ? "mixedCopyDialog" : "mixedBlockDialog",[&]{ move->trigger(); },[&](QDialog* box){
+            if (edge=="dialog-count" || edge=="dialog-step") {
+                auto* field=box->findChild<QLineEdit*>(edge=="dialog-count" ? "copyCount" : "moveDeltaX");
+                connect(box,&QDialog::finished,&w,[field]{
+                    const QSignalBlocker muted(field);
+                    field->setText("2");
+                });
+                if (edge=="dialog-step") {
+                    field->setText("500");
+                    box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                } else box->findChild<QPushButton*>("movePointer")->click();
+                return;
+            }
             if (edge.startsWith("dialog-")) connect(box,&QDialog::finished,&w,[&]{
                 if (edge=="dialog-save") QVERIFY(saveMatches(w,dir.filePath("saved.pcb"),bytes));
                 else if (edge=="dialog-focus") panel->setFocus();
@@ -1902,11 +1988,13 @@ private slots:
         QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,target);
         QVERIFY(!s.canUndo() && !s.dirty());
         QCOMPARE(s.canRedo(),edge=="publish-undo");
+        QVERIFY(!s.lastPlacedBlock());
         if (edge!="publish-undo" && edge!="reload") QCOMPARE(s.document(),original);
         QCOMPARE(s.document()->vias.first().center,QPointF(450,500));
         QCOMPARE(pt::test::readBytes(path),bytes);
     }
 
+private slots:
     void movePointerInvalidation_data() {
         QTest::addColumn<QByteArray>("edge");
         for (const auto* edge : {"focus","layer","selection","dialog-reselect","dialog-reload","reload","failed-read",

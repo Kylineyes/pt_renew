@@ -7,6 +7,7 @@
 #include <QCryptographicHash>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace pt {
 namespace {
@@ -242,6 +243,56 @@ bool BoardEditSession::canSelectMixedBlock(quint64 revision,const Netlist* activ
         && m_current->components.size()<=512 && componentNetworkMatches(nullptr);
 }
 
+namespace {
+QString markBlock(BoardDocument& candidate,const MixedBlock& block,QMap<qsizetype,QByteArray>& lines,QPointF delta={}) {
+    const auto mark=[&](PrimitiveSource source,const char* tag) {
+        if (source.component>=0 || source.line<1 || lines.contains(source.line)) return false;
+        lines.insert(source.line,tag);
+        return true;
+    };
+    const auto invalid=QStringLiteral("选区包含重复、失效、不可移动的记录或元件子图元。");
+    for (const auto id : block.free) {
+        const auto shift=[&](auto& list,const char* tag,auto translate) {
+            if (id.index<0 || id.index>=list.size() || !mark(list.at(id.index).source,tag)) return false;
+            if (!delta.isNull()) translate(list[id.index]);
+            return true;
+        };
+        const auto center=[&](auto& item){ item.center+=delta; };
+        bool ok=false;
+        switch (id.kind) {
+        case PrimitiveKind::Track: ok=shift(candidate.tracks,"FT",[&](Track& t){ t.start+=delta; t.end+=delta; }); break;
+        case PrimitiveKind::Pad: ok=shift(candidate.pads,"FP",center); break;
+        case PrimitiveKind::Via: ok=shift(candidate.vias,"FV",center); break;
+        case PrimitiveKind::Arc: ok=shift(candidate.arcs,"FA",center); break;
+        case PrimitiveKind::Fill: ok=shift(candidate.fills,"FF",[&](Fill& f){ f.rectangle.translate(delta); }); break;
+        case PrimitiveKind::Text: ok=shift(candidate.texts,"FS",[&](BoardText& t){ t.position+=delta; }); break;
+        }
+        if (!ok) return invalid;
+    }
+    for (const auto index : block.components) {
+        if (index<0 || index>=candidate.components.size() || !mark({candidate.components.at(index).sourceLine},"COMP")) return invalid;
+        if (!delta.isNull() && !translateComponentGeometry(candidate,index,delta.toPoint())) return QStringLiteral("整件移动后坐标越界（含隐藏标注）。");
+    }
+    return {};
+}
+
+QString nextDesignator(const QString& source,QSet<QString>& used) {
+    if (source.isEmpty() || source.size()>16) return {};
+    for (auto c : source) if (c.unicode()<33 || c.unicode()>126 || c=='-') return {};
+    auto n=source.size();
+    while (n && source.at(n-1).isDigit()) --n;
+    if (!n) return {};
+    const auto prefix=source.left(n),suffix=source.mid(n);
+    // 至多 15 位十进制数，不经 int；保留尾号原宽度，进位允许增宽但不截短前缀。
+    auto serial=suffix.toULongLong();
+    for (;;) {
+        const auto name=prefix+QString::number(++serial).rightJustified(suffix.size(),'0');
+        if (name.size()>16) return {};
+        if (!used.contains(name.toCaseFolded())) { used.insert(name.toCaseFolded()); return name; }
+    }
+}
+}
+
 bool BoardEditSession::moveMixedBlock(const MixedBlock& block,quint64 revision,QPointF delta,const Netlist* active,
                                       QString* error,Intent intent) {
     if (error) error->clear();
@@ -257,39 +308,149 @@ bool BoardEditSession::moveMixedBlock(const MixedBlock& block,quint64 revision,Q
     const auto& board=*input.document;
     auto candidate=board;
     QMap<qsizetype,QByteArray> lines;
-    const auto mark=[&](PrimitiveSource source,const char* tag) {
-        if (source.component>=0 || source.line<1 || lines.contains(source.line)) return false;
-        lines.insert(source.line,tag);
-        return true;
-    };
-    const auto invalid=QStringLiteral("选区包含重复、失效、不可移动的记录或元件子图元。");
-    for (const auto id : block.free) {
-        const auto shift=[&](auto& list,const char* tag,auto translate) {
-            if (id.index<0 || id.index>=list.size() || !mark(list.at(id.index).source,tag)) return false;
-            translate(list[id.index]);
-            return true;
-        };
-        const auto center=[&](auto& item){ item.center+=delta; };
-        bool ok=false;
-        switch (id.kind) {
-        case PrimitiveKind::Track: ok=shift(candidate.tracks,"FT",[&](Track& t){ t.start+=delta; t.end+=delta; }); break;
-        case PrimitiveKind::Pad: ok=shift(candidate.pads,"FP",center); break;
-        case PrimitiveKind::Via: ok=shift(candidate.vias,"FV",center); break;
-        case PrimitiveKind::Arc: ok=shift(candidate.arcs,"FA",center); break;
-        case PrimitiveKind::Fill: ok=shift(candidate.fills,"FF",[&](Fill& f){ f.rectangle.translate(delta); }); break;
-        case PrimitiveKind::Text: ok=shift(candidate.texts,"FS",[&](BoardText& t){ t.position+=delta; }); break;
-        }
-        if (!ok) return fail(invalid);
-    }
-    for (const auto index : block.components) {
-        if (index<0 || index>=board.components.size() || !mark({board.components.at(index).sourceLine},"COMP")) return fail(invalid);
-        if (!translateComponentGeometry(candidate,index,delta.toPoint())) return fail(QStringLiteral("整件移动后坐标越界（含隐藏标注）。"));
-    }
+    if (const auto why=markBlock(candidate,block,lines,delta); !why.isEmpty()) return fail(why);
     if (const auto why=blockAreaRejection(board,lines); !why.isEmpty()) return fail(QStringLiteral("原位：")+why);
     if (const auto why=blockAreaRejection(candidate,lines); !why.isEmpty()) return fail(QStringLiteral("目标：")+why);
     const auto output=LegacyPcbWriter::prepareBlockTranslation(input,*m_current,candidate,lines,delta.toPoint());
     if (!output.succeeded()) return fail(output.error);
     return recordCandidate(board.sourceBytes,output.bytes,{},error,intent,true);
+}
+
+QList<BoardDocument> BoardEditSession::mixedCopyTemplates(const MixedBlock& block,quint64 revision,int count,
+                                                         const Netlist* active,QString* error) const {
+    LegacyPcbLayoutReadResult input;
+    QMap<qsizetype,QByteArray> lines;
+    return prepareMixedCopies(block,revision,count,active,input,lines,error);
+}
+
+QList<BoardDocument> BoardEditSession::prepareMixedCopies(const MixedBlock& block,quint64 revision,int count,const Netlist* active,
+    LegacyPcbLayoutReadResult& input,QMap<qsizetype,QByteArray>& lines,QString* error) const {
+    if (error) error->clear();
+    const auto fail=[&](const QString& why){ if (error) *error=why; return QList<BoardDocument>{}; };
+    if (!canSelectMixedBlock(revision,active) || block.isEmpty() || block.free.size()>m_current->primitiveCount()
+        || block.components.size()>m_current->components.size()) return fail(QStringLiteral("选区、修订或无网表有框板条件已失效。"));
+    if (block.partialComponent) return fail(QStringLiteral("有元件未完整选中，请显示全部成员层并重新框选。"));
+    if (count<1 || count>1000) return fail(QStringLiteral("新增份数限 1–1000。"));
+    if (block.components.size()>(512-m_current->components.size())/count) return fail(QStringLiteral("新增后超过 512 个元件。"));
+    if (hasRecordEdits() && !LegacyPcbWriter::prepareRecords(*this,revision,nullptr).succeeded())
+        return fail(QStringLiteral("当前记录与冻结来源不符。"));
+    input=LegacyPcbReader::parseWithLayout(recordInput(),m_original->filePath);
+    if (!input.succeeded() || input.layout.netdefCount) return fail(QStringLiteral("无法复核无 NETDEF 的当前记录。"));
+    const auto& board=*input.document;
+    auto checked=board;
+    if (const auto why=markBlock(checked,block,lines); !why.isEmpty()) return fail(why);
+    if (const auto why=blockAreaRejection(board,lines); !why.isEmpty()) return fail(QStringLiteral("原位：")+why);
+    BoardDocument group;
+    QMap<qsizetype,qsizetype> parts;
+    QSet<QString> used;
+    for (qsizetype i=0;i<board.components.size();++i) {
+        const auto& c=board.components.at(i);
+        used.insert(c.designator.toCaseFolded());
+        if (!lines.contains(c.sourceLine)) continue;
+        parts.insert(i,group.components.size());
+        group.components.append(c);
+    }
+    const auto collect=[&](const auto& items,auto& target) {
+        for (auto item : items) {
+            auto& source=item.source;
+            if (source.component<0) { if (!lines.contains(source.line)) continue; }
+            else {
+                if (!parts.contains(source.component)) continue;
+                source.component=parts.value(source.component);
+            }
+            target.append(item);
+        }
+    };
+    collect(board.tracks,group.tracks); collect(board.pads,group.pads); collect(board.vias,group.vias);
+    collect(board.arcs,group.arcs); collect(board.fills,group.fills); collect(board.texts,group.texts);
+    if (group.primitiveCount()>(2048-board.primitiveCount())/count) return fail(QStringLiteral("新增后超过 2048 个图元。"));
+    if (!parts.isEmpty() && m_deletedItems) {
+        const auto pending=recentDeletions(m_deletedItems);
+        if (pending.size()!=m_deletedItems) return fail(QStringLiteral("无法复核全部待恢复位号。"));
+        for (const auto& item : pending) {
+            if (item.plain || item.bytes.first(item.bytes.indexOf('\n')).trimmed()!="COMP") continue;
+            const auto one=LegacyPcbReader::parse("PCB FILE 4\n"+item.bytes+"ENDPCB\n");
+            if (!one.succeeded() || one.document->components.size()!=1) return fail(QStringLiteral("待恢复元件记录不完整。"));
+            used.insert(one.document->components.first().designator.toCaseFolded());
+        }
+    }
+    QList<BoardDocument> copies;
+    for (int i=0;i<count;++i) {
+        auto& copy=copies.emplaceBack(group);
+        for (auto& part : copy.components) {
+            const auto name=nextDesignator(part.designator,used);
+            if (name.isEmpty()) return fail(QStringLiteral("第 %1 份位号不合规或递增后超过 16 字符。请检查位号前缀与尾号。").arg(i+1));
+            part.designator=name;
+        }
+        // 显示位号是 COMP 的隐式文字；同名备注及 CS 正文绝不替换。
+        for (auto& t : copy.texts) if (t.source.component>=0) {
+            const auto& part=copy.components.at(t.source.component);
+            if (part.designatorLabel.visible && t.source.line==part.sourceLine+5) t.value=part.designator;
+        }
+    }
+    return copies;
+}
+
+bool BoardEditSession::copyMixedBlock(const MixedBlock& block,quint64 revision,int count,QPointF step,const Netlist* active,
+                                      QString* error,Intent intent) {
+    const auto fail=[&](const QString& why){ if (error) *error=why; return false; };
+    if (count<1 || count>1000 || !validPoint(step,2000000) || step.isNull() || !validPoint(step*count,2000000))
+        return fail(QStringLiteral("新增 1–1000 份，增量为非零整数 mil 向量，累计每轴不超过 ±2000000。"));
+    LegacyPcbLayoutReadResult input;
+    QMap<qsizetype,QByteArray> lines;
+    const auto copies=prepareMixedCopies(block,revision,count,active,input,lines,error);
+    if (copies.isEmpty()) return false;
+    const auto result=LegacyPcbWriter::prepareBlockCopies(input,*m_current,lines,copies,step.toPoint());
+    if (!result.succeeded()) return fail(result.error);
+    const auto& rows=result.layout.topLevelRecords;
+    const auto first=input.layout.topLevelRecords.size()-1;
+    const auto size=lines.size();
+    // 源不让位；最终全板的源与每份副本均作主体，连同整件包络一起核验。
+    for (auto i=first;i<rows.size()-1;++i) lines.insert(rows.at(i).line,rows.at(i).tag);
+    if (const auto why=blockAreaRejection(*result.document,lines); !why.isEmpty()) return fail(QStringLiteral("整批：")+why);
+    const auto offset=input.layout.endPcbOffset;
+    const auto added=result.document->sourceBytes.mid(offset,result.layout.endPcbOffset-offset);
+    if (!m_nextTrackSequence || quint64(added.count('\n'))+1>std::numeric_limits<quint64>::max()-m_nextTrackSequence)
+        return fail(QStringLiteral("新增记录的会话身份余量不足。"));
+    if (intent==Intent::Preview) return true;
+    PlacedBlock placed{count,step.toPoint(),size,quint64(rows.at(rows.size()-1-size).line-rows.at(first).line)};
+    const auto layers=[&](const auto& items){ for (const auto& item : items) placed.layers.insert(item.layer); };
+    const auto& g=copies.last();
+    layers(g.tracks); layers(g.pads); layers(g.arcs); layers(g.fills); layers(g.texts);
+    if (!g.vias.isEmpty()) placed.layers.insert(13);
+    RecordEdit edit{offset,{},added,input.document->sha256,result.document->sha256,{},true,std::make_shared<const RecordPlacement>(placed)};
+    edit.mixedBlock=true;
+    return record(std::move(edit),error);
+}
+
+std::optional<BoardEditSession::PlacedBlock> BoardEditSession::lastPlacedBlock() const {
+    const auto* edit=std::get_if<RecordEdit>(lastPlacement());
+    const auto* p=edit ? std::get_if<PlacedBlock>(edit->placed.get()) : nullptr;
+    // 创建序号单调，恢复只能插回更早的记录。末组少一条就不得借相邻记录凑数。
+    if (!p || m_recordKeys.size()<p->groupSize || m_recordKeys.at(m_recordKeys.size()-p->groupSize)
+        !=TrackIdentity::created(edit->firstSequence+p->lastOffset)) return {};
+    return *p;
+}
+
+MixedBlock BoardEditSession::lastMixedGroup() const {
+    const auto p=lastPlacedBlock();
+    if (!p) return {};
+    const auto current=LegacyPcbReader::parseWithLayout(m_recordBytes);
+    if (!current.succeeded() || current.layout.topLevelRecords.size()!=m_recordKeys.size()+1) return {};
+    const auto first=current.layout.topLevelRecords.at(m_recordKeys.size()-p->groupSize).line;
+    MixedBlock group;
+    const auto collect=[&](const auto& items,PrimitiveKind kind) {
+        for (qsizetype i=0;i<items.size();++i) {
+            const auto source=items.at(i).source;
+            if (source.component<0 && source.line>=first) group.free.append({kind,i});
+        }
+    };
+    collect(m_current->tracks,PrimitiveKind::Track); collect(m_current->pads,PrimitiveKind::Pad);
+    collect(m_current->vias,PrimitiveKind::Via); collect(m_current->arcs,PrimitiveKind::Arc);
+    collect(m_current->fills,PrimitiveKind::Fill); collect(m_current->texts,PrimitiveKind::Text);
+    for (qsizetype i=0;i<m_current->components.size();++i)
+        if (m_current->components.at(i).sourceLine>=first) group.components.append(i);
+    return group.free.size()+group.components.size()==p->groupSize ? group : MixedBlock{};
 }
 
 bool BoardEditSession::mixedTrackEditable(PrimitiveId id,quint64 revision) const {

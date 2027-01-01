@@ -64,8 +64,11 @@ struct Component {
 struct MixedBlock {
     QList<PrimitiveId> free;
     QList<qsizetype> components;
+    bool partialComponent=false;
     bool isEmpty() const { return free.isEmpty() && components.isEmpty(); }
-    bool operator==(const MixedBlock& other) const { return free==other.free && components==other.components; }
+    bool operator==(const MixedBlock& other) const {
+        return free==other.free && components==other.components && partialComponent==other.partialComponent;
+    }
 };
 
 struct BoardDocument {

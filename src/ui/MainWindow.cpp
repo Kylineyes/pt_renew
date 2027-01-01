@@ -312,7 +312,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget*,QWidget* now) {
         // 选块命令通知期间焦点转交其它面板，即便马上回到画布，也不复用旧请求。
-        if (m_pointerCommand && m_canvas->mixedBlock() && now && now!=m_canvas && now->window()==this) stopBoardKeys();
+        if (m_pointerCommand && (m_canvas->mixedBlock() || m_editSession.lastPlacedBlock())
+            && now && now!=m_canvas && now->window()==this) stopBoardKeys();
         if (QApplication::activeModalWidget() || m_libraryBrowser->isActiveWindow()) cancelTrackPlacement();
         updateEditingActions();
     });
@@ -700,7 +701,7 @@ void MainWindow::createMenus() {
                     action->setToolTip(QStringLiteral("已保留命令入口，当前阶段尚未实现此业务。"));
                 } else if (command.id == QStringLiteral("edit.repeat") || command.id==QStringLiteral("jump.pad")) {
                     action->setToolTip(command.id=="jump.pad" ? QStringLiteral("按位号-脚名或自由焊盘名居中，不含过孔。")
-                        : QStringLiteral("按上次放置的单段走线、自由丝印或隔离焊盘、过孔模板累计偏移。"));
+                        : QStringLiteral("按上次放置的单段走线、自由丝印、隔离盘孔或混合块末组累计偏移。"));
                     action->setStatusTip(action->toolTip());
                 } else if (command.id == QStringLiteral("file.studio")) {
                     action->setToolTip(QStringLiteral("打开与当前板图、网表和编辑历史隔离的独立画板项目。"));
@@ -735,8 +736,10 @@ bool MainWindow::isCurrent(const FileState& state) const {
 void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     const bool silkDefaultCommand=id=="current.arc_width" || id=="current.text_height";
     const bool silkPlacement=id=="place.arc" || id=="place.fill" || id=="place.string";
+    const bool repeatBlock=id=="edit.repeat" && m_editSession.lastPlacedBlock().has_value();
     const bool pointerMove=id=="move.pad" || id=="move.via" || id=="move.string" || id=="move.arc" || id=="move.fill"
-        || id=="move.track" || id=="move.component" || id=="edit.component" || (id=="block.move" && m_canvas->mixedBlock());
+        || id=="move.track" || id=="move.component" || id=="edit.component" || repeatBlock
+        || ((id=="block.move" || id=="block.copy") && m_canvas->mixedBlock());
     const bool pointerEntry=pointerMove || silkPlacement || id=="place.pad" || id=="place.via";
     if (!m_notifyingBoardKey.isEmpty()) {
         stopBoardKeys();
@@ -900,7 +903,11 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
     }
     if (id==QStringLiteral("edit.repeat") || id.startsWith("repeat.")) {
         if (!startedDuringLoad && isCurrent(before) && !m_loading && !m_confirmingDiscard
-            && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()) repeatPlacementDialog(id,values.numbers);
+            && !QApplication::activeModalWidget() && m_actions.value(id)->isEnabled()) {
+            if (!repeatBlock) repeatPlacementDialog(id,values.numbers);
+            else if (keyContext==m_keyContextGeneration && networkGeneration==m_networkGeneration && mixedRepeatAvailable())
+                mixedBlockDialog(true,true,values.numbers);
+        }
         return;
     }
     if (id==QStringLiteral("edit.width")) {
@@ -961,7 +968,7 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
                 m_canvas->setFocus(Qt::ShortcutFocusReason);
                 if (isCurrent(before) && mixedBlockAvailable() && keyContext==m_keyContextGeneration
                     && !QApplication::activeModalWidget()) m_canvas->beginBlockSelection(true);
-            } else if (id=="block.move" && m_canvas->mixedBlock()) mixedBlockDialog();
+            } else if ((id=="block.move" || id=="block.copy") && m_canvas->mixedBlock()) mixedBlockDialog(id=="block.copy");
             return;
         }
         if (!blockSelectionAvailable()) return;
@@ -1366,7 +1373,7 @@ void MainWindow::updateEditingActions() {
     const bool canRepeatTrack=prior && rejection.isEmpty() && m_canvas->layerVisible(prior->layer)
         && prior->width==TrackCreationPolicy::widthMil && TrackCreationPolicy::acceptsLayer(prior->layer);
     m_actions.value(QStringLiteral("edit.repeat"))->setEnabled(!placing && !m_canvas->measurementMode()
-        && !m_canvas->definingBlock() && (canRepeatTrack || canRepeatRecord));
+        && !m_canvas->definingBlock() && (canRepeatTrack || canRepeatRecord || mixedRepeatAvailable()));
     if (generation!=m_editActionsGeneration) return;
     const bool canDefine = blockSelectionAvailable();
     const bool canMix=mixedBlockAvailable();
@@ -1388,9 +1395,11 @@ void MainWindow::updateEditingActions() {
     const auto copyReason = selectedBlock
         ? TrackCreationPolicy::capacityRejection(*m_editSession.document(), m_canvas->selectedTracks().size()) : QString();
     auto* copy = m_actions.value(QStringLiteral("block.copy"));
-    copy->setEnabled(selectedBlock && copyReason.isEmpty());
+    const bool partial=selectedMixed && m_canvas->mixedBlock()->records.partialComponent;
+    copy->setEnabled((selectedBlock && copyReason.isEmpty()) || (selectedMixed && !partial));
     if (generation != m_editActionsGeneration) return;
-    copy->setStatusTip(copyReason.isEmpty() ? QStringLiteral("按整数位移复制框选的非零长度走线，原线不动。") : copyReason);
+    copy->setStatusTip(partial ? QStringLiteral("请重新框选完整元件。") : selectedMixed ? QStringLiteral("复制整组，可按固定增量放置多份，源不动。")
+        : copyReason.isEmpty() ? QStringLiteral("按整数位移复制框选的非零长度走线，原线不动。") : copyReason);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("selection.clear"))->setEnabled(placing || m_canvas->measurementMode()
         || m_canvas->definingBlock() || m_canvas->mixedBlock() || !m_canvas->selectedTracks().isEmpty()
@@ -1632,10 +1641,11 @@ bool MainWindow::pointerCurrent() const {
     if (!m_pointer || !isCurrent(m_pointer->state) || m_loading || m_confirmingDiscard) return false;
     if (const auto* move=std::get_if<PointerMove>(&m_pointer->placement)) {
         const auto net=m_netlistBrowser->activeFor(m_pointer->state.document.get());
-        if (!move->block.isEmpty() && (!m_canvas->mixedBlock() || !(move->block==m_canvas->mixedBlock()->records)
-            || m_netlistBrowser->readingNetlist() || !m_editSession.canSelectMixedBlock(m_pointer->state.revision,m_netlistBrowser->netlist()))) return false;
-        if (move->networkGeneration!=m_networkGeneration || move->component!=m_canvas->focusedComponent()
-            || move->id!=m_canvas->selection() || !m_editSession.componentNetworkMatches(net.get())
+        if (!move->block.isEmpty() && ((!move->repeating && (!m_canvas->mixedBlock() || !(move->block==m_canvas->mixedBlock()->records)))
+            || (move->repeating && !m_editSession.lastPlacedBlock()) || m_netlistBrowser->readingNetlist()
+            || !m_editSession.canSelectMixedBlock(m_pointer->state.revision,m_netlistBrowser->netlist()))) return false;
+        if (move->networkGeneration!=m_networkGeneration || (!move->repeating && (move->component!=m_canvas->focusedComponent()
+            || move->id!=m_canvas->selection())) || !m_editSession.componentNetworkMatches(net.get())
             || (move->component && (!net || !componentPadsVisible()))) return false;
     } else if (!m_editSession.canEditRecords(m_pointer->state.revision)) return false;
     return m_canvas->document()==m_pointer->state.document.get()
@@ -1651,7 +1661,8 @@ void MainWindow::beginPointer(PointerSession session,quint64 keyContext) {
     if (!pointerCurrent()) { m_pointer.reset(); return; }
     stopBoardKeys();
     if (const auto* move=std::get_if<PointerMove>(&m_pointer->placement)) {
-        const BoardCanvas::PointerOrigin origin{move->origin,m_pointer->localOutline.translated(move->origin),move->turns};
+        const BoardCanvas::PointerOrigin origin{move->origin,m_pointer->localOutline.translated(move->origin),move->turns,
+                                                move->copies.isEmpty() ? MixedBlock{} : move->block};
         m_canvas->setPointerTool(m_pointer->caption,origin);
     } else m_canvas->setPointerTool(m_pointer->caption);
     updateEditingActions();
@@ -2604,7 +2615,11 @@ void MainWindow::updateSelectionInfo() {
     if (const auto& mixed=m_canvas->mixedBlock()) {
         auto text=mixed->summary;
         if (m_canvas->definingBlock() || text.isEmpty()) text=QStringLiteral("按住左键拖框，完整包入可见图元。\n元件须全部成员可见且入框。");
-        else if (!mixed->records.isEmpty()) text+=QStringLiteral("\nB → M 或 Ctrl+Shift+B 整批移动。");
+        else if (!mixed->records.isEmpty()) {
+            text+=QStringLiteral("\nB → M 或 Ctrl+Shift+B 整批移动。");
+            text+=mixed->records.partialComponent ? QStringLiteral("\n有元件未完整入框，不能复制。")
+                : QStringLiteral("\nB → C 或 Ctrl+Shift+C 整组复制。");
+        }
         text+=QStringLiteral("\n板框和隐藏层不选。仅隔离铜与两面丝印，任一不合格整批拒绝。Esc 清除。");
         if (!mixed->records.isEmpty()) text+=QStringLiteral("\n整件按一项计，成员不另计数。");
         m_selectionText->setPlainText(text);

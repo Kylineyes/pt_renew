@@ -58,6 +58,159 @@ void screenshot(QWidget& widget, const QString& name) {
 class WritingTests final : public QObject {
     Q_OBJECT
 private slots:
+    void mixedCopyHistory() {
+        using K=pt::PrimitiveKind;
+        const QByteArray frame="PCB FILE 4\r\nFT\n0 0 4000 0 8 11\nFT\n4000 0 4000 1200 8 11\n"
+            "FT\n4000 1200 0 1200 8 11\nFT\n0 1200 0 0 8 11\n";
+        const QByteArray removed="FT\n100 1000 400 1000 12 6\n";
+        const auto part=[](int x,const QByteArray& name) {
+            const auto n=QByteArray::number(x);
+            return " COMP \n"+name+"\r\nDIP\nU01\n"+n+" +0350 50 17 6 8\r\n"+n+" 600 50 0 6 7\n"+n+" 450 1 2 2\n"
+                "CP\r\n"+n+" 450 80 80 1 30 0 13\n1\r\nCT\n"+n+" 550 "+QByteArray::number(x+75)+" 550 10 7 0\n"
+                "CS\n"+n+" 700 40 0 5 7\nU01\nENDCOMP\r\n";
+        };
+        const auto group=[&](int x,const QByteArray& name) {
+            const auto n=[&](int dx){ return QByteArray::number(x+dx); };
+            return " FT \n"+n(100)+"  +0300 "+n(400)+" 300 012 1 01\r\n"+part(x+700,name)
+                +"FF\r\n"+n(400)+" 800 "+n(200)+" 700 8\nFT\n"+n(200)+" 550 "+n(350)+" 550 8 6\n";
+        };
+        const QByteArray tail="ENDPCB\r\n\x1a \t\r\n";
+        const auto source=group(0,"U01"),other=part(3700,"u02"),pending=part(3300,"u03");
+        const auto original=frame+removed+source+other+pending+tail;
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(original).document);
+        QVERIFY(s.document() && s.deleteTrack({K::Track,4},s.revision()));
+        QVERIFY(s.removeIsolatedComponent(s.revision(),2));
+        const auto prefix=s.document();
+        const pt::MixedBlock selection{{{K::Track,6},{K::Fill,0},{K::Track,4}},{0}};
+        QString error;
+        const auto rev=s.revision();
+        QVERIFY2(s.copyMixedBlock(selection,rev,2,{1000,0},nullptr,&error,pt::BoardEditSession::Intent::Preview),qPrintable(error));
+        QVERIFY(!s.lastPlacedBlock() && s.document()==prefix && s.deletedItemCount()==2);
+        QVERIFY2(s.copyMixedBlock(selection,rev,2,{1000,0},nullptr,&error),qPrintable(error));
+        QCOMPARE(s.revision(),rev+1);
+        QCOMPARE(s.document()->sourceBytes,original);
+        QCOMPARE(s.document()->components.last().designator,QStringLiteral("U05"));
+        QCOMPARE(s.document()->components.last().commentLabel.position,QPointF(2700,350));
+        const auto batch=group(1000,"U04")+group(2000,"U05");
+        const auto candidate=frame+source+other+batch+tail;
+        QTemporaryDir dir;
+        const auto save=[&](const QString& name){return pt::LegacyPcbWriter::saveRecordCopy(dir.filePath(name),s,s.revision()).bytes;};
+        QCOMPARE(save("batch.pcb"),candidate);
+        QList<pt::TrackIdentity> created;
+        for (const auto& t : s.document()->tracks) if (t.identity.kind==pt::TrackIdentity::Kind::Created) {
+            if (!created.isEmpty()) QVERIFY(created.last().value<t.identity.value);
+            created.append(t.identity);
+        }
+        QCOMPARE(created.size(),6);
+        QVERIFY(s.lastPlacedBlock() && s.lastPlacedBlock()->count==2);
+        QVERIFY(s.restoreDeleted(s.revision(),2));
+        QCOMPARE(save("restored.pcb"),frame+removed+source+other+pending+batch+tail);
+        QCOMPARE(s.document()->tracks.last().identity,created.last());
+        const auto last=s.lastMixedGroup();
+        QCOMPARE(last.components,QList<qsizetype>{4});
+        QCOMPARE(last.free.size(),3);
+        QVERIFY(s.removeIsolatedComponent(s.revision(),4) && !s.lastPlacedBlock());
+        QVERIFY(s.restoreDeleted(s.revision(),1) && s.lastMixedGroup()==last);
+        QVERIFY(s.undo() && s.undo() && s.undo() && s.undo());
+        QVERIFY(!s.lastPlacedBlock() && s.deletedItemCount()==2);
+        s.markSaved();
+        pt::Netlist net;
+        QVERIFY(!s.componentNetworkMatches(&net,true));
+        QVERIFY(!s.copyMixedBlock(selection,s.revision(),1,{1000,0},&net));
+        QVERIFY(!s.copyMixedBlock(selection,s.revision(),3,{1000,0},nullptr)); // 第三份被底板元件挡住。
+        QVERIFY(!s.dirty() && s.canRedo() && s.deletedItemCount()==2 && !s.lastPlacedBlock());
+        QVERIFY(s.redo());
+        QCOMPARE(save("redo.pcb"),candidate);
+        QCOMPARE(s.document()->tracks.last().identity,created.last());
+        QVERIFY(s.undo() && s.copyMixedBlock(selection,s.revision(),1,{1000,0},nullptr));
+        QVERIFY(!s.canRedo() && s.lastPlacedBlock()->count==1 && s.document()->tracks.last().identity.value>created.last().value);
+        QVERIFY(s.copyMixedBlock(s.lastMixedGroup(),s.revision(),1,{1000,0},nullptr));
+        QCOMPARE(save("branch.pcb"),candidate);
+        const auto prior=s.lastMixedGroup();
+        QVERIFY(s.addLand(s.revision(),{{900,900},60,60,1,20},true) && s.lastPlacedLand() && !s.lastPlacedBlock());
+        QVERIFY(s.undo() && s.lastMixedGroup()==prior && !s.lastPlacedLand());
+        s.reset(pt::LegacyPcbReader::parse(candidate).document);
+        QVERIFY(!s.lastPlacedBlock() && s.lastMixedGroup().isEmpty() && !s.deletedItemCount());
+    }
+
+    void mixedCopyComponents() {
+        const QByteArray frame="PCB FILE 4\nFT\n0 0 2400 0 8 11\nFT\n2400 0 2400 1200 8 11\n"
+            "FT\n2400 1200 0 1200 8 11\nFT\n0 1200 0 0 8 11\n";
+        const auto part=[](const QByteArray& name,int x) {
+            const auto n=QByteArray::number(x);
+            return "COMP\n"+name+"\nP\nX\n"+n+" 400 60 0 6 7\n"+n+" 600 100 0 8 7\n"+n+" 400 1 2 2\n"
+                "CP\n"+n+" 400 80 80 1 30 0 13\n1\nENDCOMP\n";
+        };
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(frame+part("u1",200)+part("U2",550)+"ENDPCB\n").document);
+        QString why;
+        const pt::MixedBlock reverse{{},{1,0}};
+        QVERIFY2(s.copyMixedBlock(reverse,s.revision(),2,{750,0},nullptr,&why),qPrintable(why));
+        const QStringList names{"u1","U2","u3","U4","u5","U6"};
+        for (int i=0;i<names.size();++i) {
+            QCOMPARE(s.document()->components.at(i).designator,names.at(i));
+            QCOMPARE(s.document()->texts.at(i).value,names.at(i));
+            QCOMPARE(s.document()->pads.at(i).source.component,i);
+            QCOMPARE(s.document()->pads.at(i).center,QPointF(200+(i%2)*350+(i/2)*750,400));
+        }
+        // 位号进位后字框变长；若仍用源位号预检，距右边 180 mil 的副本会被错误放行。
+        s.reset(pt::LegacyPcbReader::parse(frame+part("R9",200)+"ENDPCB\n").document);
+        const auto rev=s.revision();
+        QVERIFY(!s.copyMixedBlock({{},{0}},rev,1,{2020,0},nullptr,&why));
+        QVERIFY(!s.canUndo() && why.contains("板边"));
+        QVERIFY2(s.copyMixedBlock({{},{0}},rev,1,{1980,0},nullptr,&why),qPrintable(why));
+        QCOMPARE(s.document()->texts.last().value,QStringLiteral("R10"));
+    }
+
+    void mixedCopyLimits() {
+        using K=pt::PrimitiveKind;
+        const QByteArray frame="PCB FILE 4\nFT\n0 0 4000 0 8 11\nFT\n4000 0 4000 1200 8 11\n"
+            "FT\n4000 1200 0 1200 8 11\nFT\n0 1200 0 0 8 11\n";
+        const QByteArray part="COMP\nR1\nP\nX\n300 300 50 0 5 7\n300 400 50 0 5 7\n300 300 2 2 2\n"
+            "CP\n300 300 80 80 1 30 0 13\n1\nENDCOMP\n";
+        const QByteArray pair="FV\n300 700 60 20\nFP\n700 700 60 60 1 0 0 6\nA\n";
+        const pt::MixedBlock both{{{K::Via,0},{K::Pad,1}},{0}};
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(frame+part+pair+"ENDPCB\n").document);
+        const auto rev=s.revision();
+        QVERIFY(s.document() && s.canSelectMixedBlock(rev,nullptr));
+        const auto original=s.document();
+        for (int n : {-1,0,1001,std::numeric_limits<int>::max(),512}) QVERIFY(!s.copyMixedBlock(both,rev,n,{1000,0},nullptr));
+        for (double x : {0.,0.5,400.,200.,1000001.,2147483647.,-2147483648.,std::numeric_limits<double>::infinity(),
+                         std::numeric_limits<double>::quiet_NaN()}) QVERIFY(!s.copyMixedBlock(both,rev,2,{x,0},nullptr));
+        QVERIFY(!s.copyMixedBlock(both,rev-1,1,{1000,0},nullptr));
+        for (const auto id : {pt::PrimitiveId{K::Pad,0},{K::Via,0},{K::Via,-1},{K::Track,0},{K::Arc,0}}) {
+            auto bad=both; bad.free.append(id);
+            QVERIFY(!s.copyMixedBlock(bad,rev,1,{1000,0},nullptr));
+        }
+        auto bad=both; bad.partialComponent=true;
+        QVERIFY(!s.copyMixedBlock(bad,rev,1,{1000,0},nullptr));
+        bad=both; bad.components.append(0);
+        QVERIFY(!s.copyMixedBlock(bad,rev,1,{1000,0},nullptr));
+        QVERIFY(!s.canUndo() && !s.dirty() && s.document()==original && !s.lastPlacedBlock());
+        QString why;
+        QVERIFY2(s.copyMixedBlock(both,rev,2,{1000,0},nullptr,&why),qPrintable(why));
+        for (auto name : {"R-1","12","R 1","ABCDEFGHIJKLMNOP","R999999999999999","R999999999999998"}) {
+            s.reset(pt::LegacyPcbReader::parse(frame+QByteArray(part).replace("R1",name)+"ENDPCB\n").document);
+            QVERIFY(s.document() && !s.copyMixedBlock({{},{0}},s.revision(),2,{1000,0},nullptr,&why));
+            QVERIFY(why.contains("位号") && !s.canUndo());
+        }
+        const auto hidden=QByteArray(part).replace("300 300 50","999500 300 50");
+        s.reset(pt::LegacyPcbReader::parse(frame+hidden+"ENDPCB\n").document);
+        QVERIFY(!s.copyMixedBlock({{},{0}},s.revision(),2,{300,0},nullptr,&why) && why.contains("隐藏"));
+        const QByteArray fills="FF\n100 100 200 200 7\n";
+        s.reset(pt::LegacyPcbReader::parse(frame+fills.repeated(2042)+"ENDPCB\n").document);
+        const pt::MixedBlock fill{{{K::Fill,0}},{}};
+        QVERIFY(!s.copyMixedBlock(fill,s.revision(),3,{300,0},nullptr,&why) && why.contains("2048"));
+        QVERIFY(s.copyMixedBlock(fill,s.revision(),2,{300,0},nullptr));
+        QByteArray full=frame+fills+"ENDPCB\n\x1a";
+        full.append(QByteArray(2*1024*1024-full.size(),' '));
+        s.reset(pt::LegacyPcbReader::parse(full).document);
+        QVERIFY(s.document() && !s.copyMixedBlock(fill,s.revision(),1,{300,0},nullptr,&why));
+        QVERIFY(why.contains("2 MiB") && !s.canUndo());
+    }
+
     void mixedBlockHistory() {
         using K=pt::PrimitiveKind;
         const QByteArray frame="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1200 8 11\n"
@@ -169,6 +322,34 @@ private slots:
                 QCOMPARE(s.document()->tracks.at(4).start,QPointF(200,200+dy));
                 QCOMPARE(s.document()->fills.first().rectangle.bottom(),500+dy);
                 QVERIFY(!s.canRedo() && s.undo() && !s.dirty());
+            }
+        }
+    }
+
+    void mixedCopyClearance_data() { mixedBlockClearance_data(); }
+    void mixedCopyClearance() {
+        QFETCH(QByteArray,obstacle);
+        QFETCH(int,dy);
+        QFETCH(bool,allowed);
+        const QByteArray frame="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1000 8 11\n"
+            "FT\n2000 1000 0 1000 8 11\nFT\n0 1000 0 0 8 11\n";
+        pt::BoardEditSession s;
+        s.reset(pt::LegacyPcbReader::parse(frame+"FT\n200 200 1000 200 12 1\nFF\n500 350 700 500 8\n"+obstacle+"ENDPCB\n").document);
+        const auto before=s.document();
+        QVERIFY(before);
+        const auto rev=s.revision();
+        using K=pt::PrimitiveKind;
+        const pt::MixedBlock group{{{K::Track,4},{K::Fill,0}},{}};
+        QString why;
+        for (const auto intent : {pt::BoardEditSession::Intent::Preview,pt::BoardEditSession::Intent::Commit}) {
+            QCOMPARE(s.copyMixedBlock(group,rev,1,{0,qreal(dy)},nullptr,&why,intent),allowed);
+            QCOMPARE(why.isEmpty(),allowed);
+            if (!allowed || intent==pt::BoardEditSession::Intent::Preview)
+                QVERIFY(s.document()==before && s.revision()==rev && !s.canUndo() && !s.lastPlacedBlock());
+            else {
+                QCOMPARE(s.document()->tracks.at(4).start,QPointF(200,200));
+                QCOMPARE(s.document()->tracks.last().start,QPointF(200,200+dy));
+                QVERIFY(s.lastPlacedBlock() && s.undo() && !s.dirty());
             }
         }
     }

@@ -49,6 +49,8 @@ private:
                                                QSet<qsizetype> layerLines={},int newLayer=0);
     static BoardWriteResult prepareBlockTranslation(const struct LegacyPcbLayoutReadResult& input,
         const BoardDocument& working,const BoardDocument& candidate,QMap<qsizetype,QByteArray> lines,QPoint delta);
+    static LegacyPcbLayoutReadResult prepareBlockCopies(const LegacyPcbLayoutReadResult& input,const BoardDocument& working,
+        const QMap<qsizetype,QByteArray>& lines,const QList<BoardDocument>& copies,QPoint step);
     static BoardWriteResult prepareProperties(const BoardEditSession& session,quint64 revision);
     static BoardWriteResult prepareRecords(const BoardEditSession& session,quint64 revision,const Netlist* active);
     static BoardWriteResult publishVerifiedCopy(const QString& path, const BoardDocument& original, BoardWriteResult verified);

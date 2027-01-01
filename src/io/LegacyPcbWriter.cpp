@@ -412,6 +412,45 @@ BoardReadResult patchedComponents(const BoardDocument& original, const BoardDocu
     output.append(raw.constData() + copied, raw.size() - copied);
     return LegacyPcbReader::parse(output, original.filePath);
 }
+
+// 移动与复制共用同一行级补丁。复制时从记录起点开始，只有 COMP 的位号正文另行替换。
+bool appendBlockRow(const LegacyPcbLayoutReadResult& input,const LegacyPcbRecordBoundary& row,qsizetype index,
+                    QPoint delta,QByteArray& bytes,qsizetype& copied,const Component* renamed=nullptr) {
+    const auto& raw=input.document->sourceBytes;
+    if (row.beginOffset<copied || row.endOffset>raw.size()) return false;
+    if (index>=0) {
+        const auto& fields=input.layout.components.at(index);
+        if (renamed) {
+            const auto& original=input.document->components.at(index);
+            if (renamed->sourceLine!=row.line || fields.designatorOffset<copied) return false;
+            bytes.append(raw.constData()+copied,fields.designatorOffset-copied).append(renamed->designator.toLatin1());
+            copied=fields.designatorOffset+original.designator.size();
+            if (copied>=fields.footprintOffset || raw.mid(fields.designatorOffset,original.designator.size())!=original.designator.toLatin1())
+                return false;
+        }
+        if (!appendComponentPatch(raw,fields,row,input.document->components.at(index).origin.toPoint(),delta,0,bytes,copied).isEmpty())
+            return false;
+    } else {
+        // FF 保留原始两角次序；不变轴的正号、前导零以及坐标间所有空白原样保留。
+        auto cursor=raw.indexOf('\n',row.beginOffset)+1;
+        if (cursor<=row.beginOffset || cursor>=row.endOffset) return false;
+        const int fields=row.tag=="FT" || row.tag=="FF" ? 4 : 2;
+        for (int i=0;i<fields;++i) {
+            const auto word=nextField(raw,cursor,row.endOffset);
+            bool ok=false;
+            const auto offset=i%2 ? delta.y() : delta.x();
+            const qint64 value=qint64(word.toInt(&ok))+offset;
+            if (!ok || std::abs(value)>1000000 || cursor-word.size()<copied) return false;
+            if (!offset) continue;
+            bytes.append(raw.constData()+copied,cursor-word.size()-copied).append(QByteArray::number(value));
+            copied=cursor;
+        }
+    }
+    if (copied>row.endOffset) return false;
+    bytes.append(raw.constData()+copied,row.endOffset-copied);
+    copied=row.endOffset;
+    return true;
+}
 }
 
 BoardWriteResult LegacyPcbWriter::prepareBlockTranslation(const LegacyPcbLayoutReadResult& input,
@@ -427,27 +466,7 @@ BoardWriteResult LegacyPcbWriter::prepareBlockTranslation(const LegacyPcbLayoutR
     for (const auto& row : input.layout.topLevelRecords) {
         const auto index=row.tag=="COMP" ? component++ : -1;
         if (!lines.contains(row.line)) continue;
-        if (lines.take(row.line)!=row.tag || row.beginOffset<copied) return fail();
-        if (index>=0) {
-            const auto error=appendComponentPatch(raw,input.layout.components.at(index),row,
-                board.components.at(index).origin.toPoint(),delta,0,bytes,copied);
-            if (!error.isEmpty()) return {{},{},{},error};
-            continue;
-        }
-        // FF 保留原始两角次序；不变轴的正号、前导零以及坐标间所有空白原样保留。
-        auto cursor=raw.indexOf('\n',row.beginOffset)+1;
-        if (cursor<=row.beginOffset || cursor>=row.endOffset) return fail();
-        const int fields=row.tag=="FT" || row.tag=="FF" ? 4 : 2;
-        for (int i=0;i<fields;++i) {
-            const auto word=nextField(raw,cursor,row.endOffset);
-            bool ok=false;
-            const auto offset=i%2 ? delta.y() : delta.x();
-            const qint64 value=qint64(word.toInt(&ok))+offset;
-            if (!ok || std::abs(value)>1000000 || cursor-word.size()<copied) return fail();
-            if (!offset) continue;
-            bytes.append(raw.constData()+copied,cursor-word.size()-copied).append(QByteArray::number(value));
-            copied=cursor;
-        }
+        if (lines.take(row.line)!=row.tag || !appendBlockRow(input,row,index,delta,bytes,copied)) return fail();
     }
     if (!lines.isEmpty()) return fail();
     bytes+=raw.mid(copied);
@@ -455,6 +474,69 @@ BoardWriteResult LegacyPcbWriter::prepareBlockTranslation(const LegacyPcbLayoutR
     if (!result.succeeded() || result.document->embeddedNetlist || board.recordCounts!=result.document->recordCounts
         || !sameList(candidate.tracks,result.document->tracks,true) || !sameOtherGeometry(candidate,*result.document,true)) return fail();
     return {bytes,{},result.document->sha256,{}};
+}
+
+LegacyPcbLayoutReadResult LegacyPcbWriter::prepareBlockCopies(const LegacyPcbLayoutReadResult& input,
+    const BoardDocument& working,const QMap<qsizetype,QByteArray>& lines,const QList<BoardDocument>& copies,QPoint step) {
+    const auto fail=[](const QString& why){ return LegacyPcbLayoutReadResult{{},{},why}; };
+    const auto mismatch=QStringLiteral("整组复制的来源、记录顺序或重读几何不一致。");
+    const auto& board=*input.document;
+    if (!sameList(board.tracks,working.tracks,false) || !sameOtherGeometry(board,working,false)
+        || input.layout.insertion.kind!=LegacyPcbInsertionKind::BeforeEndPcb || input.layout.netdefCount) return fail(mismatch);
+    const auto& raw=board.sourceBytes;
+    const auto offset=input.layout.endPcbOffset;
+    auto bytes=raw.left(offset);
+    auto expected=board;
+    for (qsizetype i=0;i<copies.size();++i) {
+        const auto& group=copies.at(i);
+        const QPoint delta=step*int(i+1); // 调用方已按末份核对乘积。
+        qsizetype component=0,part=0,rows=0;
+        for (const auto& row : input.layout.topLevelRecords) {
+            const auto index=row.tag=="COMP" ? component++ : -1;
+            if (!lines.contains(row.line)) continue;
+            if (lines.value(row.line)!=row.tag || (index>=0 && part>=group.components.size())) return fail(mismatch);
+            auto copied=row.beginOffset;
+            const auto* rename=index<0 ? nullptr : &group.components.at(part++);
+            if (!appendBlockRow(input,row,index,delta,bytes,copied,rename))
+                return fail(QStringLiteral("第 %1 份坐标越界（含隐藏标注）或记录不完整。").arg(i+1));
+            if (bytes.size()+raw.size()-offset>2*1024*1024) return fail(QStringLiteral("整批新增后超过 2 MiB。"));
+            ++rows;
+        }
+        if (part!=group.components.size() || rows!=lines.size()) return fail(mismatch);
+        // 独立从几何推导整板预期，覆盖可见文字、隐藏标注、成员归属和不变字段。
+        const auto append=[&](auto& target,const auto& items,auto shift) {
+            for (auto item : items) {
+                if (item.source.component>=0) item.source.component+=expected.components.size();
+                shift(item);
+                target.append(item);
+            }
+        };
+        const auto center=[&](auto& item){ item.center+=delta; };
+        append(expected.tracks,group.tracks,[&](Track& t){ t.start+=delta; t.end+=delta; });
+        append(expected.pads,group.pads,center);
+        append(expected.vias,group.vias,center);
+        append(expected.arcs,group.arcs,center);
+        append(expected.fills,group.fills,[&](Fill& f){ f.rectangle.translate(delta); });
+        append(expected.texts,group.texts,[&](BoardText& t){ t.position+=delta; });
+        for (auto c : group.components) {
+            c.origin+=delta; c.commentLabel.position+=delta; c.designatorLabel.position+=delta;
+            expected.components.append(c);
+        }
+    }
+    bytes+=raw.mid(offset);
+    auto result=LegacyPcbReader::parseWithLayout(bytes,board.filePath);
+    if (!result.succeeded() || result.layout.netdefCount || result.layout.endPcbOffset!=offset+bytes.size()-raw.size()
+        || result.layout.topLevelRecords.size()!=input.layout.topLevelRecords.size()+lines.size()*copies.size()
+        || !sameList(expected.tracks,result.document->tracks,false) || !sameOtherGeometry(expected,*result.document,false)) return fail(mismatch);
+    auto cursor=offset;
+    auto index=input.layout.topLevelRecords.size()-1;
+    for (qsizetype i=0;i<copies.size();++i) for (const auto& tag : lines) {
+        const auto& row=result.layout.topLevelRecords.at(index++);
+        if (row.tag!=tag || row.beginOffset!=cursor || row.endOffset<=cursor) return fail(mismatch);
+        cursor=row.endOffset;
+    }
+    if (cursor!=result.layout.endPcbOffset) return fail(mismatch);
+    return result;
 }
 
 BoardWriteResult LegacyPcbWriter::prepareComponentTranslation(const BoardDocument& original,

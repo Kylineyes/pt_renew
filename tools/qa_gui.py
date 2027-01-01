@@ -77,6 +77,11 @@ def boards(scenario, version='0.165.0-alpha'):
                                b'FA\r\n1200 1000 70 9 12 8\r\nFP\r\n800 650 96 80 1 30 0 13\r\nP\r\n'
                                b'FV\r\n1300 850 60 50\r\nFA\r\n450 450 70 9 12 8\r\nFF\r\n975 475 1095 515 7\r\n'
                                b'FS\r\n1500 850 64 19 6 8\r\na+ <F1>|:\r\nFV\r\n1650 350 60 20\r\n' + tail)
+    if number >= (0, 175, 0):
+        copied = (data['block-moved'].removesuffix(tail) + b'FP\r\n575 650 96 80 1 30 0 13\r\nP\r\nFF\r\n750 475 870 515 7\r\n'
+                  b'FP\r\n350 650 96 80 1 30 0 13\r\nP\r\nFF\r\n525 475 645 515 7\r\n')
+        data['copy-array'] = copied + tail
+        data['copy-repeat'] = copied + b'FP\r\n125 650 96 80 1 30 0 13\r\nP\r\nFF\r\n300 475 420 515 7\r\n' + tail
     return data
 
 
@@ -201,6 +206,8 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
             steps.append('mixed-restore:cancel,UE2->3,undo,redo,reopen')
         if number >= (0, 174, 0):
             steps.append('mixed-block:12,reject,dy=50,undo,redo,reopen')
+        if number >= (0, 175, 0):
+            steps.append('mixed-copy:pad+fill,reject,2x-225,repeat1,undo,redo,reopen')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:

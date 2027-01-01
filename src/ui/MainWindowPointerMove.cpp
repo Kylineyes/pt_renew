@@ -97,6 +97,8 @@ bool MainWindow::movePointerTarget(const PointerMove& move,QPoint target,bool co
         return !commit || plan.apply(m_editSession,net,&reason);
     }
     const auto intent=commit ? BoardEditSession::Intent::Commit : BoardEditSession::Intent::Preview;
+    if (!move.copies.isEmpty()) return m_editSession.copyMixedBlock(move.block,revision,int(move.copies.size()),delta,
+        m_netlistBrowser->netlist(),&reason,intent);
     if (!move.block.isEmpty()) return m_editSession.moveMixedBlock(move.block,revision,delta,m_netlistBrowser->netlist(),&reason,intent);
     const auto id=*move.id;
     switch (id.kind) {
@@ -138,9 +140,21 @@ void MainWindow::movePointerPoint(const PointerMove& move,QPointF point,bool com
             if (reason.isEmpty()) reason=QStringLiteral("目标或编辑历史不允许移动。");
         } else if (commit) {
             // 与连续放置不同，安装新副本时正常结束本次交互，不重新武装。
-            publishWorkingDocument(QStringLiteral("移动已提交到工作副本，可用 Ctrl+Z 整笔撤销。"));
+            publishWorkingDocument(move.copies.isEmpty() ? QStringLiteral("移动已提交到工作副本，可用 Ctrl+Z 整笔撤销。")
+                : QStringLiteral("已复制 %1 份。R → R 从末组继续，Ctrl+Z 整批撤销。").arg(move.copies.size()));
             return;
         }
+    }
+    if (!move.copies.isEmpty()) {
+        QPainterPath outlines;
+        const auto step=point-move.origin;
+        for (qsizetype i=0;i<move.copies.size();++i) {
+            const auto target=point+step*qreal(i);
+            if (std::abs(target.x())>3000000 || std::abs(target.y())>3000000) break;
+            outlines.addPath(move.copies.at(i).translated(target));
+        }
+        m_canvas->showPointerPreview({point,outlines,reason});
+        return;
     }
     QTransform transform;
     transform.translate(point.x(),point.y());

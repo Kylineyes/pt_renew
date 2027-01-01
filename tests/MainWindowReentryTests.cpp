@@ -169,6 +169,104 @@ private slots:
 #endif
     }
 
+    void mixedCopyFlow() {
+        constexpr auto shots="PT_QA_MIXED_COPY_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots,QStringLiteral("整组复制基点新增位号间距不足末份"));
+        const QByteArray head="PCB FILE 4\r\nFT\n0 0 4050 0 8 11\nFT\n4050 0 4050 1750 8 11\n"
+            "FT\n4050 1750 0 1750 8 11\nFT\n0 1750 0 0 8 11\n";
+        const auto group=[](int i) {
+            const auto x=[&](int n){ return QByteArray::number(i*1000+n); };
+            return " FT \n"+x(200)+"  +0450 "+x(550)+" 450 024 1 01\r\nFP\n"+x(350)+" 800 140 120 2 40 0 13\nP\n"
+                "FV\n"+x(700)+" 800 100 40\nFA\n"+x(300)+" 1125 140 9 20 7\nFF\n"+x(740)+" 1250 "+x(570)+" 1150 8\n"
+                "FS\n"+x(910)+" 920 90 17 8 8\nF7\nCOMP\nU"+QByteArray::number(i+1)+"\r\nPAIR\nX\n"+x(760)+" 320 50 0 5 7\n"
+                +x(700)+" 600 80 0 7 7\n"+x(800)+" 450 1 2 2\nCP\n"+x(800)+" 450 100 100 1 30 0 13\n1\nCT\n"
+                +x(680)+" 550 "+x(920)+" 550 12 7\nENDCOMP\n";
+        };
+        const QByteArray tail="ENDPCB\r\n\x1a";
+        QTemporaryDir dir;
+        const auto input=dir.filePath("copy.pcb"),saved=dir.filePath("array.pcb"),continued=dir.filePath("repeat.pcb");
+        const auto original=head+group(0)+tail;
+        const auto batch=head+group(0)+group(1)+group(2);
+        QVERIFY(create(input,original));
+        pt::MainWindow w;
+        w.resize(1640,930); w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(input));
+        auto* c=w.findChild<pt::BoardCanvas*>();
+        const auto& s=w.editSession();
+        const auto rev=s.revision();
+        const auto pos=[&](int x,int y){ return c->boardToScreen({qreal(x),qreal(y)}).toPoint(); };
+        auto* menu=w.findChild<QMenu*>("menu.B");
+        QVERIFY(pt::test::openMenu(c,menu,Qt::Key_B));
+        QTest::keyClick(menu,Qt::Key_D);
+        QVERIFY(c->definingBlock() && pt::test::focusCanvas(c));
+        QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,pos(40,200));
+        QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,pos(1100,1450));
+        QVERIFY(c->mixedBlock() && c->mixedBlock()->records.components.size()==1 && c->mixedBlock()->records.free.size()==6);
+        const auto source=*c->mixedBlock();
+        QVERIFY(action(w,"block.copy")->isEnabled() && !action(w,"edit.repeat")->isEnabled());
+        QVERIFY(pt::test::menuDialog(c,Qt::Key_B,Qt::Key_C,"mixedCopyDialog",[&](QDialog* box){
+            auto* count=box->findChild<QLineEdit*>("copyCount");
+            auto* buttons=box->findChild<QDialogButtonBox*>();
+            auto* point=box->findChild<QPushButton*>("movePointer");
+            QVERIFY(count && point && buttons->button(QDialogButtonBox::Cancel)->isDefault());
+            for (auto bad : {"0","-1","2.2","1001","2147483649"}) {
+                count->setText(bad);
+                buttons->button(QDialogButtonBox::Ok)->click();
+                QVERIFY(box->isVisible() && !point->isEnabled() && s.revision()==rev);
+            }
+            count->setText("2");
+            const auto allocation=box->findChild<QPlainTextEdit*>("copyPlan")->toPlainText();
+            QVERIFY(allocation.contains("第 1 份：U1 → U2") && allocation.contains("第 2 份：U1 → U3"));
+            auto* x=box->findChild<QLineEdit*>("moveDeltaX");
+            for (auto bad : {"0","1.5","-2147483648","2000","50"}) {
+                x->setText(bad); buttons->button(QDialogButtonBox::Ok)->click();
+                QVERIFY(box->isVisible() && !s.dirty() && !s.lastPlacedBlock());
+            }
+            QVERIFY(box->findChild<QLabel*>("moveError")->text().contains("10 mil"));
+            QTest::mouseClick(point,Qt::LeftButton);
+        }));
+        QVERIFY(pt::test::focusCanvas(c) && c->pointerMode() && c->pointerOrigin());
+        QTest::mouseMove(c,pos(1200,450));
+        QVERIFY(c->pointerPreview());
+        QVERIFY2(c->pointerPreview()->rejection.isEmpty(),qPrintable(c->pointerPreview()->rejection));
+        const auto path=c->pointerPreview()->outline;
+        for (int x : {1350,2350}) QVERIFY(path.contains({qreal(x+50),800}) && !path.contains({qreal(x),800}));
+        for (auto text : {"2 份","U2、U3","基点 (200, 450)","Δ (1000, 0)","可复制"}) QVERIFY(c->pointerNotice().contains(text));
+        capture(*c,"preview",shots);
+        QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,pos(800,450));
+        QVERIFY(c->pointerPreview() && c->pointerPreview()->rejection.contains("10 mil"));
+        QVERIFY(s.revision()==rev && !s.canUndo() && c->mixedBlock()->records==source.records && !s.lastPlacedBlock());
+        capture(*c,"rejected",shots);
+        QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,pos(1200,450));
+        QVERIFY(!c->pointerMode() && !c->mixedBlock() && s.lastPlacedBlock() && s.revision()==rev+1);
+        QVERIFY(!w.saveAsFile(input) && w.saveAsFile(saved));
+        QCOMPARE(bytesOf(saved),batch+tail);
+        QVERIFY(pt::test::menuDialog(c,Qt::Key_R,Qt::Key_R,"mixedCopyDialog",[&](QDialog* box){
+            QCOMPARE(box->findChild<QLineEdit*>("moveDeltaX")->text(),QStringLiteral("1000"));
+            auto* count=box->findChild<QLineEdit*>("copyCount");
+            QCOMPARE(count->text(),QStringLiteral("2"));
+            auto* ok=box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            ok->click();
+            QVERIFY(box->isVisible() && s.revision()==rev+1 && !s.dirty());
+            count->setText("1");
+            QVERIFY(box->findChild<QPlainTextEdit*>("copyPlan")->toPlainText().contains("U4"));
+            ok->click();
+        }));
+        QVERIFY(s.lastPlacedBlock() && s.lastPlacedBlock()->count==1 && s.revision()==rev+2);
+        capture(*c,"result",shots);
+        action(w,"edit.undo")->trigger();
+        QVERIFY(!s.dirty() && s.lastPlacedBlock()->count==2);
+        action(w,"edit.undo")->trigger();
+        QVERIFY(!s.canUndo() && !action(w,"edit.repeat")->isEnabled());
+        action(w,"edit.redo")->trigger(); action(w,"edit.redo")->trigger();
+        QVERIFY(w.saveAsFile(continued));
+        QCOMPARE(bytesOf(continued),batch+group(3)+tail);
+        QVERIFY(w.inspectFile(continued) && !s.lastPlacedBlock() && !action(w,"edit.repeat")->isEnabled());
+        QCOMPARE(s.document()->components.last().origin,QPointF(3800,450));
+        QCOMPARE(bytesOf(input),original);
+    }
+
     void mixedBlockFlow() {
         constexpr auto shots="PT_QA_MIXED_BLOCK_SHOTS";
         KeyShotFont font;
@@ -212,7 +310,8 @@ private slots:
         QVERIFY(selection.outline.contains({430,900}) && selection.outline.contains({810,475}));
         for (auto word : {"已框选 7 项","整件 1","走线 1","焊盘 1","过孔 1","圆弧 1","填充 1","文字 1"})
             QVERIFY(info->toPlainText().contains(QString::fromUtf8(word)));
-        for (auto id : {"block.copy","block.write","block.delete","block.join"}) QVERIFY(!action(w,id)->isEnabled());
+        QVERIFY(action(w,"block.copy")->isEnabled());
+        for (auto id : {"block.write","block.delete","block.join"}) QVERIFY(!action(w,id)->isEnabled());
         capture(w,"selected",shots);
         QVERIFY(pt::test::menuDialog(c,Qt::Key_B,Qt::Key_M,"mixedBlockDialog",[&](QDialog* box){
             auto* buttons=box->findChild<QDialogButtonBox*>();

@@ -643,7 +643,26 @@ python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b002
 
 独立 Alpha 新槽 `astra174b` 实跑 `0.174.0-alpha`，`.local-analysis/qa-local/astra174b/receipt.json` SHA-256 `1b4c24d265adb43dd86423ee7d628422745e32b6d7b685cb42e5cf625290e57b`。CTest 30/30（92.64 秒），QtTest 2155、Python 71、QA 单测 61 项、必测 213 行（含混合块 38 行）通过。仅有离屏插件与字体目录提示。
 
-协调者核实复验前后树均为 `edb84dc6c286b68e178d3a51813cc843760150f6`。独验逐图查看并核对原始字节 73/73，混合块图显示六类自由图元与整件共 7 项。四种无效手势和两项对照均通过；真实程序 `keys` 单击后按 Esc，重新进入、短拖后直接框出 12 项，拒绝板边间距不足的 ΔY=-90，改为上移 50 mil，撤销、重做、重开均通过。Dev 与独立 Alpha 两批各 25 份 PCB 按类型与预期逐字节一致。待协调者结算，下一步为 0.175 混合复制与重复。
+协调者核实复验前后树均为 `edb84dc6c286b68e178d3a51813cc843760150f6`。独验逐图查看并核对原始字节 73/73，混合块图显示六类自由图元与整件共 7 项。四种无效手势和两项对照均通过；真实程序 `keys` 单击后按 Esc，重新进入、短拖后直接框出 12 项，拒绝板边间距不足的 ΔY=-90，改为上移 50 mil，撤销、重做、重开均通过。Dev 与独立 Alpha 两批各 25 份 PCB 按类型与预期逐字节一致。0.174 已通过验收并提交 `0f686dc2`，协调者已推送并核对附注标签 `v0.174.0-alpha`，完成轮换。
+
+<a id="qa-mixed-copy"></a>
+
+### 0.175.0 混合块复制与重复 · Dev 与独立 Alpha 双批通过
+
+开发 Pi `937c673e-62bc-4630-8dde-2c0008de6907`，独验 Pi `f91bf48b-0169-45fd-972f-690c29359df4`，仅 `cyxbmw/gpt-6.3-astra` xhigh，串行。`feat/main-mixed-copy-175` 基于 `0f686dc2`。协调者核实独验前后树均为 `edc12379d7fdd63ba427c3cfd08c7a583a20b78c`。`build/astra175/dev` 为 Release 优化、发行 OFF、走线 ON，实际 `0.175.0-dev`。开发证据 `.local-analysis/astra-mainline/v175/`。双批仅覆盖本机隔离离屏合成板，不代表原机兼容、生产放行或发布。
+
+- [编辑事务](editing.md#主画布混合块复制)：`writing::mixedCopyHistory` 核对混合换行、原序、尾字节、CT 身份、待恢复位号、恢复与撤销分支、单体模板切换。`mixedCopyComponents` 反序选择两件，按原序分配 `u3/U4`、`u5/U6`，另验 `R9` 进位导致字框越边。`mixedCopyLimits` 覆盖乘积、无效身份、部分元件、隐藏标注、位号及容量；`mixedCopyClearance` 14 行复用移动的源端、目标、跨层间距、禁布及板边矩阵。
+- `shell::mixedCopyRepeat` 用 Ctrl+Shift+C 检查隐藏盘阻挡、重复 KEY 建议与取消、层显隐、网表、从末组鼠标取点和重开。`mixedCopyInvalidation` 15 行覆盖通知重入、换选、换板、失焦、Esc、图层、网表、关框改值与发布时撤销。
+- `mainwindow-reentry::mixedCopyFlow` 用 B → D 框选六类自由图元和完整元件，B → C 由基点 (200,450) 复制两份，ΔX=600 冲突、1000 成功，R → R 改为一份继续，核验 U1–U4、撤销重做、另存重开及原件字节。`NATIVE_GROUPS` 的 `mixed_copy` 使用 `PT_QA_MIXED_COPY_SHOTS`，开发已查看 `preview.png`、`rejected.png`、`result.png` 原图。
+- 实际程序 `keys` 在重开的 `block-moved.pcb` 上框选焊盘和填充，拒绝 ΔX=-100，再按 -225 mil 复制两份、重复一份，撤销、重做并重开。必需事件 `mixed-copy:pad+fill,reject,2x-225,repeat1,undo,redo,reopen`，新增 `copy-array.pcb`、`copy-repeat.pcb` 两份字节对照。
+
+`full1` 缺 `QSet` 定义，保留编译日志。补头文件后 `full2/dev2` CTest 29/30，失败回执 `3b3a20e5f7ea8316dd19c28c9dfcee862973bb8f0a3956dccffc6529de1d8104` 及 `dev2/failed-tests.zip` 保留。`mixedCopyRepeat` 第二轮光标仍在同一像素，未取得预览；改为先移到另一点，再核验目标坐标和拒绝原因。`full3/dev3` 通过，回执 `8ff135062c32a6dc6eef5c4f43e708a7e688c524d1549e4d339b2784845e1816`。另补位号映射、关框重核及三行测试。
+
+`full4/dev4` 终端回执 SHA-256 `d536edad3374eca979f1741845ed8a7ad8ec4254dd6578f74e686a8c469533a7`，211 项源码与 7 项运行器联合指纹 `fe3cc6becaa5b70eddae89fa2129fdf7062e0bf49917de4b3f26139a8fcce483`。CTest 30/30（86.53 秒）、QtTest 2189、Python 71，`qa4.log` 单测 62 项。`compare4.log` 核对保留原 213 条必测、73 图清单和 25 板预期字节，现共 247 条必测、49 原生图、27 程序图、27 份 PCB；新增三图及全部板图与 `dev3` 逐字节一致。
+
+独立 Alpha `astra175a` 实跑 `0.175.0-alpha`，`.local-analysis/qa-local/astra175a/receipt.json` SHA-256 `548d8448bbe2c4af133579339c8853baee40a880d1861cbdba92d4272b1878ea`。CTest 30/30（95.64 秒）、QtTest 2189、Python 71、QA 单测 62 项、必测 247 条（含新增 34 条）及 `audit` 均通过。仅有离屏插件与字体目录提示。
+
+独验逐图查看并核对原始字节 76/76。新增三图与 Dev 一致：源为 U1，ΔX=600 mil 时焊盘间距不足，整批拒绝后仍为 13 个图元；ΔX=1000 mil 时预览 U2、U3，重复后 U1 至 U4 共 40 个图元。真实程序 `keys` 先拒绝 ΔX=-100 mil，再按 -225 mil 新增两份并重复一份，焊盘 X 依次为 575、350、125 mil，填充同步平移。撤销、重做、重开均通过，27 份 PCB 与 Dev 和预期逐字节一致。
 
 ## 下一步怎样推进
 

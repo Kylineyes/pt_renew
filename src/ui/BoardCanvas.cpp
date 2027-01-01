@@ -234,9 +234,9 @@ void BoardCanvas::beginBlockSelection(bool mixed) {
     resetSelection(true,mixed);
 }
 
-void BoardCanvas::selectMixedBlock(QRectF area) {
+BoardCanvas::BlockSelection BoardCanvas::describeMixedBlock(QRectF area,const MixedBlock* repeat) const {
     const auto& board=*m_document;
-    auto& selection=*m_mixedBlock;
+    BlockSelection selection;
     auto& block=selection.records;
     std::array<int,6> counts{};
     QMap<qsizetype,QList<PrimitiveId>> members;
@@ -266,9 +266,15 @@ void BoardCanvas::selectMixedBlock(QRectF area) {
                 box=StudioArc{a.center.toPoint(),a.radius,a.quadrants,a.width,a.layer}.bounds();
             }
             // 丝印弧取实际象限，文字取随方向与镜像变换的命中框。整件还须全部成员可见、完整入框。
-            const bool inside=box.isValid() && area.contains(boardToScreen(box.topLeft())) && area.contains(boardToScreen(box.bottomRight()));
+            const auto bounds=QRectF(boardToScreen(box.topLeft()),boardToScreen(box.bottomRight())).normalized();
+            const bool inside=repeat ? (part>=0 ? repeat->components.contains(part) : repeat->free.contains(id))
+                : box.isValid() && area.contains(bounds.topLeft()) && area.contains(bounds.bottomRight());
             if (part>=0) {
-                if (inside) members[part].append(id); else incomplete.insert(part);
+                if (inside) members[part].append(id);
+                else {
+                    incomplete.insert(part);
+                    if (!repeat && area.intersects(bounds)) block.partialComponent=true;
+                }
             } else if (inside) {
                 block.free.append(id);
                 ++counts[size_t(kind)];
@@ -293,7 +299,11 @@ void BoardCanvas::selectMixedBlock(QRectF area) {
         .arg(block.free.size()+block.components.size()).arg(block.components.size())
         .arg(counts[0]).arg(counts[1]).arg(counts[2]).arg(counts[3]).arg(counts[4]).arg(counts[5]);
     if (!block.isEmpty()) selection.summary+=QStringLiteral("\n基点 (%1, %2) mil").arg(selection.anchor.x()).arg(selection.anchor.y());
-    if (skipped) selection.summary+=QStringLiteral("\n未选 %1 个部分入框或含隐藏层的元件。").arg(skipped);
+    if (skipped) {
+        block.partialComponent=true;
+        selection.summary+=QStringLiteral("\n未选 %1 个部分入框或含隐藏层的元件。").arg(skipped);
+    }
+    return selection;
 }
 
 void BoardCanvas::clearSelection() {
@@ -511,10 +521,13 @@ void BoardCanvas::pointAt(QPointF screen,bool commit) {
     m_pointerSnap.reset();
     if (m_pointerOrigin && m_trackEndpointSnap && std::abs(raw.x())<=trackCoordinateLimit && std::abs(raw.y())<=trackCoordinateLimit) {
         if (!m_snapIndex) m_snapIndex.emplace().setDocument(m_document.get());
-        const bool line=m_selection && m_selection->kind==PrimitiveKind::Track;
+        const bool copying=!m_pointerOrigin->copySource.isEmpty();
+        const bool line=!copying && m_selection && m_selection->kind==PrimitiveKind::Track;
         const auto visible=line ? QSet<int>{primitiveLayer(*m_document,*m_selection)} : m_visibleLayers;
         const auto exclude=[&](PrimitiveId id) {
             const auto component=primitiveSource(*m_document,id).component;
+            if (copying) return component>=0 ? m_pointerOrigin->copySource.components.contains(component)
+                                              : m_pointerOrigin->copySource.free.contains(id);
             if (m_mixedBlock) return component>=0 ? m_mixedBlock->records.components.contains(component)
                                                   : m_mixedBlock->records.free.contains(id);
             return id==m_selection || (m_focusedComponent && component==*m_focusedComponent);
@@ -546,17 +559,19 @@ QString BoardCanvas::pointerNotice() const {
     }
     if (m_pointerOrigin) {
         const auto& source=*m_pointerOrigin;
+        const bool copying=!source.copySource.isEmpty();
         auto caption=m_pointerCaption;
         if (source.turns>=0) caption+=QStringLiteral(" · 逆时针 %1°（R 旋转）").arg(source.turns*90);
         if (m_pointerPreview) {
             const auto& p=*m_pointerPreview;
             const auto delta=p.point-source.point;
-            status=QStringLiteral("目标 (%1, %2) · Δ (%3, %4) mil · ")
+            status=(copying ? QStringLiteral("首份 (%1, %2) · 每份 Δ (%3, %4) mil · ") : QStringLiteral("目标 (%1, %2) · Δ (%3, %4) mil · "))
                 .arg(p.point.x(),0,'f',0).arg(p.point.y(),0,'f',0).arg(delta.x(),0,'f',0).arg(delta.y(),0,'f',0)
-                +(p.rejection.isEmpty() ? QStringLiteral("可移动") : QStringLiteral("不可移动：")+p.rejection);
+                +(copying ? (p.rejection.isEmpty() ? QStringLiteral("可复制") : QStringLiteral("不可复制：")+p.rejection)
+                          : (p.rejection.isEmpty() ? QStringLiteral("可移动") : QStringLiteral("不可移动：")+p.rejection));
         }
         const auto snap=m_pointerSnap ? QStringLiteral("已吸附对象 #%1").arg(m_pointerSnap->primitive.index+1) : QStringLiteral("25 mil 网格");
-        return caption+'\n'+status+'\n'+snap+QStringLiteral(" · 左击移动一次 · Esc 取消");
+        return caption+'\n'+status+'\n'+snap+(copying ? QStringLiteral(" · 左击整批复制 · Esc 取消") : QStringLiteral(" · 左击移动一次 · Esc 取消"));
     }
     return m_pointerCaption+'\n'+status+QStringLiteral("\n25 mil 网格 · 左击逐个放置 · Esc 退出");
 }
@@ -1092,7 +1107,7 @@ void BoardCanvas::mouseReleaseEvent(QMouseEvent* event) {
         }
         m_definingBlock = false;
         if (validDrag) {
-            if (m_mixedBlock) selectMixedBlock(area);
+            if (m_mixedBlock) m_mixedBlock=describeMixedBlock(area);
             // 规范板仍按中心线两端的精确屏幕位置框选，不算线宽、端帽或单击容差。
             else for (qsizetype i = 0; i < m_document->tracks.size(); ++i) {
                 const auto& track = m_document->tracks[i];
