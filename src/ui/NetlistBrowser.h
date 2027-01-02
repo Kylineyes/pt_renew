@@ -32,6 +32,7 @@ public:
         return board && board == m_board.get() ? m_active : nullptr;
     }
 signals:
+    void sourceContextChanging();
     void activeNetlistChanged();
     void padsHighlighted(const QList<qsizetype>& pads);
     void padActivated(qsizetype index);

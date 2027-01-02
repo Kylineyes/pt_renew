@@ -181,6 +181,8 @@ void NetlistBrowser::requestFile(const QString& path) {
     if (m_loadingGeneration == m_generation) return;
     const auto generation=++m_generation;
     m_loadingGeneration = generation;
+    emit sourceContextChanging();
+    if (generation!=m_generation || m_loadingGeneration!=generation) return;
     ++m_copperGeneration;m_ownership.reset();updateIdentification();
     if (m_identifying) emit padsHighlighted({});
     if (generation!=m_generation || m_loadingGeneration!=generation) return;
@@ -206,7 +208,13 @@ void NetlistBrowser::requestFile(const QString& path) {
     });
     watcher->setFuture(QtConcurrent::run([path] { return LegacyNetlistReader::readFile(path); }));
 }
-bool NetlistBrowser::loadFile(const QString& path) { if (m_loadingGeneration) return false; ++m_generation;return apply(LegacyNetlistReader::readFile(path)); }
+bool NetlistBrowser::loadFile(const QString& path) {
+    if (m_loadingGeneration) return false;
+    const auto generation=++m_generation;
+    emit sourceContextChanging();
+    if (generation!=m_generation) return false;
+    return apply(LegacyNetlistReader::readFile(path));
+}
 bool NetlistBrowser::apply(const NetlistReadResult& result) {
     if (!result.succeeded()) {
         m_error=result.error;
@@ -220,6 +228,7 @@ bool NetlistBrowser::apply(const NetlistReadResult& result) {
     m_error.clear();m_notice.clear();rebuild();emit netlistLoaded(true);return true;
 }
 void NetlistBrowser::clearExternal() {
+    emit sourceContextChanging();
     ++m_generation;
     m_loadingGeneration.reset();
     m_external.reset();

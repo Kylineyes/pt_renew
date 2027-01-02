@@ -3,6 +3,7 @@
 #include "application/BoardEditSession.h"
 #include "application/StudioMacros.h"
 #include "application/TrackCreationPolicy.h"
+#include "application/PadPairController.h"
 #include "application/TrackPlacementController.h"
 #include "io/LegacyFreeTrackCodec.h"
 #include "io/OwnedBoardFile.h"
@@ -54,6 +55,9 @@ public:
     bool commitTrackPlacement(QString* error = nullptr);
     bool pickTrackPlacementPoint(QPointF point, QString* error = nullptr);
     void cancelTrackPlacement();
+    const PadPairController& padPair() const { return m_padPairController; }
+    bool padPairActive() const { return m_padPairContext.has_value(); }
+    bool padPairReady() const { return m_padPairReady; }
     const TrackPlacementSession& trackPlacement() const { return m_trackPlacement.placement(); }
 
 protected:
@@ -157,6 +161,22 @@ private:
     void editFocusedComponent();
     void findNetTarget(bool jump);
     void highlightConnection();
+    void beginPadPair();
+    void cancelPadPair();
+    bool padPairCurrent() const;
+    void padPairPoint(QPointF point,bool confirm);
+    void syncPadPair(std::optional<QPointF> hover={},const QString& rejection={});
+    struct PadPairContext {
+        FileState state;
+        std::shared_ptr<const Netlist> network;
+        quint64 networkGeneration,keyContext,generation;
+    };
+    std::optional<PadPairContext> m_padPairContext;
+    PadPairController m_padPairController;
+    quint64 m_padPairGeneration=0;
+    bool m_padPairReady=false;
+    QDockWidget* m_padPairDock=nullptr;
+    QPlainTextEdit* m_padPairText=nullptr;
     void boardAutomationDialog(bool routing);
     void trackBlockFile(bool write);
     bool blockSelectionAvailable() const;

@@ -221,9 +221,9 @@ class LocalTests(unittest.TestCase):
     def test_identify_requires_connected_conflict_unowned_and_preserves_baseline(self):
         expected = {'connected.png', 'conflict.png', 'unowned.png'}
         self.assertEqual(qa.NATIVE_GROUPS['identify'], expected)
-        self.assertEqual(sum(map(len, qa.NATIVE_GROUPS.values())), 52)
+        self.assertEqual(sum(map(len, qa.NATIVE_GROUPS.values())), 55)
         required = [row for values in qa.CHECKS.values() for row in values]
-        self.assertEqual(len(required), 277)
+        self.assertEqual(len(required), 318)
         for case in ('identifyNetworkFlow()', 'identifyNetworkInvalidation(response-selection)',
                      'identifyNetworkInvalidation(source)', 'identifySelectedCopper(other-conflict)',
                      'identifySelectedCopper(non-copper)', 'identifySelectedCopper(limited)'):
@@ -233,6 +233,29 @@ class LocalTests(unittest.TestCase):
         qa.check_shots(self.root, expected)
         (self.root / 'conflict.png').write_bytes((self.root / 'connected.png').read_bytes())
         with self.assertRaises(ValueError):
+            qa.check_shots(self.root, expected)
+
+    def test_pad_pair_requires_each_case_and_three_distinct_images(self):
+        expected = {'following.png', 'rejected.png', 'selected.png'}
+        self.assertEqual(qa.NATIVE_GROUPS['pad_pair'], expected)
+        for suite in ('copper', 'mainwindow-reentry'):
+            cases = [case for case in qa.CHECKS[suite] if case.startswith('padPair')]
+            self.assertEqual(len(cases), 24 if suite == 'copper' else 17)
+            methods = ['initTestCase()', *qa.CHECKS[suite], 'cleanupTestCase()']
+            rows = [f'PASS   : Suite::{case}' for case in methods]
+            raw = '\n'.join([*rows, f'Totals: {len(rows)} passed, 0 failed, 0 skipped, 0 blacklisted, 1ms']).encode()
+            self.assertEqual(qa.qt_result(suite, raw), len(rows))
+            for case in cases:
+                with self.subTest(case=case), self.assertRaisesRegex(ValueError, '关键用例'):
+                    qa.qt_result(suite, raw.replace(case.encode(), b'unrelated()'))
+        for name in expected:
+            (self.root / name).write_bytes(b'\x89PNG\r\n\x1a\n' + name.encode())
+        qa.check_shots(self.root, expected)
+        (self.root / 'selected.png').write_bytes((self.root / 'following.png').read_bytes())
+        with self.assertRaisesRegex(ValueError, '重复'):
+            qa.check_shots(self.root, expected)
+        (self.root / 'selected.png').unlink()
+        with self.assertRaisesRegex(ValueError, '缺失'):
             qa.check_shots(self.root, expected)
 
     def test_mixed_copy_requires_distinct_array_preview_rejection_and_result(self):

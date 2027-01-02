@@ -390,7 +390,17 @@ void BoardCanvas::cancelEndpointDrag() {
     update();
 }
 
+void BoardCanvas::setPadPairPreview(std::optional<PadPairPreview> preview) {
+    m_padPairPreview=std::move(preview);
+    setProperty("padPairActive",m_padPairPreview.has_value());
+    setProperty("padPairEnd",m_padPairPreview && m_padPairPreview->end ? QVariant(*m_padPairPreview->end) : QVariant());
+    setMouseTracking(m_padPairPreview.has_value() || pointerMode() || m_trackPlacementMode || (m_measurementMode && m_measurementSnap));
+    setCursor(m_padPairPreview || pointerMode() || m_trackPlacementMode || m_measurementMode ? Qt::CrossCursor : Qt::ArrowCursor);
+    update();
+}
+
 void BoardCanvas::focusOutEvent(QFocusEvent* event) {
+    if (m_padPairPreview) emit interactionCancelRequested();
     if (m_blockDrag) clearSelection();
     cancelEndpointDrag();
     QWidget::focusOutEvent(event);
@@ -793,6 +803,17 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
     if (m_document) {
         painter.save();
         applyBoardTransform(painter);
+        if (m_padPairPreview) {
+            QPen pen(QColor(90,235,220),3); pen.setCosmetic(true);
+            painter.setPen(pen); painter.setBrush(Qt::NoBrush);
+            for (const auto i:m_padPairPreview->targets) if (i>=0 && i<m_document->pads.size())
+                painter.drawPath(padOutline(m_document->pads[i]));
+            pen.setColor(m_padPairPreview->rejected ? QColor(255,115,115) : QColor(255,210,80));
+            pen.setStyle(Qt::DashLine); painter.setPen(pen);
+            if (m_padPairPreview->start && m_padPairPreview->end)
+                painter.drawLine(*m_padPairPreview->start,*m_padPairPreview->end);
+            for (const auto p:{m_padPairPreview->start,m_padPairPreview->end}) if (p) painter.drawEllipse(*p,12,12);
+        }
         if (m_connection && m_netPads.size()==2) {
             const auto& a=m_document->pads[m_netPads.first()];
             const auto& b=m_document->pads[m_netPads.last()];
@@ -929,6 +950,12 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
         painter.setPen(QColor(214,220,229));
         painter.fillRect(textRect.adjusted(-8,0,8,0),QColor(26,30,35,230));
         painter.drawText(textRect,flags,notice);
+        if (m_padPairPreview) {
+            QRect box(16,textRect.bottom()+10,width()-32,110);
+            painter.setPen(QColor(255,225,130));
+            painter.fillRect(box.adjusted(-8,-4,8,4),QColor(26,30,35,240));
+            painter.drawText(box,Qt::AlignTop|Qt::TextWordWrap,m_padPairPreview->notice);
+        }
         if (pointerMode()) drawPointer(painter,textRect.bottom());
         return;
     }
@@ -936,7 +963,7 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
 }
 
 void BoardCanvas::keyPressEvent(QKeyEvent* event) {
-    if ((pointerMode() || m_trackPlacementMode || m_measurementMode)
+    if ((m_padPairPreview || pointerMode() || m_trackPlacementMode || m_measurementMode)
         && event->key()==Qt::Key_Escape && event->modifiers()==Qt::NoModifier) {
         emit interactionCancelRequested();
         setTrackPlacementPreview(false); setMeasurementMode(false); clearSelection();
@@ -974,6 +1001,11 @@ void BoardCanvas::mousePressEvent(QMouseEvent* event) {
     setFocus(Qt::MouseFocusReason);
     if (event->button()==Qt::LeftButton && m_document) {
         if (generation != m_documentGeneration || selection != m_selection || pointing!=pointerMode()) { event->accept(); return; }
+        if (m_padPairPreview) {
+            if (event->modifiers()==Qt::NoModifier && event->buttons()==Qt::LeftButton)
+                emit padPairPoint(screenToBoard(event->position()),true);
+            event->accept(); return;
+        }
         if (pointing) {
             if (event->modifiers()==Qt::NoModifier && event->buttons()==Qt::LeftButton) {
                 pointAt(event->position(),true);
@@ -1059,6 +1091,10 @@ void BoardCanvas::mouseMoveEvent(QMouseEvent* event) {
         update();
         event->accept();
         return;
+    }
+    if (m_padPairPreview) {
+        emit padPairPoint(screenToBoard(event->position()),false);
+        event->accept(); return;
     }
     if (pointerMode()) {
         pointAt(event->position());

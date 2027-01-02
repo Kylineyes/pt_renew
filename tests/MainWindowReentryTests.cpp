@@ -1,3 +1,4 @@
+#include "PadPairFixture.h"
 #include "FileDialogTestEnvironment.h"
 #include "NativeFlow.h"
 #include "application/CommandCatalog.h"
@@ -69,6 +70,12 @@ QByteArray bytesOf(const QString& path) {
 
 QAction* action(pt::MainWindow& window, const char* id) {
     return window.findChild<QAction*>(QString::fromLatin1(id));
+}
+
+bool startPadPair(pt::MainWindow& window,const std::function<void()>& trigger) {
+    return pt::test::withDialog(window,"padPairEntry",trigger,[](QDialog* entry) {
+        entry->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    });
 }
 
 // 只截本测试进程自己的控件。文件名带数据行，重复执行不能覆盖旧图。
@@ -179,6 +186,140 @@ private slots:
             qInfo().noquote() << "本进程 Windows 平台插件：" << QString::fromWCharArray(path, length);
         }
 #endif
+    }
+
+    void padPairFlow() {
+        constexpr auto shots="PT_QA_PAD_PAIR_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots,QStringLiteral("同网两盘只读动态飞线端点元件引脚铜组剩余待布异网接入层可见目标作废"));
+        QTemporaryDir dir;
+        const auto path=dir.filePath("pair.pcb"),net=dir.filePath("pair.net");
+        const auto bytes=pt::test::padPairBoard(),netBytes=pt::test::padPairNet();
+        QVERIFY(create(path,bytes) && create(net,netBytes));
+        pt::MainWindow w;w.resize(1800,1150);w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();auto* b=w.findChild<pt::NetlistBrowser*>();
+        QVERIFY(b->loadFile(net));
+        const auto document=w.editSession().document();const auto revision=w.editSession().revision();
+        const auto click=[&](QPointF p) { QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen(p).toPoint()); };
+        QVERIFY(pt::test::focusCanvas(c));
+        QVERIFY(pt::test::withDialog(w,"padPairEntry",[&] {
+            QTest::keyClick(c,Qt::Key_W,Qt::ControlModifier|Qt::AltModifier);
+        },[](QDialog* d) {
+            auto* buttons=d->findChild<QDialogButtonBox*>();
+            QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+            buttons->button(QDialogButtonBox::Cancel)->click();
+        }));
+        QVERIFY(!w.padPairActive() && !w.padPairReady());
+        QVERIFY(pt::test::focusCanvas(c));
+        auto* menu=w.findChild<QMenu*>("menu.N");
+        QVERIFY(pt::test::openMenu(c,menu,Qt::Key_N));
+        QVERIFY(startPadPair(w,[&] { QTest::keyClick(menu,Qt::Key_W); }));
+        QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);
+        QVERIFY(w.padPairActive() && c->padPairPreview());QCOMPARE(w.padPair().first(),-1);
+        click({300,500});QCOMPARE(w.padPair().first(),0);
+        QCOMPARE(c->padPairPreview()->targets,QList<qsizetype>({1,2}));
+        QTest::mouseMove(c,c->boardToScreen({1200,700}).toPoint());
+        QVERIFY(!c->padPairPreview()->rejected);
+        QVERIFY(c->padPairPreview()->start && c->padPairPreview()->end);
+        QVERIFY(QLineF(*c->padPairPreview()->end,QPointF(1200,700)).length()<4);
+        QCOMPARE(w.padPair().second(),-1);capture(w,"following",shots);
+        click({900,1000});QCOMPARE(w.padPair().second(),-1);QVERIFY(c->padPairPreview()->rejected);
+        capture(w,"rejected",shots);
+        click({900,500});QCOMPARE(w.padPair().second(),1);QCOMPARE(w.padPair().remaining(),2);
+        QCOMPARE(w.padPair().accessLayer(),1);QCOMPARE(c->padPairPreview()->end,std::optional<QPointF>({900,500}));
+        capture(w,"selected",shots);
+        QVERIFY(w.editSession().document()==document);QCOMPARE(w.editSession().revision(),revision);
+        QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo() && !w.editSession().canRedo());
+        QCOMPARE(bytesOf(path),bytes);QCOMPARE(bytesOf(net),netBytes);
+        QTest::keyClick(c,Qt::Key_Escape);QVERIFY(!w.padPairActive() && !c->padPairPreview());
+        // H → C 的既有连接仍可送入原 N → R；新入口只按严格模型复核两盘。
+        QVERIFY(pt::test::withDialog(w,"connectionDialog",[&] {
+            auto* h=w.findChild<QMenu*>("menu.H");
+            QVERIFY(pt::test::openMenu(c,h,Qt::Key_H));QTest::keyClick(h,Qt::Key_C);
+        },[&](QDialog* d) {
+            auto* apply=d->findChild<QPushButton*>("connectionApply");
+            QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(),15000);apply->click();
+        }));
+        QVERIFY(c->hasConnection());const auto highlighted=c->netPads();
+        QVERIFY(action(w,"netlist.route")->isEnabled());
+        QVERIFY(pt::test::focusCanvas(c));
+        QVERIFY(startPadPair(w,[&] { QTest::keyClick(c,Qt::Key_W,Qt::ControlModifier|Qt::AltModifier); }));
+        QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);
+        QCOMPARE(w.padPair().first(),highlighted.first());QCOMPARE(w.padPair().second(),highlighted.last());
+        QCOMPARE(w.padPair().remaining(),2);
+        QTest::keyClick(c,Qt::Key_Escape);
+        // 文本输入框不持有画布快捷键，普通 W 输入不进入工具。
+        w.activateWindow();QTRY_VERIFY(w.isActiveWindow());
+        b->show();b->raise();auto* search=b->findChild<QLineEdit*>("netlistSearch");search->setFocus();
+        QTRY_VERIFY(search->hasFocus());QTest::keyClicks(search,"W");
+        QTest::keyClick(search,Qt::Key_W,Qt::ControlModifier|Qt::AltModifier);
+        QVERIFY(!w.padPairActive());QVERIFY(search->text().contains("W"));
+        QCOMPARE(bytesOf(path),bytes);QCOMPARE(w.editSession().revision(),revision);
+    }
+    void padPairInvalidation_data() {
+        QTest::addColumn<QString>("scenario");
+        for (const auto* tag:{"escape","focus","deactivate","hide","layer","source","source-failure","clear-source",
+            "board","board-failure","revision","rules","reenter","async-source","response-reentry","destroy-active"})
+            QTest::newRow(tag)<<QString::fromLatin1(tag);
+    }
+    void padPairInvalidation() {
+        QFETCH(QString,scenario);
+        QTemporaryDir dir;
+        const auto path=dir.filePath("pair.pcb"),net=dir.filePath("pair.net");
+        const auto bytes=pt::test::padPairBoard();
+        QVERIFY(create(path,bytes) && create(net,pt::test::padPairNet()));
+        pt::MainWindow w;w.resize(1600,1050);w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();auto* b=w.findChild<pt::NetlistBrowser*>();
+        QVERIFY(b->loadFile(net));QVERIFY(pt::test::focusCanvas(c));
+        const auto revision=w.editSession().revision();
+        if (scenario=="async-source") {
+            ReadGate gate;QVERIFY(gate.enter());
+            QVERIFY(startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); }));QTRY_VERIFY(w.padPairActive() && !w.padPairReady());
+            b->clearExternal();QVERIFY(!w.padPairActive());gate.release();
+            QCoreApplication::processEvents();QVERIFY(!w.padPairActive() && !c->padPairPreview());return;
+        }
+        QVERIFY(startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); }));QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);
+        QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({300,500}).toPoint());
+        QCOMPARE(w.padPair().first(),0);
+        if (scenario=="destroy-active") return; // 析构时仍在取点，不能回调已销毁的编辑成员。
+        if (scenario=="escape") QTest::keyClick(c,Qt::Key_Escape);
+        if (scenario=="focus") {
+            w.activateWindow();QTRY_VERIFY(w.isActiveWindow());
+            w.findChild<QPlainTextEdit*>("padPairText")->setFocus();
+        }
+        if (scenario=="deactivate") { QEvent event(QEvent::WindowDeactivate);QApplication::sendEvent(&w,&event); }
+        if (scenario=="hide") c->hide();
+        if (scenario=="layer") c->setLayerVisible(6,false);
+        if (scenario=="source") QVERIFY(b->loadFile(net));
+        if (scenario=="source-failure") QVERIFY(!b->loadFile(dir.filePath("missing.net")));
+        if (scenario=="clear-source") b->clearExternal();
+        if (scenario=="board") QVERIFY(w.inspectFile(path));
+        if (scenario=="board-failure") QVERIFY(!w.inspectFile(dir.filePath("missing.pcb")));
+        if (scenario=="revision") {
+            auto& session=const_cast<pt::BoardEditSession&>(w.editSession());
+            session.reset(session.original());
+            c->setDocument(session.document());
+        }
+        if (scenario=="rules") action(w,"view.grid")->trigger();
+        if (scenario=="reenter") {
+            QVERIFY(startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); }));QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);
+            QCOMPARE(w.padPair().first(),-1);QCOMPARE(w.padPair().second(),-1);
+            QTest::keyClick(c,Qt::Key_Escape);
+        }
+        if (scenario=="response-reentry") {
+            bool called=false;
+            connect(w.findChild<QPlainTextEdit*>("padPairText"),&QPlainTextEdit::textChanged,&w,[&] {
+                if (!called) { called=true;b->clearExternal(); }
+            });
+            QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({900,500}).toPoint());
+            QVERIFY(called);
+        }
+        QTRY_VERIFY(!w.padPairActive());QVERIFY(!c->padPairPreview());
+        QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo());
+        if (scenario!="revision" && scenario!="board") QCOMPARE(w.editSession().revision(),revision);
+        QCOMPARE(bytesOf(path),bytes);
     }
 
     void identifyNetworkFlow() {

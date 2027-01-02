@@ -1,3 +1,4 @@
+#include "../PadPairFixture.h"
 #include "../FileDialogTestEnvironment.h"
 
 #include <QGenericPlugin>
@@ -710,6 +711,61 @@ class Workflow {
         CHECK(info->toPlainText().contains("请选择单条"));
         eventLine("net-identify:canvas-key,no-source,seven-field-unknown,clear,readonly");
     }
+    void padPair() const {
+        QTemporaryDir temp;
+        CHECK(temp.isValid());
+        const auto pcb=temp.filePath("pair177.pcb"),net=temp.filePath("pair177.net");
+        const auto bytes=pt::test::padPairBoard(),network=pt::test::padPairNet();
+        const auto write=[](const QString& path,const QByteArray& data) {
+            QFile f(path);CHECK(f.open(QIODevice::NewOnly|QIODevice::WriteOnly));CHECK(f.write(data)==data.size());
+        };
+        write(pcb,bytes);write(net,network);
+        invoke("file.close");
+        qInfo("两盘回放：打开隔离 PCB");
+        dialog(nullptr,[&] { invoke("file.open"); },[&](QDialog* box) {
+            auto* edit=child<QLineEdit>(box,"fileNameEdit");edit->setText(QDir::toNativeSeparators(pcb));QTest::keyClick(edit,Qt::Key_Return);
+        });
+        CHECK(QTest::qWaitFor([&] { return main->windowTitle().contains("pair177.pcb") && action("file.save_as")->isEnabled(); }));
+        qInfo("两盘回放：载入外部 NET");
+        dialog(nullptr,[&] { invoke("netlist.load"); },[&](QDialog* box) {
+            auto* edit=child<QLineEdit>(box,"fileNameEdit");edit->setText(QDir::toNativeSeparators(net));QTest::keyClick(edit,Qt::Key_Return);
+        });
+        CHECK(QTest::qWaitFor([&] { return action("netlist.pair")->isEnabled(); }));
+        focus();QTest::keyClick(canvas,Qt::Key_N);
+        auto* menu=child<QMenu>(main,"menu.N");CHECK(QTest::qWaitFor([&] { return menu->isVisible(); }));
+        qInfo("两盘回放：菜单进入");
+        dialog("padPairEntry",[&] { QTest::keyClick(menu,Qt::Key_W); },[](QDialog* box) {
+            child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
+        });
+        CHECK(QTest::qWaitFor([&] { return canvas->property("padPairActive").toBool() && canvas->property("padPairFirst").isValid(); },15000));
+        const auto position=[&](QPointF p) {
+            const auto scale=qMin((canvas->width()-80)/2008.,(canvas->height()-80)/1408.);
+            return (QPointF(canvas->rect().center())+QPointF((p.x()-1000)*scale,(700-p.y())*scale)).toPoint();
+        };
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({300,500}));
+        CHECK(canvas->property("padPairFirst").toInt()==0 && canvas->property("padPairTargets").toInt()==2);
+        QTest::mouseMove(canvas,position({1200,700}));
+        CHECK(canvas->property("padPairSecond").toInt()==-1);
+        CHECK(QLineF(canvas->property("padPairEnd").toPointF(),QPointF(1200,700)).length()<6);
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({900,1000}));
+        CHECK(canvas->property("padPairRejected").toBool() && canvas->property("padPairSecond").toInt()==-1);
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({900,500}));
+        CHECK(canvas->property("padPairSecond").toInt()==1 && canvas->property("padPairRemaining").toInt()==2);
+        CHECK(!action("edit.undo")->isEnabled() && !action("file.save")->isEnabled());
+        QTest::keyClick(canvas,Qt::Key_Escape);CHECK(!canvas->property("padPairActive").toBool());
+        focus();
+        qInfo("两盘回放：画布快捷键重入");
+        dialog("padPairEntry",[&] { QTest::keyClick(canvas,Qt::Key_W,Qt::ControlModifier|Qt::AltModifier); },[](QDialog* box) {
+            child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click();
+        });
+        CHECK(QTest::qWaitFor([&] { return canvas->property("padPairActive").toBool() && canvas->property("padPairFirst").toInt()==-1; },15000));
+        main->activateWindow();CHECK(QTest::qWaitFor([&] { return main->isActiveWindow(); }));
+        child<QPlainTextEdit>(main,"padPairText")->setFocus();
+        CHECK(QTest::qWaitFor([&] { return !canvas->property("padPairActive").toBool(); }));
+        QFile p(pcb),n(net);CHECK(p.open(QIODevice::ReadOnly) && n.open(QIODevice::ReadOnly));
+        CHECK(p.readAll()==bytes && n.readAll()==network);
+        eventLine("pad-pair:menu,key,follow,same-net-targets,reject-other,readonly,escape,focus,bytes");
+    }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
@@ -738,6 +794,7 @@ public:
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 174)) mixedBlock();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 175)) mixedCopy();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 176)) identifyNetwork();
+        if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 177)) padPair();
         CHECK(main->close());
         eventLine("PASS");
     }

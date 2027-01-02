@@ -1,3 +1,5 @@
+#include "PadPairFixture.h"
+#include "application/PadPairController.h"
 #include "geometry/CopperConnectivity.h"
 #include "geometry/StudioClearance.h"
 #include "geometry/StudioDrc.h"
@@ -89,6 +91,73 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void padPairSelection_data() {
+        QTest::addColumn<QString>("scenario");
+        for (const auto* tag:{"pair","bottom","through","same-group","other-net","overlap","hidden-pad","hidden-access","incompatible",
+                             "non-access","hole","missing","duplicate","conflict","uncertain","unsupported","embedded",
+                             "no-source","mutated-source","no-frame","oversize","metadata","reenter","inspection-not-authority"})
+            QTest::newRow(tag)<<QString::fromLatin1(tag);
+    }
+    void padPairSelection() {
+        QFETCH(QString,scenario);
+        const auto parsed=pt::LegacyPcbReader::parse(pt::test::padPairBoard()); QVERIFY(parsed.succeeded());
+        auto b=std::make_shared<pt::BoardDocument>(*parsed.document);
+        auto raw=pt::test::padPairNet();
+        if (scenario=="missing") raw.replace("U3-1\n", "MISSING-1\n");
+        if (scenario=="duplicate") raw.replace("U3-1\n", "U2-1\nU3-1\n");
+        const auto nr=pt::LegacyNetlistReader::parse(raw); QVERIFY(nr.succeeded());
+        auto n=std::make_shared<pt::Netlist>(*nr.netlist);
+        if (scenario=="metadata") n->nets[0].metadata.append("UNKNOWN=1");
+        if (scenario=="mutated-source") n->nets[0].name="CHANGED";
+        if (scenario=="embedded") b->embeddedNetlist=n;
+        if (scenario=="no-frame") b->tracks.removeLast();
+        if (scenario=="oversize") for (int i=0;i<2050;++i) b->tracks.append({{0,0},{1,1},1,7});
+        if (scenario=="through" || scenario=="hole" || scenario=="hidden-access")
+            for (auto& p:b->pads) { p.layer=13;p.drill=20; }
+        if (scenario=="bottom") for (auto& p:b->pads) p.layer=6;
+        if (scenario=="incompatible") b->pads[1].layer=6;
+        if (scenario=="overlap") b->pads[1].center=b->pads[0].center;
+        if (scenario=="same-group") b->tracks.append({{300,500},{900,500},20,1});
+        if (scenario=="uncertain") b->tracks.append({{360,500},{840,500},20,1});
+        if (scenario=="conflict" || scenario=="inspection-not-authority") b->tracks.append({{300,500},{900,1000},20,1});
+        if (scenario=="unsupported") b->tracks.append({{300,500},{900,500},20,1,42});
+        auto controller=pt::PadPairController::prepare(b,scenario=="no-source" ? nullptr : n);
+        const bool rejected=QStringList{"missing","duplicate","conflict","uncertain","unsupported","embedded","no-source",
+            "mutated-source","no-frame","oversize","metadata","inspection-not-authority"}.contains(scenario);
+        if (rejected) { QVERIFY2(!controller.error().isEmpty(),qPrintable(scenario));QCOMPARE(controller.first(),-1);return; }
+        QVERIFY2(controller.error().isEmpty(),qPrintable(controller.error()));
+        const auto original=b->sourceBytes;
+        QSet<int> visible{1,6,11,13};
+        if (scenario=="hidden-pad") visible.remove(1);
+        if (scenario=="hidden-access") { visible.remove(1);visible.remove(6); }
+        if (scenario=="overlap") {
+            QVERIFY(!controller.select(0,visible).isEmpty());
+            QVERIFY(controller.select(2,visible).isEmpty());
+            QVERIFY(!controller.targets(visible).contains(0) && !controller.targets(visible).contains(1));return;
+        }
+        if (scenario=="hidden-pad" || scenario=="hidden-access" || scenario=="non-access" || scenario=="hole") {
+            const auto point=scenario=="non-access" ? QPointF(600,500) : QPointF(300,500);
+            QVERIFY(!controller.pick(point,visible,true).isEmpty()); QCOMPARE(controller.first(),-1);return;
+        }
+        const auto start=b->pads[0].center+(scenario=="through" ? QPointF(35,0) : QPointF());
+        QVERIFY(controller.pick(start,visible,false).isEmpty()); QCOMPARE(controller.first(),-1);
+        QVERIFY(controller.pick(start,visible,true).isEmpty()); QCOMPARE(controller.first(),0);
+        QCOMPARE(controller.net(),0);QCOMPARE(controller.remaining(),scenario=="same-group" ? 1 : 2);
+        if (scenario=="same-group" || scenario=="other-net" || scenario=="incompatible") {
+            const auto target=scenario=="other-net" ? 3 : 1;
+            QVERIFY(!controller.select(target,visible).isEmpty());QCOMPARE(controller.second(),-1);
+            QVERIFY(!controller.targets(visible).contains(target));
+        } else {
+            QCOMPARE(controller.targets(visible),QList<qsizetype>({1,2}));
+            QVERIFY(controller.select(1,visible,false).isEmpty());QCOMPARE(controller.second(),-1);
+            QVERIFY(controller.select(1,visible).isEmpty());QCOMPARE(controller.second(),1);
+            QCOMPARE(controller.accessLayer(),scenario=="bottom" ? 6 : 1);QCOMPARE(controller.remaining(),2);
+            QVERIFY(controller.description().contains("不是物理走线"));
+            if (scenario=="reenter") { QVERIFY(!controller.select(2,visible).isEmpty());QCOMPARE(controller.second(),1); }
+        }
+        QCOMPARE(b->sourceBytes,original);
+    }
+
     void identifySelectedCopper_data() {
         QTest::addColumn<QString>("scenario");
         QTest::addColumn<QString>("expected");

@@ -3,6 +3,9 @@
 #include "ui/LibraryBrowser.h"
 #include "ui/NetlistBrowser.h"
 #include "geometry/CopperConnectivity.h"
+#include <QDockWidget>
+#include <QPlainTextEdit>
+#include <QAction>
 #include <QFutureWatcher>
 #include <QLineF>
 #include <QtConcurrent/QtConcurrentRun>
@@ -17,6 +20,149 @@
 #include <QVBoxLayout>
 
 namespace pt {
+void MainWindow::cancelPadPair() {
+    if (!m_padPairContext) return;
+    ++m_padPairGeneration;
+    m_padPairContext.reset(); m_padPairReady=false;
+    m_padPairController={};
+    m_canvas->setProperty("padPairFirst",-1);
+    m_canvas->setProperty("padPairSecond",-1);
+    m_canvas->setProperty("padPairTargets",0);
+    m_canvas->setProperty("padPairRemaining",0);
+    m_canvas->setProperty("padPairRejected",false);
+    m_canvas->setPadPairPreview({});
+    m_canvas->setNetPads({});
+    if (m_padPairText) m_padPairText->setPlainText(QStringLiteral("两盘候选已作废，没有待提交走线。请重新进入。"));
+    updateEditingActions();
+}
+bool MainWindow::padPairCurrent() const {
+    if (!m_padPairContext) return false;
+    const auto& c=*m_padPairContext;
+    return c.generation==m_padPairGeneration && c.networkGeneration==m_networkGeneration
+        && isCurrent(c.state) && !m_loading && !m_confirmingDiscard && !m_netlistBrowser->readingNetlist()
+        && !m_editSession.dirty() && m_canvas->document()==c.state.document.get()
+        && m_netlistBrowser->activeFor(c.state.document.get())==c.network && !m_libraryBrowser->isActiveWindow()
+        && m_canvas->layerVisible(11);
+}
+void MainWindow::beginPadPair() {
+    cancelPadPair();
+    const auto state=fileState();
+    const auto network=m_netlistBrowser->activeFor(state.document.get());
+    if (!state.document || !network) return;
+    const auto connection=m_canvas->hasConnection() ? m_canvas->netPads() : QList<qsizetype>{};
+    const auto generation=++m_padPairGeneration;
+    const auto networkGeneration=m_networkGeneration;
+    // 先明确只读边界；菜单及确认框的激活事件完成后，才建立可失焦取消的画布会话。
+    QDialog entry(this);
+    entry.setObjectName("padPairEntry");entry.setWindowTitle(QStringLiteral("同网两盘 · 只读，不布线"));
+    auto* layout=new QVBoxLayout(&entry);
+    auto* note=new QLabel(QStringLiteral("本版仅选择同网不同铜组元件引脚，显示动态飞线。\n不会新增走线或过孔，不改文件或历史。\n开始后请在画布点铜面；Esc、失焦及上下文变化作废。"),&entry);
+    note->setWordWrap(true);layout->addWidget(note);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&entry);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("开始只读手选"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&entry,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&entry,&QDialog::reject);
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&entry,&QDialog::reject);
+    connect(m_netlistBrowser,&NetlistBrowser::sourceContextChanging,&entry,&QDialog::reject);
+    connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,&entry,&QDialog::reject);
+    const auto current=[&] {
+        return generation==m_padPairGeneration && isCurrent(state) && !m_loading && !m_confirmingDiscard
+            && networkGeneration==m_networkGeneration && network==m_netlistBrowser->activeFor(state.document.get())
+            && !m_netlistBrowser->readingNetlist() && !m_libraryBrowser->isActiveWindow();
+    };
+    connect(this,&MainWindow::editingContextRefreshed,&entry,[&] { if (!current()) entry.reject(); });
+    if (entry.exec()!=QDialog::Accepted || !current()) return;
+    m_padPairReady=false;
+    if (!m_padPairDock) {
+        m_padPairDock=new QDockWidget(QStringLiteral("同网两盘 · 只读飞线"),this);
+        m_padPairDock->setObjectName("padPairDock");
+        m_padPairText=new QPlainTextEdit(m_padPairDock);
+        m_padPairText->setObjectName("padPairText"); m_padPairText->setReadOnly(true);
+        m_padPairDock->setWidget(m_padPairText);
+        addDockWidget(Qt::RightDockWidgetArea,m_padPairDock);
+        tabifyDockWidget(m_selectionDock,m_padPairDock);
+        connect(m_padPairDock,&QDockWidget::visibilityChanged,this,[this](bool visible) {
+            if (!visible) cancelPadPair();
+        });
+    }
+    m_padPairDock->show(); m_padPairDock->raise();
+    m_canvas->setFocus(Qt::ShortcutFocusReason);
+    if (generation!=m_padPairGeneration || !isCurrent(state) || m_loading || m_confirmingDiscard
+        || networkGeneration!=m_networkGeneration || network!=m_netlistBrowser->activeFor(state.document.get())) return;
+    // 停靠区建立和焦点转交完成后才安装候选，避免把入口自身的布局失焦当成用户取消。
+    m_padPairContext=PadPairContext{state,network,networkGeneration,m_keyContextGeneration,generation};
+    if (!padPairCurrent()) { cancelPadPair(); return; }
+    m_padPairText->setPlainText(QStringLiteral("正在核验严格铜归属；未确定时不能选择端点。"));
+    if (!padPairCurrent()) { cancelPadPair(); return; }
+    // 等待期间也安装只读模式，防止普通点选、失焦或旧任务回调悄悄复活候选。
+    m_canvas->setNetPads({});
+    m_canvas->setPadPairPreview(BoardCanvas::PadPairPreview{{},{},{},QStringLiteral("正在核验严格铜归属 · Esc 取消")});
+    updateEditingActions();
+    if (!padPairCurrent()) return;
+    auto* watcher=new QFutureWatcher<PadPairController>(this);
+    connect(watcher,&QFutureWatcher<PadPairController>::finished,this,[this,watcher,generation,connection] {
+        auto result=watcher->result(); watcher->deleteLater();
+        if (!m_padPairContext || m_padPairContext->generation!=generation) return;
+        if (!padPairCurrent()) { cancelPadPair(); return; }
+        m_padPairController=std::move(result);
+        if (!m_padPairController.error().isEmpty()) {
+            const auto error=m_padPairController.error();
+            cancelPadPair();
+            if (!m_padPairContext && generation+1==m_padPairGeneration) m_padPairText->setPlainText(error);
+            return;
+        }
+        m_padPairReady=true;
+        QSet<int> visible;
+        for (int l:{1,6,13}) if (m_canvas->layerVisible(l)) visible.insert(l);
+        QString rejection;
+        if (connection.size()==2) {
+            rejection=m_padPairController.select(connection.first(),visible);
+            if (rejection.isEmpty()) rejection=m_padPairController.select(connection.last(),visible);
+            // 高亮连接若不适用于严格接入，不保留半个旧候选。
+            if (!rejection.isEmpty()) {
+                m_padPairController=PadPairController::prepare(m_padPairContext->state.document,m_padPairContext->network);
+            }
+        }
+        syncPadPair({},rejection);
+    });
+    watcher->setFuture(QtConcurrent::run([board=state.document,network] { return PadPairController::prepare(board,network); }));
+}
+void MainWindow::syncPadPair(std::optional<QPointF> hover,const QString& rejection) {
+    if (!padPairCurrent() || !m_padPairReady) { if (m_padPairContext) cancelPadPair(); return; }
+    const auto generation=m_padPairContext->generation;
+    const auto& board=*m_padPairContext->state.document;
+    QSet<int> visible;
+    for (int l:{1,6,13}) if (m_canvas->layerVisible(l)) visible.insert(l);
+    const auto first=m_padPairController.first(),second=m_padPairController.second();
+    BoardCanvas::PadPairPreview preview;
+    if (first>=0) preview.start=board.pads[first].center;
+    preview.end=second>=0 ? std::optional<QPointF>(board.pads[second].center) : hover;
+    preview.targets=m_padPairController.targets(visible);
+    preview.rejected=!rejection.isEmpty();
+    preview.notice=QStringLiteral("同网两盘 · 只读飞线（不是物理走线）\n%1\n可见同网不同组目标 %2 个 · Esc／失焦作废")
+        .arg(rejection.isEmpty() ? second>=0 ? QStringLiteral("端点已选定；没有新增铜线，剩余待布不减少。")
+            : first>=0 ? QStringLiteral("移动鼠标跟随，左击青色目标铜面。") : QStringLiteral("左击起始元件引脚铜面。") : rejection)
+        .arg(preview.targets.size());
+    m_canvas->setProperty("padPairFirst",int(first));
+    m_canvas->setProperty("padPairSecond",int(second));
+    m_canvas->setProperty("padPairTargets",preview.targets.size());
+    m_canvas->setProperty("padPairRemaining",m_padPairController.remaining());
+    m_canvas->setProperty("padPairRejected",preview.rejected);
+    m_canvas->setPadPairPreview(std::move(preview));
+    m_padPairText->setPlainText((rejection.isEmpty() ? QString() : rejection+'\n')+m_padPairController.description());
+    if (!m_padPairContext || m_padPairContext->generation!=generation || !padPairCurrent()) return;
+}
+void MainWindow::padPairPoint(QPointF point,bool confirm) {
+    if (!padPairCurrent()) { cancelPadPair(); return; }
+    if (!m_padPairReady || m_padPairController.second()>=0) return;
+    QSet<int> visible;
+    for (int l:{1,6,13}) if (m_canvas->layerVisible(l)) visible.insert(l);
+    const auto reason=m_padPairController.pick(point,visible,confirm);
+    syncPadPair(point,reason);
+}
+
 void MainWindow::highlightConnection() {
     const auto before=fileState();
     const auto board=before.document;

@@ -43,12 +43,16 @@ NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOT
                  'move_pointer': MOVE_POINTER_SHOTS, 'restore': {'list.png', 'conflict.png', 'track-batch.png'},
                  'mixed_block': {'selected.png', 'preview.png', 'rejected.png'},
                  'mixed_copy': {'preview.png', 'rejected.png', 'result.png'},
+                 'pad_pair': {'following.png', 'rejected.png', 'selected.png'},
                  'identify': {'connected.png', 'conflict.png', 'unowned.png'}}
 CHECKS = {
     'studio-workflow': ['legacyParameterDispatch()', 'landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
-    'mainwindow-reentry': ['identifyNetworkFlow()', *(f'identifyNetworkInvalidation({row})' for row in
+    'mainwindow-reentry': ['padPairFlow()', *(f'padPairInvalidation({row})' for row in
+                           ('escape', 'focus', 'deactivate', 'hide', 'layer', 'source', 'source-failure', 'clear-source', 'board', 'board-failure',
+                            'revision', 'rules', 'reenter', 'async-source', 'response-reentry', 'destroy-active')),
+                           'identifyNetworkFlow()', *(f'identifyNetworkInvalidation({row})' for row in
                            ('selection', 'revision', 'reload', 'source', 'external', 'clear', 'no-source', 'failed-net', 'response-selection')),
                            'mixedCopyFlow()', 'mixedBlockFlow()', 'restoreBorderBatchMenu()', 'mixedRestoreMenu()',
                            *(f'movePointerFlow({row})' for row in ('pad', 'via', 'text', 'arc', 'fill', 'track')),
@@ -68,7 +72,11 @@ CHECKS = {
                            *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
     'netlist': ['protectedLoopThroughConfirmation(cancel)', 'protectedLoopThroughConfirmation(layer)',
                 'protectedLoopThroughConfirmation(apply)'],
-    'copper': [*(f'identifySelectedCopper({row})' for row in
+    'copper': [*(f'padPairSelection({row})' for row in
+               ('pair', 'bottom', 'through', 'same-group', 'other-net', 'overlap', 'hidden-pad', 'hidden-access', 'incompatible', 'non-access', 'hole',
+                'missing', 'duplicate', 'conflict', 'uncertain', 'unsupported', 'embedded', 'no-source', 'mutated-source', 'no-frame', 'oversize',
+                'metadata', 'reenter', 'inspection-not-authority')),
+               *(f'identifySelectedCopper({row})' for row in
                ('track', 'pad', 'via', 'unowned', 'no-source', 'conflict', 'other-conflict', 'tangent', 'missing', 'ambiguous', 'ambiguous-name', 'duplicate-pin', 'conflict-pin', 'other-missing',
                 'metadata', 'seven-field', 'unsupported', 'non-copper', 'limited', 'not-ready')),
                'selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
@@ -115,7 +123,7 @@ def sources(root):
     check_root(root / 'src')
     check_root(root / 'tests')
     paths = [root / 'CMakeLists.txt', root / 'scripts/package-release.py', root / 'tests/FileDialogTestEnvironment.h',
-             root / 'tests/NativeFlow.h']
+             root / 'tests/NativeFlow.h', root / 'tests/PadPairFixture.h']
     paths.extend(p for p in walk(root / 'src') if p.suffix in ('.h', '.in', '.cpp'))
     paths.extend((root / 'tests').glob('*Tests.cpp'))
     paths.extend(root / 'tests/gui_harness' / name for name in ('CMakeLists.txt', 'Driver.cpp', 'keys.json'))

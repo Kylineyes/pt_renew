@@ -39,6 +39,14 @@ public:
     void setConnection(qsizetype first, qsizetype second);
     void setHighlightedPath(int layer, const QPolygonF& path, bool markEnd = false);
     void setHighlightedSegments(int layer, const QList<QLineF>& segments);
+    struct PadPairPreview {
+        std::optional<QPointF> start,end;
+        QList<qsizetype> targets;
+        QString notice;
+        bool rejected=false;
+    };
+    void setPadPairPreview(std::optional<PadPairPreview> preview);
+    const std::optional<PadPairPreview>& padPairPreview() const { return m_padPairPreview; }
     bool hasConnection() const { return m_connection; }
     const QList<qsizetype>& netPads() const { return m_netPads; }
     bool focusPrimitive(PrimitiveId id);
@@ -106,6 +114,7 @@ public:
     QString pointerNotice() const;
 
 signals:
+    void padPairPoint(QPointF point,bool confirm);
     void legacyMenuRequested(const QString& key);
     void viewChanged();
     void selectionChanged();
@@ -131,6 +140,7 @@ protected:
     void leaveEvent(QEvent* event) override;
 
 private:
+    std::optional<PadPairPreview> m_padPairPreview;
     void pointAt(QPointF screen, bool commit = false);
     void clearPointerHover();
     void drawPointer(QPainter& painter, int top) const;

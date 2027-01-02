@@ -92,9 +92,12 @@ class GuiHarnessTests(unittest.TestCase):
             for version in ('0.167.0-dev', '0.167.0-alpha', '0.168.0-dev', '0.168.0-alpha',
                             '0.169.0-dev', '0.169.0-alpha', '0.170.0-dev', '0.170.0-alpha',
                             '0.171.0-dev', '0.171.0-alpha', '0.172.0-dev', '0.172.0-alpha',
-                            '0.173.0-dev', '0.173.0-alpha', '0.174.0-dev', '0.174.0-alpha', '0.175.0-dev', '0.175.0-alpha'):
-                copying = version.startswith('0.175.')
-                block = version.startswith(('0.174.', '0.175.'))
+                            '0.173.0-dev', '0.173.0-alpha', '0.174.0-dev', '0.174.0-alpha', '0.175.0-dev', '0.175.0-alpha',
+                            '0.176.0-dev', '0.176.0-alpha', '0.177.0-dev', '0.177.0-alpha'):
+                pair = version.startswith('0.177.')
+                identify = pair or version.startswith('0.176.')
+                copying = identify or version.startswith('0.175.')
+                block = copying or version.startswith('0.174.')
                 restore = block or version.startswith('0.173.')
                 move = restore or version.startswith('0.172.')
                 silk_pointer = move or version.startswith('0.171.')
@@ -276,6 +279,16 @@ class GuiHarnessTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, '板图字节'):
                             gui.inspect(root / 'keys', 'keys', version=version)
                         path.write_bytes(content)
+                for enabled, event in ((identify, b'net-identify:canvas-key,no-source,seven-field-unknown,clear,readonly\n'),
+                                       (pair, b'pad-pair:menu,key,follow,same-net-targets,reject-other,readonly,escape,focus,bytes\n')):
+                    if enabled:
+                        old = keys.read_bytes()
+                        for invalid in (old, old.replace(b'PASS', event * 2 + b'PASS'),
+                                        old.replace(b'mixed-copy:', event + b'mixed-copy:')):
+                            keys.write_bytes(invalid)
+                            with self.assertRaisesRegex(ValueError, '事件'):
+                                gui.inspect(root / 'keys', 'keys', version=version)
+                        keys.write_bytes(old.replace(b'PASS', event + b'PASS'))
                 gui.inspect(root / 'keys', 'keys', version=version)
                 if silk:
                     geometry.write_bytes(data.replace(b'70 9 12', b'70 1 12'))
