@@ -321,6 +321,41 @@ CopperAnalysis analyzeCopperImpl(const BoardDocument& board, const Netlist& netl
         }
     }
     const auto mapping=mapNetlist(netlist,&board);
+    if (ownership && result.coverageComplete && !result.limitReached) {
+        QHash<qsizetype,QSet<qsizetype>> outerGroups;
+        for (qsizetype i=0;i<elements.size();++i) {
+            const auto id=elements.at(i).primitive;
+            const auto root=definite.find(i);
+            ownership->inspectionGroups[{id.kind,id.index}].insert(root);
+            outerGroups[possible.find(i)].insert(root);
+        }
+        for (const auto& roots:outerGroups) if (roots.size()>1) ownership->uncertainGroups.unite(roots);
+        for (qsizetype n=0;n<mapping.nets.size();++n) {
+            const auto& mapped=mapping.nets.at(n);
+            const auto& declared=netlist.nets.at(n);
+            QStringList issues;
+            if (!declared.metadata.isEmpty() || !declared.metadataBlocks.isEmpty())
+                issues.append(QStringLiteral("所属声明含未解释的网络元数据。"));
+            QSet<QString> tokens;
+            bool invalid=false;
+            for (const auto& node:mapped.nodes) {
+                invalid=invalid || node.pads.size()!=1 || node.ambiguous || node.conflicting || tokens.contains(node.token);
+                tokens.insert(node.token);
+            }
+            if (invalid) issues.append(QStringLiteral("所属声明有缺失、歧义、重复或冲突引脚。"));
+            QSet<qsizetype> roots,declaredRoots;
+            for (const auto& node:mapped.nodes) for (const auto pad:node.pads) {
+                if (!padElements.contains(pad)) continue;
+                const auto root=definite.find(padElements.value(pad));
+                roots.insert(root);
+                // 歧义候选只带未知原因，不能猜成明确跨网接触。
+                if (node.pads.size()==1 && !node.ambiguous) declaredRoots.insert(root);
+            }
+            for (const auto root:declaredRoots) ownership->inspectionNets[root].insert(n);
+            for (const auto root:roots) ownership->inspectionIssues[root].append(issues);
+        }
+        ownership->inspectionComplete=true;
+    }
     if (ownership && result.coverageComplete) {
         const auto assign = [&]() -> QString {
             if (mapping.missing || mapping.ambiguous || mapping.conflicting || mapping.duplicates)
@@ -447,9 +482,66 @@ CopperOwnership copperOwnership(const BoardDocument& board, const Netlist& netli
     CopperOwnership result;
     const auto analysis = analyzeCopperImpl(board, netlist, limits, nullptr, nullptr, &result);
     if (report) *report = analysis;
+    result.inspectionError = !analysis.coverageComplete || analysis.limitReached
+        ? QStringLiteral("铜模型覆盖不完整或达到资源限制：") + analysis.coverageIssues.value(0).reason : QString();
     if (!analysis.coverageComplete || analysis.limitReached)
         result.error = QStringLiteral("铜分析不完整：") + analysis.coverageIssues.value(0).reason;
     if (!result.error.isEmpty()) { result.owners.clear(); result.padGroups.clear(); result.viaGroups.clear(); result.trackGroups.clear(); }
+    return result;
+}
+
+CopperIdentification identifyCopper(const BoardDocument& board, const Netlist* netlist,
+                                    const NetlistMapping& mapping, const CopperOwnership* ownership, PrimitiveId id) {
+    CopperIdentification result;
+    if ((id.kind!=PrimitiveKind::Track && id.kind!=PrimitiveKind::Pad && id.kind!=PrimitiveKind::Via)
+        || id.index<0 || (id.kind==PrimitiveKind::Track && id.index>=board.tracks.size())
+        || (id.kind==PrimitiveKind::Pad && id.index>=board.pads.size())
+        || (id.kind==PrimitiveKind::Via && id.index>=board.vias.size())) {
+        result.text=QStringLiteral("未知：请选择单条走线、焊盘或过孔。\n");
+        return result;
+    }
+    QStringList declarations;
+    if (id.kind==PrimitiveKind::Pad) for (const auto& net:mapping.nets) for (const auto& node:net.nodes) {
+        if (!node.pads.contains(id.index)) continue;
+        declarations.append(QStringLiteral("%1：%2（%3）").arg(net.name,node.token,node.status));
+    }
+    declarations.removeDuplicates();
+    result.text=QStringLiteral("引脚声明：%1\n").arg(declarations.isEmpty()
+        ? QStringLiteral("无；不能由位置或 FT 第七字段推测网号") : declarations.join(QStringLiteral("；")));
+    if (!ownership) {
+        result.text+=QStringLiteral("铜组：未知，等待后台受限铜分析。\n");
+        return result;
+    }
+    if (!ownership->inspectionComplete) {
+        result.text+=QStringLiteral("铜组：未知。%1\n").arg(ownership->inspectionError);
+        return result;
+    }
+    const auto groups=ownership->inspectionGroups.value({id.kind,id.index});
+    if (groups.size()!=1) {
+        result.text+=groups.isEmpty() ? QStringLiteral("铜组：未知，该图元未纳入支持的铜模型（例如非铜层）。\n")
+            : QStringLiteral("铜组：未知，同一图元分属多个明确铜组。\n");
+        return result;
+    }
+    const auto group=*groups.cbegin();
+    result.text+=QStringLiteral("支持模型内明确铜组：%1（仅当前快照有效）\n").arg(group+1);
+    const auto nets=ownership->inspectionNets.value(group);
+    QStringList names;
+    for (const auto n:nets) if (netlist && n>=0 && n<netlist->nets.size()) names.append(netlist->nets.at(n).name);
+    names.sort();
+    if (nets.size()>1) {
+        result.text+=QStringLiteral("冲突：当前铜组明确接触多个声明网络：%1；不是完整短路或 DRC 结论。\n").arg(names.join(QStringLiteral("、")));
+    } else if (ownership->uncertainGroups.contains(group)) {
+        result.text+=QStringLiteral("未知：当前铜组存在相切、数值边界或包络不确定接触，不能确认归属。\n");
+    } else if (!ownership->inspectionIssues.value(group).isEmpty()) {
+        auto issues=ownership->inspectionIssues.value(group);issues.removeDuplicates();
+        result.text+=QStringLiteral("未知：%1\n").arg(issues.join(QStringLiteral("；")));
+    } else if (nets.isEmpty()) {
+        result.text+=netlist ? QStringLiteral("无归属：当前铜组没有唯一可映射的引脚声明，不猜网络。\n")
+            : QStringLiteral("无归属：尚无网络来源；仅显示几何铜组，不猜网络。\n");
+    } else {
+        result.net=*nets.cbegin();
+        result.text+=QStringLiteral("支持模型内实际接触归属：%1。由当前铜组的明确引脚声明追溯，非完整 DRC。\n").arg(names.join(QStringLiteral("、")));
+    }
     return result;
 }
 

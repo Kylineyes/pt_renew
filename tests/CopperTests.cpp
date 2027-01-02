@@ -89,6 +89,84 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void identifySelectedCopper_data() {
+        QTest::addColumn<QString>("scenario");
+        QTest::addColumn<QString>("expected");
+        QTest::addColumn<int>("expectedNet");
+        const auto row=[](const char* tag,const char* text,int net) { QTest::newRow(tag)<<QString::fromLatin1(tag)<<QString::fromUtf8(text)<<net; };
+        row("track","支持模型内实际接触归属：A",0);
+        row("pad","引脚声明：A：U1-1",0);
+        row("via","支持模型内实际接触归属：A",0);
+        row("unowned","无归属",-1);
+        row("no-source","尚无网络来源",-1);
+        row("conflict","冲突：当前铜组",-1);
+        row("other-conflict","支持模型内实际接触归属：A",0);
+        row("tangent","相切、数值边界",-1);
+        row("missing","所属声明有缺失",-1);
+        row("ambiguous","未知：所属声明有缺失、歧义",-1);
+        row("ambiguous-name","未知：所属声明有缺失、歧义",-1);
+        row("duplicate-pin","重复",-1);
+        row("conflict-pin","冲突：当前铜组",-1);
+        row("other-missing","支持模型内实际接触归属：A",0);
+        row("metadata","未解释的网络元数据",-1);
+        row("seven-field","第七附加字段",-1);
+        row("unsupported","铜模型覆盖不完整",-1);
+        row("non-copper","未纳入支持的铜模型",-1);
+        row("limited","资源限制",-1);
+        row("not-ready","等待后台",-1);
+    }
+    void identifySelectedCopper() {
+        QFETCH(QString,scenario);QFETCH(QString,expected);QFETCH(int,expectedNet);
+        auto b=board();auto n=netlist();
+        b.tracks.append({{0,0},{200,0},10,1});
+        pt::PrimitiveId id{pt::PrimitiveKind::Track,0};
+        pt::CopperAnalysisLimits limits;
+        if (scenario=="pad") id={pt::PrimitiveKind::Pad,0};
+        if (scenario=="via") { b.vias.append({{100,0},40,10,{}});id={pt::PrimitiveKind::Via,0}; }
+        if (scenario=="unowned") { b.tracks.append({{500,0},{600,0},10,1});id.index=1; }
+        if (scenario=="no-source") n={};
+        if (scenario=="conflict") {
+            n.nets[0].nodes.removeLast();
+            n.nets.append({QStringLiteral("B"),{{QStringLiteral("U2-1"),3}},3,{}});
+        }
+        if (scenario=="other-conflict") {
+            for (int i=0;i<2;++i) {
+                b.components.append({QStringLiteral("U%1").arg(i+3),{},{},{},0});
+                b.pads.append({{qreal(1000+i*200),0},40,40,2,0,1,1,QStringLiteral("1"),{0,i+2}});
+                n.nets.append({QStringLiteral("%1").arg(QChar('B'+i)),{{QStringLiteral("U%1-1").arg(i+3),i+3}},i+3,{}});
+            }
+            b.tracks.append({{1000,0},{1200,0},10,1});
+        }
+        if (scenario=="tangent") { b.tracks[0].start={25,0};b.tracks[0].end={175,0}; }
+        if (scenario=="ambiguous") {
+            b.components.append({QStringLiteral("U2"),{},{},{},0});
+            b.pads.append({{1000,0},40,40,2,0,1,1,QStringLiteral("1"),{0,2}});
+            n.nets[0].nodes.removeLast();
+            n.nets.append({QStringLiteral("B"),{{QStringLiteral("U2-1"),3}},3,{}});
+        }
+        if (scenario=="ambiguous-name") {
+            n.nets[0].nodes.removeLast();
+            n.nets.append({QStringLiteral("A"),{{QStringLiteral("U2-1"),3}},3,{}});
+        }
+        if (scenario=="duplicate-pin") n.nets[0].nodes.append({QStringLiteral("U1-1"),9});
+        if (scenario=="conflict-pin") n.nets.append({QStringLiteral("B"),{{QStringLiteral("U1-1"),9}},9,{}});
+        if (scenario=="missing") n.nets[0].nodes.append({QStringLiteral("U9-1"),9});
+        if (scenario=="other-missing") n.nets.append({QStringLiteral("Z"),{{QStringLiteral("U9-1"),9}},9,{}});
+        if (scenario=="metadata") n.nets[0].metadata="X";
+        if (scenario=="seven-field") b.tracks[0].extra=42;
+        if (scenario=="unsupported") b.tracks[0].width=0;
+        if (scenario=="non-copper") b.tracks[0].layer=7;
+        if (scenario=="limited") limits.maximumElements=0;
+        const auto ownership=pt::copperOwnership(b,n,limits);
+        const auto identified=pt::identifyCopper(b,scenario=="no-source" ? nullptr : &n,pt::mapNetlist(n,&b),scenario=="not-ready" ? nullptr : &ownership,id);
+        QVERIFY2(identified.text.contains(expected),qPrintable(identified.text));
+        QCOMPARE(identified.net,expectedNet);
+        if (scenario=="other-conflict") {
+            QVERIFY(!ownership.error.isEmpty());
+            QVERIFY(ownership.owners.isEmpty()); // 诊断不能放宽既有编辑门禁。
+        }
+        QCOMPARE(pt::identifyCopper(b,&n,pt::mapNetlist(n,&b),&ownership,{pt::PrimitiveKind::Track,999}).net,-1);
+    }
     void lineAndAirwireLengths() {
         auto b = board();
         const auto nets = netlist();

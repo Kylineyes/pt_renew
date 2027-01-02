@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/NetlistMapping.h"
+#include <QSet>
 #include <optional>
 #include <utility>
 
@@ -69,7 +70,21 @@ struct CopperOwnership {
     QMap<qsizetype,qsizetype> padGroups, viaGroups, trackGroups;
     QMap<std::pair<PrimitiveKind,qsizetype>,qsizetype> owners;
     qsizetype owner(PrimitiveId id) const { return owners.value({id.kind,id.index},-1); }
+    // 只读诊断保留局部分组；不放宽上面的整板编辑归属门禁，error 时也不得用于写入。
+    QMap<std::pair<PrimitiveKind,qsizetype>,QSet<qsizetype>> inspectionGroups;
+    QMap<qsizetype,QSet<qsizetype>> inspectionNets;
+    QSet<qsizetype> uncertainGroups;
+    QMap<qsizetype,QStringList> inspectionIssues;
+    bool inspectionComplete=false;
+    QString inspectionError;
 };
+struct CopperIdentification {
+    QString text;
+    // 仅唯一、无冲突的支持模型归属允许定位网络；引脚声明另行展示。
+    qsizetype net=-1;
+};
+CopperIdentification identifyCopper(const BoardDocument& board, const Netlist* netlist,
+                                    const NetlistMapping& mapping, const CopperOwnership* ownership, PrimitiveId id);
 CopperOwnership copperOwnership(const BoardDocument& board, const Netlist& netlist, const CopperAnalysisLimits& limits = {},
                                 CopperAnalysis* report = nullptr);
 

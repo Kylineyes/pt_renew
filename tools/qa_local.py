@@ -42,12 +42,15 @@ NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOT
                  'silk': SILK_SHOTS, 'pointer': POINTER_SHOTS, 'silk_pointer': SILK_POINTER_SHOTS,
                  'move_pointer': MOVE_POINTER_SHOTS, 'restore': {'list.png', 'conflict.png', 'track-batch.png'},
                  'mixed_block': {'selected.png', 'preview.png', 'rejected.png'},
-                 'mixed_copy': {'preview.png', 'rejected.png', 'result.png'}}
+                 'mixed_copy': {'preview.png', 'rejected.png', 'result.png'},
+                 'identify': {'connected.png', 'conflict.png', 'unowned.png'}}
 CHECKS = {
     'studio-workflow': ['legacyParameterDispatch()', 'landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
-    'mainwindow-reentry': ['mixedCopyFlow()', 'mixedBlockFlow()', 'restoreBorderBatchMenu()', 'mixedRestoreMenu()',
+    'mainwindow-reentry': ['identifyNetworkFlow()', *(f'identifyNetworkInvalidation({row})' for row in
+                           ('selection', 'revision', 'reload', 'source', 'external', 'clear', 'no-source', 'failed-net', 'response-selection')),
+                           'mixedCopyFlow()', 'mixedBlockFlow()', 'restoreBorderBatchMenu()', 'mixedRestoreMenu()',
                            *(f'movePointerFlow({row})' for row in ('pad', 'via', 'text', 'arc', 'fill', 'track')),
                            'movePointerComponent(checked)', 'movePointerComponent(mixed)',
                            'silkPointerFlow(arc)', 'silkPointerFlow(fill)', 'silkPointerFlow(text)',
@@ -65,7 +68,10 @@ CHECKS = {
                            *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
     'netlist': ['protectedLoopThroughConfirmation(cancel)', 'protectedLoopThroughConfirmation(layer)',
                 'protectedLoopThroughConfirmation(apply)'],
-    'copper': ['selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
+    'copper': [*(f'identifySelectedCopper({row})' for row in
+               ('track', 'pad', 'via', 'unowned', 'no-source', 'conflict', 'other-conflict', 'tangent', 'missing', 'ambiguous', 'ambiguous-name', 'duplicate-pin', 'conflict-pin', 'other-missing',
+                'metadata', 'seven-field', 'unsupported', 'non-copper', 'limited', 'not-ready')),
+               'selectIndependentLoop()', 'keepLoopPathAtJunction()', 'compareFourLoopPaths()'],
     'library': ['addAndRemoveBoardComponents()'],
     'writing': ['mixedCopyHistory()', 'mixedCopyComponents()', 'mixedCopyLimits()',
                 'mixedBlockHistory()', 'mixedBlockRestrictions()', 'mixedBlockConcave()',

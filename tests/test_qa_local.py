@@ -119,7 +119,9 @@ class LocalTests(unittest.TestCase):
                         ('silk-9', 'silk-10', 'silk-edge', 'signal-pair', 'prefix-9', 'prefix-10', 'record-9', 'record-10', 'record-pad')),
                         'mixedRestoreBytes()', 'mixedRestoreIdentity()', 'mixedRestoreGuards()',
                         'trackAndRecordTransitions()', 'isolatedWidthPatch()'],
-            'mainwindow-reentry': ['mixedCopyFlow()', 'mixedBlockFlow()', 'restoreBorderBatchMenu()', 'mixedRestoreMenu()',
+            'mainwindow-reentry': ['identifyNetworkFlow()', *(f'identifyNetworkInvalidation({row})' for row in
+                                   ('selection', 'revision', 'reload', 'source', 'external', 'clear', 'no-source', 'failed-net', 'response-selection')),
+                                   'mixedCopyFlow()', 'mixedBlockFlow()', 'restoreBorderBatchMenu()', 'mixedRestoreMenu()',
                                    *(f'movePointerFlow({row})' for row in ('pad', 'via', 'text', 'arc', 'fill', 'track')),
                                    'movePointerComponent(checked)', 'movePointerComponent(mixed)',
                                    'silkPointerFlow(arc)', 'silkPointerFlow(fill)', 'silkPointerFlow(text)',
@@ -132,6 +134,9 @@ class LocalTests(unittest.TestCase):
                                    *('ownedSaveLosesAuthority(' + row + ')' for row in
                                      ('replace', 'cancel', 'superseded', 'failed', 'pending')),
                                    *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
+            'copper': [f'identifySelectedCopper({row})' for row in
+                       ('track', 'pad', 'via', 'unowned', 'no-source', 'conflict', 'other-conflict', 'tangent', 'missing', 'ambiguous', 'ambiguous-name', 'duplicate-pin', 'conflict-pin', 'other-missing',
+                        'metadata', 'seven-field', 'unsupported', 'non-copper', 'limited', 'not-ready')],
             'netlist': ['protectedLoopThroughConfirmation(' + row + ')' for row in ('cancel', 'layer', 'apply')],
             'shell': [*(f'mixedBlockRetry({row})' for row in ('click', 'short', 'flat', 'outside', 'blank', 'simple-ft')),
                       'mixedBlockVisibility()', 'mixedCopyRepeat()', *(f'mixed{kind}Invalidation({row})' for kind in ('Block', 'Copy') for row in
@@ -211,6 +216,23 @@ class LocalTests(unittest.TestCase):
             qa.check_shots(self.root, expected)
         target.unlink()
         with self.assertRaisesRegex(ValueError, '缺失'):
+            qa.check_shots(self.root, expected)
+
+    def test_identify_requires_connected_conflict_unowned_and_preserves_baseline(self):
+        expected = {'connected.png', 'conflict.png', 'unowned.png'}
+        self.assertEqual(qa.NATIVE_GROUPS['identify'], expected)
+        self.assertEqual(sum(map(len, qa.NATIVE_GROUPS.values())), 52)
+        required = [row for values in qa.CHECKS.values() for row in values]
+        self.assertEqual(len(required), 277)
+        for case in ('identifyNetworkFlow()', 'identifyNetworkInvalidation(response-selection)',
+                     'identifyNetworkInvalidation(source)', 'identifySelectedCopper(other-conflict)',
+                     'identifySelectedCopper(non-copper)', 'identifySelectedCopper(limited)'):
+            self.assertIn(case, required)
+        for name in expected:
+            (self.root / name).write_bytes(b'\x89PNG\r\n\x1a\n' + name.encode())
+        qa.check_shots(self.root, expected)
+        (self.root / 'conflict.png').write_bytes((self.root / 'connected.png').read_bytes())
+        with self.assertRaises(ValueError):
             qa.check_shots(self.root, expected)
 
     def test_mixed_copy_requires_distinct_array_preview_rejection_and_result(self):

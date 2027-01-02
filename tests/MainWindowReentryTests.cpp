@@ -45,6 +45,18 @@ namespace {
 const QByteArray board = "PCB FILE 4\r\nFT\r\n100 100 400 500 10 1\r\nFT\r\n600 100 900 100 12 6 42\r\nENDPCB\r\n";
 const QByteArray other = "PCB FILE 4\r\nFT\r\n10 10 20 20 10 1\r\nENDPCB\r\n";
 
+QByteArray identificationBoard() {
+    QByteArray bytes="PCB FILE 4\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1400 8 11\n"
+        "FT\n2000 1400 0 1400 8 11\nFT\n0 1400 0 0 8 11\n";
+    for (int i=0;i<4;++i) {
+        const auto x=QByteArray::number(i%2 ? 900 : 300),y=QByteArray::number(i<2 ? 500 : 1000);
+        bytes+="COMP\nU"+QByteArray::number(i+1)+"\nPAIR\nX\n"+x+' '+y+" 50 0 5 7\n"+x+' '+y+" 50 0 5 7\n"
+            +x+' '+y+" 1 2 2\nCP\n"+x+' '+y+" 100 100 2 0 1 1\n1\nENDCOMP\n";
+    }
+    return bytes+"FT\n300 500 900 500 20 1\nFV\n600 500 80 20\nFT\n1300 500 1600 500 20 1\n"
+        "FT\n300 1000 900 1000 20 1\nNETDEF\nA\n(\nU1-1\nU2-1\n)\nNETDEF\nB\n(\nU3-1\n)\nNETDEF\nC\n(\nU4-1\n)\nENDPCB\n";
+}
+
 bool create(const QString& path, const QByteArray& bytes) {
     QFile file(path);
     return file.open(QIODevice::WriteOnly | QIODevice::NewOnly) && file.write(bytes) == bytes.size();
@@ -167,6 +179,135 @@ private slots:
             qInfo().noquote() << "本进程 Windows 平台插件：" << QString::fromWCharArray(path, length);
         }
 #endif
+    }
+
+    void identifyNetworkFlow() {
+        constexpr auto shots="PT_QA_IDENTIFY_SHOTS";
+        KeyShotFont font;
+        font.prepare(shots,QStringLiteral("所选图元网络识别只读来源工作修订引脚声明铜组支持模型实际接触归属冲突无未知"));
+        QTemporaryDir dir;
+        const auto path=dir.filePath("identify.pcb");
+        const auto bytes=identificationBoard();
+        QVERIFY(create(path,bytes));
+        pt::MainWindow w;w.resize(1800,1150);w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();
+        auto* browser=w.findChild<pt::NetlistBrowser*>();
+        auto* text=browser->findChild<QPlainTextEdit*>("netIdentification");
+        auto* locate=browser->findChild<QPushButton*>("netIdentifyLocate");
+        const auto document=w.editSession().document();
+        const auto revision=w.editSession().revision();
+        const auto pick=[&](pt::PrimitiveKind kind,int x,int y) {
+            if (!pt::test::focusCanvas(c)) return false;
+            QTest::keyClick(c,Qt::Key_Escape);
+            for (int i=0;i<5;++i) {
+                QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen({qreal(x),qreal(y)}).toPoint());
+                if (c->selection() && c->selection()->kind==kind) return true;
+            }
+            return false;
+        };
+        QVERIFY(pick(pt::PrimitiveKind::Track,450,500));
+        QSignalSpy finished(browser,&pt::NetlistBrowser::copperAnalysisFinished);
+        auto* menu=w.findChild<QMenu*>("menu.N");
+        QVERIFY(pt::test::openMenu(c,menu,Qt::Key_N));QTest::keyClick(menu,Qt::Key_I);
+        QTRY_VERIFY_WITH_TIMEOUT(!browser->copperAnalysisRunning() && text->toPlainText().contains("实际接触归属：A"),15000);
+        QVERIFY(text->toPlainText().contains("板内 NETDEF") && text->toPlainText().contains("FT 第七字段"));
+        QCOMPARE(finished.count(),1);
+        QVERIFY(locate->isEnabled());QTest::mouseClick(locate,Qt::LeftButton);
+        QCOMPARE(c->netPads(),QList<qsizetype>({0,1}));
+        QCOMPARE(browser->findChild<QListWidget*>("netlistNets")->currentRow(),0);
+        w.resizeDocks({browser},{600},Qt::Horizontal);QCoreApplication::processEvents();
+        capture(w,"connected",shots);
+        QVERIFY(pick(pt::PrimitiveKind::Track,450,1000));
+        QTest::keyClick(c,Qt::Key_I,Qt::ControlModifier|Qt::AltModifier);
+        QVERIFY(text->toPlainText().contains("冲突：当前铜组") && text->toPlainText().contains("B、C"));
+        QVERIFY(!locate->isEnabled());capture(w,"conflict",shots);
+        QVERIFY(pick(pt::PrimitiveKind::Track,1400,500));
+        QVERIFY(text->toPlainText().contains("无归属") && !locate->isEnabled());
+        capture(w,"unowned",shots);
+        QVERIFY(pick(pt::PrimitiveKind::Pad,300,500));
+        QVERIFY(text->toPlainText().contains("引脚声明：A：U1-1") && locate->isEnabled());
+        QVERIFY(pick(pt::PrimitiveKind::Via,600,500));
+        QVERIFY(text->toPlainText().contains("实际接触归属：A") && locate->isEnabled());
+        QCOMPARE(finished.count(),1); // 选中变化复用后台快照，不同步重算整板。
+        auto* search=browser->findChild<QLineEdit*>("netlistSearch");
+        search->setFocus();QSignalSpy commands(&w,&pt::MainWindow::commandInvoked);
+        QTest::keyClick(search,Qt::Key_I,Qt::ControlModifier|Qt::AltModifier);
+        QCOMPARE(commands.count(),0);
+        QVERIFY(pt::test::focusCanvas(c));QTest::keyClick(c,Qt::Key_Escape);
+        QVERIFY(text->toPlainText().contains("请选择单条") && !locate->isEnabled());
+        QCOMPARE(w.editSession().document(),document);QCOMPARE(w.editSession().revision(),revision);
+        QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo() && !w.editSession().canRedo());
+        QCOMPARE(bytesOf(path),bytes);
+    }
+
+    void identifyNetworkInvalidation_data() {
+        QTest::addColumn<QString>("change");
+        for (auto row:{"selection","revision","reload","source","external","clear","no-source","failed-net","response-selection"})
+            QTest::newRow(row)<<QString::fromLatin1(row);
+    }
+    void identifyNetworkInvalidation() {
+        QFETCH(QString,change);
+        QTemporaryDir dir;
+        const auto path=dir.filePath("input.pcb"),net=dir.filePath("other.net");
+        QVERIFY(create(path,identificationBoard()));
+        QVERIFY(create(net,"(\nX\nU1-1\nU2-1\n)\n"));
+        pt::MainWindow w;w.resize(1500,1000);w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();auto* b=w.findChild<pt::NetlistBrowser*>();
+        auto* text=b->findChild<QPlainTextEdit*>("netIdentification");
+        auto* locate=b->findChild<QPushButton*>("netIdentifyLocate");
+        QVERIFY(c->focusPrimitive({pt::PrimitiveKind::Track,4}));
+        if (change=="source" || change=="clear") QVERIFY(b->loadFile(net));
+        if (change=="no-source") {
+            auto bare=identificationBoard();bare=bare.left(bare.indexOf("NETDEF"))+"ENDPCB\n";
+            const auto empty=dir.filePath("bare.pcb");QVERIFY(create(empty,bare));QVERIFY(w.inspectFile(empty));
+            QVERIFY(c->focusPrimitive({pt::PrimitiveKind::Track,4}));
+        }
+        const auto sourceRevision=w.editSession().document()->workingRevision;
+        ReadGate gate;QVERIFY(gate.enter());
+        QVERIFY(pt::test::focusCanvas(c));QTest::keyClick(c,Qt::Key_I,Qt::ControlModifier|Qt::AltModifier);
+        QVERIFY(b->copperAnalysisRunning() && !locate->isEnabled());
+        if (change=="selection") QVERIFY(c->focusPrimitive({pt::PrimitiveKind::Track,5}));
+        else if (change=="revision") {
+            auto revised=std::make_shared<pt::BoardDocument>(*w.editSession().document());
+            ++revised->workingRevision;
+            revised->tracks[4].start.ry()+=100;revised->tracks[4].end.ry()+=100;
+            b->setBoard(revised,true);
+        }
+        else if (change=="reload") { QVERIFY(w.inspectFile(path));c->clearSelection(); }
+        else if (change=="source") b->findChild<QComboBox*>("netlistSource")->setCurrentIndex(0);
+        else if (change=="external") QVERIFY(b->loadFile(net));
+        else if (change=="clear") b->clearExternal();
+        else if (change=="failed-net") b->requestFile(dir.filePath("missing.net"));
+        else if (change=="response-selection") {
+            bool changed=false;
+            connect(text,&QPlainTextEdit::textChanged,&w,[&,changed]() mutable {
+                if (!changed && text->toPlainText().contains("实际接触归属：A")) {
+                    changed=true;c->clearSelection();
+                }
+            });
+        }
+        QVERIFY(!locate->isEnabled());
+        gate.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!b->copperAnalysisRunning() && !b->readingNetlist(),15000);
+        if (change=="reload" || change=="response-selection") {
+            QVERIFY(text->toPlainText().contains("请选择单条") && !locate->isEnabled());
+        } else if (change=="external") {
+            QTRY_VERIFY(text->toPlainText().contains("实际接触归属：X"));
+            QVERIFY(text->toPlainText().contains("外部 NET") && locate->isEnabled());
+        } else if (change=="selection" || change=="no-source") {
+            QVERIFY(text->toPlainText().contains("无归属") && !locate->isEnabled());
+        } else if (change=="revision") {
+            QVERIFY(!text->toPlainText().contains("实际接触归属：A") && !locate->isEnabled());
+            QVERIFY(text->toPlainText().contains(QStringLiteral("工作修订：%1").arg(sourceRevision+1)));
+        } else {
+            QTRY_VERIFY(text->toPlainText().contains("实际接触归属：A"));
+            QVERIFY(locate->isEnabled());
+            QVERIFY(text->toPlainText().contains("板内 NETDEF"));
+        }
+        QCOMPARE(bytesOf(path),identificationBoard());
+        QVERIFY(!w.editSession().dirty());
     }
 
     void mixedCopyFlow() {

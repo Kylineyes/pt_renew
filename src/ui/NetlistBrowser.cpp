@@ -1,6 +1,7 @@
 #include "ui/NetlistBrowser.h"
 #include "io/LegacyNetlistReader.h"
 #include "geometry/CopperConnectivity.h"
+#include "geometry/BoardGeometry.h"
 #include <QAbstractListModel>
 #include <QFileDialog>
 #include <utility>
@@ -22,6 +23,10 @@
 
 namespace pt {
 namespace {
+struct CopperSnapshot {
+    CopperAnalysis report;
+    CopperOwnership ownership;
+};
 // 状态变化只应影响所需高度。普通 QLabel 按词换行，连续的长文件名仍可能被截断。
 class NetStatusLabel final : public QLabel {
 public:
@@ -90,6 +95,19 @@ NetlistBrowser::NetlistBrowser(QWidget* parent):QDockWidget(QStringLiteral("网�
     m_open=new QPushButton(QStringLiteral("打开 NET…"),content);m_open->setObjectName(QStringLiteral("netlistOpen"));
     m_clear=new QPushButton(QStringLiteral("移除外部网表"),content);m_clear->setObjectName(QStringLiteral("netlistClear"));
     buttons->addWidget(m_open);buttons->addWidget(m_clear);layout->addLayout(buttons);
+    m_identificationBox=new QWidget(content);
+    auto* identificationLayout=new QVBoxLayout(m_identificationBox);
+    identificationLayout->setContentsMargins(0,0,0,0);
+    m_identification=new QPlainTextEdit(m_identificationBox);
+    m_identification->setObjectName(QStringLiteral("netIdentification"));
+    m_identification->setReadOnly(true);m_identification->setUndoRedoEnabled(false);
+    m_identification->setMinimumHeight(340);
+    identificationLayout->addWidget(m_identification);
+    m_locateNet=new QPushButton(QStringLiteral("定位对应网络并高亮声明焊盘"),m_identificationBox);
+    m_locateNet->setObjectName(QStringLiteral("netIdentifyLocate"));
+    identificationLayout->addWidget(m_locateNet);
+    connect(m_locateNet,&QPushButton::clicked,this,&NetlistBrowser::locateIdentifiedNet);
+    layout->addWidget(m_identificationBox);m_identificationBox->hide();
     m_copper=new QPushButton(QStringLiteral("受限铜层几何分析（非 DRC）"),content);
     m_copper->setObjectName(QStringLiteral("copperAnalyze"));layout->addWidget(m_copper);
     connect(m_copper,&QPushButton::clicked,this,&NetlistBrowser::runCopperAnalysis);
@@ -163,6 +181,9 @@ void NetlistBrowser::requestFile(const QString& path) {
     if (m_loadingGeneration == m_generation) return;
     const auto generation=++m_generation;
     m_loadingGeneration = generation;
+    ++m_copperGeneration;m_ownership.reset();updateIdentification();
+    if (m_identifying) emit padsHighlighted({});
+    if (generation!=m_generation || m_loadingGeneration!=generation) return;
     m_copper->setEnabled(false);
     m_open->setEnabled(false);
     m_clear->setEnabled(true);
@@ -193,7 +214,7 @@ bool NetlistBrowser::apply(const NetlistReadResult& result) {
         updateStatus();
         m_clear->setEnabled(m_external!=nullptr);
         m_copper->setEnabled(m_board!=nullptr && m_active!=nullptr && !m_analyzing && !m_loadingGeneration);
-        emit netlistLoaded(false);return false;
+        emit netlistLoaded(false);ensureIdentification();return false;
     }
     m_external=result.netlist; m_useExternal=true;
     m_error.clear();m_notice.clear();rebuild();emit netlistLoaded(true);return true;
@@ -211,6 +232,65 @@ void NetlistBrowser::clearHighlight() {
     if (m_nets->currentRow()>=0) m_nets->setCurrentRow(-1);
     else emit padsHighlighted({});
 }
+void NetlistBrowser::setSelectedPrimitive(std::optional<PrimitiveId> id) {
+    if (m_selectedPrimitive==id) return;
+    ++m_selectionGeneration;
+    m_selectedPrimitive=id;
+    if (m_identifying) emit padsHighlighted({});
+    updateIdentification();
+    ensureIdentification();
+}
+void NetlistBrowser::identifySelection() {
+    m_identifying=true;
+    m_identificationBox->show();
+    show();raise();
+    updateIdentification();
+    ensureIdentification();
+}
+void NetlistBrowser::ensureIdentification() {
+    if (m_identifying && m_selectedPrimitive && !m_ownership && !m_analyzing && !m_loadingGeneration
+        && m_rowsReady && m_board) runCopperAnalysis();
+}
+void NetlistBrowser::updateIdentification() {
+    if (!m_identifying) return;
+    const auto generation=m_selectionGeneration;
+    const auto copper=m_copperGeneration;
+    m_locateNet->setEnabled(false);
+    QString text=QStringLiteral("所选图元网络识别（只读，非完整 DRC）\n");
+    qsizetype net=-1;
+    if (!m_board || !m_selectedPrimitive) text+=QStringLiteral("请选择单条走线、焊盘或过孔。\n");
+    else {
+        text+=QStringLiteral("网络来源：%1\n工作修订：%2；网表摘要：%3\n")
+            .arg(m_active ? (m_useExternal ? QStringLiteral("外部 NET") : QStringLiteral("板内 NETDEF")) : QStringLiteral("无"))
+            .arg(m_board->workingRevision).arg(m_active ? m_active->sha256 : QStringLiteral("无"));
+        const auto source=primitiveSource(*m_board,*m_selectedPrimitive);
+        text+=QStringLiteral("图元：%1，索引 %2，源行 %3\n")
+            .arg(m_selectedPrimitive->kind==PrimitiveKind::Track ? QStringLiteral("走线")
+                 : m_selectedPrimitive->kind==PrimitiveKind::Pad ? QStringLiteral("焊盘")
+                 : m_selectedPrimitive->kind==PrimitiveKind::Via ? QStringLiteral("过孔") : QStringLiteral("其他"))
+            .arg(m_selectedPrimitive->index+1).arg(source.line);
+        const auto identified=identifyCopper(*m_board,m_active.get(),m_mapping,m_ownership ? &*m_ownership : nullptr,*m_selectedPrimitive);
+        text+=identified.text;net=identified.net;
+        if (m_loadingGeneration) { text+=QStringLiteral("正在换网，旧响应不可使用。\n");net=-1; }
+    }
+    text+=QStringLiteral("仅六个铜层及理想镀通孔的支持模型；隐藏层不自动开启。\n定位仅高亮声明焊盘，不生成或修改铜线、文件与历史。");
+    m_identification->setPlainText(text);
+    if (generation==m_selectionGeneration && copper==m_copperGeneration)
+        m_locateNet->setEnabled(net>=0 && !m_loadingGeneration);
+}
+void NetlistBrowser::locateIdentifiedNet() {
+    if (!m_identifying || !m_board || !m_selectedPrimitive || !m_ownership || m_loadingGeneration || !m_rowsReady) return;
+    const auto copper=m_copperGeneration,selection=m_selectionGeneration;
+    const auto identified=identifyCopper(*m_board,m_active.get(),m_mapping,&*m_ownership,*m_selectedPrimitive);
+    if (identified.net<0 || identified.net>=m_mapping.nets.size()) return;
+    m_search->clear();
+    if (copper!=m_copperGeneration || selection!=m_selectionGeneration) return;
+    m_nets->setCurrentRow(int(identified.net));
+    if (copper!=m_copperGeneration || selection!=m_selectionGeneration) return;
+    showCurrent();
+    if (copper!=m_copperGeneration || selection!=m_selectionGeneration) return;
+    m_nets->scrollToItem(m_nets->currentItem());
+}
 void NetlistBrowser::clearCoverage() {
     m_coverageBox->hide();
     if (m_changingCoverage || !m_coverageIssues->count()) return;
@@ -218,7 +298,7 @@ void NetlistBrowser::clearCoverage() {
     m_coverageIssues->clear();
 }
 void NetlistBrowser::runCopperAnalysis() {
-    if (m_analyzing || m_loadingGeneration || !m_rowsReady || !m_board || !m_active) return;
+    if (m_analyzing || m_loadingGeneration || !m_rowsReady || !m_board || (!m_active && !m_identifying)) return;
     // Qt 的插入前通知早于行真正落入模型。等待本次插入返回，再清旧行并启动后继分析。
     if (m_changingCoverage) {
         ++m_copperGeneration;
@@ -229,26 +309,35 @@ void NetlistBrowser::runCopperAnalysis() {
     const auto network=m_active;
     const auto generation=++m_copperGeneration;
     m_analyzing=true;
+    m_ownership.reset();updateIdentification();
+    if (generation!=m_copperGeneration) {
+        m_analyzing=false;ensureIdentification();return;
+    }
     m_networkStart=-1;
     m_copperReport=QStringLiteral("正在后台执行受限铜层几何分析……不是完整 DRC。\n");
     clearCoverage();
     m_copper->setEnabled(false);
     if (generation==m_copperGeneration) updateStatus();
-    if (generation==m_copperGeneration) showCurrent();
+    if (generation==m_copperGeneration) showCurrent(!m_identifying);
     // 刷新高亮等同步通知可以关板或切换来源，不能让旧命令转而分析后继快照。
     if (generation!=m_copperGeneration) {
         m_analyzing=false;
         m_copper->setEnabled(m_board && m_active && !m_loadingGeneration);
+        ensureIdentification();
         return;
     }
-    auto* watcher=new QFutureWatcher<CopperAnalysis>(this);
-    connect(watcher,&QFutureWatcher<CopperAnalysis>::finished,this,[this,watcher,generation,board,network] {
-        const auto report=watcher->result();watcher->deleteLater();m_analyzing=false;
+    auto* watcher=new QFutureWatcher<CopperSnapshot>(this);
+    connect(watcher,&QFutureWatcher<CopperSnapshot>::finished,this,[this,watcher,generation,board,network] {
+        const auto snapshot=watcher->result();watcher->deleteLater();m_analyzing=false;
         m_copper->setEnabled(m_board!=nullptr && m_active!=nullptr && !m_loadingGeneration);
+        if (generation!=m_copperGeneration || board!=m_board || network!=m_active) { ensureIdentification();return; }
+        const auto& report=snapshot.report;
+        m_ownership=snapshot.ownership;
+        updateIdentification();
         if (generation!=m_copperGeneration || board!=m_board || network!=m_active) return;
         m_networkStart=-1;
         m_copperReport=QStringLiteral("原板图输入 SHA-256：%1\n当前工作文档修订：%2\n网表摘要：%3\n\n")
-            .arg(board->sha256).arg(board->workingRevision).arg(network->sha256)+copperAnalysisText(report);
+            .arg(board->sha256).arg(board->workingRevision).arg(network ? network->sha256 : QStringLiteral("无来源"))+copperAnalysisText(report);
         m_coverageStatus->setText(QStringLiteral("未覆盖图元：%1 条诊断，列出 %2 条；双击或 Enter 定位，隐藏图层不会自动开启。")
             .arg(report.coverageIssueCount).arg(report.coverageIssues.size()));
         if (generation!=m_copperGeneration) return;
@@ -270,19 +359,24 @@ void NetlistBrowser::runCopperAnalysis() {
         }
         m_coverageBox->setVisible(!report.coverageIssues.isEmpty());
         if (generation!=m_copperGeneration) return;
-        showCurrent();
+        showCurrent(!m_identifying);
         if (generation!=m_copperGeneration) return;
         // 文本通知内的嵌套事件循环可能已经收回计算任务，但报告尚待写入。
         if (m_writingDetails) m_pendingCopperFinished=generation;
         else emit copperAnalysisFinished();
     });
-    watcher->setFuture(QtConcurrent::run([board,network] { return analyzeCopper(*board,*network); }));
+    watcher->setFuture(QtConcurrent::run([board,network] {
+        CopperSnapshot snapshot;
+        snapshot.ownership=copperOwnership(*board,network ? *network : Netlist{}, {}, &snapshot.report);
+        return snapshot;
+    }));
 }
 
 void NetlistBrowser::rebuild(bool samePins) {
     const auto generation=++m_viewGeneration;
     m_networkStart=-1;
     ++m_copperGeneration;m_copperReport.clear();m_restartCopper=false;
+    m_ownership.reset();
     const auto internal=m_board?m_board->embeddedNetlist:nullptr;
     if (!m_external) m_useExternal=false;
     if (!internal && m_external) m_useExternal=true;
@@ -295,6 +389,8 @@ void NetlistBrowser::rebuild(bool samePins) {
         m_active=active;
         m_mapping=m_active?mapNetlist(*m_active,m_board.get()):NetlistMapping();
     }
+    updateIdentification();
+    if (generation!=m_viewGeneration) return;
     if (changed) emit activeNetlistChanged();
     if (generation!=m_viewGeneration) return;
     if (m_nodes->rowCount()) m_nodes->setNodes({});
@@ -336,6 +432,7 @@ void NetlistBrowser::rebuild(bool samePins) {
     if (m_search->text().isEmpty()) filter();
     else m_search->clear();
     m_open->setEnabled(!m_loadingGeneration);
+    ensureIdentification();
 }
 void NetlistBrowser::filter() {
     if (!m_rowsReady) return;
@@ -378,11 +475,13 @@ void NetlistBrowser::updateStatus() {
     }
     m_status->setText(text);
 }
-void NetlistBrowser::showCurrent() {
+void NetlistBrowser::showCurrent(bool highlight) {
     if (!m_rowsReady) return;
     const auto generation=++m_viewGeneration;
-    emit padsHighlighted({});
-    if (generation!=m_viewGeneration) return;
+    const auto selection=m_selectionGeneration;
+    const auto current=[&] { return generation==m_viewGeneration && (!m_identifying || selection==m_selectionGeneration); };
+    if (highlight) emit padsHighlighted({});
+    if (!current()) return;
     QString nodesText;
     auto* item=m_nets->currentItem();
     if (m_active && item && !item->isHidden()) {
@@ -393,12 +492,12 @@ void NetlistBrowser::showCurrent() {
         if (!m_active->nets[index].metadata.isEmpty()) nodesText+=QStringLiteral("附加元数据 %1 字节已保留但未解释。\n").arg(m_active->nets[index].metadata.size());
         m_nodes->setNodes(net.nodes);
         nodesText+=QStringLiteral("激活唯一匹配节点可居中查看，隐藏图层不会自动开启；高亮只标识焊盘，不绘制代表实际布线的连线。\n\n");
-        if (generation!=m_viewGeneration) return;
-        emit padsHighlighted(pads);
+        if (!current()) return;
+        if (highlight) emit padsHighlighted(pads);
     } else {
         m_nodes->setNodes({});
     }
-    if (generation==m_viewGeneration) updateDetails(std::move(nodesText));
+    if (current()) updateDetails(std::move(nodesText));
 }
 void NetlistBrowser::updateDetails(QString nodesText) {
     // 文档通知可同步换板、清源或选网。一次写入返回后仅发布最后一次请求。

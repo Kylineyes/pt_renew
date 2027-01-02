@@ -697,6 +697,19 @@ class Workflow {
         CHECK(action("delete.pad")->isEnabled());
         eventLine("mixed-copy:pad+fill,reject,2x-225,repeat1,undo,redo,reopen");
     }
+    void identifyNetwork() const {
+        pick(125,650);
+        CHECK(action("netlist.identify")->isEnabled());
+        focus();QTest::keyClick(canvas,Qt::Key_I,Qt::ControlModifier|Qt::AltModifier);
+        auto* info=child<QPlainTextEdit>(main,"netIdentification");
+        CHECK(QTest::qWaitFor([&] { return info->toPlainText().contains("铜模型覆盖不完整"); },15000));
+        CHECK(info->isVisible() && info->toPlainText().contains("网络来源：无"));
+        CHECK(info->toPlainText().contains("第七附加字段") && !child<QPushButton>(main,"netIdentifyLocate")->isEnabled());
+        CHECK(!action("edit.undo")->isEnabled() && !action("file.save")->isEnabled());
+        focus();QTest::keyClick(canvas,Qt::Key_Escape);
+        CHECK(info->toPlainText().contains("请选择单条"));
+        eventLine("net-identify:canvas-key,no-source,seven-field-unknown,clear,readonly");
+    }
 public:
     explicit Workflow(QMainWindow* window) : main(window), canvas(child<QWidget>(window, "boardCanvas")) {}
     void run(const QString& scenario) const {
@@ -724,6 +737,7 @@ public:
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 173)) mixedRestore();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 174)) mixedBlock();
         if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 175)) mixedCopy();
+        if (scenario == "keys" && QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0, 176)) identifyNetwork();
         CHECK(main->close());
         eventLine("PASS");
     }

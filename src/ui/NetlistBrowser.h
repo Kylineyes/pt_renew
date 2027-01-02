@@ -1,5 +1,5 @@
 #pragma once
-#include "application/NetlistMapping.h"
+#include "geometry/CopperConnectivity.h"
 #include <QDockWidget>
 #include <optional>
 class QListWidget;
@@ -21,6 +21,9 @@ public:
     void focusSearch();
     void clearHighlight();
     void runCopperAnalysis();
+    void setSelectedPrimitive(std::optional<PrimitiveId> id);
+    void identifySelection();
+    void locateIdentifiedNet();
     bool copperAnalysisRunning() const { return m_analyzing; }
     const NetlistMapping& mapping() const { return m_mapping; }
     const Netlist* netlist() const { return m_active.get(); }
@@ -37,10 +40,19 @@ signals:
     void copperAnalysisFinished();
 private:
     void clearCoverage();
+    void updateIdentification();
+    void ensureIdentification();
+    std::optional<PrimitiveId> m_selectedPrimitive;
+    std::optional<CopperOwnership> m_ownership;
+    bool m_identifying=false;
+    quint64 m_selectionGeneration=0;
+    QWidget* m_identificationBox=nullptr;
+    QPlainTextEdit* m_identification=nullptr;
+    QPushButton* m_locateNet=nullptr;
     void rebuild(bool samePins=false);
     void filter();
     void updateStatus();
-    void showCurrent();
+    void showCurrent(bool highlight=true);
     void updateDetails(QString nodesText);
     bool apply(const NetlistReadResult& result);
     std::shared_ptr<const BoardDocument> m_board;

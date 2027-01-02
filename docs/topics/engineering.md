@@ -664,6 +664,29 @@ python -X utf8 -I -B tools/qa_local.py audit astra166a --receipt 0a7ff3a3d01b002
 
 独验逐图查看并核对原始字节 76/76。新增三图与 Dev 一致：源为 U1，ΔX=600 mil 时焊盘间距不足，整批拒绝后仍为 13 个图元；ΔX=1000 mil 时预览 U2、U3，重复后 U1 至 U4 共 40 个图元。真实程序 `keys` 先拒绝 ΔX=-100 mil，再按 -225 mil 新增两份并重复一份，焊盘 X 依次为 575、350、125 mil，填充同步平移。撤销、重做、重开均通过，27 份 PCB 与 Dev 和预期逐字节一致。
 
+<a id="qa-net-identify"></a>
+
+### 0.176.0 所选图元网络识别 · Dev 与独立 Alpha 双批通过
+
+开发 Pi `3968211d-e791-424d-b6a4-323e7be0b1cd`，独验 Pi `f7d3894f-fb3b-46f1-9199-692d43ba7223`；仅 `cyxbmw/gpt-6.1-sol` high，角色串行且开发不代独验。分支 `feat/main-net-identify-176`，基线 `55e2d7f1`，只做本机 win-pve 隔离合成板离屏，不接触原机与现场。本轮用户授权按计划逐版实施 0.176–0.185，止于 185，取代旧的无下版授权及到期模型覆盖；仅协调者验后可提交、打附注标签、推标签和轮换，禁止合并或推分支，子会话无结算权限。
+
+- [只读分组](connectivity.md#所选图元网络与铜组)新增 `copper::identifySelectedCopper` 正反例：线／盘／孔、无来源和无归属、当前组冲突与其他组冲突隔离、相切、相关及无关缺失声明、歧义元件／重名网络、同网重复及跨网冲突节点、元数据、七字段 FT、未覆盖／非铜层、资源上限和未完成响应。保留 `CopperOwnership::error` 与编辑归属清空门禁。
+- `mainwindow-reentry::identifyNetworkFlow` 实际点选和 N → I / Ctrl+Alt+I，核对定位行、声明焊盘高亮、选中缓存复用、文本输入不抢键、Esc 及文档／文件／历史不变；`identifyNetworkInvalidation` 覆盖换选、修订、换板、内外来源切换、移除来源、无来源、异步失败及文字通知内清选择。
+- `NATIVE_GROUPS.identify` 要求 `connected.png`、`conflict.png`、`unowned.png` 三张清晰原生图。实际程序 `keys` 新事件 `net-identify:canvas-key,no-source,seven-field-unknown,clear,readonly`，核实已重开板上的新快捷键与七字段未知；不增写出板图。
+- 门禁保留 0.175 原 247 必测、76 图与 27 份程序 PCB，新必测总数 277，原生图 52 加程序图 27。`compare4.log` 对 HEAD 原工具核对全部旧必测和图清单不减，27 板预期逐字节不变。开发证据 `.local-analysis/astra-mainline/v176/`，主构建 `build/astra176/dev`；独验成功槽见下方回执。本次仅补齐结论文档，不清理或轮换。
+
+`full1` 缺 `BoardGeometry.h` 编译失败，保留原日志；补齐后 `full2/dev2` CTest 29/30，修订失效测试误把初始修订写死为 0，失败回执 `27415835cf46d0cfb261ed9c39ce9d8e75f1302ac14515bc7e2455830d0a7895` 和程序包不覆盖。改为实际修订加一并扩大识别区后 `full3/dev3` 全过，回执 `f9f2d1cfacc2105dfee71dd66c6b4a7261421549a8e6069fee4253853d80f554`。复核再修正歧义候选不能构成明确跨网接触，补四条反例；按组去重声明问题，避免节点数乘法膨胀，并在换网开始及高亮通知内重核上下文。
+
+最终 `full4/dev4` 实跑 `0.176.0-dev`，CTest 30/30（87.96 秒）、QtTest 2219、Python 71；`qa4.log` 工具单测 63/63，`doc-tests4.log` 文档单测 12/12。终端外部回执 SHA-256 `f101176a314d134d4c3019fae23c0f61c090fba1b524d08d45dfdf44fa4dc507`，211 项源码加 7 项运行器联合指纹 `d3842d2bd21b6cf49e85acbe20a07163ce86a61835da41dac27f199f13276648`。主程序 4,153,344 字节，SHA-256 `98a8cc179c2923c040695bd17bf79e19e373d420873ae1e1c5658619734eda3b`。
+
+开发已逐张用 Pi `read` 查看 `dev4/identify/{connected,conflict,unowned}.png`：选中 U1/U2 间走线属于 A 网且声明盘被青色高亮；U3/U4 间走线仅报 B、C 当前组冲突；独立自由线报无归属，后两种定位按钮禁用。新图识别文字完整可读。实际程序 `keys/events.txt` 含新操作必需事件和末行 PASS，旧 27 份 PCB 均不改变。
+
+独立 Alpha `astra176a` 回执：`.local-analysis/qa-local/astra176a/receipt.json` SHA-256 `d8171b92e0ccaa42863c8908d845132a662ddde929c80c61e59324d21304b3bc`。
+
+独验实跑 `0.176.0-alpha`，回执 `passed=true`；CTest 30/30（95.09 秒）、QtTest 2219、Python 71。独验前后树均为 `59ef3fe4fe1506bf69feee155e84c70a5b06ee1f`。本次仅从双批回执和日志复核：全部回执输出摘要一致、源码及运行器清单一致，各 79 张图、27 份 PCB；27 板跨配置逐字节相同，`keys` 除版本行外全部事件一致，包含只读识别、七字段未知、Esc 清除及末行 PASS。协调者已核对独验末轮 Pi `read` 全图原字节覆盖 79/79；本角色未代独验或重跑 Alpha。
+
+当前版开发与独验均通过；结论仅限 win-pve 隔离合成板离屏，不证明原软件等价、原机兼容、生产级断短路或制造放行。尚无本版提交、推标签或轮换结论，后续结算以实时 Git 与本地轮换记录为准；仅协调者执行，禁止合并推分支或启用现场。
+
 ## 下一步怎样推进
 
 变更先定位所属模块，运行对应检查；GUI 行为变化要实际启动交互。结果报告指明固定候选、输入、测试范围、失败与未覆盖项。跨模块接口变化再检查相邻消费者，避免堆叠重复实验框架。

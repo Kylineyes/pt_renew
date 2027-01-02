@@ -691,6 +691,7 @@ void MainWindow::createMenus() {
                     || command.id == QStringLiteral("edit.undo") || command.id == QStringLiteral("edit.redo")
                     || command.id == QStringLiteral("place.pad") || command.id == QStringLiteral("edit.track") || command.id == QStringLiteral("place.track")
                     || command.id == QStringLiteral("move.preview") || command.id == QStringLiteral("move.break")
+                    || command.id == QStringLiteral("netlist.identify")
                     || command.id.startsWith(QStringLiteral("block."));
                 if (canvasShortcut) {
                     action->setShortcutContext(Qt::WidgetShortcut);
@@ -801,6 +802,14 @@ void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
             } else if (id=="jump.location") jumpLocationDialog(values.numbers);
             else jumpNamedDialog(id=="jump.pad" ? PrimitiveKind::Pad : PrimitiveKind::Text,values.text);
         }
+        return;
+    }
+    if (id==QStringLiteral("netlist.identify")) {
+        if (startedDuringLoad || m_loading || !isCurrent(before) || m_confirmingDiscard || QApplication::activeModalWidget()
+            || m_libraryBrowser->isActiveWindow() || selection!=m_canvas->selection()
+            || network!=m_netlistBrowser->activeFor(before.document.get()) || !m_actions.value(id)->isEnabled()) return;
+        m_netlistBrowser->setSelectedPrimitive(selection);
+        m_netlistBrowser->identifySelection();
         return;
     }
     if (id == QStringLiteral("jump.net") || id == QStringLiteral("highlight.net") || id == QStringLiteral("highlight.connection")) {
@@ -1543,6 +1552,11 @@ void MainWindow::updateEditingActions() {
         m_actions.value(QString::fromLatin1(id))->setEnabled(netTargets);
         if (generation != m_editActionsGeneration) return;
     }
+    const auto picked=m_canvas->selection();
+    m_actions.value(QStringLiteral("netlist.identify"))->setEnabled(boardContext && !m_loading && !placing
+        && !m_canvas->definingBlock() && !m_canvas->focusedComponent() && m_canvas->selectedTracks().isEmpty()
+        && !m_canvas->mixedBlock() && picked && (picked->kind==PrimitiveKind::Track || picked->kind==PrimitiveKind::Pad || picked->kind==PrimitiveKind::Via));
+    if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("netlist.drc"))->setEnabled(boardContext && !m_loading && !placing && m_editSession.document() != nullptr);
     if (generation != m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("info.board"))->setEnabled(boardContext && !m_loading && m_editSession.document() != nullptr);
@@ -2611,6 +2625,8 @@ void MainWindow::updateFileInfo() {
 void MainWindow::updateSelectionInfo() {
     updateEditingActions();
     const auto id=m_canvas->selection();
+    m_netlistBrowser->setSelectedPrimitive(m_canvas->focusedComponent() || m_canvas->mixedBlock()
+        || m_canvas->definingBlock() || !m_canvas->selectedTracks().isEmpty() ? std::nullopt : id);
     m_actions.value(QStringLiteral("selection.next"))->setEnabled(m_canvas->overlapCount()>1);
     if (const auto& mixed=m_canvas->mixedBlock()) {
         auto text=mixed->summary;

@@ -208,6 +208,8 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
             steps.append('mixed-block:12,reject,dy=50,undo,redo,reopen')
         if number >= (0, 175, 0):
             steps.append('mixed-copy:pad+fill,reject,2x-225,repeat1,undo,redo,reopen')
+        if number >= (0, 176, 0):
+            steps.append('net-identify:canvas-key,no-source,seven-field-unknown,clear,readonly')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:
