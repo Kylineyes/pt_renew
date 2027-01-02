@@ -34,4 +34,7 @@ inline QByteArray routeRuleBoard(const QByteArray& scenario) {
     bytes.replace("ENDPCB",records+"ENDPCB");return bytes;
 }
 inline QByteArray padPairNet() { return "(\nA\nU1-1\nU2-1\nU3-1\n)\n(\nB\nU4-1\nU5-1\n)\n"; }
+inline QByteArray manualSequenceNet(bool same=false) {
+    return same ? QByteArray("(\nA\nU1-1\nU2-1\nU3-1\nU4-1\nU5-1\n)\n") : padPairNet();
+}
 }

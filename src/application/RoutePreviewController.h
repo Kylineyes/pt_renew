@@ -4,7 +4,7 @@
 #include "application/RouteRuleCheck.h"
 
 namespace pt {
-// 只读几何候选，不含编辑或写出接口；几何完成与规则结论独立。
+// 只读几何候选，不含编辑或写出接口；0.180仅由BoardAutomation重新验证后显式消费。
 struct ManualRouteCandidate {
     std::shared_ptr<const BoardDocument> board;
     std::shared_ptr<const Netlist> network;

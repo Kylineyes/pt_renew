@@ -1,5 +1,6 @@
 #pragma once
 #include "application/BoardEditSession.h"
+#include "application/RoutePreviewController.h"
 #include "geometry/StudioRouter.h"
 #include <QLineF>
 #include <QSet>
@@ -62,6 +63,8 @@ class BoardAutomation final {
 public:
     BoardAutomation() = default;
     BoardAutomation(const BoardEditSession& session,std::shared_ptr<const Netlist> network);
+    PadPairController manualPair() const;
+    BoardAutomation manualRoute(const ManualRouteCandidate& candidate,const DrcRules& rules={}) const;
     BoardAutomation route(const QList<int>& layers,int grid,int width,qsizetype net=-1,
                           const QList<qsizetype>& connection={},const BoardRoutingRules& rules={}) const;
     BoardAutomation reroute(const QList<int>& layers,int grid,int width,qsizetype net,const BoardRoutingRules& rules={}) const;
@@ -80,6 +83,9 @@ public:
     const std::shared_ptr<const BoardDocument>& preview() const { return m_preview; }
     bool apply(BoardEditSession& session,const std::shared_ptr<const Netlist>& network,QString* error=nullptr) const;
 private:
+    QString verifySelectedMerge(const BoardDocument& candidate,qsizetype net,const QList<qsizetype>& connection) const;
+    std::optional<ManualRouteCandidate> m_manual;
+    DrcRules m_manualRules;
     BoardAutomation newPlan() const;
     QList<RouteStub> m_stubs,m_protectedStubs;
     QList<BoardViaChoice> m_vias;

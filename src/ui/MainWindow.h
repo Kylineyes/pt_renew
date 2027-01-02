@@ -164,10 +164,12 @@ private:
     void findNetTarget(bool jump);
     void highlightConnection();
     void beginRoutePreview();
+    void commitRoutePreview();
     void backRoutePreview();
     void syncRoutePreview(std::optional<QPointF> hover={},const QString& rejection={});
     void beginPadPair();
     void cancelPadPair();
+    bool padPairHistoryAvailable(const std::shared_ptr<const Netlist>& network) const;
     bool padPairCurrent() const;
     void padPairPoint(QPointF point,bool confirm);
     void syncPadPair(std::optional<QPointF> hover={},const QString& rejection={});

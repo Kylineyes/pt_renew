@@ -120,6 +120,7 @@ public:
 signals:
     void padPairHoverEnded();
     void padPairStartRequested();
+    void padPairCommitRequested();
     void padPairBackRequested();
     void padPairPoint(QPointF point,bool confirm);
     void legacyMenuRequested(const QString& key);

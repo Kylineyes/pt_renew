@@ -28,7 +28,7 @@ void RouteRuleReport::merge(const RouteRuleReport& other) {
     for (const auto& item:other.findings) if (findings.size()<80) findings.append(item);
 }
 QString RouteRuleReport::text() const {
-    QStringList rows{passed() ? QStringLiteral("已检查范围内合规（非完整DRC，本版禁止提交）")
+    QStringList rows{passed() ? QStringLiteral("已检查范围内合规（非完整DRC；未确认禁止提交）")
         : QStringLiteral("违规 %1 · 未知 %2；禁止提交").arg(violations).arg(unknown)};
     for (const auto& f:findings) rows.append(QStringLiteral("[%1] 段 %2 · %3 · 层 %4：%5")
         .arg(f.unknown ? QStringLiteral("未知") : QStringLiteral("违规")).arg(f.segment).arg(objectName(f.primitive)).arg(f.layer).arg(f.reason));

@@ -7,6 +7,7 @@
 #include "io/LegacyPcbReader.h"
 #include "io/LegacyPcbWriter.h"
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace pt {
@@ -22,7 +23,15 @@ BoardAutomation::BoardAutomation(const BoardEditSession& session,std::shared_ptr
     : m_opening(session.document()),m_network(std::move(network)) {
     if (!session.canEditRecords(session.revision()) || !m_network || !session.componentNetworkMatches(m_network.get())) return;
     m_digest=m_network->sha256;
-    m_base=LegacyPcbReader::parse(session.recordInput(),m_opening->filePath).document;
+    // 公开工作快照保留冻结原件元数据；已有记录事务必须先按当前字节、几何及记录身份对照。
+    const auto bytes=session.hasRecordEdits()
+        ? LegacyPcbWriter::prepareRecords(session,session.revision(),m_network.get()).bytes : session.recordInput();
+    m_base=LegacyPcbReader::parse(bytes,m_opening->filePath).document;
+}
+
+PadPairController BoardAutomation::manualPair() const {
+    // 控制器仍绑定真实工作快照；业务重核使用独立重读的当前记录，不将缓存换成授权。
+    return PadPairController::prepare(m_base ? m_opening : nullptr,m_network);
 }
 
 QString BoardAutomation::project(BoardBorder& frame,StudioSession& studio) const {
@@ -97,6 +106,7 @@ QString BoardAutomation::project(BoardBorder& frame,StudioSession& studio) const
 BoardAutomation BoardAutomation::newPlan() const {
     auto result=*this;
     result.m_preview.reset();
+    result.m_manual.reset();
     result.m_stubs.clear();
     result.m_protectedStubs.clear();
     result.m_vias.clear();
@@ -608,6 +618,107 @@ BoardAutomation BoardAutomation::cleanupPlan(qsizetype net,FinishPass pass,const
     return result;
 }
 
+QString BoardAutomation::verifySelectedMerge(const BoardDocument& candidate,qsizetype net,const QList<qsizetype>& connection) const {
+    if (!m_base || !m_network || connection.size()!=2 || candidate.pads.size()!=m_base->pads.size())
+        return QStringLiteral("所选两组或稳定引脚集合无效。");
+    const auto before=copperOwnership(*m_base,*m_network),after=copperOwnership(candidate,*m_network);
+    if (!before.error.isEmpty() || !after.error.isEmpty() || !before.inspectionComplete || !after.inspectionComplete
+        || !before.uncertainGroups.isEmpty() || !after.uncertainGroups.isEmpty())
+        return QStringLiteral("严格铜归属存在未知，整条拒绝。");
+    const auto left=before.padGroups.value(connection.first(),-1),right=before.padGroups.value(connection.last(),-1);
+    if (left<0 || right<0 || left==right) return QStringLiteral("所选两铜组已失效。");
+    // 用位号和脚名跨重读定位，再逐对核对；组号本身不作为稳定身份。
+    QMap<QString,qsizetype> identities;
+    const auto identity=[](const BoardDocument& b,qsizetype i) {
+        const auto& p=b.pads[i];
+        return b.components[p.source.component].designator+QChar(0x1f)+p.name;
+    };
+    for (qsizetype i=0;i<candidate.pads.size();++i) {
+        const auto key=identity(candidate,i);
+        if (identities.contains(key)) return QStringLiteral("重读引脚身份重复。");
+        identities.insert(key,i);
+    }
+    QList<qsizetype> mapped;
+    for (qsizetype i=0;i<m_base->pads.size();++i) {
+        const auto j=identities.value(identity(*m_base,i),-1);
+        if (j<0 || before.owner({PrimitiveKind::Pad,i})!=after.owner({PrimitiveKind::Pad,j})
+            || before.owner({PrimitiveKind::Pad,i})<0 || !before.padGroups.contains(i) || !after.padGroups.contains(j))
+            return QStringLiteral("稳定引脚身份或网络归属变化。");
+        mapped.append(j);
+    }
+    for (qsizetype i=0;i<mapped.size();++i) for (qsizetype j=i+1;j<mapped.size();++j) {
+        const auto a=before.padGroups.value(i),b=before.padGroups.value(j);
+        const bool selected=(a==left && b==right) || (a==right && b==left);
+        if (selected && (before.owner({PrimitiveKind::Pad,i})!=net || before.owner({PrimitiveKind::Pad,j})!=net))
+            return QStringLiteral("选择端点与声明网络不符。");
+        if ((after.padGroups.value(mapped[i])==after.padGroups.value(mapped[j]))!=(a==b || selected))
+            return QStringLiteral("连接变化超出指定两组：拒绝串接第三组、拆分或改动其它网络。");
+    }
+    for (const auto& shape:copperShapes(*m_base))
+        if (before.owner(shape.id)!=after.owner(shape.id)) return QStringLiteral("已有铜归属改变。");
+    for (qsizetype i=m_base->tracks.size();i<candidate.tracks.size();++i)
+        if (after.owner({PrimitiveKind::Track,i})!=net) return QStringLiteral("新增线未明确属于目标网络。");
+    return {};
+}
+
+BoardAutomation BoardAutomation::manualRoute(const ManualRouteCandidate& c,const DrcRules& rules) const {
+    auto result=newPlan();
+    const auto fail=[&](const QString& why) { result.m_report=why;return result; };
+    if (!m_base || !m_opening || c.board!=m_opening || c.network!=m_network || !c.completed || c.width!=12
+        || c.vertices.size()<2 || c.vertices.size()>256 || (c.layer!=1 && c.layer!=6)
+        || !ComponentMovePreflight::frozenNetwork(*m_network,*m_base))
+        return fail(QStringLiteral("候选、板图、修订或冻结NET失效；须重新手选两盘。"));
+    auto pair=PadPairController::prepare(m_base,m_network);
+    if (!pair.error().isEmpty()) return fail(pair.error());
+    if (const auto why=pair.select(c.first,{c.layer,13}); !why.isEmpty()) return fail(why);
+    if (const auto why=pair.select(c.second,{c.layer,13}); !why.isEmpty()) return fail(why);
+    if (pair.net()!=c.net || pair.accessLayer()!=c.layer || c.vertices.first()!=m_base->pads[c.first].center)
+        return fail(QStringLiteral("端点、网络、接入层或起点与当前板不符。"));
+    auto replay=RoutePreviewController::prepare(pair,rules);
+    if (!replay.active()) return fail(replay.error());
+    for (qsizetype i=0;i<c.vertices.size();++i) {
+        const auto p=c.vertices[i];
+        if (!std::isfinite(p.x()) || !std::isfinite(p.y()) || p.x()!=std::round(p.x()) || p.y()!=std::round(p.y()))
+            return fail(QStringLiteral("PCB坐标须为有限整数，不允许取整替代。"));
+        if (i) if (const auto why=replay.append(p); !why.isEmpty()) return fail(why);
+    }
+    if (!replay.candidate().completed) return fail(QStringLiteral("整条尚未精确到达目标中心。"));
+    const auto feedback=replay.feedback();
+    if (!feedback.passed()) return fail(feedback.text());
+    const auto initial=checkDesign(*m_base,m_network.get(),rules);
+    if (initial.unresolved || initial.violations!=initial.separatedNets)
+        return fail(QStringLiteral("原板存在待布以外违规或未知，整条拒绝。"));
+    const auto count=c.vertices.size()-1;
+    if (m_base->primitiveCount()+count>2048) return fail(QStringLiteral("整条追加后超过2048个图元，未写入半条。"));
+    const auto source=LegacyPcbReader::parseWithLayout(m_base->sourceBytes);
+    if (!source.succeeded() || source.layout.insertion.kind!=LegacyPcbInsertionKind::BeforeEndPcb)
+        return fail(QStringLiteral("没有合法板尾追加布局。"));
+    QByteArray addition;
+    const auto point=[](QPointF p) { return QByteArray::number(qint64(p.x()))+' '+QByteArray::number(qint64(p.y())); };
+    for (qsizetype i=1;i<c.vertices.size();++i)
+        addition+="FT\r\n"+point(c.vertices[i-1])+' '+point(c.vertices[i])+" 12 "+QByteArray::number(c.layer)+"\r\n";
+    if (m_base->sourceBytes.size()+addition.size()>2*1024*1024) return fail(QStringLiteral("整条追加后超过2 MiB，未写入半条。"));
+    auto bytes=m_base->sourceBytes;bytes.insert(source.layout.endPcbOffset,addition);
+    const auto read=LegacyPcbReader::parseWithLayout(bytes,m_base->filePath);
+    if (!read.succeeded() || read.document->tracks.size()!=m_base->tracks.size()+count
+        || read.layout.topLevelRecords.size()!=source.layout.topLevelRecords.size()+count)
+        return fail(QStringLiteral("追加FT重读不符。"));
+    auto restored=bytes;restored.remove(source.layout.endPcbOffset,addition.size());
+    if (restored!=m_base->sourceBytes) return fail(QStringLiteral("原记录或尾字节改变。"));
+    for (qsizetype i=0;i<count;++i) {
+        const auto& t=read.document->tracks[m_base->tracks.size()+i];
+        if (t.start!=c.vertices[i] || t.end!=c.vertices[i+1] || t.width!=12 || t.layer!=c.layer || t.extra || t.source.component>=0)
+            return fail(QStringLiteral("六字段FT逐段重读不符。"));
+    }
+    if (const auto why=verifySelectedMerge(*read.document,c.net,{c.first,c.second}); !why.isEmpty()) return fail(why);
+    const auto checked=checkDesign(*read.document,m_network.get(),rules);
+    if (checked.unresolved || checked.violations!=checked.separatedNets) return fail(QStringLiteral("整板复核仍有违规或未知，整条拒绝。"));
+    result.m_preview=read.document;result.m_manual=c;result.m_manualRules=rules;
+    result.m_report=QStringLiteral("仅合并选定两铜组，新增 %1 段12 mil第 %2 层FT；仍有 %3 网分离。\n原记录和尾字节不变；确认后整条一次提交，可撤销／重做。检查范围有限，非完整DRC或生产放行。")
+        .arg(count).arg(c.layer).arg(checked.separatedNets);
+    return result;
+}
+
 BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int width,qsizetype net,
                                        const QList<qsizetype>& connection,const BoardRoutingRules& rules) const {
     auto result=newPlan();
@@ -687,6 +798,9 @@ BoardAutomation BoardAutomation::route(const QList<int>& layers,int grid,int wid
     const auto drc=checkDesign(*read.document,m_network.get(),checks);
     if (drc.unresolved || drc.violations!=(net<0 ? 0 : drc.separatedNets))
         return fail(QStringLiteral("候选仍有违规或未判定项，整批未提交。\n")+drc.text(m_opening->workingRevision));
+    if (!connection.isEmpty()) {
+        if (const auto reason=verifySelectedMerge(*read.document,net,connection); !reason.isEmpty()) return fail(reason);
+    }
     QString summary;
     if (net>=0) {
         const auto before=copperOwnership(*m_base,*m_network);
@@ -740,6 +854,13 @@ bool BoardAutomation::apply(BoardEditSession& session,const std::shared_ptr<cons
         || network!=m_network || !network || network->sha256!=m_digest || !ComponentMovePreflight::frozenNetwork(*network,*m_base)) {
         if (error) *error=QStringLiteral("板图、网表或预览已失效。请重新计算。");
         return false;
+    }
+    if (m_manual) {
+        const auto fresh=BoardAutomation(session,network).manualRoute(*m_manual,m_manualRules);
+        if (!fresh.preview() || fresh.preview()->sourceBytes!=m_preview->sourceBytes) {
+            if (error) *error=QStringLiteral("整条提交重新核验失败，未写入：")+fresh.report();
+            return false;
+        }
     }
     return session.recordCandidate(m_base->sourceBytes,m_preview->sourceBytes,m_digest,error);
 }

@@ -1,3 +1,4 @@
+#include "application/BoardAutomation.h"
 #include "ui/MainWindow.h"
 #include "ui/BoardCanvas.h"
 #include "ui/LibraryBrowser.h"
@@ -43,12 +44,17 @@ void MainWindow::cancelPadPair() {
     if (m_padPairText) m_padPairText->setPlainText(QStringLiteral("两盘候选已作废，没有待提交走线。请重新进入。"));
     updateEditingActions();
 }
+bool MainWindow::padPairHistoryAvailable(const std::shared_ptr<const Netlist>& network) const {
+    // 仅为当前匹配NET的可验证记录历史开放下一对；其它脏编辑状态仍只读。
+    return network && m_editSession.componentNetworkMatches(network.get())
+        && (!m_editSession.dirty() || (m_editSession.hasRecordEdits() && m_editSession.canEditRecords(m_editSession.revision())));
+}
 bool MainWindow::padPairCurrent() const {
     if (!m_padPairContext) return false;
     const auto& c=*m_padPairContext;
     return c.generation==m_padPairGeneration && c.networkGeneration==m_networkGeneration
         && isCurrent(c.state) && !m_loading && !m_confirmingDiscard && !m_netlistBrowser->readingNetlist()
-        && !m_editSession.dirty() && m_canvas->document()==c.state.document.get()
+        && padPairHistoryAvailable(c.network) && m_canvas->document()==c.state.document.get()
         && m_netlistBrowser->activeFor(c.state.document.get())==c.network && !m_libraryBrowser->isActiveWindow()
         && m_canvas->layerVisible(11);
 }
@@ -56,7 +62,7 @@ void MainWindow::beginPadPair() {
     cancelPadPair();
     const auto state=fileState();
     const auto network=m_netlistBrowser->activeFor(state.document.get());
-    if (!state.document || !network) return;
+    if (!state.document || !padPairHistoryAvailable(network)) return;
     const auto connection=m_canvas->hasConnection() ? m_canvas->netPads() : QList<qsizetype>{};
     const auto generation=++m_padPairGeneration;
     const auto networkGeneration=m_networkGeneration;
@@ -84,7 +90,7 @@ void MainWindow::beginPadPair() {
     if (entry.exec()!=QDialog::Accepted || !current()) return;
     m_padPairReady=false;
     if (!m_padPairDock) {
-        m_padPairDock=new QDockWidget(QStringLiteral("两盘／折线 · 只读未写入"),this);
+        m_padPairDock=new QDockWidget(QStringLiteral("两盘／折线 · 确认前不写入"),this);
         m_padPairDock->setObjectName("padPairDock");
         m_padPairText=new QPlainTextEdit(m_padPairDock);
         m_padPairText->setObjectName("padPairText");m_padPairText->setReadOnly(true);
@@ -136,12 +142,12 @@ void MainWindow::beginPadPair() {
             if (rejection.isEmpty()) rejection=m_padPairController.select(connection.last(),visible);
             // 高亮连接若不适用于严格接入，不保留半个旧候选。
             if (!rejection.isEmpty()) {
-                m_padPairController=PadPairController::prepare(m_padPairContext->state.document,m_padPairContext->network);
+                m_padPairController=BoardAutomation(m_editSession,m_padPairContext->network).manualPair();
             }
         }
         syncPadPair({},rejection);
     });
-    watcher->setFuture(QtConcurrent::run([board=state.document,network] { return PadPairController::prepare(board,network); }));
+    watcher->setFuture(QtConcurrent::run([source=BoardAutomation(m_editSession,network)] { return source.manualPair(); }));
 }
 void MainWindow::syncPadPair(std::optional<QPointF> hover,const QString& rejection) {
     if (!padPairCurrent() || !m_padPairReady) { if (m_padPairContext) cancelPadPair(); return; }
@@ -194,6 +200,44 @@ void MainWindow::beginRoutePreview() {
     syncRoutePreview();
     m_canvas->setFocus(Qt::ShortcutFocusReason);
 }
+void MainWindow::commitRoutePreview() {
+    if (!padPairCurrent() || !m_routePreview.active() || !m_routePreview.candidate().completed) return;
+    const auto candidate=m_routePreview.candidate();
+    const auto rules=m_routePreview.rules();
+    const auto context=*m_padPairContext;
+    const auto plan=BoardAutomation(m_editSession,context.network).manualRoute(candidate,rules);
+    if (!plan.preview()) { syncRoutePreview({},plan.report());return; }
+    // 先安装失效守卫再消费画布候选；同步通知中的重入或层切换也不能被吸收到新授权。
+    const auto generation=m_padPairGeneration+1;
+    QDialog dialog(this);dialog.setObjectName("manualRouteConfirm");
+    dialog.setWindowTitle(QStringLiteral("确认整条手工布线 · 默认取消"));
+    auto* layout=new QVBoxLayout(&dialog);
+    auto* note=new QLabel(plan.report()+QStringLiteral("\nEnter默认取消；只有明确点击“整条提交”才会写入工作副本。"),&dialog);
+    note->setWordWrap(true);layout->addWidget(note);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    auto* ok=buttons->button(QDialogButtonBox::Ok);ok->setText(QStringLiteral("整条提交"));ok->setAutoDefault(false);ok->setDefault(false);
+    auto* cancel=buttons->button(QDialogButtonBox::Cancel);cancel->setText(QStringLiteral("取消（默认）"));cancel->setDefault(true);cancel->setFocus();
+    layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    bool invalidated=false;
+    const auto current=[&] {
+        return !invalidated && generation==m_padPairGeneration && isCurrent(context.state) && !m_loading && !m_confirmingDiscard
+            && context.networkGeneration==m_networkGeneration && m_canvas->document()==context.state.document.get()
+            && !m_netlistBrowser->readingNetlist() && m_netlistBrowser->activeFor(context.state.document.get())==context.network
+            && m_canvas->layerVisible(candidate.layer) && m_canvas->layerVisible(11) && !m_libraryBrowser->isActiveWindow();
+    };
+    const auto invalidate=[&] { invalidated=true;dialog.reject(); };
+    connect(m_canvas,&BoardCanvas::trackPlacementContextChanged,&dialog,invalidate);
+    connect(m_netlistBrowser,&NetlistBrowser::sourceContextChanging,&dialog,invalidate);
+    connect(m_netlistBrowser,&NetlistBrowser::activeNetlistChanged,&dialog,invalidate);
+    connect(this,&MainWindow::editingContextRefreshed,&dialog,[&] { if (!current()) dialog.reject(); });
+    cancelPadPair();
+    if (!current() || dialog.exec()!=QDialog::Accepted || !current()) return;
+    QString error;
+    if (!plan.apply(m_editSession,context.network,&error)) { statusBar()->showMessage(error,15000);return; }
+    publishWorkingDocument(QStringLiteral("整条12 mil同层手工布线已提交一次，可撤销／重做；非完整DRC或生产放行。"));
+}
 void MainWindow::backRoutePreview() {
     if (!padPairCurrent() || !m_routePreview.active()) return;
     if (!m_routePreview.back()) { syncRoutePreview({},QStringLiteral("起点不可退；Esc取消本次候选。"));return; }
@@ -221,7 +265,7 @@ void MainWindow::syncRoutePreview(std::optional<QPointF> hover,const QString& re
     preview.ruleFailed=!feedback.passed();
     for (const auto& finding:feedback.findings) if (finding.bounds.isValid())
         preview.obstacles.append({finding.layer,finding.bounds});
-    const QString state=candidate.completed ? QStringLiteral("几何完成／抵达 · 只读候选，未写入") : QStringLiteral("折线预览 · 未写入 · 左击添加，Backspace退点，Esc取消");
+    const QString state=candidate.completed ? QStringLiteral("几何完成／抵达 · 未写入；Enter或N → Q确认整条（默认取消）") : QStringLiteral("折线预览 · 未写入 · 左击添加，Backspace退点，Esc取消");
     preview.notice=QStringLiteral("手工折线试走 · %1\n网络 %2 · 层 %3 · 当前线宽 %8 mil\n当前段 %4 mil · 累计 %5 mil\n目标中心 (%6, %7) mil · 必须精确落点\n检查整段、端帽／拐角；隐藏层铜不因隐藏而豁免")
         .arg(state,candidate.network->nets[candidate.net].name).arg(candidate.layer)
         .arg(hover ? QLineF(candidate.vertices.last(),*preview.end).length() : 0,0,'f',2)
@@ -236,13 +280,14 @@ void MainWindow::syncRoutePreview(std::optional<QPointF> hover,const QString& re
     m_canvas->setProperty("routeRulesPassed",feedback.passed() && reason.isEmpty());
     m_canvas->setProperty("routeRuleViolations",int(feedback.violations));
     m_canvas->setProperty("routeRuleUnknown",int(feedback.unknown));
-    m_canvas->setProperty("routeCommitAllowed",false);
+    m_canvas->setProperty("routeCommitAllowed",candidate.completed && feedback.passed() && reason.isEmpty());
     const auto notice=preview.notice;
     m_canvas->setProperty("routePreviewLength",m_routePreview.length()+(hover ? QLineF(candidate.vertices.last(),*preview.end).length() : 0));
     m_canvas->setProperty("routePreviewRejected",preview.rejected);
     m_canvas->setPadPairPreview(std::move(preview));
     if (m_routePreviewStart) m_routePreviewStart->setEnabled(false);
-    m_padPairText->setPlainText(notice+QStringLiteral("\n25 mil主轴网格；水平／垂直／45°约束；目标10像素优先吸附。\n不会新增铜线或改变历史。"));
+    m_padPairText->setPlainText(notice+QStringLiteral("\n25 mil主轴网格；水平／垂直／45°约束；目标10像素优先吸附。\n完成后：画布Enter或网络菜单“确认整条手工布线(Q)”；默认取消，确认前不写入。"));
+    updateEditingActions();
 }
 
 void MainWindow::highlightConnection() {

@@ -405,7 +405,8 @@ void BoardCanvas::setPadPairPreview(std::optional<PadPairPreview> preview) {
 }
 
 void BoardCanvas::focusOutEvent(QFocusEvent* event) {
-    if (m_padPairPreview) emit interactionCancelRequested();
+    // 完成候选的本窗网络菜单由主窗口限定；其它弹出菜单在主窗Show守卫作废。
+    if (m_padPairPreview && !(m_padPairPreview->completed && event->reason()==Qt::PopupFocusReason)) emit interactionCancelRequested();
     if (m_blockDrag) clearSelection();
     cancelEndpointDrag();
     QWidget::focusOutEvent(event);
@@ -987,10 +988,12 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
 
 void BoardCanvas::keyPressEvent(QKeyEvent* event) {
     if (m_padPairPreview && event->modifiers()==Qt::NoModifier
-        && (event->key()==Qt::Key_Space || (m_padPairPreview->routing && event->key()==Qt::Key_Backspace))) {
+        && (event->key()==Qt::Key_Space || (m_padPairPreview->routing && (event->key()==Qt::Key_Backspace
+            || event->key()==Qt::Key_Return || event->key()==Qt::Key_Enter)))) {
         if (!event->isAutoRepeat()) {
             if (event->key()==Qt::Key_Space) emit padPairStartRequested();
-            else emit padPairBackRequested();
+            else if (event->key()==Qt::Key_Backspace) emit padPairBackRequested();
+            else emit padPairCommitRequested();
         }
         event->accept();return;
     }

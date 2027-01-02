@@ -1,3 +1,4 @@
+#include <QFocusEvent>
 #include "ui/MainWindow.h"
 
 #include "application/CommandCatalog.h"
@@ -244,6 +245,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(m_canvas,&BoardCanvas::padPairPoint,this,&MainWindow::padPairPoint);
     connect(m_canvas,&BoardCanvas::padPairStartRequested,this,[this] { executeCommand("netlist.pair.preview"); });
+    connect(m_canvas,&BoardCanvas::padPairCommitRequested,this,[this] { executeCommand("netlist.pair.commit"); });
     connect(m_canvas,&BoardCanvas::padPairBackRequested,this,[this] { executeCommand("netlist.pair.back"); });
     connect(m_canvas,&BoardCanvas::padPairHoverEnded,this,[this] { if (m_routePreview.active()) syncRoutePreview(); });
     connect(m_canvas,&BoardCanvas::pointerPoint,this,&MainWindow::pointerPoint);
@@ -343,8 +345,12 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (m_padPairContext) {
         const auto type=event->type();
         auto* widget=qobject_cast<QWidget*>(watched);
-        if ((watched==m_canvas && (type==QEvent::FocusOut || type==QEvent::Hide || type==QEvent::WindowDeactivate))
+        // 仅允许完成候选打开本窗网络菜单；文本输入、其它弹窗与普通失焦仍立即作废。
+        const bool commitMenu=m_routePreview.candidate().completed && type==QEvent::FocusOut
+            && static_cast<QFocusEvent*>(event)->reason()==Qt::PopupFocusReason;
+        if ((watched==m_canvas && ((type==QEvent::FocusOut && !commitMenu) || type==QEvent::Hide || type==QEvent::WindowDeactivate))
             || (watched==this && type==QEvent::WindowDeactivate)
+            || (type==QEvent::Show && qobject_cast<QMenu*>(watched) && watched!=m_menus.value("N"))
             || (type==QEvent::Show && widget && widget->isWindow() && widget->windowModality()!=Qt::NonModal))
             cancelPadPair();
     }
@@ -754,15 +760,17 @@ bool MainWindow::isCurrent(const FileState& state) const {
 }
 
 void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
-    // 两个局部命令共用画布按键和只读面板按钮，不注册全局快捷键。
-    if (id=="netlist.pair.preview" || id=="netlist.pair.back") {
-        if (m_routeCommand) { cancelPadPair();return; }
-        if (!padPairCurrent() || !m_canvas->hasFocus() || QApplication::activeModalWidget()) return;
+    // 局部命令共用画布按键、菜单和面板，不注册全局快捷键。
+    if (id=="netlist.pair.preview" || id=="netlist.pair.back" || id=="netlist.pair.commit") {
+        if (m_routeCommand) { cancelPadPair();++m_padPairGeneration;return; }
+        const bool commit=id=="netlist.pair.commit";
+        if (!padPairCurrent() || (!commit && !m_canvas->hasFocus()) || QApplication::activeModalWidget()) return;
         QScopedValueRollback<bool> routeCommand(m_routeCommand,true);
         const auto generation=m_padPairGeneration;
         emit commandInvoked(id);
-        if (!padPairCurrent() || generation!=m_padPairGeneration || !m_canvas->hasFocus()) return;
-        if (id=="netlist.pair.preview") beginRoutePreview();else backRoutePreview();
+        if (!padPairCurrent() || generation!=m_padPairGeneration || (!commit && !m_canvas->hasFocus())) return;
+        if (commit) commitRoutePreview();
+        else if (id=="netlist.pair.preview") beginRoutePreview();else backRoutePreview();
         return;
     }
     // 纯视口命令保持候选；其余命令（含重入及规则入口）先废弃旧端点。
@@ -1600,9 +1608,10 @@ void MainWindow::updateEditingActions() {
         if (generation != m_editActionsGeneration) return;
     }
     const auto picked=m_canvas->selection();
+    m_actions.value("netlist.pair.commit")->setEnabled(padPairCurrent() && m_canvas->property("routeCommitAllowed").toBool());
     m_actions.value("netlist.pair")->setEnabled(boardContext && !m_loading && !m_pointer && !placingTrack
         && !m_canvas->measurementMode() && !m_canvas->definingBlock() && doc && m_canvas->document()==doc.get()
-        && !m_editSession.dirty() && !doc->embeddedNetlist && !m_netlistBrowser->readingNetlist() && m_netlistBrowser->activeFor(doc.get())
+        && padPairHistoryAvailable(m_netlistBrowser->activeFor(doc.get())) && !doc->embeddedNetlist && !m_netlistBrowser->readingNetlist() && m_netlistBrowser->activeFor(doc.get())
         && m_canvas->layerVisible(11));
     if (generation!=m_editActionsGeneration) return;
     m_actions.value(QStringLiteral("netlist.identify"))->setEnabled(boardContext && !m_loading && !placing

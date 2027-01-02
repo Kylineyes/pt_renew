@@ -104,6 +104,7 @@ const QList<MenuSpec>& commandCatalog() {
             command("netlist.load", "只读载入外部 NET(&G)", {"Ctrl+Shift+N"}, true),
             command("netlist.browse", "网络与引脚映射(&N)", {"Ctrl+Alt+N"}, true),
             command("netlist.clear", "移除外部网表(&C)", {}, true),
+            command("netlist.pair.commit", "确认整条手工布线（12 mil同层）(&Q)", {}, true),
             command("netlist.pair", "同网两盘与动态飞线（只读）(&W)", {"Ctrl+Alt+W"}, true),
             command("netlist.identify", "识别所选图元网络（只读）(&I)", {"Ctrl+Alt+I"}, true),
             command("netlist.copper", "受限铜层几何分析（非 DRC）(&A)", {"Ctrl+Alt+C"}, true),

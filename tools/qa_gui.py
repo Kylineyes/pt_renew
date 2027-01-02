@@ -82,6 +82,22 @@ def boards(scenario, version='0.165.0-alpha'):
                   b'FP\r\n350 650 96 80 1 30 0 13\r\nP\r\nFF\r\n525 475 645 515 7\r\n')
         data['copy-array'] = copied + tail
         data['copy-repeat'] = copied + b'FP\r\n125 650 96 80 1 30 0 13\r\nP\r\nFF\r\n300 475 420 515 7\r\n' + tail
+    if number >= (0, 180, 0):
+        pair = (b'PCB FILE 4\r\nFT\n0 0 2000 0 8 11\nFT\n2000 0 2000 1400 8 11\n'
+                b'FT\n2000 1400 0 1400 8 11\nFT\n0 1400 0 0 8 11\n')
+        for i in range(5):
+            x, y = (300+i*600, 500) if i < 3 else (900+(i-3)*600, 1000)
+            p = f'{x} {y}'.encode('ascii')
+            pair += (b'COMP\nU'+str(i+1).encode('ascii')+b'\nPAIR\nX\n'+p+b' 10 0 1 7\n'+p+b' 10 0 1 7\n'
+                     +p+b' 2 2 2\nCP\n'+p+b' 100 100 2 0 0 1\n1\nENDCOMP\n')
+        committed = pair + (b'FT\r\n300 500 300 250 12 1\r\nFT\r\n300 250 900 250 12 1\r\n'
+                            b'FT\r\n900 250 900 500 12 1\r\n') + tail
+        data.update({'manual-cancel': pair+tail, 'manual-undo': pair+tail,
+                     'manual-committed': committed, 'manual-redo': committed, 'manual-reopened': committed})
+        first = pair + b'FT\r\n300 500 900 500 12 1\r\n' + tail
+        both = first.removesuffix(tail) + b'FT\r\n900 1000 1500 1000 12 1\r\n' + tail
+        data.update({'sequence-two': both, 'sequence-undo-one': first, 'sequence-undo-all': pair+tail,
+                     'sequence-redo-one': first, 'sequence-redo-two': both, 'sequence-reopened': both})
     return data
 
 
@@ -216,6 +232,9 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
             steps.append('route-rules:12mil,full-segment,legal,third-group-reject,back-corrected,readonly')
         if number >= (0, 177, 0):
             steps.append('pad-pair:menu,key,follow,same-net-targets,reject-other,readonly,escape,focus,bytes')
+        if number >= (0, 180, 0):
+            steps.append('manual-route:default-cancel,menu-confirm,12mil,atomic,undo,redo,save,reopen,NET-reload,remaining-2-to-1,bytes')
+            steps.append('manual-sequence:Enter,NQ,no-reopen-between,A+B,undo2,redo2,save,reopen,NET-reload,bytes')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:

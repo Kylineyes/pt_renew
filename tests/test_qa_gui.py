@@ -24,6 +24,52 @@ class GuiHarnessTests(unittest.TestCase):
             rows = {k + '.pcb': hashlib.sha256(data).hexdigest() for k, data in gui.boards(scenario).items()}
             self.assertEqual(gui.fingerprint(rows), expected)
 
+    def test_manual_route_outputs_require_exact_bytes_and_confirmation_event(self):
+        old=gui.boards('keys','0.179.0-dev')
+        version='0.180.0-dev';rows=gui.boards('keys',version)
+        self.assertEqual({key:rows[key] for key in old},old)
+        self.assertEqual(len([key for key in rows if not key.startswith('sequence-')])-len(old),5)
+        source=rows['manual-cancel'];final=rows['manual-committed']
+        addition=(b'FT\r\n300 500 300 250 12 1\r\nFT\r\n300 250 900 250 12 1\r\nFT\r\n900 250 900 500 12 1\r\n')
+        self.assertEqual(final,source.replace(b'ENDPCB',addition+b'ENDPCB'))
+        self.assertEqual(rows['manual-undo'],source)
+        self.assertEqual(rows['manual-redo'],final);self.assertEqual(rows['manual-reopened'],final)
+        for key,body in rows.items():gui.write(self.root/(key+'.pcb'),body)
+        for shot in gui.SHOTS['keys']:gui.write(self.root/(shot+'.png'),b'\x89PNG\r\n\x1a\n')
+        for name in ('stdout.txt','stderr.txt'):gui.write(self.root/name,b'')
+        event='manual-route:default-cancel,menu-confirm,12mil,atomic,undo,redo,save,reopen,NET-reload,remaining-2-to-1,bytes'
+        steps=[version,'keys',*gui.SHOTS['keys'],
+               'width-key:45->48->12','current-land:95->96x80,60/51->60/50','silk-place:125x40,70/12/9,defaults=16/64',
+               'land-pointer:800,600+1300,800','silk-pointer:reject,450,400+900,400+1500,800/19',
+               'pointer-move:reject,fill=950,425+line=500,100,undo,redo,reopen','mixed-restore:cancel,UE2->3,undo,redo,reopen',
+               'mixed-block:12,reject,dy=50,undo,redo,reopen','mixed-copy:pad+fill,reject,2x-225,repeat1,undo,redo,reopen',
+               'net-identify:canvas-key,no-source,seven-field-unknown,clear,readonly',
+               'route-preview:space,axis+45,grid,target,zero-write,reverse-reject,back,exact-complete',
+               'route-rules:12mil,full-segment,legal,third-group-reject,back-corrected,readonly',
+               'pad-pair:menu,key,follow,same-net-targets,reject-other,readonly,escape,focus,bytes',event,
+               'manual-sequence:Enter,NQ,no-reopen-between,A+B,undo2,redo2,save,reopen,NET-reload,bytes','PASS']
+        events=self.root/'events.txt';gui.write(events,'\n'.join(steps).encode())
+        gui.inspect(self.root,'keys',version=version)
+        target=self.root/'manual-committed.pcb';target.write_bytes(final.replace(b'12 1',b'13 1',1))
+        with self.assertRaisesRegex(ValueError,'字节'):gui.inspect(self.root,'keys',version=version)
+        target.write_bytes(final)
+        for name in (key for key in rows if key.startswith('sequence-')):
+            target=self.root/(name+'.pcb');target.write_bytes(rows[name]+b' ')
+            with self.subTest(name=name),self.assertRaisesRegex(ValueError,'字节'):gui.inspect(self.root,'keys',version=version)
+            target.write_bytes(rows[name])
+        events.write_bytes('\n'.join(steps[:-2]+['PASS']).encode())
+        with self.assertRaisesRegex(ValueError,'事件'):gui.inspect(self.root,'keys',version=version)
+
+    def test_manual_sequence_preserves_prior_outputs_and_each_history_state(self):
+        rows=gui.boards('keys','0.180.0-dev');source=rows['manual-cancel'];tail=b'ENDPCB\r\n\x1a'
+        first=source.removesuffix(tail)+b'FT\r\n300 500 900 500 12 1\r\n'+tail
+        both=first.removesuffix(tail)+b'FT\r\n900 1000 1500 1000 12 1\r\n'+tail
+        expected={'sequence-two':both,'sequence-undo-one':first,'sequence-undo-all':source,
+                  'sequence-redo-one':first,'sequence-redo-two':both,'sequence-reopened':both}
+        self.assertEqual({k:v for k,v in rows.items() if k.startswith('sequence-')},expected)
+        self.assertEqual(len(rows)+len(gui.boards('move')),38)
+        self.assertEqual(len([k for k in rows if not k.startswith('sequence-')])+len(gui.boards('move')),32)
+
     def test_batch_boundary_and_no_reuse(self):
         for name in ('', 'a/b', '../old', 'D:', 'con', 'com1', 'a.', 'A', 'a' * 32):
             with self.assertRaises(ValueError):

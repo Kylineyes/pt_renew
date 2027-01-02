@@ -189,6 +189,165 @@ private slots:
 #endif
     }
 
+    void manualRouteSequenceFlow_data() {
+        QTest::addColumn<QByteArray>("scenario");
+        QTest::newRow("enter-menu")<<QByteArray("enter-menu");
+        QTest::newRow("menu-enter-bottom")<<QByteArray("menu-enter-bottom");
+    }
+    void manualRouteSequenceFlow() {
+        QFETCH(QByteArray,scenario);const int layer=scenario.endsWith("bottom") ? 6 : 1;
+        constexpr auto shots="PT_QA_MANUAL_SEQUENCE_SHOTS";
+        KeyShotFont font;font.prepare(shots,QStringLiteral("连续两条同层提交撤销重做默认取消待布"));
+        QTemporaryDir dir;const auto path=dir.filePath("sequence.pcb"),net=dir.filePath("sequence.net"),saved=dir.filePath("both.pcb");
+        auto bytes=pt::test::padPairBoard();if (layer==6) bytes.replace("100 100 2 0 0 1","100 100 2 0 0 6");
+        QVERIFY(create(path,bytes) && create(net,pt::test::padPairNet()));
+        const auto wrong=dir.filePath("wrong.net");QVERIFY(create(wrong,pt::test::padPairNet().replace("\nA\n","\nOTHER\n")));
+        pt::MainWindow w;w.resize(1800,1150);w.show();QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();auto* b=w.findChild<pt::NetlistBrowser*>();QVERIFY(b->loadFile(net));
+        const auto original=w.editSession().document();const auto revision=w.editSession().revision();
+        const auto click=[&](QPointF point) { QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen(point).toPoint()); };
+        const auto draw=[&](QPointF first,QPointF second) {
+            if (!action(w,"netlist.pair")->isEnabled() || !pt::test::focusCanvas(c)
+                || !startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); })) return false;
+            if (!QTest::qWaitFor([&] { return w.padPairReady(); },15000) || !pt::test::focusCanvas(c)) return false;
+            click(first);click(second);QTest::keyClick(c,Qt::Key_Space);click(second);
+            return w.routePreview().candidate().completed && c->property("routeCommitAllowed").toBool();
+        };
+        const auto commit=[&](bool menu) {
+            const auto accept=[](QDialog* dialog) {
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                buttons->button(QDialogButtonBox::Ok)->click();
+            };
+            return menu ? pt::test::menuDialog(c,Qt::Key_N,Qt::Key_Q,"manualRouteConfirm",accept)
+                        : pt::test::keyDialog(c,Qt::Key_Return,"manualRouteConfirm",accept);
+        };
+        const bool menuFirst=layer==6;
+        QVERIFY(draw({300,500},{900,500}));QVERIFY(commit(menuFirst));
+        QCOMPARE(w.editSession().revision(),revision+1);QVERIFY(w.editSession().dirty() && w.editSession().canUndo());
+        // 不另存、不重开、不替换工作会话，直接进入第二对独立引脚。
+        QVERIFY2(action(w,"netlist.pair")->isEnabled(),"首笔提交后当前工作副本仍须允许经核对的新两盘会话");
+        QVERIFY(draw({900,1000},{1500,1000}));QVERIFY(commit(!menuFirst));
+        QCOMPARE(w.editSession().revision(),revision+2);QCOMPARE(w.editSession().document()->tracks.size(),original->tracks.size()+2);
+        if (layer==1) capture(w,"two",shots);
+        QString error;const auto beforeWrong=w.editSession().document();QVERIFY(b->loadFile(wrong));
+        QVERIFY(!action(w,"netlist.pair")->isEnabled());QVERIFY(!w.saveAsFile(dir.filePath("wrong.pcb"),&error));
+        QVERIFY(!QFileInfo::exists(dir.filePath("wrong.pcb")));QCOMPARE(w.editSession().document(),beforeWrong);QCOMPARE(w.editSession().revision(),revision+2);
+        QVERIFY(b->loadFile(net));QVERIFY(w.editSession().canUndo() && !w.editSession().canRedo());
+        auto firstBytes=bytes;firstBytes.insert(firstBytes.indexOf("ENDPCB"),"FT\r\n300 500 900 500 12 "+QByteArray::number(layer)+"\r\n");
+        auto bothBytes=firstBytes;bothBytes.insert(bothBytes.indexOf("ENDPCB"),"FT\r\n900 1000 1500 1000 12 "+QByteArray::number(layer)+"\r\n");
+        action(w,"edit.undo")->trigger();QCOMPARE(w.editSession().document()->tracks.size(),original->tracks.size()+1);
+        QVERIFY(w.saveAsFile(dir.filePath("undo-second.pcb"),&error));QCOMPARE(bytesOf(dir.filePath("undo-second.pcb")),firstBytes);
+        action(w,"edit.undo")->trigger();QCOMPARE(w.editSession().document()->tracks.size(),original->tracks.size());
+        QVERIFY(w.saveAsFile(dir.filePath("undo-all.pcb"),&error));QCOMPARE(bytesOf(dir.filePath("undo-all.pcb")),bytes);
+        action(w,"edit.redo")->trigger();QCOMPARE(w.editSession().document()->tracks.size(),original->tracks.size()+1);
+        action(w,"edit.redo")->trigger();QCOMPARE(w.editSession().document()->tracks.size(),original->tracks.size()+2);
+        QVERIFY(w.saveAsFile(saved,&error));QCOMPARE(bytesOf(saved),bothBytes);QVERIFY(!w.editSession().dirty());
+        QVERIFY(w.inspectFile(saved) && b->loadFile(net));
+        const auto ownership=pt::copperOwnership(*w.editSession().document(),*b->activeFor(w.editSession().document().get()));
+        QVERIFY(ownership.error.isEmpty());QCOMPARE(ownership.padGroups.value(0),ownership.padGroups.value(1));
+        QCOMPARE(ownership.padGroups.value(3),ownership.padGroups.value(4));QVERIFY(ownership.padGroups.value(0)!=ownership.padGroups.value(3));
+        QVERIFY(pt::test::focusCanvas(c));QVERIFY(startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); }));QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);
+        QVERIFY(pt::test::focusCanvas(c));click({300,500});QCOMPARE(c->property("padPairRemaining").toInt(),1);
+        if (layer==6) capture(w,"reopened",shots);QTest::keyClick(c,Qt::Key_Escape);
+        QCOMPARE(bytesOf(path),bytes);QCOMPARE(bytesOf(net),pt::test::padPairNet());
+    }
+    void manualRouteFlow_data() {
+        QTest::addColumn<QByteArray>("scenario");
+        for (const auto* tag:{"enter","menu","default-cancel","third","last","layer","source","switch-net","rules","reenter","revision","board","command-reentry","text","consume-layer","consume-reenter"})
+            QTest::newRow(tag)<<QByteArray(tag);
+    }
+    void manualRouteFlow() {
+        QFETCH(QByteArray,scenario);
+        constexpr auto shots="PT_QA_MANUAL_ROUTE_SHOTS";
+        KeyShotFont font;font.prepare(shots,QStringLiteral("整条提交确认默认取消同层手工布线撤销重做第三组拒绝"));
+        QTemporaryDir dir;const auto path=dir.filePath("manual.pcb"),net=dir.filePath("manual.net"),saved=dir.filePath("saved.pcb");
+        auto bytes=pt::test::routeRuleBoard("third");
+        if (scenario=="last") bytes.replace("ENDPCB","FT\n900 350 1500 1000 20 1\nENDPCB");
+        QVERIFY(create(path,bytes) && create(net,pt::test::padPairNet()));
+        pt::MainWindow w;w.resize(1800,1150);w.show();QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();auto* b=w.findChild<pt::NetlistBrowser*>();QVERIFY(b->loadFile(net));
+        const auto original=w.editSession().document();const auto revision=w.editSession().revision();
+        QVERIFY(pt::test::focusCanvas(c));QVERIFY(startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); }));
+        QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);QVERIFY(pt::test::focusCanvas(c));
+        const auto click=[&](QPointF p) { QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen(p).toPoint()); };
+        click({300,500});click({900,500});QTest::keyClick(c,Qt::Key_Space);
+        if (scenario=="third") click({900,500});
+        else { click({300,250});click({900,250});click({900,500}); }
+        QVERIFY(w.routePreview().candidate().completed);
+        if (scenario=="third" || scenario=="last") {
+            QVERIFY(!c->property("routeCommitAllowed").toBool());QVERIFY(!action(w,"netlist.pair.commit")->isEnabled());
+            QTest::keyClick(c,Qt::Key_Return);QVERIFY(!QApplication::activeModalWidget());
+            if (scenario=="third") capture(w,"rejected",shots);
+            QVERIFY(w.editSession().document()==original && !w.editSession().dirty());QTest::keyClick(c,Qt::Key_Escape);return;
+        }
+        QVERIFY(c->property("routeCommitAllowed").toBool() && action(w,"netlist.pair.commit")->isEnabled());
+        if (scenario=="text") {
+            auto* text=w.findChild<QPlainTextEdit*>("padPairText");text->setFocus();QTRY_VERIFY(!w.padPairActive());
+            QTest::keyClick(text,Qt::Key_Return);QVERIFY(!QApplication::activeModalWidget());QVERIFY(!w.editSession().dirty());return;
+        }
+        if (scenario=="command-reentry") {
+            connect(&w,&pt::MainWindow::commandInvoked,&w,[&](const QString& id) { if (id=="netlist.pair.commit") b->clearExternal(); });
+            QTest::keyClick(c,Qt::Key_Return);QVERIFY(!QApplication::activeModalWidget());QVERIFY(!w.editSession().dirty());return;
+        }
+        if (scenario.startsWith("consume-")) {
+            bool invalidated=false;
+            auto* text=w.findChild<QPlainTextEdit*>("padPairText");
+            connect(text,&QPlainTextEdit::textChanged,&w,[&] {
+                if (invalidated || !text->toPlainText().contains(QStringLiteral("候选已作废"))) return;
+                invalidated=true;
+                if (scenario=="consume-layer") { c->setLayerVisible(6,false);c->setLayerVisible(6,true); }
+                else c->padPairCommitRequested();
+            });
+            QTest::keyClick(c,Qt::Key_Return);QVERIFY(invalidated && !QApplication::activeModalWidget());
+            QCOMPARE(w.editSession().document(),original);QCOMPARE(w.editSession().revision(),revision);
+            QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo() && !w.editSession().canRedo());return;
+        }
+        if (scenario=="menu") {
+            auto* menu=w.findChild<QMenu*>("menu.N");
+            QTest::mouseClick(w.menuBar(),Qt::LeftButton,Qt::NoModifier,w.menuBar()->actionGeometry(menu->menuAction()).center());
+            QTRY_VERIFY(menu->isVisible());
+            QVERIFY(action(w,"netlist.pair.commit")->isEnabled());
+            QVERIFY(pt::test::withDialog(w,"manualRouteConfirm",[&] {
+                QTest::mouseClick(menu,Qt::LeftButton,Qt::NoModifier,menu->actionGeometry(action(w,"netlist.pair.commit")).center());
+            },[&](QDialog* dialog) {
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                capture(*dialog,"confirm",shots);buttons->button(QDialogButtonBox::Ok)->click();
+            }));
+        } else {
+            QVERIFY(pt::test::withDialog(w,"manualRouteConfirm",[&] { QTest::keyClick(c,Qt::Key_Return); },[&](QDialog* dialog) {
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+                if (scenario=="enter") buttons->button(QDialogButtonBox::Ok)->click();
+                else if (scenario=="default-cancel") QTest::keyClick(dialog,Qt::Key_Return);
+                else {
+                    if (scenario=="layer") { c->setLayerVisible(6,false);c->setLayerVisible(6,true); }
+                    if (scenario=="source") QVERIFY(b->loadFile(net));
+                    if (scenario=="switch-net") b->clearExternal();
+                    if (scenario=="rules") action(w,"view.grid")->trigger();
+                    if (scenario=="reenter") c->padPairCommitRequested();
+                    if (scenario=="revision") { auto& session=const_cast<pt::BoardEditSession&>(w.editSession());session.reset(session.original());c->setDocument(session.document()); }
+                    if (scenario=="board") QVERIFY(w.inspectFile(path));
+                    // 即使测试调用者随后伪造accept，已失效的上下文仍无权提交。
+                    dialog->accept();
+                }
+            }));
+        }
+        if (scenario!="enter" && scenario!="menu") {
+            QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo() && !w.editSession().canRedo());
+            QCOMPARE(bytesOf(path),bytes);QVERIFY(!QFileInfo::exists(saved));return;
+        }
+        QVERIFY(w.editSession().dirty() && w.editSession().canUndo());QCOMPARE(w.editSession().revision(),revision+1);
+        auto expected=bytes;expected.insert(expected.indexOf("ENDPCB"),"FT\r\n300 500 300 250 12 1\r\nFT\r\n300 250 900 250 12 1\r\nFT\r\n900 250 900 500 12 1\r\n");
+        QVERIFY(!w.padPairActive());if (scenario=="enter") capture(w,"result",shots);
+        action(w,"edit.undo")->trigger();QCOMPARE(w.editSession().document()->tracks.size(),original->tracks.size());QVERIFY(!w.editSession().dirty());
+        action(w,"edit.redo")->trigger();QCOMPARE(w.editSession().revision(),revision+3);QVERIFY(w.editSession().dirty());
+        QString error;QVERIFY2(w.saveAsFile(saved,&error),qPrintable(error));QCOMPARE(bytesOf(saved),expected);QCOMPARE(bytesOf(path),bytes);
+        QVERIFY(w.inspectFile(saved) && b->loadFile(net));QVERIFY(!w.editSession().dirty());
+        QVERIFY(pt::test::focusCanvas(c));QVERIFY(startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); }));QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);
+        QVERIFY(pt::test::focusCanvas(c));click({300,500});QCOMPARE(c->property("padPairRemaining").toInt(),1);
+        click({900,500});QVERIFY(c->property("padPairRejected").toBool());QCOMPARE(c->property("padPairSecond").toInt(),-1);
+        if (scenario=="enter") capture(w,"reopened",shots);QTest::keyClick(c,Qt::Key_Escape);
+        QCOMPARE(bytesOf(net),pt::test::padPairNet());
+    }
     void routeRulesFlow_data() {
         QTest::addColumn<QByteArray>("scenario");
         for (const auto* tag:{"legal","middle","third","hidden-via","unowned","keepout","back-corrected"})
@@ -223,7 +382,7 @@ private slots:
         }
         click({900,500});QVERIFY(w.routePreview().candidate().completed);
         QCOMPARE(c->property("routeRulesPassed").toBool(),scenario=="legal");
-        QVERIFY(!c->property("routeCommitAllowed").toBool());
+        QCOMPARE(c->property("routeCommitAllowed").toBool(),scenario=="legal");
         const auto notice=c->padPairPreview()->notice;
         QVERIFY(notice.contains("线宽 12") && notice.contains("禁止提交") && notice.contains("规则："));
         if (scenario=="middle") {
@@ -239,7 +398,7 @@ private slots:
             QCOMPARE(c->property("routeRuleViolations").toInt(),0);QCOMPARE(c->property("routeRuleUnknown").toInt(),0);
         }
         if (scenario=="legal" || scenario=="middle" || scenario=="unowned" || scenario=="back-corrected") capture(w,"result",shots);
-        QVERIFY(!c->property("routeCommitAllowed").toBool());QTest::keyClick(c,Qt::Key_Escape);
+        QCOMPARE(c->property("routeCommitAllowed").toBool(),scenario=="legal" || scenario=="back-corrected");QTest::keyClick(c,Qt::Key_Escape);
         QVERIFY(!w.routePreview().active() && !c->property("routeRulesPassed").toBool());
         QVERIFY(w.editSession().document()==original);QCOMPARE(w.editSession().revision(),revision);
         QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo() && !w.editSession().canRedo());
