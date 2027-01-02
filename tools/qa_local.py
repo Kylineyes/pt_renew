@@ -45,12 +45,14 @@ NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOT
                  'mixed_copy': {'preview.png', 'rejected.png', 'result.png'},
                  'pad_pair': {'following.png', 'rejected.png', 'selected.png'},
                  'route_preview': {'grid-preview.png', 'grid-rejected.png', 'grid-completed.png', 'non-grid-completed.png'},
+                 'route_rules': {'legal-result.png', 'middle-result.png', 'unowned-result.png', 'back-corrected-result.png'},
                  'identify': {'connected.png', 'conflict.png', 'unowned.png'}}
 CHECKS = {
     'studio-workflow': ['legacyParameterDispatch()', 'landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
-    'mainwindow-reentry': ['padPairFlow()', *(f'padPairInvalidation({row})' for row in
+    'mainwindow-reentry': [*(f'routeRulesFlow({row})' for row in ('legal', 'middle', 'third', 'hidden-via', 'unowned', 'keepout', 'back-corrected')),
+                           'padPairFlow()', *(f'padPairInvalidation({row})' for row in
                            ('escape', 'focus', 'deactivate', 'hide', 'layer', 'source', 'source-failure', 'clear-source', 'board', 'board-failure',
                             'revision', 'rules', 'reenter', 'async-source', 'response-reentry', 'destroy-active')),
                            'routePreviewFlow(grid)', 'routePreviewFlow(non-grid)',
@@ -77,7 +79,12 @@ CHECKS = {
                            *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
     'netlist': ['protectedLoopThroughConfirmation(cancel)', 'protectedLoopThroughConfirmation(layer)',
                 'protectedLoopThroughConfirmation(apply)'],
-    'copper': [*(f'routePreviewGeometry({row})' for row in
+    'copper': [*(f'routeRules({row})' for row in
+               ('legal', 'bottom', 'through-endpoints', 'track-less', 'track-equal', 'track-greater',
+                'pad-less', 'pad-equal', 'pad-greater', 'via-less', 'via-equal', 'via-greater', 'middle', 'end-cap', 'corner',
+                'third', 'same-group-nonendpoint', 'hidden-via', 'opposite-layer', 'unowned', 'tangent', 'keepout', 'keepout-tangent',
+                'edge-less', 'edge-equal', 'edge-greater', 'budget', 'elements', 'time', 'coverage', 'endpoint-proof', 'identity', 'width', 'no-segment', 'confirmed-and-hover', 'back-corrected')),
+               *(f'routePreviewGeometry({row})' for row in
                ('straight', 'corners', 'diagonal', 'non-grid', 'non-grid-start', 'zero', 'reverse', 'self-cross', 'old-touch',
                 'old-overlap', 'angle', 'outside', 'nan', 'no-pair', 'one-pad', 'bottom', 'back-completed', 'limit', 'target-angle', 'target-pass')),
                *(f'padPairSelection({row})' for row in

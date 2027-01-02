@@ -46,6 +46,8 @@ public:
         bool rejected=false;
         QList<QPointF> route;
         bool routing=false,completed=false;
+        bool ruleFailed=false;
+        QList<std::pair<int,QRectF>> obstacles;
     };
     void setPadPairPreview(std::optional<PadPairPreview> preview);
     const std::optional<PadPairPreview>& padPairPreview() const { return m_padPairPreview; }

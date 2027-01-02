@@ -1,9 +1,10 @@
 #pragma once
 #include "application/PadPairController.h"
 #include "application/BoardBorder.h"
+#include "application/RouteRuleCheck.h"
 
 namespace pt {
-// 仅几何候选，不含编辑或写出接口。完成只表示中心线精确抵达目标，未做完整电气检查。
+// 只读几何候选，不含编辑或写出接口；几何完成与规则结论独立。
 struct ManualRouteCandidate {
     std::shared_ptr<const BoardDocument> board;
     std::shared_ptr<const Netlist> network;
@@ -11,10 +12,11 @@ struct ManualRouteCandidate {
     int layer=0;
     QList<QPointF> vertices;
     bool completed=false;
+    int width=12;
 };
 class RoutePreviewController final {
 public:
-    static RoutePreviewController prepare(const PadPairController& pair);
+    static RoutePreviewController prepare(const PadPairController& pair,const DrcRules& rules={});
     const QString& error() const { return m_error; }
     const ManualRouteCandidate& candidate() const { return m_candidate; }
     bool active() const { return m_error.isEmpty() && !m_candidate.vertices.isEmpty(); }
@@ -25,9 +27,13 @@ public:
     QString append(QPointF point);
     bool back();
     double length() const;
+    RouteRuleReport feedback(std::optional<QPointF> temporary={},const CopperAnalysisLimits& limits={}) const;
+    const DrcRules& rules() const { return m_check.rules(); }
 private:
     ManualRouteCandidate m_candidate;
     BoardBorder m_border;
     QString m_error;
+    RouteRuleCheck m_check;
+    RouteRuleReport m_confirmed;
 };
 }

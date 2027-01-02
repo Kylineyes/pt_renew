@@ -13,7 +13,7 @@ bool intersects(QPointF a,QPointF b,QPointF c,QPointF d) {
     return x*y<=epsilon && z*w<=epsilon;
 }
 }
-RoutePreviewController RoutePreviewController::prepare(const PadPairController& pair) {
+RoutePreviewController RoutePreviewController::prepare(const PadPairController& pair,const DrcRules& rules) {
     RoutePreviewController result;
     if (!pair.m_error.isEmpty() || !pair.m_board || !pair.m_network || pair.m_first<0 || pair.m_second<0
         || (pair.m_accessLayer!=1 && pair.m_accessLayer!=6) || !result.m_border.collect(*pair.m_board)) {
@@ -25,6 +25,7 @@ RoutePreviewController RoutePreviewController::prepare(const PadPairController& 
     if (result.m_border.shape.edgeClearance(p-result.m_border.origin,p-result.m_border.origin)<=0
         || result.m_border.shape.edgeClearance(t-result.m_border.origin,t-result.m_border.origin)<=0)
         result.m_error=QStringLiteral("端点中心不在有效板框内部，拒绝试走。");
+    result.m_check=RouteRuleCheck::prepare(result.m_candidate,pair.m_ownership,rules);
     return result;
 }
 QPointF RoutePreviewController::target() const {
@@ -68,11 +69,19 @@ QString RoutePreviewController::validate(QPointF point) const {
 }
 QString RoutePreviewController::append(QPointF point) {
     const auto reason=validate(point);if (!reason.isEmpty()) return reason;
-    m_candidate.vertices.append(point);m_candidate.completed=point==target();return {};
+    m_candidate.vertices.append(point);m_candidate.completed=point==target();
+    m_confirmed=m_check.evaluate(m_candidate);return {};
 }
 bool RoutePreviewController::back() {
     if (!active() || m_candidate.vertices.size()<=1) return false;
-    m_candidate.vertices.removeLast();m_candidate.completed=false;return true;
+    m_candidate.vertices.removeLast();m_candidate.completed=false;
+    m_confirmed=m_candidate.vertices.size()>1 ? m_check.evaluate(m_candidate) : RouteRuleReport{};return true;
+}
+RouteRuleReport RoutePreviewController::feedback(std::optional<QPointF> temporary,const CopperAnalysisLimits& limits) const {
+    if (!temporary || m_candidate.completed || !active()) return m_check.evaluate(m_candidate,limits);
+    auto report=m_confirmed;
+    auto path=m_candidate;path.vertices.append(*temporary);path.completed=*temporary==target();
+    report.merge(m_check.evaluateFrom(path,m_candidate.vertices.size(),limits));return report;
 }
 double RoutePreviewController::length() const {
     double result=0;const auto& v=m_candidate.vertices;

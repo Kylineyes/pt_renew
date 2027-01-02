@@ -221,8 +221,8 @@ class LocalTests(unittest.TestCase):
     def test_identify_requires_connected_conflict_unowned_and_preserves_baseline(self):
         expected = {'connected.png', 'conflict.png', 'unowned.png'}
         self.assertEqual(qa.NATIVE_GROUPS['identify'], expected)
-        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group!='route_preview'),55)
-        required = [row for values in qa.CHECKS.values() for row in values if not row.startswith('routePreview')]
+        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group not in ('route_preview','route_rules')),55)
+        required = [row for values in qa.CHECKS.values() for row in values if not row.startswith(('routePreview','routeRules'))]
         self.assertEqual(len(required), 318)
         for case in ('identifyNetworkFlow()', 'identifyNetworkInvalidation(response-selection)',
                      'identifyNetworkInvalidation(source)', 'identifySelectedCopper(other-conflict)',
@@ -241,7 +241,7 @@ class LocalTests(unittest.TestCase):
         for case in ('routePreviewFlow(grid)','routePreviewFlow(non-grid)','routePreviewGeometry(target-angle)',
                      'routePreviewInvalidation(command-reentry)','routePreviewInvalidation(completed-source)'):
             self.assertIn(case,qa.CHECKS['copper']+qa.CHECKS['mainwindow-reentry'])
-        self.assertEqual(sum(map(len,qa.NATIVE_GROUPS.values())),59)
+        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group!='route_rules'),59)
         for suite in ('copper','mainwindow-reentry'):
             methods=['initTestCase()',*qa.CHECKS[suite],'cleanupTestCase()']
             lines=[f'PASS   : Suite::{case}' for case in methods]
@@ -250,13 +250,35 @@ class LocalTests(unittest.TestCase):
             for case in (case for case in methods if case.startswith('routePreview')):
                 with self.subTest(case=case),self.assertRaisesRegex(ValueError,'关键用例'):
                     qa.qt_result(suite,raw.replace(case.encode(),b'unrelated()'))
-        self.assertEqual(sum(map(len,qa.CHECKS.values())),358)
+        self.assertEqual(sum(len([case for case in cases if not case.startswith('routeRules')]) for cases in qa.CHECKS.values()),358)
         self.assertEqual(qa.gui.boards('keys','0.177.0-dev'),qa.gui.boards('keys','0.178.0-dev'))
         for name in expected: (self.root/name).write_bytes(b'\x89PNG\r\n\x1a\n'+name.encode())
         qa.check_shots(self.root,expected)
         (self.root/'grid-completed.png').write_bytes((self.root/'grid-preview.png').read_bytes())
         with self.assertRaisesRegex(ValueError,'重复'):qa.check_shots(self.root,expected)
         (self.root/'grid-completed.png').unlink()
+        with self.assertRaisesRegex(ValueError,'缺失'):qa.check_shots(self.root,expected)
+
+    def test_route_rules_adds_distinct_images_required_rows_and_preserves_boards(self):
+        expected={'legal-result.png','middle-result.png','unowned-result.png','back-corrected-result.png'}
+        self.assertEqual(qa.NATIVE_GROUPS['route_rules'],expected)
+        self.assertEqual(sum(map(len,qa.NATIVE_GROUPS.values())),63)
+        self.assertEqual(sum(map(len,qa.CHECKS.values())),401)
+        self.assertEqual(qa.gui.boards('keys','0.178.0-dev'),qa.gui.boards('keys','0.179.0-dev'))
+        for suite in ('copper','mainwindow-reentry'):
+            cases=qa.CHECKS[suite]
+            methods=['initTestCase()',*cases,'cleanupTestCase()']
+            lines=[f'PASS   : Suite::{case}' for case in methods]
+            raw='\n'.join([*lines,f'Totals: {len(lines)} passed, 0 failed, 0 skipped, 0 blacklisted, 1ms']).encode()
+            self.assertEqual(qa.qt_result(suite,raw),len(lines))
+            for case in (case for case in cases if case.startswith('routeRules')):
+                with self.subTest(case=case),self.assertRaisesRegex(ValueError,'关键用例'):
+                    qa.qt_result(suite,raw.replace(case.encode(),b'unrelated()'))
+        for name in expected: (self.root/name).write_bytes(b'\x89PNG\r\n\x1a\n'+name.encode())
+        qa.check_shots(self.root,expected)
+        target=self.root/'middle-result.png';target.write_bytes((self.root/'legal-result.png').read_bytes())
+        with self.assertRaisesRegex(ValueError,'重复'):qa.check_shots(self.root,expected)
+        target.unlink()
         with self.assertRaisesRegex(ValueError,'缺失'):qa.check_shots(self.root,expected)
 
     def test_pad_pair_requires_each_case_and_three_distinct_images(self):

@@ -92,6 +92,80 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void routeRules_data() {
+        QTest::addColumn<QString>("scenario");
+        for (const auto* tag:{"legal","bottom","through-endpoints","track-less","track-equal","track-greater",
+            "pad-less","pad-equal","pad-greater","via-less","via-equal","via-greater","middle","end-cap","corner",
+            "third","same-group-nonendpoint","hidden-via","opposite-layer","unowned","tangent","keepout","keepout-tangent",
+            "edge-less","edge-equal","edge-greater","budget","elements","time","coverage","endpoint-proof","identity","width","no-segment","confirmed-and-hover","back-corrected"})
+            QTest::newRow(tag)<<QString::fromLatin1(tag);
+    }
+    void routeRules() {
+        QFETCH(QString,scenario);
+        auto bytes=pt::test::routeRuleBoard(scenario.toLatin1());
+        const auto parsed=pt::LegacyPcbReader::parse(bytes);QVERIFY(parsed.succeeded());
+        auto b=std::make_shared<pt::BoardDocument>(*parsed.document);
+        const auto net=pt::LegacyNetlistReader::parse(pt::test::padPairNet());QVERIFY(net.succeeded());
+        const auto n=net.netlist;
+        const int delta=scenario.endsWith("less") ? -1 : scenario.endsWith("greater") ? 1 : 0;
+        if (scenario.startsWith("track-")) b->tracks.append({{550,526.0+delta},{700,526.0+delta},20,1});
+        if (scenario.startsWith("pad-")) b->pads[3].center={600,566.0+delta};
+        if (scenario.startsWith("via-")) b->vias.append({{600,536.0+delta},40,20,{}});
+        if (scenario=="tangent") b->pads[2].center={600,556};
+        if (scenario=="same-group-nonendpoint") b->tracks.append({{300,500},{600,500},20,1});
+        if (scenario=="opposite-layer") b->tracks.append({{600,500},{900,1000},20,6});
+        if (scenario=="end-cap") b->tracks.append({{620,500},{900,1000},20,1});
+        if (scenario=="corner") b->tracks.append({{600,815},{900,1000},20,1});
+        if (scenario=="keepout-tangent") b->fills.append({QRectF(550,506,100,40),12,{}});
+        if (scenario=="bottom") for (auto& p:b->pads) p.layer=6;
+        if (scenario=="through-endpoints") for (auto& p:b->pads) { p.layer=13;p.drill=20; }
+        if (scenario=="coverage") b->tracks.append({{600,500},{700,500},20,1,42});
+        pt::ManualRouteCandidate candidate{b,n,0,1,0,scenario=="bottom" ? 6 : 1,{{300,500},{900,500}},true};
+        if (scenario=="end-cap") { candidate.vertices.last()={600,500};candidate.completed=false; }
+        if (scenario=="corner") { candidate.vertices={{300,500},{600,800},{900,800},{900,500}}; }
+        if (scenario.startsWith("edge-")) candidate.vertices={{300,500},{300,16.0+delta},{900,16.0+delta},{900,500}};
+        if (scenario=="no-segment") { candidate.vertices.removeLast();candidate.completed=false; }
+        if (scenario=="endpoint-proof") candidate.layer=6;
+        const auto owners=pt::copperOwnership(*b,*n);
+        pt::DrcRules rules;
+        const auto checker=pt::RouteRuleCheck::prepare(candidate,owners,rules);
+        if (scenario=="identity") candidate.network=std::make_shared<pt::Netlist>(*n);
+        if (scenario=="width") candidate.width=13;
+        pt::CopperAnalysisLimits limits;
+        if (scenario=="budget") limits.maximumPairChecks=1;
+        if (scenario=="elements") limits.maximumElements=1;
+        if (scenario=="time") limits.maximumMilliseconds=0;
+        if (scenario=="back-corrected" || scenario=="confirmed-and-hover") {
+            b->tracks.append({{600,500},{900,1000},20,1});
+            auto pair=pt::PadPairController::prepare(b,n);QVERIFY2(pair.error().isEmpty(),qPrintable(pair.error()));
+            QVERIFY(pair.select(0,{1,6,13}).isEmpty() && pair.select(1,{1,6,13}).isEmpty());
+            auto route=pt::RoutePreviewController::prepare(pair);
+            if (scenario=="confirmed-and-hover") {
+                QVERIFY(route.append({600,500}).isEmpty());
+                const auto prefix=route.feedback();QVERIFY(prefix.violations>0);
+                const auto report=route.feedback(QPointF(600,250));QVERIFY(report.violations>=prefix.violations);
+                QVERIFY(!report.passed());QCOMPARE(route.candidate().vertices.size(),2);
+            } else {
+                QVERIFY(route.append({900,500}).isEmpty());QVERIFY(route.candidate().completed && !route.feedback().passed());
+                QVERIFY(route.back());QVERIFY(route.append({300,250}).isEmpty());QVERIFY(route.append({900,250}).isEmpty());
+                QVERIFY(route.append({900,500}).isEmpty());QVERIFY(route.candidate().completed);
+                QVERIFY2(route.feedback().passed(),qPrintable(route.feedback().text()));
+            }
+            QCOMPARE(b->sourceBytes,bytes);return;
+        }
+        const auto report=checker.evaluate(candidate,limits);
+        const bool valid=QStringList{"legal","bottom","through-endpoints","track-equal","track-greater","pad-equal","pad-greater",
+            "via-equal","via-greater","opposite-layer","edge-equal","edge-greater"}.contains(scenario);
+        QCOMPARE(report.passed(),valid);
+        const bool unknown=QStringList{"track-less","via-less","unowned","tangent","keepout-tangent","budget","elements","time",
+            "coverage","endpoint-proof","identity","width","no-segment"}.contains(scenario);
+        if (unknown) QVERIFY2(report.unknown>0,qPrintable(report.text()));
+        else if (!valid) QVERIFY2(report.violations>0,qPrintable(report.text()));
+        if (scenario=="third") QVERIFY(report.text().contains("第三铜组"));
+        if (scenario=="hidden-via") QVERIFY(report.text().contains("过孔") && report.text().contains("层 13"));
+        if (scenario=="tangent") QVERIFY(report.text().contains("相切"));
+        QCOMPARE(b->sourceBytes,bytes);QCOMPARE(n->sourceBytes,pt::test::padPairNet());
+    }
     void routePreviewGeometry_data() {
         QTest::addColumn<QString>("scenario");
         for (const auto* tag:{"straight","corners","diagonal","non-grid","non-grid-start","zero","reverse","self-cross",

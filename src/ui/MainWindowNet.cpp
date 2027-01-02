@@ -29,6 +29,10 @@ void MainWindow::cancelPadPair() {
     if (m_routePreviewStart) m_routePreviewStart->setEnabled(false);
     m_canvas->setProperty("routePreviewLength",0.0);
     m_canvas->setProperty("routePreviewRejected",false);
+    m_canvas->setProperty("routeRulesPassed",false);
+    m_canvas->setProperty("routeRuleViolations",0);
+    m_canvas->setProperty("routeRuleUnknown",0);
+    m_canvas->setProperty("routeCommitAllowed",false);
     m_canvas->setProperty("padPairFirst",-1);
     m_canvas->setProperty("padPairSecond",-1);
     m_canvas->setProperty("padPairTargets",0);
@@ -213,13 +217,26 @@ void MainWindow::syncRoutePreview(std::optional<QPointF> hover,const QString& re
         preview.end=snapped;preview.rejected=!error.isEmpty();
         if (reason.isEmpty()) reason=error;
     }
-    const QString state=candidate.completed ? QStringLiteral("完成 · 只读候选，未写入") : QStringLiteral("折线预览 · 未写入 · 左击添加，Backspace退点，Esc取消");
-    preview.notice=QStringLiteral("手工折线试走 · %1\n网络 %2 · 层 %3\n当前段 %4 mil · 累计 %5 mil\n目标中心 (%6, %7) mil · 必须精确落点\n不计算完整电气规则，不是可布通结论")
+    const auto feedback=m_routePreview.feedback(hover ? preview.end : std::optional<QPointF>{});
+    preview.ruleFailed=!feedback.passed();
+    for (const auto& finding:feedback.findings) if (finding.bounds.isValid())
+        preview.obstacles.append({finding.layer,finding.bounds});
+    const QString state=candidate.completed ? QStringLiteral("几何完成／抵达 · 只读候选，未写入") : QStringLiteral("折线预览 · 未写入 · 左击添加，Backspace退点，Esc取消");
+    preview.notice=QStringLiteral("手工折线试走 · %1\n网络 %2 · 层 %3 · 当前线宽 %8 mil\n当前段 %4 mil · 累计 %5 mil\n目标中心 (%6, %7) mil · 必须精确落点\n检查整段、端帽／拐角；隐藏层铜不因隐藏而豁免")
         .arg(state,candidate.network->nets[candidate.net].name).arg(candidate.layer)
         .arg(hover ? QLineF(candidate.vertices.last(),*preview.end).length() : 0,0,'f',2)
         .arg(m_routePreview.length()+(hover ? QLineF(candidate.vertices.last(),*preview.end).length() : 0),0,'f',2)
-        .arg(endpoint.x(),0,'f',2).arg(endpoint.y(),0,'f',2);
-    if (!reason.isEmpty()) preview.notice+=QStringLiteral("\n拒绝：")+reason;
+        .arg(endpoint.x(),0,'f',2).arg(endpoint.y(),0,'f',2).arg(candidate.width);
+    const auto& rules=m_routePreview.rules();
+    preview.notice+=QStringLiteral("\n规则：最小线宽 %1 · 板边 %2 · 线线 %3／线盘 %4／线孔 %5 mil\n%6")
+        .arg(rules.width).arg(rules.edge).arg(rules.clearance.minimum(CopperKind::Track,CopperKind::Track))
+        .arg(rules.clearance.minimum(CopperKind::Track,CopperKind::Pad)).arg(rules.clearance.minimum(CopperKind::Track,CopperKind::Via))
+        .arg(feedback.text());
+    if (!reason.isEmpty()) preview.notice+=QStringLiteral("\n几何拒绝：")+reason;
+    m_canvas->setProperty("routeRulesPassed",feedback.passed() && reason.isEmpty());
+    m_canvas->setProperty("routeRuleViolations",int(feedback.violations));
+    m_canvas->setProperty("routeRuleUnknown",int(feedback.unknown));
+    m_canvas->setProperty("routeCommitAllowed",false);
     const auto notice=preview.notice;
     m_canvas->setProperty("routePreviewLength",m_routePreview.length()+(hover ? QLineF(candidate.vertices.last(),*preview.end).length() : 0));
     m_canvas->setProperty("routePreviewRejected",preview.rejected);

@@ -189,6 +189,62 @@ private slots:
 #endif
     }
 
+    void routeRulesFlow_data() {
+        QTest::addColumn<QByteArray>("scenario");
+        for (const auto* tag:{"legal","middle","third","hidden-via","unowned","keepout","back-corrected"})
+            QTest::newRow(tag)<<QByteArray(tag);
+    }
+    void routeRulesFlow() {
+        QFETCH(QByteArray,scenario);
+        constexpr auto shots="PT_QA_ROUTE_RULES_SHOTS";
+        KeyShotFont font;font.prepare(shots,QStringLiteral("实时规则反馈违规未知禁止提交整段端帽拐角隐藏归属铜组净距线宽合法"));
+        QTemporaryDir dir;const auto path=dir.filePath("rules.pcb"),net=dir.filePath("rules.net");
+        const auto bytes=pt::test::routeRuleBoard(scenario=="back-corrected" ? QByteArray("middle") : scenario),network=pt::test::padPairNet();
+        QVERIFY(create(path,bytes) && create(net,network));
+        pt::MainWindow w;w.resize(1800,1150);w.show();QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();auto* b=w.findChild<pt::NetlistBrowser*>();QVERIFY(b->loadFile(net));
+        const auto original=w.editSession().document();const auto revision=w.editSession().revision();
+        if (scenario=="hidden-via") { c->setLayerVisible(6,false);c->setLayerVisible(13,false); }
+        QVERIFY(pt::test::focusCanvas(c));
+        // 实际旧PCB主窗口键鼠入口，非独立画板。
+        auto* menu=w.findChild<QMenu*>("menu.N");QVERIFY(pt::test::openMenu(c,menu,Qt::Key_N));
+        QVERIFY(startPadPair(w,[&] { QTest::keyClick(menu,Qt::Key_W); }));
+        QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);QVERIFY(pt::test::focusCanvas(c));
+        const auto click=[&](QPointF p) { QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen(p).toPoint()); };
+        click({300,500});click({900,500});QTest::keyClick(c,Qt::Key_Space);QVERIFY(w.routePreview().active());
+        QTest::mouseMove(c,c->boardToScreen({850,450}).toPoint());
+        QTest::mouseMove(c,c->boardToScreen({900,500}).toPoint());
+        QCOMPARE(c->property("routeRulesPassed").toBool(),scenario=="legal");
+        QVERIFY(!c->property("routeCommitAllowed").toBool());
+        if (scenario=="hidden-via") {
+            QVERIFY(c->property("routeRuleViolations").toInt()>0);
+            QVERIFY(c->padPairPreview()->notice.contains("过孔") && c->padPairPreview()->notice.contains("层 13"));
+            QVERIFY(!c->layerVisible(13) && !c->layerVisible(6));
+        }
+        click({900,500});QVERIFY(w.routePreview().candidate().completed);
+        QCOMPARE(c->property("routeRulesPassed").toBool(),scenario=="legal");
+        QVERIFY(!c->property("routeCommitAllowed").toBool());
+        const auto notice=c->padPairPreview()->notice;
+        QVERIFY(notice.contains("线宽 12") && notice.contains("禁止提交") && notice.contains("规则："));
+        if (scenario=="middle") {
+            QVERIFY(!c->padPairPreview()->obstacles.isEmpty());QVERIFY(notice.contains("走线") && notice.contains("异网"));
+        }
+        if (scenario=="unowned") { QVERIFY(c->property("routeRuleUnknown").toInt()>0);QVERIFY(notice.contains("无归属铜")); }
+        if (scenario=="third") QVERIFY(notice.contains("第三铜组"));
+        if (scenario=="back-corrected") {
+            QVERIFY(!c->property("routeRulesPassed").toBool());QTest::keyClick(c,Qt::Key_Backspace);
+            QVERIFY(!w.routePreview().candidate().completed);
+            click({300,250});click({900,250});click({900,500});
+            QVERIFY(w.routePreview().candidate().completed && c->property("routeRulesPassed").toBool());
+            QCOMPARE(c->property("routeRuleViolations").toInt(),0);QCOMPARE(c->property("routeRuleUnknown").toInt(),0);
+        }
+        if (scenario=="legal" || scenario=="middle" || scenario=="unowned" || scenario=="back-corrected") capture(w,"result",shots);
+        QVERIFY(!c->property("routeCommitAllowed").toBool());QTest::keyClick(c,Qt::Key_Escape);
+        QVERIFY(!w.routePreview().active() && !c->property("routeRulesPassed").toBool());
+        QVERIFY(w.editSession().document()==original);QCOMPARE(w.editSession().revision(),revision);
+        QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo() && !w.editSession().canRedo());
+        QCOMPARE(bytesOf(path),bytes);QCOMPARE(bytesOf(net),network);
+    }
     void routePreviewFlow_data() {
         QTest::addColumn<bool>("nonGrid");QTest::newRow("grid")<<false;QTest::newRow("non-grid")<<true;
     }
@@ -299,6 +355,7 @@ private slots:
         }
         if (scenario=="completed-source") { click({900,500});QVERIFY(w.routePreview().candidate().completed);b->clearExternal(); }
         QTRY_VERIFY(!w.padPairActive());QVERIFY(!w.routePreview().active() && !c->padPairPreview());
+        QVERIFY(!c->property("routeRulesPassed").toBool() && !c->property("routeCommitAllowed").toBool());
         QTest::keyClick(c,Qt::Key_Backspace);QTest::keyClick(c,Qt::Key_Space);QVERIFY(!w.routePreview().active());
         QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo() && !w.editSession().canRedo());
         if (scenario!="revision" && scenario!="board") QCOMPARE(w.editSession().revision(),revision);

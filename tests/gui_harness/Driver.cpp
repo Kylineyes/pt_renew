@@ -773,6 +773,21 @@ class Workflow {
             CHECK(child<QPlainTextEdit>(main,"padPairText")->toPlainText().contains("未写入"));
             CHECK(!action("edit.undo")->isEnabled() && !action("file.save")->isEnabled());
             eventLine("route-preview:space,axis+45,grid,target,zero-write,reverse-reject,back,exact-complete");
+            if (QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0,179)) {
+                CHECK(canvas->property("routeRulesPassed").toBool() && !canvas->property("routeCommitAllowed").toBool());
+                QTest::keyClick(canvas,Qt::Key_Backspace);
+                QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({1500,800}));
+                QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({1500,500}));
+                CHECK(!canvas->property("routeRulesPassed").toBool() && canvas->property("routeRuleViolations").toInt()>0);
+                CHECK(child<QPlainTextEdit>(main,"padPairText")->toPlainText().contains("第三铜组"));
+                CHECK(!canvas->property("routeCommitAllowed").toBool() && !action("file.save")->isEnabled());
+                QTest::keyClick(canvas,Qt::Key_Backspace);QTest::keyClick(canvas,Qt::Key_Backspace);
+                QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({900,500}));
+                CHECK(canvas->property("routePreviewCompleted").toBool() && canvas->property("routeRulesPassed").toBool());
+                CHECK(canvas->property("routeRuleViolations").toInt()==0 && canvas->property("routeRuleUnknown").toInt()==0);
+                CHECK(!canvas->property("routeCommitAllowed").toBool() && !action("edit.undo")->isEnabled());
+                eventLine("route-rules:12mil,full-segment,legal,third-group-reject,back-corrected,readonly");
+            }
         }
         QTest::keyClick(canvas,Qt::Key_Escape);CHECK(!canvas->property("padPairActive").toBool());
         focus();

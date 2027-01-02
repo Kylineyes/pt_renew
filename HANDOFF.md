@@ -1,10 +1,10 @@
 # PT Renew 交接
 
-<a id="evidence"></a> [0.178 Dev／独立Alpha双批通过](docs/topics/engineering.md#qa-route-preview)：`full5/dev5`、`astra178a`各30/30、2300 Qt、71 Python、86图／27板。独验前后树 `666e8766747cf0408fc764b89fa0822d02d4c64b`。开发回执 `26d34c2da373237986894fd99780521a0603120904a69a4d4bdeef436154fd45`；Alpha回执与双批核对见专题，失败原批保留。仅只读试走，非完整DRC。尚无提交推签轮换结论，以实时Git及本地轮换记录为准。
+<a id="evidence"></a> [0.179 Dev／独立Alpha双批通过](docs/topics/engineering.md#qa-route-check)：`full2/dev2`、`astra179a`各30/30、2343Qt／71Python、90图／27板，回执见链接；原门禁保持，仍只读。尚无提交推签轮换结论，以实时Git与本地轮换记录为准。
 
-178 开发 28ff15c1-1c63-4a59-942d-d365f91a8a34，独验 42bcb6cb-6350-4562-8026-08ae78c7ccbc；仅 `cyxbmw/gpt-6.1-sol` high，串行禁代验。
+179 开发 0a58c04f-d6e4-4795-870c-cd40099c9d68，独验 3e470b80-4cd9-496b-863d-510e9bd0db45；仅 `cyxbmw/gpt-6.1-sol` high，串行禁代验。
 
-本轮仅 `feat/main-route-preview-178` 的HANDOFF与工程专题结算文档，禁改源码、其它文档或证据、禁调用独验。逐版176–185授权止于185；166–175模型覆盖结束。仅win-pve离屏合成板隔离副本。禁代理、自调用、并行派发、联网、系统／用户配置、切建分支、提交、合并、打签、推送、清理轮换；仅协调者验后结算，禁合并推分支或启用现场。禁原软件、现场、main、部署及桌面许可复用；保护原件、用户改动、历史与在途证据。单测TEMP/TMP仅进程内指向本版空private，禁访问或清理公共临时目录。
+本轮仅 `feat/main-route-check-179` 的HANDOFF与工程专题结算，禁改源码、其它文档或证据、禁调用独验。授权176–185逐版即止；0.180才计划同层写入。限win-pve离屏合成旧板隔离副本。禁原软件、现场、main、代理、自调用、并行派发、联网、系统／用户配置、切建分支、提交、合并、打签、推送和轮换清理；仅协调者验后提交、推附注标签及清理，禁合并推分支或启用现场。保护原件、用户改动、历史及在途证据。单测TEMP/TMP仅进程内本版空tool-private，不碰公共临时目录。
 
 <a id="plan"></a> 留双现场树、`{modules,packages}.zip`、原料、精简树及嵌套Git。构建18 GiB，留2 GiB。EX-030未验送达；PLIB3CON缺设备勿重试。
 

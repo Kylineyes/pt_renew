@@ -819,7 +819,7 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             pen.setColor(m_padPairPreview->rejected ? QColor(255,115,115) : QColor(255,210,80));
             pen.setStyle(Qt::DashLine); painter.setPen(pen);
             if (m_padPairPreview->routing) {
-                pen.setColor(m_padPairPreview->completed ? QColor(100,240,220) : QColor(255,210,80));
+                pen.setColor(m_padPairPreview->ruleFailed ? QColor(255,115,115) : QColor(255,210,80));
                 pen.setStyle(Qt::SolidLine);painter.setPen(pen);
                 painter.drawPolyline(QPolygonF(m_padPairPreview->route));
                 for (const auto& p:m_padPairPreview->route) painter.drawEllipse(p,5,5);
@@ -831,6 +831,11 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
             } else if (m_padPairPreview->start && m_padPairPreview->end)
                 painter.drawLine(*m_padPairPreview->start,*m_padPairPreview->end);
             for (const auto p:{m_padPairPreview->start,m_padPairPreview->end}) if (p) painter.drawEllipse(*p,12,12);
+            pen.setColor(QColor(255,85,100));pen.setStyle(Qt::DashDotLine);painter.setPen(pen);
+            for (const auto& [layer,box]:m_padPairPreview->obstacles) if (layerVisible(layer)) {
+                painter.drawRect(box.adjusted(-8,-8,8,8));
+                painter.drawLine(box.topLeft()-QPointF(8,8),box.bottomRight()+QPointF(8,8));
+            }
         }
         if (m_connection && m_netPads.size()==2) {
             const auto& a=m_document->pads[m_netPads.first()];

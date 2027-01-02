@@ -18,5 +18,20 @@ inline QByteArray routePreviewBoard(bool nonGrid=false) {
     if (nonGrid) bytes.replace("900 500", "913 537");
     return bytes;
 }
+inline QByteArray routeRuleBoard(const QByteArray& scenario) {
+    auto bytes=padPairBoard();
+    QByteArray records;
+    if (scenario=="middle" || scenario=="hidden-via") {
+        if (scenario=="middle") records="FT\n600 500 900 1000 20 1\n";
+        else {
+            bytes.replace("900 1000 100 100 2 0 0 1","900 1000 100 100 2 20 0 13");
+            records="FV\n600 500 40 20\nFT\n600 500 900 1000 20 6\n";
+        }
+    }
+    if (scenario=="third") bytes.replace("1500 500","600 500");
+    if (scenario=="unowned") records="FT\n600 500 700 500 20 1\n";
+    if (scenario=="keepout") records="FF\n550 490 650 510 12\n";
+    bytes.replace("ENDPCB",records+"ENDPCB");return bytes;
+}
 inline QByteArray padPairNet() { return "(\nA\nU1-1\nU2-1\nU3-1\n)\n(\nB\nU4-1\nU5-1\n)\n"; }
 }
