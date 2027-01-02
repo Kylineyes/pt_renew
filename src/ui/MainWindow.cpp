@@ -243,6 +243,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         }
     });
     connect(m_canvas,&BoardCanvas::padPairPoint,this,&MainWindow::padPairPoint);
+    connect(m_canvas,&BoardCanvas::padPairStartRequested,this,[this] { executeCommand("netlist.pair.preview"); });
+    connect(m_canvas,&BoardCanvas::padPairBackRequested,this,[this] { executeCommand("netlist.pair.back"); });
+    connect(m_canvas,&BoardCanvas::padPairHoverEnded,this,[this] { if (m_routePreview.active()) syncRoutePreview(); });
     connect(m_canvas,&BoardCanvas::pointerPoint,this,&MainWindow::pointerPoint);
     connect(m_canvas,&BoardCanvas::interactionCancelRequested,this,[this] {
         cancelPadPair();
@@ -751,9 +754,21 @@ bool MainWindow::isCurrent(const FileState& state) const {
 }
 
 void MainWindow::executeCommand(const QString& id,const CommandValues& values) {
-    // 任何命令（包括重入和参数／规则入口）先废弃旧端点，不能回收已失效的候选。
-    if (m_padPairContext) cancelPadPair();
-    ++m_padPairGeneration;
+    // 两个局部命令共用画布按键和只读面板按钮，不注册全局快捷键。
+    if (id=="netlist.pair.preview" || id=="netlist.pair.back") {
+        if (m_routeCommand) { cancelPadPair();return; }
+        if (!padPairCurrent() || !m_canvas->hasFocus() || QApplication::activeModalWidget()) return;
+        QScopedValueRollback<bool> routeCommand(m_routeCommand,true);
+        const auto generation=m_padPairGeneration;
+        emit commandInvoked(id);
+        if (!padPairCurrent() || generation!=m_padPairGeneration || !m_canvas->hasFocus()) return;
+        if (id=="netlist.pair.preview") beginRoutePreview();else backRoutePreview();
+        return;
+    }
+    // 纯视口命令保持候选；其余命令（含重入及规则入口）先废弃旧端点。
+    const bool pairView=id=="view.zoom_in" || id=="view.zoom_out" || id=="view.center" || id=="view.reset" || id=="view.redraw";
+    if (m_padPairContext && !pairView) cancelPadPair();
+    if (!pairView) ++m_padPairGeneration;
     const bool silkDefaultCommand=id=="current.arc_width" || id=="current.text_height";
     const bool silkPlacement=id=="place.arc" || id=="place.fill" || id=="place.string";
     const bool repeatBlock=id=="edit.repeat" && m_editSession.lastPlacedBlock().has_value();

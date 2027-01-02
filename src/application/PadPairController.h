@@ -20,6 +20,7 @@ public:
     int accessLayer() const { return m_accessLayer; }
     qsizetype remaining() const;
 private:
+    friend class RoutePreviewController;
     QList<int> layers(qsizetype pad,const QSet<int>& visible) const;
     QString validate(qsizetype pad,const QSet<int>& visible) const;
     QString label(qsizetype pad) const;

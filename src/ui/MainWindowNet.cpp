@@ -25,6 +25,10 @@ void MainWindow::cancelPadPair() {
     ++m_padPairGeneration;
     m_padPairContext.reset(); m_padPairReady=false;
     m_padPairController={};
+    m_routePreview={};
+    if (m_routePreviewStart) m_routePreviewStart->setEnabled(false);
+    m_canvas->setProperty("routePreviewLength",0.0);
+    m_canvas->setProperty("routePreviewRejected",false);
     m_canvas->setProperty("padPairFirst",-1);
     m_canvas->setProperty("padPairSecond",-1);
     m_canvas->setProperty("padPairTargets",0);
@@ -76,17 +80,23 @@ void MainWindow::beginPadPair() {
     if (entry.exec()!=QDialog::Accepted || !current()) return;
     m_padPairReady=false;
     if (!m_padPairDock) {
-        m_padPairDock=new QDockWidget(QStringLiteral("同网两盘 · 只读飞线"),this);
+        m_padPairDock=new QDockWidget(QStringLiteral("两盘／折线 · 只读未写入"),this);
         m_padPairDock->setObjectName("padPairDock");
         m_padPairText=new QPlainTextEdit(m_padPairDock);
-        m_padPairText->setObjectName("padPairText"); m_padPairText->setReadOnly(true);
-        m_padPairDock->setWidget(m_padPairText);
+        m_padPairText->setObjectName("padPairText");m_padPairText->setReadOnly(true);
+        auto* routeLayout=new QVBoxLayout;
+        m_routePreviewStart=new QPushButton(QStringLiteral("开始手工折线试走（未写入）"),m_padPairDock);
+        m_routePreviewStart->setObjectName("routePreviewStart");m_routePreviewStart->setFocusPolicy(Qt::NoFocus);
+        routeLayout->addWidget(m_padPairText);routeLayout->addWidget(m_routePreviewStart);
+        auto* body=new QWidget(m_padPairDock);body->setLayout(routeLayout);m_padPairDock->setWidget(body);
+        connect(m_routePreviewStart,&QPushButton::clicked,this,[this] { executeCommand("netlist.pair.preview"); });
         addDockWidget(Qt::RightDockWidgetArea,m_padPairDock);
         tabifyDockWidget(m_selectionDock,m_padPairDock);
         connect(m_padPairDock,&QDockWidget::visibilityChanged,this,[this](bool visible) {
             if (!visible) cancelPadPair();
         });
     }
+    if (m_routePreviewStart) m_routePreviewStart->setEnabled(false);
     m_padPairDock->show(); m_padPairDock->raise();
     m_canvas->setFocus(Qt::ShortcutFocusReason);
     if (generation!=m_padPairGeneration || !isCurrent(state) || m_loading || m_confirmingDiscard
@@ -142,7 +152,7 @@ void MainWindow::syncPadPair(std::optional<QPointF> hover,const QString& rejecti
     preview.targets=m_padPairController.targets(visible);
     preview.rejected=!rejection.isEmpty();
     preview.notice=QStringLiteral("同网两盘 · 只读飞线（不是物理走线）\n%1\n可见同网不同组目标 %2 个 · Esc／失焦作废")
-        .arg(rejection.isEmpty() ? second>=0 ? QStringLiteral("端点已选定；没有新增铜线，剩余待布不减少。")
+        .arg(rejection.isEmpty() ? second>=0 ? QStringLiteral("端点已选定；空格或右侧“开始手工折线试走”；没有新增铜线。")
             : first>=0 ? QStringLiteral("移动鼠标跟随，左击青色目标铜面。") : QStringLiteral("左击起始元件引脚铜面。") : rejection)
         .arg(preview.targets.size());
     m_canvas->setProperty("padPairFirst",int(first));
@@ -151,16 +161,71 @@ void MainWindow::syncPadPair(std::optional<QPointF> hover,const QString& rejecti
     m_canvas->setProperty("padPairRemaining",m_padPairController.remaining());
     m_canvas->setProperty("padPairRejected",preview.rejected);
     m_canvas->setPadPairPreview(std::move(preview));
+    if (m_routePreviewStart) m_routePreviewStart->setEnabled(second>=0 && !m_routePreview.active());
     m_padPairText->setPlainText((rejection.isEmpty() ? QString() : rejection+'\n')+m_padPairController.description());
     if (!m_padPairContext || m_padPairContext->generation!=generation || !padPairCurrent()) return;
 }
 void MainWindow::padPairPoint(QPointF point,bool confirm) {
     if (!padPairCurrent()) { cancelPadPair(); return; }
-    if (!m_padPairReady || m_padPairController.second()>=0) return;
+    if (!m_padPairReady) return;
+    if (m_routePreview.active()) {
+        if (confirm) {
+            const auto scale=QLineF(m_canvas->boardToScreen({0,0}),m_canvas->boardToScreen({1,0})).length();
+            const auto snapped=m_routePreview.snapped(point,10.0/qMax(0.001,scale));
+            const auto reason=m_routePreview.append(snapped);
+            syncRoutePreview(reason.isEmpty() ? std::optional<QPointF>() : std::optional<QPointF>(point),reason);return;
+        }
+        syncRoutePreview(point);return;
+    }
+    if (m_padPairController.second()>=0) return;
     QSet<int> visible;
     for (int l:{1,6,13}) if (m_canvas->layerVisible(l)) visible.insert(l);
     const auto reason=m_padPairController.pick(point,visible,confirm);
     syncPadPair(point,reason);
+}
+void MainWindow::beginRoutePreview() {
+    if (!padPairCurrent() || !m_padPairReady || m_padPairController.second()<0 || m_routePreview.active()) return;
+    m_routePreview=RoutePreviewController::prepare(m_padPairController);
+    if (!m_routePreview.active()) { syncPadPair({},m_routePreview.error());return; }
+    syncRoutePreview();
+    m_canvas->setFocus(Qt::ShortcutFocusReason);
+}
+void MainWindow::backRoutePreview() {
+    if (!padPairCurrent() || !m_routePreview.active()) return;
+    if (!m_routePreview.back()) { syncRoutePreview({},QStringLiteral("起点不可退；Esc取消本次候选。"));return; }
+    syncRoutePreview();
+}
+void MainWindow::syncRoutePreview(std::optional<QPointF> hover,const QString& rejection) {
+    if (!padPairCurrent() || !m_routePreview.active()) { if (m_padPairContext) cancelPadPair();return; }
+    const auto& candidate=m_routePreview.candidate();
+    if (candidate.completed) hover.reset();
+    BoardCanvas::PadPairPreview preview;
+    preview.start=candidate.vertices.first();preview.end=hover;
+    preview.targets={candidate.first,candidate.second};preview.route=candidate.vertices;
+    preview.routing=true;preview.completed=candidate.completed;preview.rejected=!rejection.isEmpty();
+    const auto endpoint=m_routePreview.target();
+    QString reason=rejection;
+    if (hover && !candidate.completed) {
+        const auto scale=QLineF(m_canvas->boardToScreen({0,0}),m_canvas->boardToScreen({1,0})).length();
+        const double radius=10.0/qMax(0.001,scale);
+        auto snapped=m_routePreview.snapped(*hover,radius);
+        const auto error=m_routePreview.validate(snapped);
+        preview.end=snapped;preview.rejected=!error.isEmpty();
+        if (reason.isEmpty()) reason=error;
+    }
+    const QString state=candidate.completed ? QStringLiteral("完成 · 只读候选，未写入") : QStringLiteral("折线预览 · 未写入 · 左击添加，Backspace退点，Esc取消");
+    preview.notice=QStringLiteral("手工折线试走 · %1\n网络 %2 · 层 %3\n当前段 %4 mil · 累计 %5 mil\n目标中心 (%6, %7) mil · 必须精确落点\n不计算完整电气规则，不是可布通结论")
+        .arg(state,candidate.network->nets[candidate.net].name).arg(candidate.layer)
+        .arg(hover ? QLineF(candidate.vertices.last(),*preview.end).length() : 0,0,'f',2)
+        .arg(m_routePreview.length()+(hover ? QLineF(candidate.vertices.last(),*preview.end).length() : 0),0,'f',2)
+        .arg(endpoint.x(),0,'f',2).arg(endpoint.y(),0,'f',2);
+    if (!reason.isEmpty()) preview.notice+=QStringLiteral("\n拒绝：")+reason;
+    const auto notice=preview.notice;
+    m_canvas->setProperty("routePreviewLength",m_routePreview.length()+(hover ? QLineF(candidate.vertices.last(),*preview.end).length() : 0));
+    m_canvas->setProperty("routePreviewRejected",preview.rejected);
+    m_canvas->setPadPairPreview(std::move(preview));
+    if (m_routePreviewStart) m_routePreviewStart->setEnabled(false);
+    m_padPairText->setPlainText(notice+QStringLiteral("\n25 mil主轴网格；水平／垂直／45°约束；目标10像素优先吸附。\n不会新增铜线或改变历史。"));
 }
 
 void MainWindow::highlightConnection() {

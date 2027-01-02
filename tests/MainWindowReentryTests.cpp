@@ -17,6 +17,7 @@
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QListWidget>
+#include <QWheelEvent>
 #include <QMouseEvent>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -186,6 +187,122 @@ private slots:
             qInfo().noquote() << "本进程 Windows 平台插件：" << QString::fromWCharArray(path, length);
         }
 #endif
+    }
+
+    void routePreviewFlow_data() {
+        QTest::addColumn<bool>("nonGrid");QTest::newRow("grid")<<false;QTest::newRow("non-grid")<<true;
+    }
+    void routePreviewFlow() {
+        QFETCH(bool,nonGrid);
+        constexpr auto shots="PT_QA_ROUTE_PREVIEW_SHOTS";
+        KeyShotFont font;font.prepare(shots,QStringLiteral("手工折线试走预览完成未写入目标中心水平垂直累计当前长度拒绝自交折返板框"));
+        QTemporaryDir dir;const auto path=dir.filePath("route.pcb"),net=dir.filePath("route.net");
+        const auto bytes=pt::test::routePreviewBoard(nonGrid),network=pt::test::padPairNet();
+        QVERIFY(create(path,bytes) && create(net,network));
+        pt::MainWindow w;w.resize(1800,1150);w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();auto* b=w.findChild<pt::NetlistBrowser*>();QVERIFY(b->loadFile(net));
+        const auto board=w.editSession().document();const auto revision=w.editSession().revision();
+        const auto click=[&](QPointF p) { QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen(p).toPoint()); };
+        const auto hover=[&](QPointF p) { QTest::mouseMove(c,c->boardToScreen(p).toPoint()); };
+        QVERIFY(pt::test::focusCanvas(c));
+        QVERIFY(startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); }));QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);
+        QVERIFY(pt::test::focusCanvas(c));
+        auto* start=w.findChild<QPushButton*>("routePreviewStart");QVERIFY(start && !start->isEnabled());
+        QTest::keyClick(c,Qt::Key_Space);QVERIFY(!w.routePreview().active());
+        click({300,500});click(nonGrid ? QPointF(913,537) : QPointF(900,500));QVERIFY(start->isEnabled());
+        if (nonGrid) QTest::mouseClick(start,Qt::LeftButton);else QTest::keyClick(c,Qt::Key_Space);
+        QVERIFY(w.routePreview().active());QVERIFY(c->hasFocus());QCOMPARE(w.routePreview().candidate().vertices,QList<QPointF>({{300,500}}));
+        QTest::keyClick(c,Qt::Key_Backspace);QCOMPARE(w.routePreview().candidate().vertices.size(),1);
+        click({300,500});QVERIFY(c->property("routePreviewRejected").toBool());
+        if (nonGrid) {
+            click({600,500});click({600,537});hover({914,538});
+            QCOMPARE(c->padPairPreview()->end,std::optional<QPointF>({913,537}));click({914,538});
+        } else {
+            hover({600,800});QCOMPARE(c->padPairPreview()->end,std::optional<QPointF>({600,800}));
+            QVERIFY(w.routePreview().length()==0 && c->property("routePreviewLength").toDouble()>424);
+            capture(w,"preview",shots);click({600,800});
+            click({450,650});QVERIFY(c->property("routePreviewRejected").toBool());QCOMPARE(w.routePreview().candidate().vertices.size(),2);
+            capture(w,"rejected",shots);
+            click({900,800});QCOMPARE(w.routePreview().candidate().vertices.size(),3);
+            QTest::keyClick(c,Qt::Key_Backspace);QCOMPARE(w.routePreview().candidate().vertices,QList<QPointF>({{300,500},{600,800}}));
+            click({900,800});
+            const auto vertices=w.routePreview().candidate().vertices;
+            const auto screen=c->boardToScreen({900,500});
+            QWheelEvent wheel(screen,c->mapToGlobal(screen.toPoint()),{},QPoint(0,120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+            QApplication::sendEvent(c,&wheel);QCOMPARE(w.routePreview().candidate().vertices,vertices);
+            QTest::mousePress(c,Qt::MiddleButton,Qt::NoModifier,screen.toPoint());
+            QMouseEvent move(QEvent::MouseMove,screen+QPointF(40,20),c->mapToGlobal((screen+QPointF(40,20)).toPoint()),Qt::NoButton,Qt::MiddleButton,Qt::NoModifier);
+            QApplication::sendEvent(c,&move);QTest::mouseRelease(c,Qt::MiddleButton,Qt::NoModifier,(screen+QPointF(40,20)).toPoint());
+            QCOMPARE(w.routePreview().candidate().vertices,vertices);click({900,500});
+        }
+        QVERIFY(w.routePreview().candidate().completed);QCOMPARE(w.routePreview().candidate().vertices.last(),nonGrid ? QPointF(913,537) : QPointF(900,500));
+        QVERIFY(c->padPairPreview()->notice.contains("完成") && c->padPairPreview()->notice.contains("未写入"));
+        capture(w,"completed",shots);
+        const auto vertices=w.routePreview().candidate().vertices;QTest::keyClick(c,Qt::Key_Space);QCOMPARE(w.routePreview().candidate().vertices,vertices);
+        QTest::keyClick(c,Qt::Key_Backspace);QVERIFY(!w.routePreview().candidate().completed);QCOMPARE(w.routePreview().candidate().vertices.size(),vertices.size()-1);
+        QTest::keyClick(c,Qt::Key_Escape);QVERIFY(!w.routePreview().active() && !w.padPairActive());
+        w.activateWindow();QTRY_VERIFY(w.isActiveWindow());b->show();b->raise();
+        auto* search=b->findChild<QLineEdit*>("netlistSearch");search->setFocus();QTRY_VERIFY(search->hasFocus());
+        search->setText("AB");QTest::keyClick(search,Qt::Key_Space);QTest::keyClick(search,Qt::Key_Backspace);
+        QCOMPARE(search->text(),QStringLiteral("AB"));QVERIFY(!w.routePreview().active());
+        QVERIFY(w.editSession().document()==board);QCOMPARE(w.editSession().revision(),revision);
+        QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo() && !w.editSession().canRedo());
+        QCOMPARE(bytesOf(path),bytes);QCOMPARE(bytesOf(net),network);
+    }
+    void routePreviewInvalidation_data() {
+        QTest::addColumn<QString>("scenario");
+        for (const auto* tag:{"escape","focus","deactivate","hide","layer","source","source-failure","clear-source","board","board-failure",
+            "revision","rules","reenter","response-reentry","command-reentry","command-recursive","destroy-active","completed-source"})
+            QTest::newRow(tag)<<QString::fromLatin1(tag);
+    }
+    void routePreviewInvalidation() {
+        QFETCH(QString,scenario);QTemporaryDir dir;
+        const auto path=dir.filePath("route.pcb"),net=dir.filePath("route.net");
+        const auto bytes=pt::test::padPairBoard(),network=pt::test::padPairNet();QVERIFY(create(path,bytes) && create(net,network));
+        pt::MainWindow w;w.resize(1600,1050);w.show();QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();auto* b=w.findChild<pt::NetlistBrowser*>();QVERIFY(b->loadFile(net));
+        const auto revision=w.editSession().revision();QVERIFY(pt::test::focusCanvas(c));
+        QVERIFY(startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); }));QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);
+        QVERIFY(pt::test::focusCanvas(c));
+        const auto click=[&](QPointF p) { QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen(p).toPoint()); };
+        click({300,500});click({900,500});
+        if (scenario=="command-reentry" || scenario=="command-recursive") {
+            connect(&w,&pt::MainWindow::commandInvoked,&w,[&](const QString& id) {
+                if (id!="netlist.pair.preview") return;
+                if (scenario=="command-reentry") b->clearExternal();else QTest::keyClick(c,Qt::Key_Space);
+            });
+            QTest::keyClick(c,Qt::Key_Space);
+        } else {
+            QTest::keyClick(c,Qt::Key_Space);QVERIFY(w.routePreview().active());click({600,800});
+        }
+        if (scenario=="destroy-active") return;
+        if (scenario=="escape") QTest::keyClick(c,Qt::Key_Escape);
+        if (scenario=="focus") { w.activateWindow();QTRY_VERIFY(w.isActiveWindow());w.findChild<QPlainTextEdit*>("padPairText")->setFocus(); }
+        if (scenario=="deactivate") { QEvent event(QEvent::WindowDeactivate);QApplication::sendEvent(&w,&event); }
+        if (scenario=="hide") c->hide();
+        if (scenario=="layer") c->setLayerVisible(6,false);
+        if (scenario=="source") QVERIFY(b->loadFile(net));
+        if (scenario=="source-failure") QVERIFY(!b->loadFile(dir.filePath("missing.net")));
+        if (scenario=="clear-source") b->clearExternal();
+        if (scenario=="board") QVERIFY(w.inspectFile(path));
+        if (scenario=="board-failure") QVERIFY(!w.inspectFile(dir.filePath("missing.pcb")));
+        if (scenario=="revision") { auto& session=const_cast<pt::BoardEditSession&>(w.editSession());session.reset(session.original());c->setDocument(session.document()); }
+        if (scenario=="rules") action(w,"view.grid")->trigger();
+        if (scenario=="reenter") {
+            QVERIFY(startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); }));QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);
+            QVERIFY(!w.routePreview().active());QTest::keyClick(c,Qt::Key_Escape);
+        }
+        if (scenario=="response-reentry") {
+            bool called=false;connect(w.findChild<QPlainTextEdit*>("padPairText"),&QPlainTextEdit::textChanged,&w,[&] { if (!called) {called=true;b->clearExternal();} });
+            click({900,800});QVERIFY(called);
+        }
+        if (scenario=="completed-source") { click({900,500});QVERIFY(w.routePreview().candidate().completed);b->clearExternal(); }
+        QTRY_VERIFY(!w.padPairActive());QVERIFY(!w.routePreview().active() && !c->padPairPreview());
+        QTest::keyClick(c,Qt::Key_Backspace);QTest::keyClick(c,Qt::Key_Space);QVERIFY(!w.routePreview().active());
+        QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo() && !w.editSession().canRedo());
+        if (scenario!="revision" && scenario!="board") QCOMPARE(w.editSession().revision(),revision);
+        QCOMPARE(bytesOf(path),bytes);QCOMPARE(bytesOf(net),network);
     }
 
     void padPairFlow() {

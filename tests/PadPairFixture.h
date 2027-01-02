@@ -13,5 +13,10 @@ inline QByteArray padPairBoard() {
     }
     return bytes+"ENDPCB\r\n\x1a";
 }
+inline QByteArray routePreviewBoard(bool nonGrid=false) {
+    auto bytes=padPairBoard();
+    if (nonGrid) bytes.replace("900 500", "913 537");
+    return bytes;
+}
 inline QByteArray padPairNet() { return "(\nA\nU1-1\nU2-1\nU3-1\n)\n(\nB\nU4-1\nU5-1\n)\n"; }
 }

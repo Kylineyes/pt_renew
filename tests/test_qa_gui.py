@@ -93,8 +93,9 @@ class GuiHarnessTests(unittest.TestCase):
                             '0.169.0-dev', '0.169.0-alpha', '0.170.0-dev', '0.170.0-alpha',
                             '0.171.0-dev', '0.171.0-alpha', '0.172.0-dev', '0.172.0-alpha',
                             '0.173.0-dev', '0.173.0-alpha', '0.174.0-dev', '0.174.0-alpha', '0.175.0-dev', '0.175.0-alpha',
-                            '0.176.0-dev', '0.176.0-alpha', '0.177.0-dev', '0.177.0-alpha'):
-                pair = version.startswith('0.177.')
+                            '0.176.0-dev', '0.176.0-alpha', '0.177.0-dev', '0.177.0-alpha', '0.178.0-dev', '0.178.0-alpha'):
+                route = version.startswith('0.178.')
+                pair = route or version.startswith('0.177.')
                 identify = pair or version.startswith('0.176.')
                 copying = identify or version.startswith('0.175.')
                 block = copying or version.startswith('0.174.')
@@ -280,6 +281,7 @@ class GuiHarnessTests(unittest.TestCase):
                             gui.inspect(root / 'keys', 'keys', version=version)
                         path.write_bytes(content)
                 for enabled, event in ((identify, b'net-identify:canvas-key,no-source,seven-field-unknown,clear,readonly\n'),
+                                       (route, b'route-preview:space,axis+45,grid,target,zero-write,reverse-reject,back,exact-complete\n'),
                                        (pair, b'pad-pair:menu,key,follow,same-net-targets,reject-other,readonly,escape,focus,bytes\n')):
                     if enabled:
                         old = keys.read_bytes()

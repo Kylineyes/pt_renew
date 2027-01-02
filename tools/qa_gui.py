@@ -210,6 +210,8 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
             steps.append('mixed-copy:pad+fill,reject,2x-225,repeat1,undo,redo,reopen')
         if number >= (0, 176, 0):
             steps.append('net-identify:canvas-key,no-source,seven-field-unknown,clear,readonly')
+        if number >= (0, 178, 0):
+            steps.append('route-preview:space,axis+45,grid,target,zero-write,reverse-reject,back,exact-complete')
         if number >= (0, 177, 0):
             steps.append('pad-pair:menu,key,follow,same-net-targets,reject-other,readonly,escape,focus,bytes')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')

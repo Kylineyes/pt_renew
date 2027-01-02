@@ -44,6 +44,8 @@ public:
         QList<qsizetype> targets;
         QString notice;
         bool rejected=false;
+        QList<QPointF> route;
+        bool routing=false,completed=false;
     };
     void setPadPairPreview(std::optional<PadPairPreview> preview);
     const std::optional<PadPairPreview>& padPairPreview() const { return m_padPairPreview; }
@@ -114,6 +116,9 @@ public:
     QString pointerNotice() const;
 
 signals:
+    void padPairHoverEnded();
+    void padPairStartRequested();
+    void padPairBackRequested();
     void padPairPoint(QPointF point,bool confirm);
     void legacyMenuRequested(const QString& key);
     void viewChanged();
@@ -141,6 +146,7 @@ protected:
 
 private:
     std::optional<PadPairPreview> m_padPairPreview;
+    std::optional<QPointF> m_pairScreen;
     void pointAt(QPointF screen, bool commit = false);
     void clearPointerHover();
     void drawPointer(QPainter& painter, int top) const;

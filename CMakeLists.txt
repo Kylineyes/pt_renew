@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PtRenew VERSION 0.177.0 LANGUAGES CXX)
+project(PtRenew VERSION 0.178.0 LANGUAGES CXX)
 option(PT_RENEW_RELEASE_BUILD "构建固定能力范围的 Windows 发行候选" OFF)
 option(PT_RENEW_TRACK_CREATION "开放规范简单板的新建、单段与折线放置、端点编辑、换层、分段与框选编辑" ON)
 if(PT_RENEW_RELEASE_BUILD)
@@ -117,6 +117,8 @@ target_include_directories(pt_core PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/gener
 target_link_libraries(pt_core PUBLIC Qt6::Core)
 
 add_library(pt_geometry STATIC
+    src/application/RoutePreviewController.h
+    src/application/RoutePreviewController.cpp
     src/application/PadPairController.h
     src/application/PadPairController.cpp
     src/application/BoardAutomation.cpp

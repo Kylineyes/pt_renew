@@ -1,4 +1,5 @@
 #include "PadPairFixture.h"
+#include "application/RoutePreviewController.h"
 #include "application/PadPairController.h"
 #include "geometry/CopperConnectivity.h"
 #include "geometry/StudioClearance.h"
@@ -91,6 +92,71 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void routePreviewGeometry_data() {
+        QTest::addColumn<QString>("scenario");
+        for (const auto* tag:{"straight","corners","diagonal","non-grid","non-grid-start","zero","reverse","self-cross",
+            "old-touch","old-overlap","angle","outside","nan","no-pair","one-pad","bottom","back-completed","limit","target-angle","target-pass"})
+            QTest::newRow(tag)<<QString::fromLatin1(tag);
+    }
+    void routePreviewGeometry() {
+        QFETCH(QString,scenario);
+        auto bytes=pt::test::routePreviewBoard(scenario=="non-grid" || scenario=="target-angle");
+        if (scenario=="non-grid-start") bytes.replace("300 500","313 537");
+        if (scenario=="bottom") bytes.replace("100 100 2 0 0 1","100 100 2 0 0 6");
+        const auto parsed=pt::LegacyPcbReader::parse(bytes);QVERIFY(parsed.succeeded());
+        const auto net=pt::LegacyNetlistReader::parse(pt::test::padPairNet());QVERIFY(net.succeeded());
+        auto pair=pt::PadPairController::prepare(parsed.document,net.netlist);
+        QVERIFY(pair.error().isEmpty());
+        if (scenario!="no-pair") QVERIFY(pair.select(0,{1,6,13}).isEmpty());
+        if (scenario!="no-pair" && scenario!="one-pad") QVERIFY(pair.select(1,{1,6,13}).isEmpty());
+        auto route=pt::RoutePreviewController::prepare(pair);
+        if (scenario=="no-pair" || scenario=="one-pad") { QVERIFY(!route.active());QVERIFY(!route.append({900,500}).isEmpty());return; }
+        QVERIFY2(route.active(),qPrintable(route.error()));
+        QCOMPARE(route.candidate().board,parsed.document);QCOMPARE(route.candidate().network,net.netlist);
+        QCOMPARE(route.candidate().first,0);QCOMPARE(route.candidate().second,1);QCOMPARE(route.candidate().net,0);
+        QCOMPARE(route.candidate().layer,scenario=="bottom" ? 6 : 1);
+        QCOMPARE(route.candidate().vertices,QList<QPointF>({parsed.document->pads[0].center}));
+        QVERIFY(!route.back());
+        if (scenario=="zero") QVERIFY(route.append({300,500}).contains("零长"));
+        else if (scenario=="angle") QVERIFY(route.append({600,625}).contains("45"));
+        else if (scenario=="outside") QVERIFY(route.append({-25,500}).contains("板框"));
+        else if (scenario=="nan") QVERIFY(!route.append({qQNaN(),500}).isEmpty());
+        else if (scenario=="reverse") {
+            QVERIFY(route.append({600,500}).isEmpty());const auto before=route.candidate().vertices;
+            QVERIFY(route.append({450,500}).contains("折返"));QCOMPARE(route.candidate().vertices,before);
+        } else if (scenario=="self-cross" || scenario=="old-touch" || scenario=="old-overlap") {
+            QVERIFY(route.append({700,500}).isEmpty());QVERIFY(route.append({700,900}).isEmpty());QVERIFY(route.append({500,900}).isEmpty());
+            if (scenario=="self-cross") QVERIFY(route.append({500,300}).contains("自交"));
+            else if (scenario=="old-touch") QVERIFY(route.append({500,500}).contains("自交"));
+            else {
+                QVERIFY(route.append({200,600}).isEmpty());QVERIFY(route.append({200,500}).isEmpty());
+                QVERIFY(route.append({600,500}).contains("重叠"));
+            }
+        } else if (scenario=="limit") {
+            for (int i=1;i<256;++i) QVERIFY(route.append({300.0+i,500}).isEmpty());
+            QVERIFY(route.append({556,500}).contains("256"));QCOMPARE(route.candidate().vertices.size(),256);
+        } else if (scenario=="target-angle") {
+            QCOMPARE(route.snapped({914,538},10),QPointF(913,537));
+            QVERIFY(route.append(route.snapped({914,538},10)).contains("45"));QVERIFY(!route.candidate().completed);
+        } else if (scenario=="target-pass") QVERIFY(route.append({1100,500}).contains("目标中心"));
+        else {
+            QList<QPointF> points;
+            if (scenario=="corners") points={{300,750},{650,750},{900,500}};
+            else if (scenario=="diagonal") points={{600,800},{900,500}};
+            else if (scenario=="non-grid") points={{600,500},{600,537},{913,537}};
+            else if (scenario=="non-grid-start") points={{600,537},{600,500},{900,500}};
+            else points={{900,500}};
+            double expected=0;QPointF prior=route.candidate().vertices.first();
+            for (auto p:points) { QVERIFY2(route.append(p).isEmpty(),qPrintable(scenario));expected+=QLineF(prior,p).length();prior=p; }
+            QVERIFY(route.candidate().completed);QCOMPARE(route.candidate().vertices.last(),route.target());
+            QVERIFY(qAbs(route.length()-expected)<1e-7);QVERIFY(!route.append({1000,500}).isEmpty());
+            if (scenario=="back-completed") {
+                QVERIFY(route.back());QVERIFY(!route.candidate().completed);QCOMPARE(route.candidate().vertices.size(),1);
+                QCOMPARE(route.length(),0.0);QVERIFY(route.append(route.target()).isEmpty());QVERIFY(route.candidate().completed);
+            }
+        }
+        QCOMPARE(parsed.document->sourceBytes,bytes);QCOMPARE(pair.remaining(),2);
+    }
     void padPairSelection_data() {
         QTest::addColumn<QString>("scenario");
         for (const auto* tag:{"pair","bottom","through","same-group","other-net","overlap","hidden-pad","hidden-access","incompatible",

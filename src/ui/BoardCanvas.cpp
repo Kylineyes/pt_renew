@@ -95,6 +95,7 @@ BoardCanvas::BoardCanvas(QWidget* parent) : QWidget(parent) {
     connect(this, &BoardCanvas::selectionChanged, this, &BoardCanvas::cancelEndpointDrag);
     connect(this,&BoardCanvas::viewChanged,this,[this] {
         if (m_pointerScreen) pointAt(*m_pointerScreen);
+        if (m_padPairPreview && m_pairScreen && !m_panning) emit padPairPoint(screenToBoard(*m_pairScreen),false);
     });
     setAccessibleName(QStringLiteral("板图工作区"));
     for (int layer = 1; layer <= 13; ++layer) m_visibleLayers.insert(layer);
@@ -392,6 +393,10 @@ void BoardCanvas::cancelEndpointDrag() {
 
 void BoardCanvas::setPadPairPreview(std::optional<PadPairPreview> preview) {
     m_padPairPreview=std::move(preview);
+    if (!m_padPairPreview) m_pairScreen.reset();
+    setProperty("routePreviewActive",m_padPairPreview && m_padPairPreview->routing);
+    setProperty("routePreviewCompleted",m_padPairPreview && m_padPairPreview->completed);
+    setProperty("routePreviewCount",m_padPairPreview ? m_padPairPreview->route.size() : 0);
     setProperty("padPairActive",m_padPairPreview.has_value());
     setProperty("padPairEnd",m_padPairPreview && m_padPairPreview->end ? QVariant(*m_padPairPreview->end) : QVariant());
     setMouseTracking(m_padPairPreview.has_value() || pointerMode() || m_trackPlacementMode || (m_measurementMode && m_measurementSnap));
@@ -645,6 +650,8 @@ void BoardCanvas::enterEvent(QEnterEvent* event) {
 }
 
 void BoardCanvas::leaveEvent(QEvent* event) {
+    m_pairScreen.reset();
+    if (m_padPairPreview && m_padPairPreview->routing) emit padPairHoverEnded();
     clearPointerHover();
     clearSnapPreview();
     clearTrackHover();
@@ -663,6 +670,7 @@ void BoardCanvas::resizeEvent(QResizeEvent* event) {
     m_background = {};
     QWidget::resizeEvent(event);
     if (m_pointerScreen) pointAt(*m_pointerScreen);
+    if (m_padPairPreview && m_pairScreen && !m_panning) emit padPairPoint(screenToBoard(*m_pairScreen),false);
     update();
 }
 
@@ -810,7 +818,17 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
                 painter.drawPath(padOutline(m_document->pads[i]));
             pen.setColor(m_padPairPreview->rejected ? QColor(255,115,115) : QColor(255,210,80));
             pen.setStyle(Qt::DashLine); painter.setPen(pen);
-            if (m_padPairPreview->start && m_padPairPreview->end)
+            if (m_padPairPreview->routing) {
+                pen.setColor(m_padPairPreview->completed ? QColor(100,240,220) : QColor(255,210,80));
+                pen.setStyle(Qt::SolidLine);painter.setPen(pen);
+                painter.drawPolyline(QPolygonF(m_padPairPreview->route));
+                for (const auto& p:m_padPairPreview->route) painter.drawEllipse(p,5,5);
+                if (!m_padPairPreview->completed && m_padPairPreview->end && !m_padPairPreview->route.isEmpty()) {
+                    pen.setColor(m_padPairPreview->rejected ? QColor(255,115,115) : QColor(255,210,80));
+                    pen.setStyle(Qt::DashLine);painter.setPen(pen);
+                    painter.drawLine(m_padPairPreview->route.last(),*m_padPairPreview->end);
+                }
+            } else if (m_padPairPreview->start && m_padPairPreview->end)
                 painter.drawLine(*m_padPairPreview->start,*m_padPairPreview->end);
             for (const auto p:{m_padPairPreview->start,m_padPairPreview->end}) if (p) painter.drawEllipse(*p,12,12);
         }
@@ -951,7 +969,7 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
         painter.fillRect(textRect.adjusted(-8,0,8,0),QColor(26,30,35,230));
         painter.drawText(textRect,flags,notice);
         if (m_padPairPreview) {
-            QRect box(16,textRect.bottom()+10,width()-32,110);
+            QRect box(16,textRect.bottom()+10,width()-32,175);
             painter.setPen(QColor(255,225,130));
             painter.fillRect(box.adjusted(-8,-4,8,4),QColor(26,30,35,240));
             painter.drawText(box,Qt::AlignTop|Qt::TextWordWrap,m_padPairPreview->notice);
@@ -963,6 +981,14 @@ void BoardCanvas::paintEvent(QPaintEvent*) {
 }
 
 void BoardCanvas::keyPressEvent(QKeyEvent* event) {
+    if (m_padPairPreview && event->modifiers()==Qt::NoModifier
+        && (event->key()==Qt::Key_Space || (m_padPairPreview->routing && event->key()==Qt::Key_Backspace))) {
+        if (!event->isAutoRepeat()) {
+            if (event->key()==Qt::Key_Space) emit padPairStartRequested();
+            else emit padPairBackRequested();
+        }
+        event->accept();return;
+    }
     if ((m_padPairPreview || pointerMode() || m_trackPlacementMode || m_measurementMode)
         && event->key()==Qt::Key_Escape && event->modifiers()==Qt::NoModifier) {
         emit interactionCancelRequested();
@@ -990,6 +1016,7 @@ void BoardCanvas::keyPressEvent(QKeyEvent* event) {
 void BoardCanvas::wheelEvent(QWheelEvent* event) {
     if (event->angleDelta().y() == 0) { event->ignore(); return; }
     if (pointerMode() && !m_panning) m_pointerScreen=event->position();
+    if (m_padPairPreview && !m_panning) m_pairScreen=event->position();
     zoomAt(std::pow(1.25, event->angleDelta().y() / 120.0), event->position());
     event->accept();
 }
@@ -1002,6 +1029,7 @@ void BoardCanvas::mousePressEvent(QMouseEvent* event) {
     if (event->button()==Qt::LeftButton && m_document) {
         if (generation != m_documentGeneration || selection != m_selection || pointing!=pointerMode()) { event->accept(); return; }
         if (m_padPairPreview) {
+            m_pairScreen=event->position();
             if (event->modifiers()==Qt::NoModifier && event->buttons()==Qt::LeftButton)
                 emit padPairPoint(screenToBoard(event->position()),true);
             event->accept(); return;
@@ -1075,6 +1103,8 @@ void BoardCanvas::mousePressEvent(QMouseEvent* event) {
         clearSnapPreview();
         clearTrackHover();
         m_panning = true;
+        m_pairScreen.reset();
+        if (m_padPairPreview && m_padPairPreview->routing) emit padPairHoverEnded();
         m_lastMouse = event->position();
         setCursor(Qt::ClosedHandCursor);
         event->accept();
@@ -1093,6 +1123,7 @@ void BoardCanvas::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
     if (m_padPairPreview) {
+        m_pairScreen=event->position();
         emit padPairPoint(screenToBoard(event->position()),false);
         event->accept(); return;
     }
@@ -1171,7 +1202,11 @@ void BoardCanvas::mouseReleaseEvent(QMouseEvent* event) {
     }
     if (event->button() == Qt::MiddleButton && m_panning) {
         m_panning = false;
-        setCursor(pointerMode() || m_trackPlacementMode || m_measurementMode || m_definingBlock ? Qt::CrossCursor : Qt::ArrowCursor);
+        setCursor(m_padPairPreview || pointerMode() || m_trackPlacementMode || m_measurementMode || m_definingBlock ? Qt::CrossCursor : Qt::ArrowCursor);
+        if (m_padPairPreview) {
+            m_pairScreen=event->position();
+            emit padPairPoint(screenToBoard(event->position()),false);
+        }
         pointAt(event->position());
         event->accept();
         return;

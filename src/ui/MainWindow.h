@@ -4,6 +4,7 @@
 #include "application/StudioMacros.h"
 #include "application/TrackCreationPolicy.h"
 #include "application/PadPairController.h"
+#include "application/RoutePreviewController.h"
 #include "application/TrackPlacementController.h"
 #include "io/LegacyFreeTrackCodec.h"
 #include "io/OwnedBoardFile.h"
@@ -57,6 +58,7 @@ public:
     void cancelTrackPlacement();
     const PadPairController& padPair() const { return m_padPairController; }
     bool padPairActive() const { return m_padPairContext.has_value(); }
+    const RoutePreviewController& routePreview() const { return m_routePreview; }
     bool padPairReady() const { return m_padPairReady; }
     const TrackPlacementSession& trackPlacement() const { return m_trackPlacement.placement(); }
 
@@ -161,6 +163,9 @@ private:
     void editFocusedComponent();
     void findNetTarget(bool jump);
     void highlightConnection();
+    void beginRoutePreview();
+    void backRoutePreview();
+    void syncRoutePreview(std::optional<QPointF> hover={},const QString& rejection={});
     void beginPadPair();
     void cancelPadPair();
     bool padPairCurrent() const;
@@ -173,8 +178,10 @@ private:
     };
     std::optional<PadPairContext> m_padPairContext;
     PadPairController m_padPairController;
+    RoutePreviewController m_routePreview;
+    QPushButton* m_routePreviewStart=nullptr;
     quint64 m_padPairGeneration=0;
-    bool m_padPairReady=false;
+    bool m_padPairReady=false,m_routeCommand=false;
     QDockWidget* m_padPairDock=nullptr;
     QPlainTextEdit* m_padPairText=nullptr;
     void boardAutomationDialog(bool routing);

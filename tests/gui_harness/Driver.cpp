@@ -363,7 +363,8 @@ class Workflow {
             }, [&](QDialog* box) {
                 auto* size = child<QSpinBox>(box, "silkHeight");
                 auto* width = child<QSpinBox>(box, "silkStroke");
-                CHECK((arc ? size : width)->hasFocus() && child<QLabel>(box, "silkKeyHint")->text().contains("本次建议"));
+                CHECK(QTest::qWaitFor([&] { return (arc ? size : width)->hasFocus(); }));
+                CHECK(child<QLabel>(box, "silkKeyHint")->text().contains("本次建议"));
                 CHECK(size->value() == (arc ? 70 : 40) && width->value() == (arc ? 12 : 120));
                 CHECK(child<QDialogButtonBox>(box)->button(QDialogButtonBox::Cancel)->isDefault());
                 if (arc) {
@@ -752,6 +753,27 @@ class Workflow {
         QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({900,500}));
         CHECK(canvas->property("padPairSecond").toInt()==1 && canvas->property("padPairRemaining").toInt()==2);
         CHECK(!action("edit.undo")->isEnabled() && !action("file.save")->isEnabled());
+        if (QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0,178)) {
+            focus();
+            QTest::keyClick(canvas,Qt::Key_Space);
+            CHECK(canvas->property("routePreviewActive").toBool() && canvas->property("routePreviewCount").toInt()==1);
+            CHECK(!child<QPushButton>(main,"routePreviewStart")->isEnabled());
+            QTest::mouseMove(canvas,position({600,800}));
+            CHECK(canvas->property("routePreviewLength").toDouble()>424);
+            QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({600,800}));
+            CHECK(canvas->property("routePreviewCount").toInt()==2);
+            QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({450,650}));
+            CHECK(canvas->property("routePreviewRejected").toBool() && canvas->property("routePreviewCount").toInt()==2);
+            QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({900,800}));
+            CHECK(canvas->property("routePreviewCount").toInt()==3);
+            QTest::keyClick(canvas,Qt::Key_Backspace);CHECK(canvas->property("routePreviewCount").toInt()==2);
+            QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({900,500}));
+            CHECK(canvas->property("routePreviewCompleted").toBool());
+            CHECK(canvas->property("padPairRemaining").toInt()==2);
+            CHECK(child<QPlainTextEdit>(main,"padPairText")->toPlainText().contains("未写入"));
+            CHECK(!action("edit.undo")->isEnabled() && !action("file.save")->isEnabled());
+            eventLine("route-preview:space,axis+45,grid,target,zero-write,reverse-reject,back,exact-complete");
+        }
         QTest::keyClick(canvas,Qt::Key_Escape);CHECK(!canvas->property("padPairActive").toBool());
         focus();
         qInfo("两盘回放：画布快捷键重入");

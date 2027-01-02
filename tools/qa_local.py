@@ -44,6 +44,7 @@ NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOT
                  'mixed_block': {'selected.png', 'preview.png', 'rejected.png'},
                  'mixed_copy': {'preview.png', 'rejected.png', 'result.png'},
                  'pad_pair': {'following.png', 'rejected.png', 'selected.png'},
+                 'route_preview': {'grid-preview.png', 'grid-rejected.png', 'grid-completed.png', 'non-grid-completed.png'},
                  'identify': {'connected.png', 'conflict.png', 'unowned.png'}}
 CHECKS = {
     'studio-workflow': ['legacyParameterDispatch()', 'landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
@@ -52,6 +53,10 @@ CHECKS = {
     'mainwindow-reentry': ['padPairFlow()', *(f'padPairInvalidation({row})' for row in
                            ('escape', 'focus', 'deactivate', 'hide', 'layer', 'source', 'source-failure', 'clear-source', 'board', 'board-failure',
                             'revision', 'rules', 'reenter', 'async-source', 'response-reentry', 'destroy-active')),
+                           'routePreviewFlow(grid)', 'routePreviewFlow(non-grid)',
+                           *(f'routePreviewInvalidation({row})' for row in
+                             ('escape', 'focus', 'deactivate', 'hide', 'layer', 'source', 'source-failure', 'clear-source', 'board', 'board-failure',
+                              'revision', 'rules', 'reenter', 'response-reentry', 'command-reentry', 'command-recursive', 'destroy-active', 'completed-source')),
                            'identifyNetworkFlow()', *(f'identifyNetworkInvalidation({row})' for row in
                            ('selection', 'revision', 'reload', 'source', 'external', 'clear', 'no-source', 'failed-net', 'response-selection')),
                            'mixedCopyFlow()', 'mixedBlockFlow()', 'restoreBorderBatchMenu()', 'mixedRestoreMenu()',
@@ -72,7 +77,10 @@ CHECKS = {
                            *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
     'netlist': ['protectedLoopThroughConfirmation(cancel)', 'protectedLoopThroughConfirmation(layer)',
                 'protectedLoopThroughConfirmation(apply)'],
-    'copper': [*(f'padPairSelection({row})' for row in
+    'copper': [*(f'routePreviewGeometry({row})' for row in
+               ('straight', 'corners', 'diagonal', 'non-grid', 'non-grid-start', 'zero', 'reverse', 'self-cross', 'old-touch',
+                'old-overlap', 'angle', 'outside', 'nan', 'no-pair', 'one-pad', 'bottom', 'back-completed', 'limit', 'target-angle', 'target-pass')),
+               *(f'padPairSelection({row})' for row in
                ('pair', 'bottom', 'through', 'same-group', 'other-net', 'overlap', 'hidden-pad', 'hidden-access', 'incompatible', 'non-access', 'hole',
                 'missing', 'duplicate', 'conflict', 'uncertain', 'unsupported', 'embedded', 'no-source', 'mutated-source', 'no-frame', 'oversize',
                 'metadata', 'reenter', 'inspection-not-authority')),
