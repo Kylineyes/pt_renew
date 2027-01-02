@@ -98,6 +98,15 @@ def boards(scenario, version='0.165.0-alpha'):
         both = first.removesuffix(tail) + b'FT\r\n900 1000 1500 1000 12 1\r\n' + tail
         data.update({'sequence-two': both, 'sequence-undo-one': first, 'sequence-undo-all': pair+tail,
                      'sequence-redo-one': first, 'sequence-redo-two': both, 'sequence-reopened': both})
+    if number >= (0, 181, 0):
+        original = pair + b'FT\n300 500 600 500 12 1\n' + tail
+        first = original.removesuffix(tail) + b'FT\r\n600 500 900 500 12 1\r\n' + tail
+        both = first.removesuffix(tail) + b'FT\r\n900 1000 1500 1000 12 1\r\n' + tail
+        reverse = original.removesuffix(tail) + (b'FT\r\n900 500 900 250 12 1\r\nFT\r\n900 250 600 250 12 1\r\n'
+                                                 b'FT\r\n600 250 600 500 12 1\r\n') + tail
+        data.update({'continue-reject': original, 'continue-cancel': original, 'continue-two': both,
+                     'continue-undo-one': first, 'continue-undo-all': original, 'continue-redo-one': first,
+                     'continue-redo-two': both, 'continue-reopened': both, 'continue-reverse-turn': reverse})
     return data
 
 
@@ -235,6 +244,8 @@ def inspect(out, scenario, *, version='0.165.0-alpha'):
         if number >= (0, 180, 0):
             steps.append('manual-route:default-cancel,menu-confirm,12mil,atomic,undo,redo,save,reopen,NET-reload,remaining-2-to-1,bytes')
             steps.append('manual-sequence:Enter,NQ,no-reopen-between,A+B,undo2,redo2,save,reopen,NET-reload,bytes')
+        if number >= (0, 181, 0):
+            steps.append('track-continue:unique-end,pad-reverse,NW,12mil,same-layer,joint-only,reject-middle+back,default-cancel,back,snap,history2,undo2,redo2,reopen,NET-reload,bytes')
     require(events == [*steps, 'PASS'], '版本、事件或截图顺序不符')
     for name in SHOTS[scenario]:
         with (out / (name + '.png')).open('rb') as image:

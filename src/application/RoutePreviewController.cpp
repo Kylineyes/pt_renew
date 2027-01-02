@@ -20,7 +20,9 @@ RoutePreviewController RoutePreviewController::prepare(const PadPairController& 
         result.m_error=QStringLiteral("须先选定已核验的同网异组两盘及共同顶底接入层。");return result;
     }
     result.m_candidate={pair.m_board,pair.m_network,pair.m_first,pair.m_second,pair.m_net,pair.m_accessLayer,
-        {pair.m_board->pads[pair.m_first].center},false};
+        {pair.firstPoint()},false};
+    result.m_candidate.firstEndpoint=pair.m_firstEndpoint;
+    result.m_candidate.secondEndpoint=pair.m_secondEndpoint;
     const auto p=result.m_candidate.vertices.first(),t=result.target();
     if (result.m_border.shape.edgeClearance(p-result.m_border.origin,p-result.m_border.origin)<=0
         || result.m_border.shape.edgeClearance(t-result.m_border.origin,t-result.m_border.origin)<=0)
@@ -29,7 +31,7 @@ RoutePreviewController RoutePreviewController::prepare(const PadPairController& 
     return result;
 }
 QPointF RoutePreviewController::target() const {
-    return m_candidate.board && m_candidate.second>=0 ? m_candidate.board->pads[m_candidate.second].center : QPointF();
+    return m_candidate.board && m_candidate.second>=0 ? m_candidate.endPoint() : QPointF();
 }
 QPointF RoutePreviewController::snapped(QPointF raw,double targetRadius) const {
     if (!active() || !std::isfinite(raw.x()) || !std::isfinite(raw.y())) return raw;

@@ -1,5 +1,6 @@
 #pragma once
 #include "application/BoardBorder.h"
+#include "application/PadPairController.h"
 #include "geometry/StudioDrc.h"
 
 namespace pt {
@@ -40,5 +41,6 @@ private:
     qsizetype m_first=-1,m_second=-1,m_net=-1;
     int m_layer=0;
     QString m_unknown;
+    std::optional<ManualTrackEnd> m_firstEndpoint,m_secondEndpoint;
 };
 }

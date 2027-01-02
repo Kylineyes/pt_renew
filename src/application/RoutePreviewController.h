@@ -13,6 +13,9 @@ struct ManualRouteCandidate {
     QList<QPointF> vertices;
     bool completed=false;
     int width=12;
+    std::optional<ManualTrackEnd> firstEndpoint,secondEndpoint;
+    QPointF startPoint() const { return firstEndpoint ? firstEndpoint->point : board->pads[first].center; }
+    QPointF endPoint() const { return secondEndpoint ? secondEndpoint->point : board->pads[second].center; }
 };
 class RoutePreviewController final {
 public:

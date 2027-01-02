@@ -33,6 +33,12 @@ inline QByteArray routeRuleBoard(const QByteArray& scenario) {
     if (scenario=="keepout") records="FF\n550 490 650 510 12\n";
     bytes.replace("ENDPCB",records+"ENDPCB");return bytes;
 }
+inline QByteArray trackContinueBoard(int layer=1) {
+    auto bytes=padPairBoard();
+    if (layer==6) bytes.replace("100 100 2 0 0 1","100 100 2 0 0 6");
+    bytes.replace("ENDPCB","FT\n300 500 600 500 12 "+QByteArray::number(layer)+"\nENDPCB");
+    return bytes;
+}
 inline QByteArray padPairNet() { return "(\nA\nU1-1\nU2-1\nU3-1\n)\n(\nB\nU4-1\nU5-1\n)\n"; }
 inline QByteArray manualSequenceNet(bool same=false) {
     return same ? QByteArray("(\nA\nU1-1\nU2-1\nU3-1\nU4-1\nU5-1\n)\n") : padPairNet();

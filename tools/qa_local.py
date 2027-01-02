@@ -45,6 +45,7 @@ NATIVE_GROUPS = {'studio': STUDIO_SHOTS, 'land': LAND_SHOTS, 'width': WIDTH_SHOT
                  'mixed_copy': {'preview.png', 'rejected.png', 'result.png'},
                  'pad_pair': {'following.png', 'rejected.png', 'selected.png'},
                  'route_preview': {'grid-preview.png', 'grid-rejected.png', 'grid-completed.png', 'non-grid-completed.png'},
+                 'track_continue': {'forward-ready.png', 'reverse-turn-ready.png', 'back-source-rejected.png'},
                  'manual_sequence': {'enter-menu-two.png', 'menu-enter-bottom-reopened.png'},
                  'manual_route': {'menu-confirm.png', 'third-rejected.png', 'enter-result.png', 'enter-reopened.png'},
                  'route_rules': {'legal-result.png', 'middle-result.png', 'unowned-result.png', 'back-corrected-result.png'},
@@ -53,7 +54,9 @@ CHECKS = {
     'studio-workflow': ['legacyParameterDispatch()', 'landKeyGrammar()', 'widthKeyGrammar()', 'currentLandGrammar()', 'silkPlaceGrammar()'],
     'editing': ['identicalBoardRequestsAfterMove(放弃并换板)', 'identicalBoardRequestsAfterMove(默认取消)',
                 'identicalBoardRequestsAfterMove(框内第三次读取使放弃失效)'],
-    'mainwindow-reentry': [*(f'manualRouteSequenceFlow({row})' for row in ('enter-menu', 'menu-enter-bottom')),
+    'mainwindow-reentry': [*(f'trackContinueFlow({row})' for row in
+                           ('forward', 'reverse-turn', 'bottom', 'default-cancel', 'middle', 'branch', 'back-source', 'layer', 'source', 'rules', 'revision', 'board', 'reenter', 'text')),
+                           *(f'manualRouteSequenceFlow({row})' for row in ('enter-menu', 'menu-enter-bottom')),
                            *(f'manualRouteFlow({row})' for row in
                            ('enter', 'menu', 'default-cancel', 'third', 'last', 'layer', 'source', 'switch-net', 'rules', 'reenter', 'revision', 'board', 'command-reentry', 'text', 'consume-layer', 'consume-reenter')),
                            *(f'routeRulesFlow({row})' for row in ('legal', 'middle', 'third', 'hidden-via', 'unowned', 'keepout', 'back-corrected')),
@@ -84,7 +87,10 @@ CHECKS = {
                            *(f'studioProjectIsolation(v{n}a)' for n in range(15, 21))],
     'netlist': ['protectedLoopThroughConfirmation(cancel)', 'protectedLoopThroughConfirmation(layer)',
                 'protectedLoopThroughConfirmation(apply)'],
-    'copper': [*(f'manualRouteSequence({row})' for row in ('top', 'bottom', 'same-net')),
+    'copper': [*(f'trackContinue({row})' for row in
+               ('forward', 'reverse', 'turn', 'reverse-turn', 'bottom', 'middle', 'branch', 'cross', 'overlap', 'unowned', 'outside', 'incompatible',
+                'same-group', 'third', 'back-source', 'end-overlap', 'other-segment', 'forged-line', 'forged-pin', 'stale', 'switch-net', 'rules', 'history')),
+               *(f'manualRouteSequence({row})' for row in ('top', 'bottom', 'same-net')),
                *(f'manualRouteCommit({row})' for row in
                ('legal', 'bottom', 'third-bypass', 'third-touch', 'last-conflict', 'unowned', 'hidden-unknown',
                 'fractional', 'angle', 'self-cross', 'zero', 'unfinished', 'forged-complete', 'forged-start', 'forged-net', 'forged-layer',

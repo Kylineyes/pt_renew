@@ -68,9 +68,9 @@ void MainWindow::beginPadPair() {
     const auto networkGeneration=m_networkGeneration;
     // 先明确只读边界；菜单及确认框的激活事件完成后，才建立可失焦取消的画布会话。
     QDialog entry(this);
-    entry.setObjectName("padPairEntry");entry.setWindowTitle(QStringLiteral("同网两盘 · 只读，不布线"));
+    entry.setObjectName("padPairEntry");entry.setWindowTitle(QStringLiteral("同网两端 · 确认前只读"));
     auto* layout=new QVBoxLayout(&entry);
-    auto* note=new QLabel(QStringLiteral("本版仅选择同网不同铜组元件引脚，显示动态飞线。\n不会新增走线或过孔，不改文件或历史。\n开始后请在画布点铜面；Esc、失焦及上下文变化作废。"),&entry);
+    auto* note=new QLabel(QStringLiteral("本版选择同网不同铜组元件引脚，或唯一自由信号线端与引脚。\n选择和试走不新增走线或过孔；仅整条明确确认才写入工作副本。\n开始后请在画布点铜面或线端；Esc、失焦及上下文变化作废。"),&entry);
     note->setWordWrap(true);layout->addWidget(note);
     auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&entry);
     buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("开始只读手选"));
@@ -152,18 +152,17 @@ void MainWindow::beginPadPair() {
 void MainWindow::syncPadPair(std::optional<QPointF> hover,const QString& rejection) {
     if (!padPairCurrent() || !m_padPairReady) { if (m_padPairContext) cancelPadPair(); return; }
     const auto generation=m_padPairContext->generation;
-    const auto& board=*m_padPairContext->state.document;
     QSet<int> visible;
     for (int l:{1,6,13}) if (m_canvas->layerVisible(l)) visible.insert(l);
     const auto first=m_padPairController.first(),second=m_padPairController.second();
     BoardCanvas::PadPairPreview preview;
-    if (first>=0) preview.start=board.pads[first].center;
-    preview.end=second>=0 ? std::optional<QPointF>(board.pads[second].center) : hover;
+    if (first>=0) preview.start=m_padPairController.firstPoint();
+    preview.end=second>=0 ? std::optional<QPointF>(m_padPairController.secondPoint()) : hover;
     preview.targets=m_padPairController.targets(visible);
     preview.rejected=!rejection.isEmpty();
     preview.notice=QStringLiteral("同网两盘 · 只读飞线（不是物理走线）\n%1\n可见同网不同组目标 %2 个 · Esc／失焦作废")
         .arg(rejection.isEmpty() ? second>=0 ? QStringLiteral("端点已选定；空格或右侧“开始手工折线试走”；没有新增铜线。")
-            : first>=0 ? QStringLiteral("移动鼠标跟随，左击青色目标铜面。") : QStringLiteral("左击起始元件引脚铜面。") : rejection)
+            : first>=0 ? QStringLiteral("移动鼠标跟随，左击青色目标铜面。") : QStringLiteral("左击起始元件引脚铜面或唯一自由线端。") : rejection)
         .arg(preview.targets.size());
     m_canvas->setProperty("padPairFirst",int(first));
     m_canvas->setProperty("padPairSecond",int(second));
@@ -271,6 +270,7 @@ void MainWindow::syncRoutePreview(std::optional<QPointF> hover,const QString& re
         .arg(hover ? QLineF(candidate.vertices.last(),*preview.end).length() : 0,0,'f',2)
         .arg(m_routePreview.length()+(hover ? QLineF(candidate.vertices.last(),*preview.end).length() : 0),0,'f',2)
         .arg(endpoint.x(),0,'f',2).arg(endpoint.y(),0,'f',2).arg(candidate.width);
+    if (candidate.firstEndpoint || candidate.secondEndpoint) preview.notice+='\n'+m_padPairController.description();
     const auto& rules=m_routePreview.rules();
     preview.notice+=QStringLiteral("\n规则：最小线宽 %1 · 板边 %2 · 线线 %3／线盘 %4／线孔 %5 mil\n%6")
         .arg(rules.width).arg(rules.edge).arg(rules.clearance.minimum(CopperKind::Track,CopperKind::Track))

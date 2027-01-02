@@ -1,10 +1,10 @@
 # PT Renew 交接
 
-<a id="evidence"></a> [0.180 Dev／独立Alpha双批通过](docs/topics/engineering.md#qa-manual-route)：`full5/dev5`、`astra180a`，各30/30、2398Qt／71Python、456必测、96图／38板；工具自测70通过。旧451／94图／32板及实败保留。待协调者结算，提交、标签与轮换以实时Git及本地轮换记录为准，不声称已提交或推送。
+<a id="evidence"></a> [0.181 Dev与独立Alpha双批通过](docs/topics/engineering.md#qa-track-continue)：`full2/dev2`／`astra181a`，各30/30、2435Qt／71Python，493必测／99图／47板；QA工具72、文档单测12通过。原456／96／38、full1编译失败及独验辅助命令误报保留。双批proof由协调者核对；本角色仅文档结算，未代验。仅旧板唯一有证自由线端与引脚双向12mil同层续布，非原机或生产放行。
 
-180 开发 30d65686-d5bc-48bc-bbce-988eef402124，独验 2d073a97-c4f1-4ed8-99ab-27b561426a66；仅 `cyxbmw/gpt-6.1-sol` high，串行禁代验。
+181 开发 3cca79f6-35fd-44cb-833d-b4ff77d6d0fd，独验 8e0e0867-459b-43fc-bab7-1e7fe8aff8a2；仅 `cyxbmw/gpt-6.1-sol` high，串行禁代验。
 
-仅 `feat/main-manual-commit-180`，12mil同层确认写入；本轮仅原位更新并暂存本交接及工程专题，不改源码、不调用独验。`build/astra180/dev`，证据 `.local-analysis/astra-mainline/v180/`。授权176–185逐版即止；仅协调者可在验后结算提交、推附注标签及清理。限win-pve离屏合成旧板隔离副本。禁原软件、现场、main、代理、自调用、并行派发、联网、系统／用户配置、切建分支；本角色禁提交、合并、打签、推送、轮换清理。原件及在途证据保护；文档／单测TEMP/TMP仅进程内本版空tool-private。
+仅 `feat/main-track-continue-181`，`build/astra181/dev`，证据 `.local-analysis/astra-mainline/v181/`；工具单测／文档进程内TEMP/TMP为本版空tool-private。最新用户要求完成0.181后停止：原176–185计划提前暂停于0.181，0.182–185未启动，未经新指令不得继续或以旧目标恢复。仅协调者验后可提交、打附注标签、仅推本标签及清理；结算以实时Git及本地轮换记录为准。本角色禁代理、自调用、并行、外网、系统／用户配置、切建分支、提交、合并、打签、推送及轮换清理。限win-pve离屏合成旧板隔离副本；禁原软件、现场与main，保护原件、历史及在途证据。
 
 <a id="plan"></a> 留双现场树、`{modules,packages}.zip`、原料、精简树及嵌套Git；留2 GiB。EX-030未验送达；PLIB3CON缺设备勿重试。
 

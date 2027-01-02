@@ -2,10 +2,61 @@
 #include "application/BoardBorder.h"
 #include "application/ComponentMovePreflight.h"
 #include "geometry/BoardGeometry.h"
+#include "geometry/StudioClearance.h"
 #include "io/LegacyPcbReader.h"
 #include <algorithm>
 
 namespace pt {
+qsizetype ManualTrackEnd::resolve(const BoardDocument& board) const {
+    if (point!=start && point!=end) return -1;
+    qsizetype found=-1;
+    for (qsizetype i=0;i<board.tracks.size();++i) {
+        const auto& t=board.tracks[i];
+        if (t.start!=start || t.end!=end || t.width!=width || t.layer!=layer || t.extra || t.source.component>=0) continue;
+        if (found>=0) return -1;
+        found=i;
+    }
+    return found;
+}
+QPointF PadPairController::firstPoint() const {
+    return m_firstEndpoint ? m_firstEndpoint->point : m_board && m_first>=0 ? m_board->pads[m_first].center : QPointF();
+}
+QPointF PadPairController::secondPoint() const {
+    return m_secondEndpoint ? m_secondEndpoint->point : m_board && m_second>=0 ? m_board->pads[m_second].center : QPointF();
+}
+QString PadPairController::selectEndpoint(const ManualTrackEnd& endpoint,const QSet<int>& visible,bool confirm) {
+    if (!m_error.isEmpty()) return m_error;
+    if (!m_board || m_second>=0 || m_firstEndpoint || m_secondEndpoint)
+        return QStringLiteral("仅允许一个自由信号线端与一个元件引脚连接，请重新选择。");
+    const auto index=endpoint.resolve(*m_board);
+    if (index<0 || (endpoint.layer!=1 && endpoint.layer!=6) || !visible.contains(endpoint.layer)
+        || endpoint.start==endpoint.end) return QStringLiteral("线端身份不唯一、层不可见或不是顶底自由信号线。");
+    const PrimitiveId id{PrimitiveKind::Track,index};
+    const auto net=m_ownership.owner(id),group=m_ownership.trackGroups.value(index,-1);
+    if (net<0 || group<0 || m_ownership.uncertainGroups.contains(group)) return QStringLiteral("线端没有可证网络及铜组归属。");
+    BoardBorder border;
+    if (!border.collect(*m_board) || border.shape.edgeClearance(endpoint.point-border.origin,endpoint.point-border.origin)<=endpoint.width/2.0)
+        return QStringLiteral("线端越界或触及板框。");
+    // 接头圆帽内不能接触任何其它铜；分支、重叠、交叉及贴盘接头均不是自由端。
+    const CopperShape joint{CopperKind::Track,{},endpoint.layer,{endpoint.point},endpoint.width/2.0,false};
+    for (const auto& shape:copperShapes(*m_board)) {
+        if (shape.id==id || (shape.layer!=endpoint.layer && shape.layer!=13)) continue;
+        if (copperGap(joint,shape)<=1e-7) return QStringLiteral("接头有分支、重叠、交叉或其它铜接触，不能唯一继续。");
+    }
+    qsizetype pad=-1;
+    for (auto i=m_ownership.padGroups.cbegin();i!=m_ownership.padGroups.cend();++i)
+        if (i.value()==group && m_ownership.owner({PrimitiveKind::Pad,i.key()})==net) { pad=i.key();break; }
+    if (pad<0) return QStringLiteral("线端铜组没有稳定引脚身份。");
+    if (m_first>=0) {
+        if (net!=m_net) return QStringLiteral("目标线端属于异网，拒绝连接。");
+        if (group==m_ownership.padGroups.value(m_first,-1)) return QStringLiteral("目标线端已在起点同一铜组。");
+        if (!layers(m_first,visible).contains(endpoint.layer)) return QStringLiteral("引脚与线端没有共同可见层，不支持换层。");
+    }
+    if (!confirm) return {};
+    if (m_first<0) { m_first=pad;m_net=net;m_firstEndpoint=endpoint; }
+    else { m_second=pad;m_secondEndpoint=endpoint;m_accessLayer=endpoint.layer; }
+    return {};
+}
 PadPairController PadPairController::prepare(std::shared_ptr<const BoardDocument> board,
                                             std::shared_ptr<const Netlist> network) {
     PadPairController result;
@@ -62,7 +113,7 @@ QList<int> PadPairController::layers(qsizetype pad,const QSet<int>& visible) con
 }
 QString PadPairController::validate(qsizetype pad,const QSet<int>& visible) const {
     if (!m_error.isEmpty()) return m_error;
-    if (!m_board || pad<0 || pad>=m_board->pads.size()) return QStringLiteral("请选择元件引脚铜面，空白、孔内、走线及过孔不是本版接入点。");
+    if (!m_board || pad<0 || pad>=m_board->pads.size()) return QStringLiteral("请选择元件引脚铜面或可证唯一自由信号线端；空白、线中、孔内及过孔不能接入。");
     const auto access=layers(pad,visible);
     if (access.isEmpty()) return QStringLiteral("引脚层或顶底接入层不可见。");
     for (const auto other:m_visibleOverlaps.value(pad)) if (visible.contains(m_board->pads[other].layer))
@@ -72,7 +123,7 @@ QString PadPairController::validate(qsizetype pad,const QSet<int>& visible) cons
     if (m_ownership.owner({PrimitiveKind::Pad,pad})!=m_net) return QStringLiteral("目标属于异网，拒绝连接。");
     if (m_ownership.padGroups.value(pad,-1)==m_ownership.padGroups.value(m_first,-1))
         return QStringLiteral("目标已在起点同一铜组，无需待布连接。");
-    const auto start=layers(m_first,visible);
+    const auto start=m_firstEndpoint ? (visible.contains(m_firstEndpoint->layer) ? QList<int>{m_firstEndpoint->layer} : QList<int>{}) : layers(m_first,visible);
     if (std::none_of(access.cbegin(),access.cend(),[&](int l){ return start.contains(l); }))
         return QStringLiteral("两端没有共同可见接入层；本版不预览换层或过孔。");
     return {};
@@ -83,7 +134,7 @@ QString PadPairController::select(qsizetype pad,const QSet<int>& visible,bool co
     if (m_first<0) { m_first=pad; m_net=m_ownership.owner({PrimitiveKind::Pad,pad}); }
     else {
         m_second=pad;
-        const auto start=layers(m_first,visible);
+        const auto start=m_firstEndpoint ? QList<int>{m_firstEndpoint->layer} : layers(m_first,visible);
         for (int l:layers(pad,visible)) if (start.contains(l)) { m_accessLayer=l; break; }
     }
     return {};
@@ -99,6 +150,16 @@ QString PadPairController::pick(QPointF point,const QSet<int>& visible,bool conf
         if (found>=0) return QStringLiteral("多个可见引脚重叠，接入点有歧义；请改选明确铜面。");
         found=i;
     }
+    if (found>=0) return select(found,visible,confirm);
+    std::optional<ManualTrackEnd> endpoint;
+    if (m_board) for (const auto& t:m_board->tracks) {
+        if ((t.layer!=1 && t.layer!=6) || !visible.contains(t.layer)) continue;
+        for (const auto p:{t.start,t.end}) if (QLineF(point,p).length()<=qMax(8.0,t.width/2.0)) {
+            if (endpoint || found>=0) return QStringLiteral("端点与其它线端或引脚重叠，拒绝猜测。");
+            endpoint=ManualTrackEnd{t.start,t.end,p,t.width,t.layer};
+        }
+    }
+    if (endpoint) return selectEndpoint(*endpoint,visible,confirm);
     // 悬停空白只延伸动态飞线；只有点击空白才拒绝，不把自由鼠标跟随误报成失败。
     if (!confirm && found<0 && m_first>=0) return {};
     return select(found,visible,confirm);
@@ -119,6 +180,10 @@ qsizetype PadPairController::remaining() const {
 QString PadPairController::label(qsizetype pad) const {
     if (pad<0) return QStringLiteral("未选");
     const auto& p=m_board->pads[pad];
+    const auto endpoint=pad==m_first ? m_firstEndpoint : m_secondEndpoint;
+    if (endpoint) return QStringLiteral("自由线端 (%1, %2) mil · 层 %3 · 铜组 %4 · 稳定引脚 %5-%6")
+        .arg(endpoint->point.x()).arg(endpoint->point.y()).arg(endpoint->layer).arg(m_ownership.padGroups.value(pad)+1)
+        .arg(m_board->components[p.source.component].designator,p.name);
     return QStringLiteral("%1-%2 · (%3, %4) mil · 层 %5 · 铜组 %6")
         .arg(m_board->components[p.source.component].designator,p.name).arg(p.center.x()).arg(p.center.y())
         .arg(p.layer).arg(m_ownership.padGroups.value(pad)+1);
@@ -130,6 +195,6 @@ QString PadPairController::description() const {
         .arg(remaining()).arg(m_accessLayer ? QStringLiteral(" · 接入层 %1").arg(m_accessLayer) : QString())
         .arg(m_second>=0 ? QStringLiteral("端点已选定，剩余待布不会因只读飞线减少。")
             : m_first>=0 ? QStringLiteral("青色轮廓为同网不同铜组可选目标；移动鼠标查看飞线，再点目标铜面。")
-                         : QStringLiteral("请点起始元件引脚铜面；仅顶底层或镀通盘。"));
+                         : QStringLiteral("请点起始元件引脚铜面或唯一自由信号线端；同层连接，不支持换层。"));
 }
 }

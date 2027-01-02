@@ -93,6 +93,91 @@ void verifyComponentPlanNotApplied(pt::BoardEditSession& session, const std::sha
 class CopperTests final:public QObject {
     Q_OBJECT
 private slots:
+    void trackContinue_data() {
+        QTest::addColumn<QByteArray>("scenario");
+        for (const auto* row:{"forward","reverse","turn","reverse-turn","bottom","middle","branch","cross","overlap","unowned","outside","incompatible",
+            "same-group","third","back-source","end-overlap","other-segment","forged-line","forged-pin","stale","switch-net","rules","history"})
+            QTest::newRow(row)<<QByteArray(row);
+    }
+    void trackContinue() {
+        QFETCH(QByteArray,scenario);const int layer=scenario=="bottom" ? 6 : 1;
+        auto bytes=pt::test::trackContinueBoard(layer);
+        if (scenario=="branch") bytes.replace("ENDPCB","FT\n600 500 600 700 12 1\nENDPCB");
+        if (scenario=="cross") bytes.replace("ENDPCB","FT\n600 300 600 700 12 1\nENDPCB");
+        if (scenario=="overlap") bytes.replace("ENDPCB","FT\n500 500 600 500 12 1\nENDPCB");
+        if (scenario=="unowned") bytes.replace("300 500 600 500 12 1","450 500 600 500 12 1");
+        if (scenario=="outside") bytes.replace("300 500 600 500 12 1","300 500 2100 500 12 1");
+        if (scenario=="incompatible") bytes.replace("900 500 100 100 2 0 0 1","900 500 100 100 2 0 0 6");
+        if (scenario=="third") bytes.replace("1500 500","750 500");
+        if (scenario=="other-segment") bytes.replace("ENDPCB","FT\n300 500 700 450 12 1\nENDPCB");
+        const auto input=pt::LegacyPcbReader::parse(bytes);QVERIFY(input.succeeded());
+        const auto network=pt::LegacyNetlistReader::parse(pt::test::padPairNet()).netlist;
+        pt::BoardEditSession session;session.reset(input.document);const auto original=session.document();const auto revision=session.revision();
+        auto pair=pt::BoardAutomation(session,network).manualPair();QVERIFY2(pair.error().isEmpty(),qPrintable(pair.error()));
+        const QSet<int> visible{1,6,13};const bool reverse=scenario.startsWith("reverse") || scenario=="end-overlap";
+        QString why;
+        if (reverse) { QVERIFY(pair.select(1,visible).isEmpty());why=pair.pick({600,500},visible,true); }
+        else why=pair.pick(scenario=="middle" ? QPointF(450,500) : scenario=="outside" ? QPointF(2100,500) : QPointF(600,500),visible,true);
+        const bool selectionReject=QList<QByteArray>{"middle","branch","cross","overlap","unowned","outside"}.contains(scenario);
+        if (selectionReject) { QVERIFY(!why.isEmpty());QCOMPARE(session.document(),original);QCOMPARE(session.revision(),revision);return; }
+        QVERIFY2(why.isEmpty(),qPrintable(why));
+        QVERIFY(pair.description().contains(QStringLiteral("自由线端")) && pair.description().contains(QStringLiteral("铜组")));
+        if (!reverse) why=pair.select(scenario=="same-group" ? 0 : 1,visible);
+        if (scenario=="same-group" || scenario=="incompatible") { QVERIFY(!why.isEmpty());QVERIFY(!session.dirty());return; }
+        QVERIFY2(why.isEmpty(),qPrintable(why));
+        auto preview=pt::RoutePreviewController::prepare(pair);QVERIFY2(preview.active(),qPrintable(preview.error()));
+        const auto target=reverse ? QPointF(600,500) : QPointF(900,500);
+        QCOMPARE(preview.snapped(target+QPointF(1,1),10),target);
+        if (scenario.contains("turn")) {
+            QVERIFY(preview.append(reverse ? QPointF(900,250) : QPointF(600,250)).isEmpty());
+            QVERIFY(preview.append(reverse ? QPointF(600,250) : QPointF(900,250)).isEmpty());
+            QVERIFY(preview.back());QVERIFY(preview.append(reverse ? QPointF(600,250) : QPointF(900,250)).isEmpty());
+        }
+        if (scenario=="back-source") QVERIFY(preview.append({450,500}).isEmpty());
+        if (scenario=="end-overlap") { QVERIFY(preview.append({900,250}).isEmpty());QVERIFY(preview.append({450,250}).isEmpty());QVERIFY(preview.append({450,500}).isEmpty()); }
+        if (scenario=="other-segment") { QVERIFY(preview.append({700,400}).isEmpty());QVERIFY(preview.append({900,400}).isEmpty()); }
+        const auto endWhy=preview.append(target);
+        auto candidate=preview.candidate();
+        if (scenario=="forged-line") candidate.firstEndpoint->width=20;
+        if (scenario=="forged-pin") candidate.first=2;
+        pt::DrcRules rules;if (scenario=="rules") rules.width=13;
+        const auto plan=pt::BoardAutomation(session,network).manualRoute(candidate,rules);
+        const bool reject=QList<QByteArray>{"third","back-source","end-overlap","other-segment","forged-line","forged-pin","rules"}.contains(scenario);
+        if (reject) { QVERIFY(!plan.preview());QCOMPARE(session.document(),original);QCOMPARE(session.revision(),revision);QVERIFY(!session.canUndo());return; }
+        QVERIFY2(endWhy.isEmpty(),qPrintable(endWhy));QVERIFY2(plan.preview(),qPrintable(plan.report()));
+        QString error;
+        if (scenario=="switch-net") {
+            const auto other=pt::LegacyNetlistReader::parse(pt::test::padPairNet().replace("\nA\n","\nOTHER\n")).netlist;
+            QVERIFY(!plan.apply(session,other,&error));QCOMPARE(session.document(),original);return;
+        }
+        if (scenario=="stale") { session.reset(input.document);const auto current=session.document();const auto rev=session.revision();QVERIFY(!plan.apply(session,network,&error));QCOMPARE(session.document(),current);QCOMPARE(session.revision(),rev);return; }
+        QVERIFY2(plan.apply(session,network,&error),qPrintable(error));QCOMPARE(session.revision(),revision+1);
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        const auto output=[&](const QString& name) { return pt::LegacyPcbWriter::saveRecordCopy(dir.filePath(name),session,session.revision(),network.get()); };
+        auto expected=bytes;QByteArray addition;
+        for (qsizetype i=1;i<candidate.vertices.size();++i) {
+            const auto a=candidate.vertices[i-1],b=candidate.vertices[i];
+            addition+="FT\r\n"+QByteArray::number(qint64(a.x()))+' '+QByteArray::number(qint64(a.y()))+' '+QByteArray::number(qint64(b.x()))+' '+QByteArray::number(qint64(b.y()))+" 12 "+QByteArray::number(layer)+"\r\n";
+        }
+        expected.insert(expected.indexOf("ENDPCB"),addition);
+        const auto saved=output("first.pcb");QVERIFY2(saved.succeeded(),qPrintable(saved.error));QCOMPARE(saved.bytes,expected);
+        const auto once=session.document();
+        pt::ManualRouteCandidate second{once,network,3,4,1,layer,{{900,1000},{1500,1000}},true};
+        const auto secondPlan=pt::BoardAutomation(session,network).manualRoute(second);QVERIFY2(secondPlan.preview(),qPrintable(secondPlan.report()));
+        QVERIFY(secondPlan.apply(session,network,&error));
+        auto both=expected;both.insert(both.indexOf("ENDPCB"),"FT\r\n900 1000 1500 1000 12 "+QByteArray::number(layer)+"\r\n");
+        QCOMPARE(output("both.pcb").bytes,both);
+        QVERIFY(session.undo());QCOMPARE(output("undo-second.pcb").bytes,expected);QVERIFY(session.canRedo());
+        QVERIFY(!plan.apply(session,network,&error));QVERIFY(session.canRedo());QCOMPARE(output("failed.pcb").bytes,expected);
+        QVERIFY(session.undo());QCOMPARE(pt::LegacyPcbWriter::prepare(*session.original(),*session.document()).bytes,bytes);
+        QVERIFY(session.redo());QCOMPARE(output("redo-first.pcb").bytes,expected);
+        QVERIFY(session.redo());QCOMPARE(output("redo-both.pcb").bytes,both);
+        const auto reopen=pt::LegacyPcbReader::readFile(dir.filePath("both.pcb"));QVERIFY(reopen.succeeded());
+        const auto reload=pt::LegacyNetlistReader::parse(network->sourceBytes).netlist;
+        const auto own=pt::copperOwnership(*reopen.document,*reload);QVERIFY(own.error.isEmpty());
+        QCOMPARE(own.padGroups.value(0),own.padGroups.value(1));QVERIFY(own.padGroups.value(0)!=own.padGroups.value(2));
+        QCOMPARE(own.padGroups.value(3),own.padGroups.value(4));QCOMPARE(input.document->sourceBytes,bytes);
+    }
     void manualRouteSequence_data() {
         QTest::addColumn<QByteArray>("scenario");
         for (const auto* row:{"top","bottom","same-net"}) QTest::newRow(row)<<QByteArray(row);

@@ -70,6 +70,40 @@ class GuiHarnessTests(unittest.TestCase):
         self.assertEqual(len(rows)+len(gui.boards('move')),38)
         self.assertEqual(len([k for k in rows if not k.startswith('sequence-')])+len(gui.boards('move')),32)
 
+    def test_track_continue_exact_bytes_events_and_180_baseline(self):
+        old=gui.boards('keys','0.180.0-dev');version='0.181.0-dev';rows=gui.boards('keys',version)
+        self.assertEqual({k:rows[k] for k in old},old)
+        self.assertEqual(len(rows)-len(old),9)
+        source=rows['continue-cancel'];tail=b'ENDPCB\r\n\x1a'
+        first=source.removesuffix(tail)+b'FT\r\n600 500 900 500 12 1\r\n'+tail
+        both=first.removesuffix(tail)+b'FT\r\n900 1000 1500 1000 12 1\r\n'+tail
+        self.assertEqual(rows['continue-reject'],source);self.assertEqual(rows['continue-undo-all'],source)
+        self.assertEqual(rows['continue-undo-one'],first);self.assertEqual(rows['continue-redo-one'],first)
+        for key in ('continue-two','continue-redo-two','continue-reopened'):self.assertEqual(rows[key],both)
+        for key,body in rows.items():gui.write(self.root/(key+'.pcb'),body)
+        for shot in gui.SHOTS['keys']:gui.write(self.root/(shot+'.png'),b'\x89PNG\r\n\x1a\n')
+        for name in ('stdout.txt','stderr.txt'):gui.write(self.root/name,b'\xff\xfeQt')
+        steps=[version,'keys',*gui.SHOTS['keys'],
+               'width-key:45->48->12','current-land:95->96x80,60/51->60/50','silk-place:125x40,70/12/9,defaults=16/64',
+               'land-pointer:800,600+1300,800','silk-pointer:reject,450,400+900,400+1500,800/19',
+               'pointer-move:reject,fill=950,425+line=500,100,undo,redo,reopen','mixed-restore:cancel,UE2->3,undo,redo,reopen',
+               'mixed-block:12,reject,dy=50,undo,redo,reopen','mixed-copy:pad+fill,reject,2x-225,repeat1,undo,redo,reopen',
+               'net-identify:canvas-key,no-source,seven-field-unknown,clear,readonly',
+               'route-preview:space,axis+45,grid,target,zero-write,reverse-reject,back,exact-complete',
+               'route-rules:12mil,full-segment,legal,third-group-reject,back-corrected,readonly',
+               'pad-pair:menu,key,follow,same-net-targets,reject-other,readonly,escape,focus,bytes',
+               'manual-route:default-cancel,menu-confirm,12mil,atomic,undo,redo,save,reopen,NET-reload,remaining-2-to-1,bytes',
+               'manual-sequence:Enter,NQ,no-reopen-between,A+B,undo2,redo2,save,reopen,NET-reload,bytes',
+               'track-continue:unique-end,pad-reverse,NW,12mil,same-layer,joint-only,reject-middle+back,default-cancel,back,snap,history2,undo2,redo2,reopen,NET-reload,bytes','PASS']
+        events=self.root/'events.txt';gui.write(events,'\n'.join(steps).encode())
+        gui.inspect(self.root,'keys',version=version)
+        for key in (k for k in rows if k.startswith('continue-')):
+            target=self.root/(key+'.pcb');target.write_bytes(rows[key]+b' ')
+            with self.subTest(key=key),self.assertRaisesRegex(ValueError,'字节'):gui.inspect(self.root,'keys',version=version)
+            target.write_bytes(rows[key])
+        events.write_bytes('\n'.join(steps[:-2]+['PASS']).encode())
+        with self.assertRaisesRegex(ValueError,'事件'):gui.inspect(self.root,'keys',version=version)
+
     def test_batch_boundary_and_no_reuse(self):
         for name in ('', 'a/b', '../old', 'D:', 'con', 'com1', 'a.', 'A', 'a' * 32):
             with self.assertRaises(ValueError):

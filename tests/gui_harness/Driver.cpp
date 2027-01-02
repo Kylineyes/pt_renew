@@ -887,6 +887,44 @@ class Workflow {
             QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position({1500,1000}));CHECK(canvas->property("padPairRejected").toBool());QTest::keyClick(canvas,Qt::Key_Escape);
             save("sequence-reopened");
             eventLine("manual-sequence:Enter,NQ,no-reopen-between,A+B,undo2,redo2,save,reopen,NET-reload,bytes");
+            if (QVersionNumber::fromString(QStringLiteral(PT_QA_VERSION)) >= QVersionNumber(0,181)) {
+                const auto input=temp.filePath("continue181.pcb");write(input,pt::test::trackContinueBoard());
+                invoke("file.close");
+                dialog(nullptr,[&] { invoke("file.open"); },[&](QDialog* box) {
+                    auto* edit=child<QLineEdit>(box,"fileNameEdit");edit->setText(QDir::toNativeSeparators(input));QTest::keyClick(edit,Qt::Key_Return);
+                });
+                CHECK(QTest::qWaitFor([&] { return main->windowTitle().contains("continue181.pcb") && action("file.save_as")->isEnabled(); }));
+                reloadNet();
+                const auto click=[&](QPointF point) { QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,position(point)); };
+                const auto route=[&](bool reverse,bool reject) {
+                    enterPair();click({450,500});CHECK(canvas->property("padPairRejected").toBool());
+                    CHECK(canvas->property("padPairFirst").toInt()==-1);
+                    if (reverse) click({900,500});click({600,500});if (!reverse) click({900,500});
+                    CHECK(child<QPlainTextEdit>(main,"padPairText")->toPlainText().contains("自由线端"));
+                    QTest::keyClick(canvas,Qt::Key_Space);
+                    if (reverse) { click({900,250});click({600,250});QTest::keyClick(canvas,Qt::Key_Backspace);click({600,250}); }
+                    if (reject) click({450,500});
+                    click(reverse ? QPointF(601,501) : QPointF(901,501));
+                    CHECK(canvas->property("routeCommitAllowed").toBool()!=reject);
+                };
+                route(false,true);QTest::keyClick(canvas,Qt::Key_Escape);save("continue-reject");
+                route(false,false);
+                dialog("manualRouteConfirm",[&] { QTest::keyClick(canvas,Qt::Key_Return); },[](QDialog* box) { QTest::keyClick(box,Qt::Key_Return); });
+                CHECK(!action("edit.undo")->isEnabled());save("continue-cancel");
+                route(false,false);
+                dialog("manualRouteConfirm",[&] { QTest::keyClick(canvas,Qt::Key_Return); },[](QDialog* box) { child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click(); });
+                // 不另存即继续第二笔，拒绝旧索引／旧快照；失败不截断重做历史。
+                drawStraight({900,1000},{1500,1000},true);save("continue-two");
+                invoke("edit.undo");save("continue-undo-one");invoke("edit.undo");save("continue-undo-all");
+                route(false,true);QTest::keyClick(canvas,Qt::Key_Escape);CHECK(action("edit.redo")->isEnabled());
+                invoke("edit.redo");save("continue-redo-one");invoke("edit.redo");save("continue-redo-two");
+                invoke("file.close");file("continue-redo-two.pcb",false);reloadNet();
+                enterPair();click({300,500});CHECK(canvas->property("padPairRemaining").toInt()==1);click({900,500});CHECK(canvas->property("padPairRejected").toBool());QTest::keyClick(canvas,Qt::Key_Escape);save("continue-reopened");
+                invoke("file.close");file("continue-cancel.pcb",false);reloadNet();route(true,false);
+                dialog("manualRouteConfirm",[&] { QTest::keyClick(canvas,Qt::Key_Return); },[](QDialog* box) { child<QDialogButtonBox>(box)->button(QDialogButtonBox::Ok)->click(); });
+                save("continue-reverse-turn");
+                eventLine("track-continue:unique-end,pad-reverse,NW,12mil,same-layer,joint-only,reject-middle+back,default-cancel,back,snap,history2,undo2,redo2,reopen,NET-reload,bytes");
+            }
         }
     }
 public:

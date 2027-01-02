@@ -670,9 +670,11 @@ BoardAutomation BoardAutomation::manualRoute(const ManualRouteCandidate& c,const
         return fail(QStringLiteral("候选、板图、修订或冻结NET失效；须重新手选两盘。"));
     auto pair=PadPairController::prepare(m_base,m_network);
     if (!pair.error().isEmpty()) return fail(pair.error());
-    if (const auto why=pair.select(c.first,{c.layer,13}); !why.isEmpty()) return fail(why);
-    if (const auto why=pair.select(c.second,{c.layer,13}); !why.isEmpty()) return fail(why);
-    if (pair.net()!=c.net || pair.accessLayer()!=c.layer || c.vertices.first()!=m_base->pads[c.first].center)
+    const auto firstWhy=c.firstEndpoint ? pair.selectEndpoint(*c.firstEndpoint,{c.layer,13}) : pair.select(c.first,{c.layer,13});
+    if (!firstWhy.isEmpty()) return fail(firstWhy);
+    const auto secondWhy=c.secondEndpoint ? pair.selectEndpoint(*c.secondEndpoint,{c.layer,13}) : pair.select(c.second,{c.layer,13});
+    if (!secondWhy.isEmpty()) return fail(secondWhy);
+    if (pair.first()!=c.first || pair.second()!=c.second || pair.net()!=c.net || pair.accessLayer()!=c.layer || c.vertices.first()!=pair.firstPoint())
         return fail(QStringLiteral("端点、网络、接入层或起点与当前板不符。"));
     auto replay=RoutePreviewController::prepare(pair,rules);
     if (!replay.active()) return fail(replay.error());

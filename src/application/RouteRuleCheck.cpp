@@ -39,6 +39,7 @@ RouteRuleCheck RouteRuleCheck::prepare(const ManualRouteCandidate& c,const Coppe
     RouteRuleCheck result;
     result.m_board=c.board;result.m_network=c.network;result.m_first=c.first;result.m_second=c.second;
     result.m_net=c.net;result.m_layer=c.layer;result.m_rules=rules;result.m_ownership=ownership;
+    result.m_firstEndpoint=c.firstEndpoint;result.m_secondEndpoint=c.secondEndpoint;
     const auto fail=[&](const QString& reason) { result.m_unknown=reason;return result; };
     if (!c.board || !c.network || c.first<0 || c.second<0 || c.first==c.second || c.first>=c.board->pads.size()
         || c.second>=c.board->pads.size() || c.net<0 || c.net>=c.network->nets.size() || (c.layer!=1 && c.layer!=6))
@@ -49,9 +50,17 @@ RouteRuleCheck RouteRuleCheck::prepare(const ManualRouteCandidate& c,const Coppe
         return fail(QStringLiteral("规则无效或存在本版未覆盖的内平面。"));
     if (!ownership.error.isEmpty() || !ownership.inspectionComplete)
         return fail(QStringLiteral("严格分组未知或覆盖／预算不完整：")+ownership.error);
+    if (c.firstEndpoint || c.secondEndpoint) {
+        auto pair=PadPairController::prepare(c.board,c.network);
+        auto why=c.firstEndpoint ? pair.selectEndpoint(*c.firstEndpoint,{c.layer,13}) : pair.select(c.first,{c.layer,13});
+        if (why.isEmpty()) why=c.secondEndpoint ? pair.selectEndpoint(*c.secondEndpoint,{c.layer,13}) : pair.select(c.second,{c.layer,13});
+        if (!why.isEmpty() || pair.first()!=c.first || pair.second()!=c.second || pair.net()!=c.net || pair.accessLayer()!=c.layer)
+            return fail(QStringLiteral("自由线端接头重新证明失败：")+why);
+    }
     for (auto pad:{c.first,c.second}) {
+        const bool lineEnd=(pad==c.first && c.firstEndpoint) || (pad==c.second && c.secondEndpoint);
         const auto& p=c.board->pads[pad];const PrimitiveId id{PrimitiveKind::Pad,pad};
-        if ((p.layer!=c.layer && p.layer!=13) || ownership.owner(id)!=c.net || !ownership.padGroups.contains(pad)
+        if ((!lineEnd && p.layer!=c.layer && p.layer!=13) || ownership.owner(id)!=c.net || !ownership.padGroups.contains(pad)
             || ownership.uncertainGroups.contains(ownership.padGroups.value(pad)))
             return fail(QStringLiteral("没有同层有证端点铜面接入，不能推断通过。"));
     }
@@ -81,7 +90,8 @@ RouteRuleReport RouteRuleCheck::evaluateFrom(const ManualRouteCandidate& c,qsize
     const auto unknown=[&](const QString& why) { out.add(true,{},m_layer,0,{},why);return out; };
     if (!m_unknown.isEmpty()) return unknown(m_unknown);
     if (!m_board || c.board!=m_board || c.network!=m_network || c.first!=m_first || c.second!=m_second || c.net!=m_net || c.layer!=m_layer
-        || c.vertices.isEmpty() || c.vertices.first()!=m_board->pads[m_first].center)
+        || c.firstEndpoint!=m_firstEndpoint || c.secondEndpoint!=m_secondEndpoint
+        || c.vertices.isEmpty() || c.vertices.first()!=c.startPoint())
         return unknown(QStringLiteral("候选身份或快照失效；必须重新进入。"));
     if (c.width!=12 || c.width<m_rules.width) return unknown(QStringLiteral("本版仅支持定宽12 mil，且不得小于最小线宽。"));
     if (m_shapes.size()>limits.maximumElements || limits.maximumMilliseconds<=0 || limits.maximumPairChecks<=0 || c.vertices.size()>256)
@@ -118,9 +128,18 @@ RouteRuleReport RouteRuleCheck::evaluateFrom(const ManualRouteCandidate& c,qsize
             if (gap>=limit-epsilon) continue;
             const auto owner=m_ownership.owner(shape.id);
             // 仅所选端盘在首／末段可豁免；不以同网或铜组相同豁免整段其它铜。
-            const bool start=shape.id==PrimitiveId{PrimitiveKind::Pad,m_first} && i==1 && a==m_board->pads[m_first].center;
-            const bool end=shape.id==PrimitiveId{PrimitiveKind::Pad,m_second} && i==c.vertices.size()-1 && b==m_board->pads[m_second].center;
-            if ((start || end) && owner==m_net && !shape.envelope && gap<-epsilon) continue;
+            const bool start=!c.firstEndpoint && shape.id==PrimitiveId{PrimitiveKind::Pad,m_first} && i==1 && a==c.startPoint();
+            const bool end=!c.secondEndpoint && shape.id==PrimitiveId{PrimitiveKind::Pad,m_second} && i==c.vertices.size()-1 && b==c.endPoint();
+            const auto jointOnly=[&](const std::optional<ManualTrackEnd>& endpoint,bool first) {
+                if (!endpoint || shape.id!=PrimitiveId{PrimitiveKind::Track,endpoint->resolve(*m_board)}) return false;
+                if (first ? (i!=1 || a!=endpoint->point) : (i!=c.vertices.size()-1 || b!=endpoint->point)) return false;
+                const auto inward=(endpoint->point==endpoint->start ? endpoint->end : endpoint->start)-endpoint->point;
+                const auto outward=(first ? b : a)-endpoint->point;
+                // 只豁免确切线接头的外向半平面；端点相同不能掩盖沿源线折返、重叠或别的铜。
+                return QPointF::dotProduct(inward,outward)<=epsilon;
+            };
+            if ((start || end || jointOnly(c.firstEndpoint,true) || jointOnly(c.secondEndpoint,false))
+                && owner==m_net && !shape.envelope && gap<-epsilon) continue;
             const bool tangent=std::abs(gap)<=epsilon;
             const bool unresolved=shape.envelope || owner<0 || tangent;
             const auto why=shape.envelope ? QStringLiteral("近似铜轮廓未覆盖") : owner<0 ? QStringLiteral("无归属铜，不能按同网豁免")

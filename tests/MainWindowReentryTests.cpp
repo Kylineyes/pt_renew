@@ -174,6 +174,75 @@ public:
 private:
     const pt::test::FileDialogTestEnvironment& m_environment;
 private slots:
+    void trackContinueFlow_data() {
+        QTest::addColumn<QByteArray>("scenario");
+        for (const auto* row:{"forward","reverse-turn","bottom","default-cancel","middle","branch","back-source","layer","source","rules","revision","board","reenter","text"})
+            QTest::newRow(row)<<QByteArray(row);
+    }
+    void trackContinueFlow() {
+        QFETCH(QByteArray,scenario);const int layer=scenario=="bottom" ? 6 : 1;
+        constexpr auto shots="PT_QA_TRACK_CONTINUE_SHOTS";KeyShotFont font;
+        font.prepare(shots,QStringLiteral("自由线端铜组网络同层接头未写入违规拒绝"));
+        QTemporaryDir dir;QVERIFY(dir.isValid());const auto path=dir.filePath("continue.pcb"),net=dir.filePath("continue.net");
+        auto bytes=pt::test::trackContinueBoard(layer);
+        if (scenario=="branch") bytes.replace("ENDPCB","FT\n600 500 600 700 12 1\nENDPCB");
+        QVERIFY(create(path,bytes) && create(net,pt::test::padPairNet()));
+        pt::MainWindow w;w.resize(1800,1150);w.show();QVERIFY(QTest::qWaitForWindowExposed(&w) && w.inspectFile(path));
+        auto* c=w.findChild<pt::BoardCanvas*>();auto* b=w.findChild<pt::NetlistBrowser*>();QVERIFY(b->loadFile(net));
+        const auto original=w.editSession().document();const auto revision=w.editSession().revision();
+        QVERIFY(pt::test::focusCanvas(c));
+        QVERIFY(pt::test::menuDialog(c,Qt::Key_N,Qt::Key_W,"padPairEntry",[](QDialog* d) { d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click(); }));
+        QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);QVERIFY(pt::test::focusCanvas(c));
+        const auto click=[&](QPointF p) { QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,c->boardToScreen(p).toPoint()); };
+        const bool reverse=scenario=="reverse-turn";
+        if (reverse) click({900,500});
+        click(scenario=="middle" ? QPointF(450,500) : QPointF(600,500));
+        if (scenario=="middle" || scenario=="branch") {
+            QVERIFY(c->property("padPairRejected").toBool());QCOMPARE(w.padPair().first(),-1);QTest::keyClick(c,Qt::Key_Escape);
+            QCOMPARE(w.editSession().document(),original);QCOMPARE(bytesOf(path),bytes);return;
+        }
+        if (!reverse) click({900,500});
+        QVERIFY(w.padPair().second()>=0);QVERIFY(w.padPair().description().contains(QStringLiteral("自由线端")));
+        QTest::keyClick(c,Qt::Key_Space);QVERIFY(w.routePreview().active());
+        if (reverse) { click({900,250});click({600,250});QTest::keyClick(c,Qt::Key_Backspace);click({600,250}); }
+        if (scenario=="back-source") click({450,500});
+        click(reverse ? QPointF(601,501) : QPointF(901,501));
+        if (scenario=="back-source") {
+            QVERIFY(!c->property("routeCommitAllowed").toBool());capture(w,"rejected",shots);QTest::keyClick(c,Qt::Key_Escape);QVERIFY(!w.editSession().dirty());return;
+        }
+        QVERIFY(w.routePreview().candidate().completed && c->property("routeCommitAllowed").toBool());
+        if (scenario=="forward" || reverse) capture(w,"ready",shots);
+        const auto candidate=w.routePreview().candidate();
+        const bool invalidation=QList<QByteArray>{"layer","source","rules","revision","board","reenter","text"}.contains(scenario);
+        if (invalidation) {
+            if (scenario=="layer") c->setLayerVisible(layer,false);
+            if (scenario=="source") b->clearExternal();
+            if (scenario=="rules") action(w,"view.grid")->trigger();
+            if (scenario=="revision") { auto& s=const_cast<pt::BoardEditSession&>(w.editSession());s.reset(s.original());c->setDocument(s.document()); }
+            if (scenario=="board") QVERIFY(w.inspectFile(path));
+            if (scenario=="reenter") { QVERIFY(startPadPair(w,[&] { action(w,"netlist.pair")->trigger(); }));QTRY_VERIFY_WITH_TIMEOUT(w.padPairReady(),15000);QVERIFY(!w.routePreview().active());QTest::keyClick(c,Qt::Key_Escape); }
+            if (scenario=="text") w.findChild<QPlainTextEdit*>("padPairText")->setFocus();
+            QTRY_VERIFY(!w.routePreview().active());QVERIFY(!w.editSession().dirty() && !w.editSession().canUndo());QCOMPARE(bytesOf(path),bytes);return;
+        }
+        QVERIFY(pt::test::keyDialog(c,Qt::Key_Return,"manualRouteConfirm",[&](QDialog* d) {
+            auto* buttons=d->findChild<QDialogButtonBox*>();QVERIFY(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+            if (scenario=="default-cancel") QTest::keyClick(d,Qt::Key_Return);else buttons->button(QDialogButtonBox::Ok)->click();
+        }));
+        if (scenario=="default-cancel") { QCOMPARE(w.editSession().document(),original);QCOMPARE(w.editSession().revision(),revision);return; }
+        QVERIFY(w.editSession().dirty());QCOMPARE(w.editSession().revision(),revision+1);
+        auto expected=bytes;QByteArray addition;
+        for (qsizetype i=1;i<candidate.vertices.size();++i) {
+            const auto a=candidate.vertices[i-1],z=candidate.vertices[i];
+            addition+="FT\r\n"+QByteArray::number(qint64(a.x()))+' '+QByteArray::number(qint64(a.y()))+' '+QByteArray::number(qint64(z.x()))+' '+QByteArray::number(qint64(z.y()))+" 12 "+QByteArray::number(layer)+"\r\n";
+        }
+        expected.insert(expected.indexOf("ENDPCB"),addition);
+        action(w,"edit.undo")->trigger();QVERIFY(!w.editSession().dirty());QCOMPARE(w.editSession().document()->tracks.size(),original->tracks.size());
+        action(w,"edit.redo")->trigger();QString error;const auto saved=dir.filePath("continued.pcb");
+        QVERIFY2(w.saveAsFile(saved,&error),qPrintable(error));QCOMPARE(bytesOf(saved),expected);
+        QVERIFY(w.inspectFile(saved) && b->loadFile(net));const auto own=pt::copperOwnership(*w.editSession().document(),*b->activeFor(w.editSession().document().get()));
+        QVERIFY(own.error.isEmpty());QCOMPARE(own.padGroups.value(0),own.padGroups.value(1));QVERIFY(own.padGroups.value(0)!=own.padGroups.value(2));
+        QCOMPARE(bytesOf(path),bytes);QCOMPARE(bytesOf(net),pt::test::padPairNet());
+    }
     void initTestCase() {
         QVERIFY(QApplication::testAttribute(Qt::AA_DontUseNativeDialogs));
         qInfo() << "实际 Qt 平台：" << QApplication::platformName();

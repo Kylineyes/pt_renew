@@ -221,8 +221,8 @@ class LocalTests(unittest.TestCase):
     def test_identify_requires_connected_conflict_unowned_and_preserves_baseline(self):
         expected = {'connected.png', 'conflict.png', 'unowned.png'}
         self.assertEqual(qa.NATIVE_GROUPS['identify'], expected)
-        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group not in ('route_preview','route_rules','manual_route','manual_sequence')),55)
-        required = [row for values in qa.CHECKS.values() for row in values if not row.startswith(('routePreview','routeRules','manualRoute'))]
+        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group not in ('route_preview','route_rules','manual_route','manual_sequence','track_continue')),55)
+        required = [row for values in qa.CHECKS.values() for row in values if not row.startswith(('routePreview','routeRules','manualRoute','trackContinue'))]
         self.assertEqual(len(required), 318)
         for case in ('identifyNetworkFlow()', 'identifyNetworkInvalidation(response-selection)',
                      'identifyNetworkInvalidation(source)', 'identifySelectedCopper(other-conflict)',
@@ -241,7 +241,7 @@ class LocalTests(unittest.TestCase):
         for case in ('routePreviewFlow(grid)','routePreviewFlow(non-grid)','routePreviewGeometry(target-angle)',
                      'routePreviewInvalidation(command-reentry)','routePreviewInvalidation(completed-source)'):
             self.assertIn(case,qa.CHECKS['copper']+qa.CHECKS['mainwindow-reentry'])
-        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group not in ('route_rules','manual_route','manual_sequence')),59)
+        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group not in ('route_rules','manual_route','manual_sequence','track_continue')),59)
         for suite in ('copper','mainwindow-reentry'):
             methods=['initTestCase()',*qa.CHECKS[suite],'cleanupTestCase()']
             lines=[f'PASS   : Suite::{case}' for case in methods]
@@ -250,7 +250,7 @@ class LocalTests(unittest.TestCase):
             for case in (case for case in methods if case.startswith('routePreview')):
                 with self.subTest(case=case),self.assertRaisesRegex(ValueError,'关键用例'):
                     qa.qt_result(suite,raw.replace(case.encode(),b'unrelated()'))
-        self.assertEqual(sum(len([case for case in cases if not case.startswith(('routeRules','manualRoute'))]) for cases in qa.CHECKS.values()),358)
+        self.assertEqual(sum(len([case for case in cases if not case.startswith(('routeRules','manualRoute','trackContinue'))]) for cases in qa.CHECKS.values()),358)
         self.assertEqual(qa.gui.boards('keys','0.177.0-dev'),qa.gui.boards('keys','0.178.0-dev'))
         for name in expected: (self.root/name).write_bytes(b'\x89PNG\r\n\x1a\n'+name.encode())
         qa.check_shots(self.root,expected)
@@ -262,8 +262,8 @@ class LocalTests(unittest.TestCase):
     def test_route_rules_adds_distinct_images_required_rows_and_preserves_boards(self):
         expected={'legal-result.png','middle-result.png','unowned-result.png','back-corrected-result.png'}
         self.assertEqual(qa.NATIVE_GROUPS['route_rules'],expected)
-        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group not in ('manual_route','manual_sequence')),63)
-        self.assertEqual(sum(len([c for c in cases if not c.startswith('manualRoute')]) for cases in qa.CHECKS.values()),401)
+        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group not in ('manual_route','manual_sequence','track_continue')),63)
+        self.assertEqual(sum(len([c for c in cases if not c.startswith(('manualRoute','trackContinue'))]) for cases in qa.CHECKS.values()),401)
         self.assertEqual(qa.gui.boards('keys','0.178.0-dev'),qa.gui.boards('keys','0.179.0-dev'))
         for suite in ('copper','mainwindow-reentry'):
             cases=qa.CHECKS[suite]
@@ -284,8 +284,8 @@ class LocalTests(unittest.TestCase):
     def test_manual_route_preserves_401_checks_90_shots_and_27_boards(self):
         expected={'menu-confirm.png','third-rejected.png','enter-result.png','enter-reopened.png'}
         self.assertEqual(qa.NATIVE_GROUPS['manual_route'],expected)
-        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group!='manual_sequence'),67)
-        self.assertEqual(sum(sum(not case.startswith('manualRouteSequence') for case in cases) for cases in qa.CHECKS.values()),451)
+        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group not in ('manual_sequence','track_continue')),67)
+        self.assertEqual(sum(sum(not case.startswith(('manualRouteSequence','trackContinue')) for case in cases) for cases in qa.CHECKS.values()),451)
         old=qa.gui.boards('keys','0.179.0-dev');new=qa.gui.boards('keys','0.180.0-dev')
         self.assertEqual({k:new[k] for k in old},old)
         self.assertEqual(len(old)+len(qa.gui.boards('move')),27)
@@ -308,8 +308,8 @@ class LocalTests(unittest.TestCase):
     def test_manual_sequence_retains_451_checks_94_images_and_32_boards(self):
         expected={'enter-menu-two.png','menu-enter-bottom-reopened.png'}
         self.assertEqual(qa.NATIVE_GROUPS['manual_sequence'],expected)
-        self.assertEqual(sum(map(len,qa.CHECKS.values())),456)
-        self.assertEqual(sum(map(len,qa.NATIVE_GROUPS.values()))+sum(map(len,qa.gui.SHOTS.values())),96)
+        self.assertEqual(sum(sum(not c.startswith('trackContinue') for c in cases) for cases in qa.CHECKS.values()),456)
+        self.assertEqual(sum(len(names) for group,names in qa.NATIVE_GROUPS.items() if group!='track_continue')+sum(map(len,qa.gui.SHOTS.values())),96)
         for suite in ('copper','mainwindow-reentry'):
             methods=['initTestCase()',*qa.CHECKS[suite],'cleanupTestCase()']
             lines=[f'PASS   : Suite::{case}' for case in methods]
@@ -321,6 +321,31 @@ class LocalTests(unittest.TestCase):
         for name in expected:(self.root/name).write_bytes(b'\x89PNG\r\n\x1a\n'+name.encode())
         qa.check_shots(self.root,expected)
         target=self.root/'enter-menu-two.png';target.write_bytes((self.root/'menu-enter-bottom-reopened.png').read_bytes())
+        with self.assertRaisesRegex(ValueError,'重复'):qa.check_shots(self.root,expected)
+        target.unlink()
+        with self.assertRaisesRegex(ValueError,'缺失'):qa.check_shots(self.root,expected)
+
+    def test_track_continue_adds_required_cases_images_and_preserves_180(self):
+        expected={'forward-ready.png','reverse-turn-ready.png','back-source-rejected.png'}
+        self.assertEqual(qa.NATIVE_GROUPS['track_continue'],expected)
+        self.assertEqual(sum(map(len,qa.CHECKS.values())),493)
+        self.assertEqual(sum(map(len,qa.NATIVE_GROUPS.values()))+sum(map(len,qa.gui.SHOTS.values())),99)
+        old=qa.gui.boards('keys','0.180.0-dev');new=qa.gui.boards('keys','0.181.0-dev')
+        self.assertEqual({k:new[k] for k in old},old)
+        self.assertEqual(len(new)+len(qa.gui.boards('move')),47)
+        for suite,count in (('copper',23),('mainwindow-reentry',14)):
+            cases=[c for c in qa.CHECKS[suite] if c.startswith('trackContinue')]
+            self.assertEqual(len(cases),count)
+            methods=['initTestCase()',*qa.CHECKS[suite],'cleanupTestCase()']
+            lines=[f'PASS   : Suite::{case}' for case in methods]
+            raw='\n'.join([*lines,f'Totals: {len(lines)} passed, 0 failed, 0 skipped, 0 blacklisted, 1ms']).encode()
+            self.assertEqual(qa.qt_result(suite,raw),len(lines))
+            for case in cases:
+                with self.subTest(case=case),self.assertRaisesRegex(ValueError,'关键用例'):
+                    qa.qt_result(suite,raw.replace(case.encode(),b'unrelated()'))
+        for name in expected:(self.root/name).write_bytes(b'\x89PNG\r\n\x1a\n'+name.encode())
+        qa.check_shots(self.root,expected)
+        target=self.root/'forward-ready.png';target.write_bytes((self.root/'reverse-turn-ready.png').read_bytes())
         with self.assertRaisesRegex(ValueError,'重复'):qa.check_shots(self.root,expected)
         target.unlink()
         with self.assertRaisesRegex(ValueError,'缺失'):qa.check_shots(self.root,expected)
